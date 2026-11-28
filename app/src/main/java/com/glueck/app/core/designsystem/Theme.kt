@@ -10,22 +10,24 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
+// Starter scheme using temporary placeholder colors; FE Lead (@bicdiep) defines the
+// official color scheme, shapes, spacing & EasyMode tokens in Issue #34.
 private val DarkColorScheme = darkColorScheme(
-    primary = TealPrimaryDark,
-    onPrimary = TealOnPrimaryDark,
-    primaryContainer = TealContainerDark,
-    onPrimaryContainer = TealOnContainerDark,
-    secondary = SlateSecondary,
-    tertiary = WarmAmberTertiary,
+    primary = PlaceholderPrimaryDark,
+    onPrimary = PlaceholderOnPrimaryDark,
+    primaryContainer = PlaceholderPrimaryContainerDark,
+    onPrimaryContainer = PlaceholderOnPrimaryContainerDark,
+    secondary = PlaceholderSecondary,
+    tertiary = PlaceholderTertiary,
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = TealPrimary,
-    onPrimary = TealOnPrimary,
-    primaryContainer = TealContainer,
-    onPrimaryContainer = TealOnContainer,
-    secondary = SlateSecondary,
-    tertiary = WarmAmberTertiary,
+    primary = PlaceholderPrimaryLight,
+    onPrimary = PlaceholderOnPrimaryLight,
+    primaryContainer = PlaceholderPrimaryContainerLight,
+    onPrimaryContainer = PlaceholderOnPrimaryContainerLight,
+    secondary = PlaceholderSecondary,
+    tertiary = PlaceholderTertiary,
 )
 
 @Composable

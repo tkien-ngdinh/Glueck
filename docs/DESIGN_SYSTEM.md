@@ -1,27 +1,34 @@
-# Design System — Glueck (`G5` · Diệp Lead)
+# Design System — Glueck (`G5` · Diệp — FE & Design Lead)
 
-> Tài liệu chuẩn hóa token màu, typography (bao gồm `EasyMode` chữ lớn cho người cao tuổi), khoảng cách và quy ước UI/Accessibility cho toàn bộ 25 màn hình (`S01–S25`).
+> ⚠️ **Trạng thái hiện tại:** Các mã màu và thông số chữ có sẵn trong skeleton (`Color.kt`, `Type.kt`, `Theme.kt`, `res/values/colors.xml`) **chỉ là giá trị giữ chỗ tạm thời (starter placeholder)** để project biên dịch được ngay từ Ngày 1 — **CHƯA phải bảng màu hay phong cách thiết kế chính thức**.
+>
+> 🎨 **Quyền quyết định thiết kế:** **Diệp (`@bicdiep` · FE & Design Lead)** toàn quyền nghiên cứu, đề xuất và định nghĩa trọn bộ **Design System chính thức** cho ứng dụng trong **Issue `#34` (Tuần 1)** trước khi cả nhóm dựng giao diện 25 màn hình ở đầu Tuần 2.
 
-## 1. Bảng màu Calm-Care (Material 3)
+---
 
-Định nghĩa tại `app/src/main/java/com/glueck/app/core/designsystem/Color.kt` và `res/values/colors.xml`:
+## 1. Các Hạng Mục Design System Cần FE Lead Định Nghĩa (Issue `#34`)
 
-| Token | Light | Dark | Mục đích sử dụng |
-|---|---|---|---|
-| `TealPrimary` | `#0E6B64` | `#81D5CB` | Hành động chính, thanh điều hướng, trạng thái an toàn |
-| `TealContainer` | `#CDEEE9` | `#00504A` | Nền thẻ nổi bật, badge trạng thái |
-| `SlateSecondary` | `#476360` | — | Hành động phụ, metadata |
-| `WarmAmberTertiary` | `#7D5700` | — | Cảnh báo nhẹ, nhắc lịch sắp đến hạn |
+Khi hoàn thành `#34`, tài liệu này và gói `com.glueck.app.core.designsystem` sẽ là chuẩn duy nhất cho cả 5 gói (`G1–G5`), bao gồm:
 
-## 2. Typography & Chế độ `EasyMode`
+1. **Định hướng thị giác & Bảng màu (Color Tokens — Light & Dark):**
+   - Màu thương hiệu chính/phụ (`primary`, `secondary`, `tertiary` + các cặp `on*`, `*Container`).
+   - Màu nền & bề mặt (`background`, `surface`, `surfaceVariant`, `outline`).
+   - Màu ngữ nghĩa cho nghiệp vụ chăm sóc gia đình (`success`/đã uống thuốc, `warning`/sắp hết thuốc hoặc sắp tới lịch, `danger`/khẩn cấp `C12`/`C18`, `info`).
+   - Đảm bảo độ tương phản đạt tối thiểu **WCAG AA (≥ 4.5:1)** cho văn bản đọc.
+2. **Typography & Chế độ Chữ Lớn (`EasyMode`):**
+   - Font chữ (System hoặc Google Fonts tiếng Việt đầy đủ dấu) và thang đo chuẩn (`GlueckTypography`).
+   - Thang đo chữ lớn (`GlueckEasyTypography`) cho người cao tuổi khi bật `EasyMode` trong `GlueckTheme(easyMode = ...)`.
+3. **Spacing, Corner Radius & Elevation Tokens:**
+   - Quy chuẩn khoảng cách chuẩn (`4dp / 8dp / 12dp / 16dp / 24dp...`), độ bo góc thẻ/nút/dialog (`Shape`), đổ bóng/viền thẻ để 25 màn hình đồng nhất bố cục.
+4. **Quy ước Component Dùng Chung & Khả năng Tiếp cận (Accessibility):**
+   - Quy cách Card, Primary/Secondary Button, Input Field, Badge trạng thái, TopBar/BottomBar, `UiStateHost` (`Loading / Empty / Error / Content`) và `DisclaimerBanner` (miễn trừ y tế cho `S03, S04, S14, S15, S17, S21`).
+   - **Vùng chạm tối thiểu:** `48.dp × 48.dp` ở chế độ chuẩn (khuyến nghị `≥ 56.dp` ở `EasyMode`).
+   - **TalkBack & Đa ngôn ngữ:** Mọi icon hành động có `contentDescription` lấy từ `strings.xml` (VI/EN).
 
-Định nghĩa tại `app/src/main/java/com/glueck/app/core/designsystem/Type.kt`:
-- **Chế độ chuẩn (`GlueckTypography`):** Tối ưu đọc nhanh cho người chăm sóc chính (`G1–G4`).
-- **Chế độ chữ lớn (`EasyTypography`):** Tăng cỡ chữ tiêu đề & nội dung (+20%–30%), tăng line-height và độ tương phản tối thiểu **WCAG AA (4.5:1)** cho người cao tuổi / người thân (`G5`).
+---
 
-## 3. Quy ước Thành phần & Tiếp cận (Accessibility)
+## 2. Nguyên Tắc Bắt Buộc Cho Cả 5 Gói (`G1–G5`) Khi Code UI
 
-1. **Vùng chạm tối thiểu:** Mọi nút bấm/thẻ tương tác tối thiểu `48.dp × 48.dp`.
-2. **TalkBack:** Mọi icon hành động đều phải có `contentDescription` song ngữ (`strings.xml` VI/EN).
-3. **Banner miễn trừ y tế:** Các màn hình thuốc, tiêm chủng, trợ lý AI và bài đọc (`S03, S04, S14, S15, S17, S21`) sử dụng chung `DisclaimerBanner`.
-4. **Trạng thái chuẩn:** Mọi màn hình sử dụng `UiState<T>` (`Loading / Empty / Error / Content`) qua `UiStateHost`.
+- **Không hardcode mã màu hex (`Color(0xFF...)`) hay kích thước chữ/padding lẻ** trực tiếp trong màn hình thuộc `features/g1..g5/`.
+- Luôn tham chiếu qua `MaterialTheme.colorScheme`, `MaterialTheme.typography`, `MaterialTheme.shapes` và bộ token do FE Lead xuất bản tại `core/designsystem/`.
+- Nếu một màn hình cần thêm màu ngữ nghĩa hoặc component dùng chung mới, trao đổi ngắn với **Diệp (`@bicdiep`)** để bổ sung vào `core/designsystem/` / `core/ui/` thay vì tự tạo riêng trong gói.
