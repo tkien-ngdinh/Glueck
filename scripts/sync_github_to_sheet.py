@@ -9,13 +9,15 @@ Cách chạy:
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
 
 
 def run_cmd(cmd: list[str]) -> str:
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    resolved = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
+    res = subprocess.run(resolved, capture_output=True, text=True, encoding="utf-8")
     if res.returncode != 0:
         raise RuntimeError(f"Command failed ({' '.join(cmd)}): {res.stderr.strip()}")
     return res.stdout
