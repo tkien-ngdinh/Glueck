@@ -90,7 +90,7 @@ jobs:
               '1. Clone repo: `git clone https://github.com/tkien-ngdinh/Glueck.git`',
               '2. Tạo `local.properties` theo `local.properties.example` và chạy `./gradlew testDebugUnitTest assembleDebug`',
               '3. Chạy `./gradlew signingReport` lấy mã **SHA-1 (debug)** điền vào tab `QA & Thiết bị` trên Google Sheet',
-              '4. Tham khảo [README.md](../blob/main/README.md) & [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md) trước khi tạo nhánh làm việc.',
+              '4. Đọc cẩm nang 5 phút [TEAM_WORKFLOW_GUIDE.md](../blob/main/docs/TEAM_WORKFLOW_GUIDE.md), [README.md](../blob/main/README.md) & [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md) trước khi tạo nhánh làm việc.',
             ].join('\n');
 
             let onboardingIssue = openIssues.find(

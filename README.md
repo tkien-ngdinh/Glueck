@@ -199,6 +199,7 @@ glueck-app/
 │       └── test/java/com/glueck/app/            # Unit Tests (GlueckSkeletonTest, Contract tests)
 ├── docs/
 │   ├── assets/                          # Banner SVG hỗ trợ Light/Dark mode
+│   ├── TEAM_WORKFLOW_GUIDE.md           # Cẩm nang chuyển tiếp từ Taroshimaya & cách phối hợp 4 công cụ
 │   ├── SETUP.md                         # Hướng dẫn cài Android Studio, Emulator, SHA-1, Secrets
 │   ├── CONVENTIONS.md                   # Quy ước code, Hilt DI, song ngữ VI/EN, Git
 │   ├── DESIGN_SYSTEM.md                 # Token màu Calm-Care, EasyTypography & Accessibility
@@ -217,6 +218,9 @@ glueck-app/
 ---
 
 ## Bắt đầu nhanh
+
+> [!TIP]
+> **Mới chuyển từ Taroshimaya sang Glueck?** Đọc ngay **[Cẩm nang làm việc nhóm (5 phút)](docs/TEAM_WORKFLOW_GUIDE.md)** để nắm bảng so sánh thay đổi (Hilt DI, Kanban 4 cột, Contract trong Git) và bản đồ tra cứu 4 công cụ trước khi nhận Issue.
 
 ### Yêu cầu môi trường
 * **Android Studio** (bản hỗ trợ AGP `9.4.1`) &amp; **JDK 21**
@@ -274,6 +278,7 @@ glueck-app/
 
 | Tài liệu | Nội dung |
 |---|---|
+| [docs/TEAM_WORKFLOW_GUIDE.md](docs/TEAM_WORKFLOW_GUIDE.md) | **Cẩm nang làm việc nhóm & chuyển tiếp từ Taroshimaya → Glueck** (đọc trước khi bắt đầu) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Quy trình Kanban 4 cột (`Todo · In Progress · In Review · Done`), quy ước nhánh/commit, luật cô lập gói &amp; nhịp review Thứ 5 / Chủ nhật |
 | [docs/SETUP.md](docs/SETUP.md) | Hướng dẫn cài đặt Android Studio, AVD, lấy SHA-1 và tải APK từ CI |
 | [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | Quy ước MVVM, Hilt DI, song ngữ `VI/EN` và quy tắc viết test |

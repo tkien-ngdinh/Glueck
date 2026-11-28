@@ -1,6 +1,8 @@
 # Hướng dẫn đóng góp & Quy trình làm việc nhóm — Glueck
 
-Tài liệu này quy định cách 5 thành viên phối hợp trên GitHub, viết code theo ranh giới gói và giữ chất lượng đồng bộ suốt 5 giai đoạn (`GĐ0–GĐ4`).
+Tài liệu này quy định cách 5 thành viên phối hợp trên GitHub, viết code theo ranh giới gói và giữ chất lượng đồng bộ suốt 4 tuần (`GĐ0–GĐ4`).
+
+> **Chuyển tiếp từ Taroshimaya sang Glueck?** Xem **[`docs/TEAM_WORKFLOW_GUIDE.md`](docs/TEAM_WORKFLOW_GUIDE.md)** để nắm nhanh bản đồ 4 công cụ (Project #3, Sheet, Doc, `docs/`), khác biệt với `AppContainer`/Excel cũ và quy trình phối hợp hàng ngày.
 
 ---
 
