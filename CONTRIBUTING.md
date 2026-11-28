@@ -6,16 +6,14 @@ Tài liệu này quy định cách 5 thành viên phối hợp trên GitHub, vi�
 
 ## 1. Quy trình làm việc trên GitHub Project (Kanban)
 
-Toàn bộ phân công task và báo lỗi được quản lý tập trung tại **GitHub Project #3 (`Glueck · Quản lý Dự án`)** với 6 cột trạng thái:
+Toàn bộ phân công task và báo lỗi được quản lý tập trung tại **GitHub Project #3 (`Glueck · Quản lý Dự án`)** với 4 cột trạng thái:
 
-1. **`Cần làm`**: Issue đã có đủ mô tả, tiêu chí hoàn thành, ước lượng giờ và sẵn sàng thực hiện.
-2. **`Đang làm`**: Thành viên đã nhận Issue, tạo nhánh riêng từ `main` mới nhất và đang code/viết test.
-3. **`Chờ review`**: Đã mở Pull Request vào `main`, gắn `Closes #<issue-id>` và vượt qua CI (`Android CI`, `Secret & Hygiene Scan`).
-4. **`Đang sửa review`**: Reviewer yêu cầu chỉnh sửa (`Changes Requested`); tác giả đang cập nhật lại nhánh PR.
-5. **`Bị chặn`**: Không thể tiếp tục vì chờ hợp đồng/PR của gói khác hoặc vướng API/thiết bị. Bắt buộc comment rõ trong Issue: **ai/Issue nào đang chặn mình**.
-6. **`Hoàn thành`**: PR đã được Reviewer duyệt (`Approved`), CI xanh và đã merge vào `main`.
+1. **`Todo`**: Issue đã có đủ mô tả, tiêu chí hoàn thành, ước lượng giờ và sẵn sàng thực hiện.
+2. **`In Progress`**: Thành viên đã nhận Issue, tạo nhánh riêng từ `main` mới nhất và đang code/viết test (hoặc đang chỉnh sửa theo góp ý của Reviewer).
+3. **`In Review`**: Đã mở Pull Request vào `main`, gắn `Closes #<issue-id>` và vượt qua CI (`Android CI`, `Secret & Hygiene Scan`).
+4. **`Done`**: PR đã được Reviewer duyệt (`Approved`), CI xanh và đã merge vào `main`.
 
-> **Quy tắc cập nhật:** Khi mở PR, luôn điền `Closes #<số-issue>` trong phần mô tả PR để GitHub liên kết trực tiếp Issue ↔ PR và tự động chuyển trạng thái.
+> **Quy tắc cập nhật & xử lý bị chặn:** Khi mở PR, luôn điền `Closes #<số-issue>` trong phần mô tả PR để GitHub tự động chuyển trạng thái. Nếu bị chặn vì chờ contract/PR của gói khác hoặc vướng thiết bị, không cần tách cột riêng — giữ ở `Todo`/`In Progress`, gắn nhãn `Ưu tiên cao` nếu gấp và comment tag trực tiếp người/Issue đang chặn mình.
 
 ---
 

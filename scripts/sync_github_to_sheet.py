@@ -66,7 +66,7 @@ def main() -> int:
         assignees = ", ".join(a["login"] for a in item.get("assignees", [])) or "Chưa gán"
         labels = ", ".join(lb["name"] for lb in item.get("labels", []))
         milestone = (item.get("milestone") or {}).get("title") or "Chưa gắn"
-        fallback_state = "Hoàn thành" if item["state"] == "CLOSED" else "Cần làm"
+        fallback_state = "Done" if item["state"] == "CLOSED" else "Todo"
         kanban_state = kanban_by_url.get(item["url"], fallback_state)
         rows.append([
             f"#{item['number']}",

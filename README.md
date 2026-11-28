@@ -266,7 +266,7 @@ glueck-app/
 | Hệ thống | Liên kết | Phạm vi quản lý duy nhất |
 |---|---|---|
 | **GitHub Repository** | https://github.com/tkien-ngdinh/Glueck | Mã nguồn Android/Firebase/Functions, `docs/`, CI/CD |
-| **GitHub Project #3** | https://github.com/users/tkien-ngdinh/projects/3 | **SSOT Quản lý Task, Bug, Kanban 6 cột &amp; Review PR** |
+| **GitHub Project #3** | https://github.com/users/tkien-ngdinh/projects/3 | **SSOT Quản lý Task, Bug, Kanban 4 cột (`Todo · In Progress · In Review · Done`) &amp; Review PR** |
 | **Google Sheet Tracking &amp; QA** | https://docs.google.com/spreadsheets/d/1tLBeIywJNOXLRiAWWmXc-DDDozBXcVTjn2WeD5GcCGg/edit | KPI kéo từ GitHub, Trạng thái Contract, Thiết bị/SHA-1, Ma trận QA |
 | **Google Doc Hub &amp; Báo cáo** | https://docs.google.com/document/d/1INEVTzQc4BSPfHBn0KjuGWkxI3GDutGdVkjXx4xeE5Y/edit | Hub điều hướng, Báo cáo Giữa kỳ (Cuối Tuần 2), Cuối kỳ (`T04`) &amp; Demo (`T05`) |
 
@@ -274,7 +274,7 @@ glueck-app/
 
 | Tài liệu | Nội dung |
 |---|---|
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Quy trình Kanban 6 cột, quy ước nhánh/commit, luật cô lập gói &amp; nhịp review Thứ 5 / Chủ nhật |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Quy trình Kanban 4 cột (`Todo · In Progress · In Review · Done`), quy ước nhánh/commit, luật cô lập gói &amp; nhịp review Thứ 5 / Chủ nhật |
 | [docs/SETUP.md](docs/SETUP.md) | Hướng dẫn cài đặt Android Studio, AVD, lấy SHA-1 và tải APK từ CI |
 | [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | Quy ước MVVM, Hilt DI, song ngữ `VI/EN` và quy tắc viết test |
 | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Bảng màu Calm-Care, `EasyTypography`, vùng chạm `48dp` &amp; TalkBack |
