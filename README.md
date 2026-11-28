@@ -13,7 +13,7 @@
 | **GitHub Repository** | https://github.com/tkien-ngdinh/Glueck | Mã nguồn Android/Firebase, `docs/contracts/`, `docs/schemas/`, CI/CD |
 | **GitHub Project Board** | https://github.com/users/tkien-ngdinh/projects/3 | **SSOT Quản lý Task, Bug, Phân công, Kanban & Lịch review PR** |
 | **Google Sheet Tracking & QA** | https://docs.google.com/spreadsheets/d/1tLBeIywJNOXLRiAWWmXc-DDDozBXcVTjn2WeD5GcCGg/edit | Dashboard tổng hợp từ GitHub, Trạng thái Contract, Thiết bị/SHA-1, Ma trận QA |
-| **Google Doc Hub & Báo cáo** | https://docs.google.com/document/d/1INEVTzQc4BSPfHBn0KjuGWkxI3GDutGdVkjXx4xeE5Y/edit | Hub điều hướng, khung báo cáo giữa kỳ (Tuần 11), báo cáo cuối kỳ & kịch bản Demo |
+| **Google Doc Hub & Báo cáo** | https://docs.google.com/document/d/1INEVTzQc4BSPfHBn0KjuGWkxI3GDutGdVkjXx4xeE5Y/edit | Hub điều hướng, khung báo cáo giữa kỳ (Cuối Tuần 2), báo cáo cuối kỳ & kịch bản Demo |
 
 ---
 
