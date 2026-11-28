@@ -1,7 +1,7 @@
 name: "Báo lỗi (Bug Report)"
 description: "Báo lỗi phát hiện khi test trên AVD hoặc máy Android thật"
-title: "[Bug / C??] "
-labels: ["loại:lỗi"]
+title: "[Lỗi / C??] "
+labels: ["Sửa lỗi"]
 body:
   - type: input
     id: flow_id
@@ -31,13 +31,13 @@ body:
   - type: textarea
     id: expected_actual
     attributes:
-      label: "Kết quả mong đợi vs Thực tế"
+      label: "Kết quả mong đợi vs Thực tế (kèm logcat nếu có)"
     validations:
       required: true
   - type: input
     id: device
     attributes:
-      label: "Thiết bị & Phiên bản Android"
-      placeholder: "VD: Pixel 7 Android 14 / AVD API 35"
+      label: "Thiết bị, Android API & Chế độ dữ liệu (FAKE / EMULATOR / FIREBASE)"
+      placeholder: "VD: Pixel 7 Android 14 / AVD API 35 · EMULATOR"
     validations:
       required: true

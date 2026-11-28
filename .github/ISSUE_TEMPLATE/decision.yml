@@ -1,24 +1,25 @@
 name: "Đề xuất kỹ thuật / Thay đổi Contract (ADR)"
 description: "Ghi nhận chốt kỹ thuật hoặc thay đổi hợp đồng API liên gói"
 title: "[Quyết định] "
-labels: ["loại:quyết-định"]
+labels: ["Quyết định"]
 body:
   - type: textarea
     id: context
     attributes:
-      label: "Vấn đề & Các phương án"
+      label: "1. Vấn đề & Các phương án cân nhắc"
+      placeholder: "Mô tả ngắn vấn đề, ưu/nhược điểm của từng phương án."
     validations:
       required: true
   - type: textarea
     id: impacted
     attributes:
-      label: "Các gói / Contract bị ảnh hưởng"
+      label: "2. Các gói, Contract & Schema bị ảnh hưởng"
       placeholder: "VD: G1 (CallLauncher), G3 (C25)"
     validations:
       required: true
   - type: textarea
     id: decision
     attributes:
-      label: "Phương án đề xuất / Chốt & Cách cập nhật docs/"
+      label: "3. Phương án đề xuất / Chốt & Tài liệu cần cập nhật (docs/adr/, docs/contracts/)"
     validations:
       required: true

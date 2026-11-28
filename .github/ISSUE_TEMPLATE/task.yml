@@ -1,7 +1,7 @@
 name: "Nhiệm vụ (Task / Contract / Nền tảng)"
 description: "Tạo task triển khai luồng C01–C25, nền tảng T01–T03 hoặc chốt contract liên gói"
 title: "[G? / C??] "
-labels: ["loại:tính-năng"]
+labels: ["Tính năng"]
 body:
   - type: dropdown
     id: package
@@ -13,7 +13,7 @@ body:
         - "G3 - Theo dõi, Khám & Chat (Kiên)"
         - "G4 - Chia sẻ, Điều phối & Sự kiện (Quỳnh)"
         - "G5 - Trải nghiệm, Trợ lý & Vị trí (Diệp)"
-        - "Chung / Toàn nhóm"
+        - "Chung / Cả nhóm"
     validations:
       required: true
   - type: input
@@ -31,24 +31,39 @@ body:
     validations:
       required: true
   - type: textarea
-    id: description
+    id: context
     attributes:
-      label: "Mô tả công việc cụ thể"
-      placeholder: "Nêu rõ đầu vào, xử lý nghiệp vụ và đầu ra cần đạt."
+      label: "1. Mục tiêu & Ngữ cảnh nghiệp vụ"
+      placeholder: "Nêu rõ bài toán của luồng Cxx/T0x theo docs/flows/PROPOSAL_SPEC.md và tác động tới các gói khác."
+    validations:
+      required: true
+  - type: textarea
+    id: scope_constraints
+    attributes:
+      label: "2. Phạm vi file, Ràng buộc kỹ thuật & Ngoài phạm vi"
+      placeholder: "- Thư mục được phép sửa:\n- Ràng buộc (idempotency, quyền, song ngữ, EasyMode):\n- Ngoài phạm vi (Out of scope):"
+    validations:
+      required: true
+  - type: textarea
+    id: deliverables
+    attributes:
+      label: "3. Đầu ra cụ thể (Deliverables)"
+      placeholder: "1. Mã nguồn / Interface / Schema\n2. Bản Fake / Dữ liệu mẫu\n3. Unit Test / Kiểm thử thiết bị\n4. Cập nhật docs/contracts/ hoặc docs/schemas/"
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: "Tiêu chí hoàn thành (Xong khi)"
+      label: "4. Tiêu chí hoàn thành (Acceptance Criteria)"
       value: |
-        - [ ] Code & unit test pass
-        - [ ] Cập nhật contract/schema trong docs/ (nếu có)
-        - [ ] PR được review và merge vào main
+        - [ ] Đáp ứng đủ luồng chính & các trạng thái lỗi/biên theo đặc tả
+        - [ ] Unit test & `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` pass 100%
+        - [ ] Cập nhật `docs/contracts/` hoặc `docs/schemas/` (nếu có)
+        - [ ] PR gắn `Closes #...`, được Reviewer duyệt & CI xanh
     validations:
       required: true
   - type: input
     id: depends_on
     attributes:
-      label: "Chờ xong Issue / Contract nào trước (nếu có)"
-      placeholder: "VD: #3, #5 hoặc Không có"
+      label: "5. Phụ thuộc (Chờ Issue # / Mở khóa cho / Thiết bị)"
+      placeholder: "VD: Chờ #6; Mở khóa G3 C25; Cần máy Android thật"
