@@ -1,0 +1,61 @@
+<svg width="1200" height="300" viewBox="0 0 1200 300" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="glueck-title-light glueck-desc-light">
+  <title id="glueck-title-light">Glueck — Hồ sơ sức khỏe &amp; phối hợp chăm sóc gia đình</title>
+  <desc id="glueck-desc-light">Banner dự án Android Glueck (Nhóm 3 · CSC13009 · ĐH KHTN ĐHQG TP.HCM)</desc>
+  <defs>
+    <linearGradient id="bg-light" x1="0" y1="0" x2="1200" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F3FAF9"/>
+      <stop offset="55%" stop-color="#EBF7F5"/>
+      <stop offset="100%" stop-color="#E4F4F1"/>
+    </linearGradient>
+    <linearGradient id="emblem-light" x1="68" y1="68" x2="210" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E6B64"/>
+      <stop offset="100%" stop-color="#2A9D8F"/>
+    </linearGradient>
+    <pattern id="dots-light" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="#0E6B64" fill-opacity="0.12"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="298" rx="20" fill="url(#bg-light)" stroke="#C5E5DF" stroke-width="2"/>
+
+  <!-- Geometric dot matrix backdrop on the right -->
+  <rect x="780" y="28" width="380" height="244" rx="16" fill="url(#dots-light)"/>
+  <circle cx="1050" cy="70" r="120" fill="#2A9D8F" fill-opacity="0.06"/>
+  <circle cx="1110" cy="240" r="95" fill="#B07D12" fill-opacity="0.05"/>
+
+  <!-- Subtle care waveform -->
+  <path d="M815 170 H885 L905 130 L928 205 L952 108 L975 186 L995 155 H1125" stroke="#0E6B64" stroke-opacity="0.22" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="952" cy="108" r="5" fill="#B07D12" fill-opacity="0.85"/>
+  <circle cx="995" cy="155" r="4" fill="#2A9D8F" fill-opacity="0.8"/>
+
+  <!-- Shield & Family Care Heart Emblem -->
+  <g transform="translate(68, 66)">
+    <rect x="0" y="0" width="168" height="168" rx="34" fill="#FFFFFF" stroke="#C5E5DF" stroke-width="2"/>
+    <path d="M84 26 L136 47 V86 C136 117.5 113.8 140.8 84 148 C54.2 140.8 32 117.5 32 86 V47 L84 26 Z" fill="url(#emblem-light)"/>
+    <path d="M84 114 C84 114 55 95.8 55 75.5 C55 66.2 62.3 59 71.2 59 C76.9 59 81.9 62.1 84 66.8 C86.1 62.1 91.1 59 96.8 59 C105.7 59 113 66.2 113 75.5 C113 95.8 84 114 84 114 Z" fill="#FFFFFF"/>
+    <circle cx="129" cy="40" r="12" fill="#FFF8E7" stroke="#B07D12" stroke-width="2.5"/>
+    <path d="M129 34 V46 M123 40 H135" stroke="#B07D12" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Title & Subtitle -->
+  <text x="276" y="124" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="60" font-weight="800" letter-spacing="-1.5" fill="#03201D">Glueck</text>
+  <rect x="498" y="88" width="112" height="30" rx="15" fill="#CDEEE9" stroke="#8ACFC5" stroke-width="1"/>
+  <text x="554" y="108" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0E6B64">CSC13009</text>
+
+  <text x="276" y="166" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="500" fill="#2B524E">Hồ sơ sức khỏe &amp; phối hợp chăm sóc gia đình đa thế hệ</text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(276, 198)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">
+    <rect x="0" y="0" width="166" height="34" rx="17" fill="#FFFFFF" stroke="#B7DFD8" stroke-width="1.5"/>
+    <text x="83" y="22" text-anchor="middle" fill="#0E6B64">Android · Kotlin 2.2</text>
+
+    <rect x="178" y="0" width="124" height="34" rx="17" fill="#FFFFFF" stroke="#B7DFD8" stroke-width="1.5"/>
+    <text x="240" y="22" text-anchor="middle" fill="#0E6B64">Offline-First</text>
+
+    <rect x="314" y="0" width="128" height="34" rx="17" fill="#FFFFFF" stroke="#B7DFD8" stroke-width="1.5"/>
+    <text x="378" y="22" text-anchor="middle" fill="#0E6B64">Scoped RBAC</text>
+
+    <rect x="454" y="0" width="84" height="34" rx="17" fill="#FFF8E7" stroke="#E5C77D" stroke-width="1.5"/>
+    <text x="496" y="22" text-anchor="middle" fill="#8C6200">VI / EN</text>
+  </g>
+</svg>
