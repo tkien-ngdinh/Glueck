@@ -75,7 +75,9 @@ Toàn bộ phân công task và báo lỗi được quản lý tập trung tại
      ```
   3. Kiểm tra không có `google-services.json`, `local.properties`, `functions/.env`, `*.jks` hay API key thật.
   4. Điền đầy đủ mẫu [`.github/pull_request_template.md`](.github/pull_request_template.md), đính kèm ảnh/video nếu có thay đổi UI hoặc test thiết bị thật.
-- **Tiêu chuẩn Merge:** Không tự merge PR khi chưa có ít nhất **1 Approve** từ Reviewer được chỉ định và cả 2 check CI (**`Android CI`**, **`Secret & Hygiene Scan`**) đều xanh.
+- **Tiêu chuẩn Merge & Checklist cho Reviewer:**
+  * Không tự merge PR khi chưa có ít nhất **1 Approve** từ Reviewer được chỉ định và cả 2 check CI (**`Android CI`**, **`Secret & Hygiene Scan`**) đều xanh.
+  * Reviewer kiểm tra đủ 4 điểm: **(1)** `git diff` có code/tài liệu thực chất (không nộp `.gitkeep` rỗng); **(2)** minh chứng test & ảnh chụp UI khớp thực tế trong repo (không khai chạy test không tồn tại); **(3)** thông số kỹ thuật/thiết bị chính xác (Android API Level là số nguyên); **(4)** tuân thủ ranh giới gói & không lộ secret.
 
 ---
 

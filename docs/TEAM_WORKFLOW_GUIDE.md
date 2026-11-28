@@ -11,6 +11,7 @@ Nhóm đã phối hợp rất tốt trên nền tảng Taroshimaya (`DataSourceM
 | Khía cạnh quen thuộc | Cách làm cũ ở **Taroshimaya** | Cách làm mới ở **Glueck** (và lý do nâng cấp) |
 |---|---|---|
 | **1. Quản lý Task & Tiến độ** | Nhập tay trên `tracking.xlsx` (từng tab `Uyên`, `Kiên`, `Diệp`, `Tân`, `Quỳnh`, `ALL`) → dễ lệch với GitHub. | **GitHub Issues + Project #3** là **nguồn duy nhất (SSOT)** với **4 cột Kanban gọn nhẹ**: `Todo` → `In Progress` → `In Review` → `Done`. Google Sheet chỉ còn 5 tabs, tab `GitHub Sync` kéo tự động từ GitHub. |
+| **1b. Bộ 25 template & Doc báo cáo ngày** | Phải điền 25 tab `6.01–6.25` trên Doc + viết thêm **Doc báo cáo công việc riêng theo ngày** cho mỗi task. | **Bỏ hoàn toàn trong Glueck** (vì chỉ làm trong 4 tuần). Nội dung mô tả PR + ảnh chụp chạy app + kết quả xanh của `Android CI` chính là báo cáo nghiệm thu. |
 | **2. Lưu Contract & Schema** | Dồn vào `doc_chinh.docx` + vài file rải rác → dễ lệch giữa văn bản và code Android. | **Contract đi kèm PR code:** Đặc tả Markdown tại [`docs/contracts/`](contracts/OVERVIEW.md) + Kotlin interface tại `core/contracts/` + Schema tại `docs/schemas/`. Google Doc chỉ giữ Hub điều hướng & soạn Báo cáo Giữa kỳ / Cuối kỳ (`T04`), Demo (`T05`). |
 | **3. Dependency Injection (DI)** | Sửa chung 1 file `AppContainer.kt` (`DefaultAppContainer`) → dễ **merge conflict** khi ghép code. | Dùng **Hilt DI (`2.59.2`)**: mỗi gói có 1 file riêng `features/gX_*/di/GxDiModule.kt`. Không ai phải đụng file DI của gói khác. |
 | **4. Nguồn dữ liệu & Emulator** | Mới chỉ có `FAKE` trong memory, chưa dựng thư mục Firebase/Functions cục bộ. | Đầy đủ **`DataSourceMode` (`FAKE` → `EMULATOR` → `FIREBASE`)** kèm sẵn `firebase/firebase.json` & `functions/` Node 20 TypeScript để test Rules/Functions cục bộ miễn phí trước khi lên Cloud. |
@@ -55,6 +56,11 @@ flowchart LR
 4. **Mở PR (`In Review`):** Điền đủ mẫu PR, **bắt buộc ghi `Closes #<số-issue>`** để GitHub liên kết Issue ↔ PR và chuyển cột `In Review`. Chờ `Android CI` & `Secret Scan` xanh.
 5. **Xử lý khi bị chặn (không có cột riêng):** Nếu thiếu hợp đồng của gói khác hoặc kẹt thiết bị thật, giữ thẻ ở `Todo`/`In Progress`, gắn nhãn `Ưu tiên cao` (nếu cần) và **comment `@tag` trực tiếp người đang giữ phần mình chờ** ngay trong Issue.
 
+### Cách xem nhanh 2 góc nhìn như Phần 1 & Phần 2 trên Excel cũ
+Trên thanh tìm kiếm của **[GitHub Project #3](https://github.com/users/tkien-ngdinh/projects/3)**, dùng 2 bộ lọc nhanh sau:
+* **Việc tôi làm (giống Phần 1 tab cá nhân cũ):** gõ `assignee:@me` để xem toàn bộ Issue mình phụ trách theo 4 cột `Todo → Done`.
+* **Việc cần tôi review (giống Phần 2 tab cá nhân cũ):** gõ `status:"In Review"` kết hợp cột **`Người review`** mang tên bạn (hoặc xem tab **Pull requests → Review requests**).
+
 ---
 
 ## 4. Phối Hợp Liên Gói: Contract-First & Hoán Đổi `DataSourceMode`
@@ -68,15 +74,24 @@ flowchart LR
 
 ---
 
-## 5. Nhịp Review PR, SLA & Ghép Cặp Máy Android Thật (Khung 1 Tháng)
+## 5. Kênh Trao Đổi, Nhịp Review PR, SLA & Máy Android Thật
 
-Vì dự án diễn ra gói gọn trong **4 tuần**, nhóm áp dụng 2 mức tốc độ review để không bao giờ kẹt đường găng:
+* **Kênh trao đổi & Nhịp họp (giữ nguyên từ Taroshimaya):**
+  * Chat hàng ngày trên **Messenger**; họp **Google Meet chỉ khi PM thông báo (không họp định kỳ)** để giữ thời gian code.
+  * Mọi thông báo/thay đổi quan trọng đều log lại lên tab **`Thông báo & Tuần`** trên Google Sheet để không bị trôi tin nhắn.
+
+Vì dự án diễn ra gói gọn trong **4 tuần**, nhóm áp dụng 2 mức tốc độ review và checklist nghiệm thu chặt chẽ để không bao giờ kẹt đường găng:
 
 * **PR Đường găng (Khóa Contract, `AccessChecker`, `T01`, Rules — nhãn `Ưu tiên cao`):**
   * Khuyến khích mở **Draft PR phần Kotlin Interface sớm** ngay khi chốt chữ ký hàm.
   * **SLA ≤ 12 giờ:** Reviewer kỹ thuật phản hồi trong 12h để mở khóa gói khác (PM `@tkien-ngdinh` là backup reviewer nếu quá hạn).
 * **PR Thường (UI màn hình, tính năng nội gói):**
   * Review trong **≤ 24 giờ** hoặc dứt điểm vào **2 đợt cố định hàng tuần: Thứ 5 (23:59) & Chủ nhật (23:59)**.
+* **Checklist 4 điểm dành cho Reviewer (tránh lỗi rỗng / sai thông số AI):**
+  1. **Kiểm git diff thực chất:** Không duyệt PR chỉ có file rỗng `.gitkeep` hay thiếu file test tối thiểu so với mô tả Issue.
+  2. **Đối chiếu kết quả chạy thật:** Kiểm chứng CI (`Android CI` / `Functions CI` / `Secret Scan`) xanh 100%; nếu mô tả ghi có chạy `androidTest` hoặc UI thì phải kiểm tra đúng có file test/ảnh chụp thực tế trong PR.
+  3. **Kiểm tra thông số kỹ thuật:** Không để sót thông số sai từ AI (ví dụ: Android API Level luôn là số nguyên `API 34–37`, không có `37.2`).
+  4. **Đúng ranh giới gói:** Không sửa chéo `features/gX_*` hoặc lộ secret/key.
 * **Phối hợp máy Android thật:**
   * Hiện nhóm có **máy Android thật cố định ở Kiên (`G3`) & Quỳnh (`G4`)** (và xác nhận thêm máy Tân `G2`).
   * Uyên (`G1`) & Diệp (`G5`) code và test unit/UI trên AVD; khi cần test phần cứng (**LiveKit 2 máy `C11`, Biometric `C16`, Glance Widget `C13`, Voice `C14`, GPS Foreground `C24`**), tải APK từ tab Actions `Android CI` (hoặc build nhánh PR) để Kiên/Quỳnh cài chạy trực tiếp và chụp log/video nghiệm thu.
