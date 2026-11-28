@@ -3,6 +3,9 @@
 Ứng dụng Android (Kotlin + Jetpack Compose + Material 3 + Hilt + Room + Firebase) của **Nhóm 3 (CSC13009 – Mobile Application Development)**.
 
 - Package / `applicationId`: `com.glueck.app`
+- **GitHub Project Board (SSOT quản lý task):** https://github.com/users/tkien-ngdinh/projects/3
+- **Google Sheet Tracking & QA:** https://docs.google.com/spreadsheets/d/1tLBeIywJNOXLRiAWWmXc-DDDozBXcVTjn2WeD5GcCGg/edit
+- **Google Doc Hub & Báo cáo Môn học:** https://docs.google.com/document/d/1INEVTzQc4BSPfHBn0KjuGWkxI3GDutGdVkjXx4xeE5Y/edit
 - Tài liệu cài môi trường chi tiết: [docs/SETUP.md](docs/SETUP.md)
 - Quy ước code, Git, kiến trúc & song ngữ: [docs/CONVENTIONS.md](docs/CONVENTIONS.md)
 - Tổng quan hợp đồng liên gói (Contracts): [docs/contracts/OVERVIEW.md](docs/contracts/OVERVIEW.md)
