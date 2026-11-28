@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glueck</string>
+
+    <!-- App shell -->
+    <string name="shell_version">v0.1</string>
+    <string name="shell_language_button_desc">Select app language</string>
+
+    <!-- Bottom navigation (5 packages G1–G5) -->
+    <string name="nav_g5_home">Today</string>
+    <string name="nav_g1_profiles">Profiles</string>
+    <string name="nav_g2_medication">Meds</string>
+    <string name="nav_g3_health">Tracking</string>
+    <string name="nav_g4_care">Care</string>
+
+    <!-- Language switcher -->
+    <string name="settings_language_title">Display Language</string>
+    <string name="settings_language_hint">First launch follows device language (unsupported locales default to Vietnamese).</string>
+    <string name="language_option_system">Follow device</string>
+    <string name="language_option_vi">Tiếng Việt</string>
+    <string name="language_option_en">English</string>
+    <string name="action_close">Close</string>
+
+    <!-- Common placeholder & UI state labels -->
+    <string name="placeholder_package_label">Package: %1$s</string>
+    <string name="placeholder_owner_label">Owner: %1$s</string>
+    <string name="placeholder_features_label">Flows: %1$s</string>
+    <string name="state_loading">Loading…</string>
+    <string name="state_empty_title">Skeleton screen (no data yet)</string>
+    <string name="state_empty_subtitle">The package owner will implement the 5 flows and contracts inside this package without editing other packages directly.</string>
+    <string name="state_error_generic">Something went wrong. Please try again.</string>
+    <string name="action_retry">Retry</string>
+
+    <!-- 5 Feature packages -->
+    <string name="module_g1_title">Package 1 · Profiles &amp; Comms</string>
+    <string name="module_g1_desc">Health Profiles (C01), 2-way LiveKit Calls (C11), Biometric Private Space (C16), Help Requests (C18), Offline Packs (C19) &amp; Auth/Shell Foundation (T01).</string>
+    <string name="module_g1_owner">Uyên (CI/CD &amp; Release Lead)</string>
+    <string name="module_g1_features">C01, C11, C16, C18, C19, T01</string>
+
+    <string name="module_g2_title">Package 2 · Medication &amp; Vaccines</string>
+    <string name="module_g2_desc">OCR/DAV 55k Import (C03), Medication Schedule (C04), Household Inventory (C05), Prescription Transition (C17), Vaccination Log (C21) &amp; Alarm Scheduler (T02a).</string>
+    <string name="module_g2_owner">Tân (QA Automation &amp; Data Lead)</string>
+    <string name="module_g2_features">C03, C04, C05, C17, C21, T02a</string>
+
+    <string name="module_g3_title">Package 3 · Tracking, Visits &amp; Chat</string>
+    <string name="module_g3_desc">Visits &amp; PDF Summary (C06), Health Logs (C07), Maternal/Child WHO (C08), Self-care Goals (C20), Family Channels (C25).</string>
+    <string name="module_g3_owner">Kiên (PM &amp; QC Manual/UAT Lead)</string>
+    <string name="module_g3_features">C06, C07, C08, C20, C25</string>
+
+    <string name="module_g4_title">Package 4 · Sharing, Care &amp; Events</string>
+    <string name="module_g4_desc">Access Sharing &amp; RBAC (C02), Care Tasks &amp; Handoff (C09), Support Shifts (C10), Shared Assets QR (C22), Shift Replacement (C23) &amp; FCM Router (T02b).</string>
+    <string name="module_g4_owner">Quỳnh (BE Lead &amp; Security/BA)</string>
+    <string name="module_g4_features">C02, C09, C10, C22, C23, T02b</string>
+
+    <string name="module_g5_title">Package 5 · Experience, Assistant &amp; Map</string>
+    <string name="module_g5_desc">Emergency Card (C12), Family Queue &amp; Widget (C13), Vietnamese Assistant (C14), Trusted Content (C15), Location Sharing (C24) &amp; Room/Sync Core (T03).</string>
+    <string name="module_g5_owner">Diệp (FE Lead &amp; Design System/UX)</string>
+    <string name="module_g5_features">C12, C13, C14, C15, C24, T03</string>
+
+    <!-- Mandatory medical/data disclaimer -->
+    <string name="disclaimer_medical_title">Health &amp; Personal Data Notice</string>
+    <string name="disclaimer_medical_body">Glueck organizes user-provided information and does not diagnose, prescribe, or replace professional medical advice. Never delay emergency care to use the app.</string>
+</resources>

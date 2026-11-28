@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Mặc định từ chối toàn bộ; BE Lead (Quỳnh · G4) mở từng collection theo AccessChecker (C02)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

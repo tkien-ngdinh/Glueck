@@ -1,0 +1,22 @@
+# Tự động gán Reviewer theo phạm vi sở hữu (không sửa chéo gói/nền nếu chưa được owner duyệt)
+
+# Khung chung & điều hướng
+/app/src/main/java/com/glueck/app/core/auth/           @nguyenthanhhauyen @tkien-ngdinh
+/app/src/main/java/com/glueck/app/core/contracts/      @tkien-ngdinh @doquynh1
+/app/src/main/java/com/glueck/app/core/designsystem/   @bicdiep
+/app/src/main/java/com/glueck/app/core/ui/             @bicdiep
+/app/src/main/java/com/glueck/app/core/database/       @bicdiep @TLXT
+/app/src/main/java/com/glueck/app/core/navigation/     @tkien-ngdinh @bicdiep
+
+# 5 gói nghiệp vụ độc lập
+/app/src/main/java/com/glueck/app/features/g1_profile_comms/       @nguyenthanhhauyen
+/app/src/main/java/com/glueck/app/features/g2_medication/          @TLXT
+/app/src/main/java/com/glueck/app/features/g3_tracking_chat/       @tkien-ngdinh
+/app/src/main/java/com/glueck/app/features/g4_care_coordination/   @doquynh1
+/app/src/main/java/com/glueck/app/features/g5_experience_location/ @bicdiep
+
+# Hạ tầng Backend, Rules & CI/CD
+/firebase/             @doquynh1
+/functions/            @doquynh1
+/.github/              @nguyenthanhhauyen @tkien-ngdinh
+/docs/contracts/       @tkien-ngdinh @doquynh1

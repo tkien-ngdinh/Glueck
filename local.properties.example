@@ -1,0 +1,9 @@
+# Sao chép file này thành local.properties ở thư mục gốc (file local.properties đã nằm trong .gitignore).
+# Android Studio sẽ tự thêm dòng sdk.dir=... khi mở project.
+
+# Bật chế độ kết nối Firebase Emulator Suite khi dev/test cục bộ (true/false)
+USE_FIREBASE_EMULATOR=false
+FIREBASE_EMULATOR_HOST=10.0.2.2
+
+# Google Maps SDK API Key cho luồng C24 (G5 phụ trách) - không commit key thật
+MAPS_API_KEY=REPLACE_WITH_YOUR_LOCAL_MAPS_KEY

@@ -1,0 +1,48 @@
+# Hướng dẫn dựng môi trường & chạy app Glueck
+
+> **Nguyên tắc bảo mật:** Tuyệt đối không commit `google-services.json`, `local.properties`, `functions/.env`, `*.jks`, `*.keystore` hay bất kỳ API key nào (Maps, LiveKit, Gemini) lên Git. GitHub Actions `secret-scan.yml` sẽ chặn PR nếu phát hiện file bí mật.
+
+## 1. Công cụ cần cài
+
+| Công cụ | Phiên bản / Ghi chú |
+|---|---|
+| Git | Bản mới nhất (Windows: Git for Windows) |
+| Android Studio | Bản ổn định hỗ trợ AGP 9.4.1 (dùng JBR/JDK đi kèm hoặc JDK 21+) |
+| Android SDK | `compileSdk = 37`, `targetSdk = 37`, `minSdk = 24` |
+| Node.js + Firebase CLI | Node LTS (`20+`) + `npm i -g firebase-tools` (cần cho chạy Firebase Emulator & deploy `functions/`) |
+| Thiết bị test | Máy Android thật (Kiên, Quỳnh, Tân) và AVD Emulator (`Pixel 8` / `Medium Phone`) |
+
+> Phiên bản Gradle, AGP, Kotlin, Compose, Hilt, Room xem trực tiếp tại `gradle/libs.versions.toml` (nguồn duy nhất).
+
+## 2. Clone & chạy bản Skeleton (`FAKE` mode)
+
+1. Clone repo:
+   ```bash
+   git clone https://github.com/tkien-ngdinh/Glueck.git
+   cd Glueck
+   ```
+2. Sao chép `local.properties.example` thành `local.properties` ở thư mục gốc (Android Studio sẽ tự thêm `sdk.dir=...`). Mặc định `USE_FIREBASE_EMULATOR=false` nên app chạy ngay ở chế độ `FAKE` mà chưa cần `google-services.json`.
+3. Chạy kiểm tra cục bộ:
+   ```bash
+   ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+   ```
+4. Lấy mã SHA-1 debug của máy bạn để gửi BE Lead (`doquynh1`) đăng ký vào Firebase Project:
+   ```bash
+   ./gradlew signingReport
+   ```
+
+## 3. Chạy Firebase Emulator Suite (`EMULATOR` mode)
+
+1. Đăng nhập Firebase CLI (nếu lần đầu): `firebase login`
+2. Sao chép `functions/.env.example` thành `functions/.env` (điền key test cục bộ nếu cần).
+3. Khởi động Emulator Suite (Auth `:9099`, Firestore `:8080`, Storage `:9199`, Functions `:5001`, UI `:4000`):
+   ```bash
+   firebase emulators:start --config firebase/firebase.json
+   ```
+4. Đặt `USE_FIREBASE_EMULATOR=true` trong `local.properties` (từ AVD Android, host mặc định `10.0.2.2`).
+
+## 4. Lỗi thường gặp
+
+- **Gradle sync lỗi JDK:** Đặt Gradle JDK trong Android Studio (`Settings > Build, Execution, Deployment > Build Tools > Gradle`) về JDK 21+ hoặc JBR đi kèm.
+- **`firebase emulators:start` báo thiếu Java:** Đảm bảo `java -version` chạy được trong cùng cửa sổ terminal mở emulator.
+- **CI báo lỗi `secret-scan`:** Gỡ ngay file bí mật khỏi Git (`git rm --cached <file>`) và xoay vòng key nếu đã lỡ push.

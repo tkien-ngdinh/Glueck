@@ -1,0 +1,54 @@
+name: "Nhiệm vụ (Task / Contract / Nền tảng)"
+description: "Tạo task triển khai luồng C01–C25, nền tảng T01–T03 hoặc chốt contract liên gói"
+title: "[G? / C??] "
+labels: ["loại:tính-năng"]
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: "Gói phụ trách"
+      options:
+        - "G1 - Hồ sơ & Liên lạc (Uyên)"
+        - "G2 - Thuốc & Tiêm chủng (Tân)"
+        - "G3 - Theo dõi, Khám & Chat (Kiên)"
+        - "G4 - Chia sẻ, Điều phối & Sự kiện (Quỳnh)"
+        - "G5 - Trải nghiệm, Trợ lý & Vị trí (Diệp)"
+        - "Chung / Toàn nhóm"
+    validations:
+      required: true
+  - type: input
+    id: flow_id
+    attributes:
+      label: "Mã luồng / Nền tảng"
+      placeholder: "VD: C02, C11, T01, T02a, Contract AccessChecker"
+    validations:
+      required: true
+  - type: input
+    id: estimate
+    attributes:
+      label: "Ước lượng giờ công (khuyên <= 16h)"
+      placeholder: "VD: 8h"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: "Mô tả công việc cụ thể"
+      placeholder: "Nêu rõ đầu vào, xử lý nghiệp vụ và đầu ra cần đạt."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Tiêu chí hoàn thành (Xong khi)"
+      value: |
+        - [ ] Code & unit test pass
+        - [ ] Cập nhật contract/schema trong docs/ (nếu có)
+        - [ ] PR được review và merge vào main
+    validations:
+      required: true
+  - type: input
+    id: depends_on
+    attributes:
+      label: "Chờ xong Issue / Contract nào trước (nếu có)"
+      placeholder: "VD: #3, #5 hoặc Không có"

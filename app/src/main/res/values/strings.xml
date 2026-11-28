@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glueck</string>
+
+    <!-- App shell -->
+    <string name="shell_version">v0.1</string>
+    <string name="shell_language_button_desc">Chọn ngôn ngữ ứng dụng</string>
+
+    <!-- Bottom navigation (5 gói G1–G5) -->
+    <string name="nav_g5_home">Hôm nay</string>
+    <string name="nav_g1_profiles">Hồ sơ</string>
+    <string name="nav_g2_medication">Thuốc</string>
+    <string name="nav_g3_health">Theo dõi</string>
+    <string name="nav_g4_care">Chăm sóc</string>
+
+    <!-- Language switcher -->
+    <string name="settings_language_title">Ngôn ngữ hiển thị</string>
+    <string name="settings_language_hint">Lần mở đầu theo ngôn ngữ thiết bị (ngôn ngữ khác mặc định Tiếng Việt).</string>
+    <string name="language_option_system">Theo thiết bị</string>
+    <string name="language_option_vi">Tiếng Việt</string>
+    <string name="language_option_en">English</string>
+    <string name="action_close">Đóng</string>
+
+    <!-- Common placeholder & UI state labels -->
+    <string name="placeholder_package_label">Thư mục: %1$s</string>
+    <string name="placeholder_owner_label">Phụ trách: %1$s</string>
+    <string name="placeholder_features_label">Luồng nghiệp vụ: %1$s</string>
+    <string name="state_loading">Đang tải…</string>
+    <string name="state_empty_title">Màn hình khung (chưa có dữ liệu)</string>
+    <string name="state_empty_subtitle">Chủ gói sẽ triển khai 5 luồng nghiệp vụ và hợp đồng API tại gói của mình mà không sửa trực tiếp file nội bộ của gói khác.</string>
+    <string name="state_error_generic">Đã có lỗi xảy ra. Vui lòng thử lại.</string>
+    <string name="action_retry">Thử lại</string>
+
+    <!-- 5 Feature packages -->
+    <string name="module_g1_title">Gói 1 · Hồ sơ &amp; Liên lạc</string>
+    <string name="module_g1_desc">Hồ sơ &amp; kho bằng chứng (C01), Gọi hai chiều LiveKit (C11), Không gian riêng tư sinh trắc (C16), Yêu cầu trợ giúp (C18), Hồ sơ ngoại tuyến (C19) &amp; Nền Auth/Shell (T01).</string>
+    <string name="module_g1_owner">Uyên (CI/CD &amp; Release Lead)</string>
+    <string name="module_g1_features">C01, C11, C16, C18, C19, T01</string>
+
+    <string name="module_g2_title">Gói 2 · Thuốc &amp; Tiêm chủng</string>
+    <string name="module_g2_desc">Nhập thuốc OCR/DAV 55k (C03), Điều phối đợt thuốc (C04), Kho thuốc gia đình (C05), Đối chiếu đơn tái khám (C17), Sổ tiêm chủng (C21) &amp; Nền nhắc cục bộ (T02a).</string>
+    <string name="module_g2_owner">Tân (QA Automation &amp; Data Lead)</string>
+    <string name="module_g2_features">C03, C04, C05, C17, C21, T02a</string>
+
+    <string name="module_g3_title">Gói 3 · Theo dõi, Khám &amp; Trò chuyện</string>
+    <string name="module_g3_desc">Hành trình khám &amp; PDF (C06), Nhật ký sức khỏe (C07), Mốc mẹ bé WHO (C08), Mục tiêu sinh hoạt (C20), Kênh trò chuyện gia đình (C25).</string>
+    <string name="module_g3_owner">Kiên (PM &amp; QC Manual/UAT Lead)</string>
+    <string name="module_g3_features">C06, C07, C08, C20, C25</string>
+
+    <string name="module_g4_title">Gói 4 · Chia sẻ, Điều phối &amp; Sự kiện</string>
+    <string name="module_g4_desc">Chia sẻ hồ sơ &amp; quyền (C02), Kế hoạch chăm sóc &amp; bàn giao (C09), Đợt hỗ trợ &amp; ca (C10), Mượn thiết bị QR (C22), Thay ca (C23) &amp; Nền Push Router (T02b).</string>
+    <string name="module_g4_owner">Quỳnh (BE Lead &amp; Security/BA)</string>
+    <string name="module_g4_features">C02, C09, C10, C22, C23, T02b</string>
+
+    <string name="module_g5_title">Gói 5 · Trải nghiệm, Trợ lý &amp; Vị trí</string>
+    <string name="module_g5_desc">Thẻ khẩn cấp (C12), Điều hành gia đình &amp; Widget (C13), Trợ lý tiếng Việt (C14), Bài đọc có nguồn (C15), Chia sẻ vị trí bản đồ (C24) &amp; Nền Room/Sync Core (T03).</string>
+    <string name="module_g5_owner">Diệp (FE Lead &amp; Design System/UX)</string>
+    <string name="module_g5_features">C12, C13, C14, C15, C24, T03</string>
+
+    <!-- Mandatory medical/data disclaimer -->
+    <string name="disclaimer_medical_title">Lưu ý y tế &amp; dữ liệu cá nhân</string>
+    <string name="disclaimer_medical_body">Glueck giúp tổ chức thông tin do người dùng cung cấp, không chẩn đoán, kê đơn hay thay thế tư vấn y tế chuyên môn. Không trì hoãn liên hệ cấp cứu để thao tác ứng dụng.</string>
+</resources>

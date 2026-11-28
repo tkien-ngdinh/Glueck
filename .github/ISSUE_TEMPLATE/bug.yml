@@ -1,0 +1,43 @@
+name: "Báo lỗi (Bug Report)"
+description: "Báo lỗi phát hiện khi test trên AVD hoặc máy Android thật"
+title: "[Bug / C??] "
+labels: ["loại:lỗi"]
+body:
+  - type: input
+    id: flow_id
+    attributes:
+      label: "Luồng / Màn hình bị lỗi"
+      placeholder: "VD: C11 / S11 Cuộc gọi hai chiều"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: "Mức độ nghiêm trọng"
+      options:
+        - "Nghiêm trọng (Crash / Mất dữ liệu / Sai quyền)"
+        - "Cao (Chặn luồng chính)"
+        - "Trung bình (Sai UI / Lỗi biên)"
+        - "Thấp (Chính tả / Thẩm mỹ nhỏ)"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: "Các bước tái hiện"
+      placeholder: "1. Mở màn ...\n2. Bấm ...\n3. Quan sát ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: "Kết quả mong đợi vs Thực tế"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: "Thiết bị & Phiên bản Android"
+      placeholder: "VD: Pixel 7 Android 14 / AVD API 35"
+    validations:
+      required: true
