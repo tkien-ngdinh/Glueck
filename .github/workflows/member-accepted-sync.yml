@@ -1,0 +1,139 @@
+name: Member Accepted Auto-Sync
+
+on:
+  member:
+    types: [added, removed]
+  workflow_dispatch: {}
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  sync-member-onboarding:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cập nhật trạng thái thành viên & tự gán Issue khi accept repo
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            const MEMBERS = [
+              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1', onboardingIssue: 1 },
+              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2', onboardingIssue: 2 },
+              { key: 'G3', name: 'Kiên (PM)', login: 'tkien-ngdinh', prefix: '[G3', onboardingIssue: 3 },
+              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4', onboardingIssue: 4 },
+              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5', onboardingIssue: 5 },
+            ];
+
+            const ONBOARDING_TITLE = '[Onboarding] Theo dõi thành viên tham gia Repo & Cài đặt GĐ0';
+
+            const collabs = await github.paginate(github.rest.repos.listCollaborators, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            const collabSet = new Set(collabs.map(c => c.login));
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+
+            // 1. Tự động gán Assignee cho các Issue mở thuộc gói của thành viên đã vào repo
+            const newlyAssigned = [];
+            for (const m of MEMBERS) {
+              if (!collabSet.has(m.login)) continue;
+              const myIssues = openIssues.filter(
+                i => !i.pull_request && i.title.startsWith(m.prefix)
+              );
+              for (const issue of myIssues) {
+                const hasAssignee = (issue.assignees || []).some(a => a.login === m.login);
+                if (!hasAssignee) {
+                  try {
+                    await github.rest.issues.addAssignees({
+                      owner,
+                      repo,
+                      issue_number: issue.number,
+                      assignees: [m.login],
+                    });
+                    newlyAssigned.push(`#${issue.number} -> @${m.login}`);
+                  } catch (err) {
+                    core.warning(`Không thể gán #${issue.number} cho ${m.login}: ${err.message}`);
+                  }
+                }
+              }
+            }
+
+            // 2. Cập nhật (hoặc tạo mới) Issue tổng hợp Onboarding 5/5 thành viên
+            const joinedCount = MEMBERS.filter(m => collabSet.has(m.login)).length;
+            const rows = MEMBERS.map(m => {
+              const joined = collabSet.has(m.login);
+              const status = joined ? '✅ Đã vào repo' : '⏳ Chờ accept invite';
+              const mention = joined ? `@${m.login}` : `\`${m.login}\``;
+              return `| ${m.key} | ${m.name} | ${mention} | ${status} | #${m.onboardingIssue} |`;
+            });
+
+            const body = [
+              `# 👋 Trạng thái tham gia Repo Glueck (${joinedCount}/5 thành viên)`,
+              '',
+              'Issue này được cập nhật tự động mỗi khi có thành viên **Accept Invitation** vào `tkien-ngdinh/Glueck`.',
+              '',
+              '| Gói | Thành viên | GitHub | Trạng thái Repo | Issue GĐ0 |',
+              '|---|---|---|---|---|',
+              ...rows,
+              '',
+              '### Checklist nhanh sau khi vào Repo:',
+              '1. Clone repo: `git clone https://github.com/tkien-ngdinh/Glueck.git`',
+              '2. Tạo `local.properties` theo `local.properties.example` và chạy `./gradlew testDebugUnitTest assembleDebug`',
+              '3. Chạy `./gradlew signingReport` lấy mã **SHA-1 (debug)** điền vào tab `QA & Thiết bị` trên Google Sheet',
+              '4. Tham khảo [README.md](../blob/main/README.md) & [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md) trước khi tạo nhánh làm việc.',
+            ].join('\n');
+
+            let onboardingIssue = openIssues.find(
+              i => !i.pull_request && i.title === ONBOARDING_TITLE
+            );
+
+            if (!onboardingIssue) {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: ONBOARDING_TITLE,
+                body,
+              });
+              onboardingIssue = created.data;
+            } else {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: onboardingIssue.number,
+                body,
+              });
+            }
+
+            // 3. Nếu event đến từ member:added, đăng comment chào mừng & thông báo PM
+            if (context.eventName === 'member' && context.payload.action === 'added') {
+              const newUser = context.payload.member?.login;
+              const matched = MEMBERS.find(m => m.login === newUser);
+              const roleInfo = matched ? `**${matched.key} (${matched.name})**` : 'thành viên mới';
+              const assignedNote = newlyAssigned.length > 0
+                ? `\n\n📌 Đã tự động gán các Issue: ${newlyAssigned.join(', ')}`
+                : '';
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: onboardingIssue.number,
+                body: `🎉 Chào mừng @${newUser} (${roleInfo}) đã tham gia repo **Glueck**! (${joinedCount}/5 đã vào repo)${assignedNote}\n\ncc @tkien-ngdinh`,
+              });
+            } else if (newlyAssigned.length > 0) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: onboardingIssue.number,
+                body: `🔄 Đồng bộ thành viên (${joinedCount}/5): Đã tự động gán thêm ${newlyAssigned.join(', ')}.`,
+              });
+            }

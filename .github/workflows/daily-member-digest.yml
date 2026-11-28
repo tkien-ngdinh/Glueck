@@ -1,0 +1,158 @@
+name: Daily Member Digest (08:00 GMT+7)
+
+on:
+  schedule:
+    # 01:00 UTC = 08:00 sáng (GMT+7) mỗi ngày
+    - cron: '0 1 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  daily-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tổng hợp & nhắc việc mỗi sáng cho G1–G5
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            const MEMBERS = [
+              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1' },
+              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2' },
+              { key: 'G3', name: 'Kiên', login: 'tkien-ngdinh', prefix: '[G3' },
+              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4' },
+              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5' },
+            ];
+
+            const DIGEST_TITLE = '[Daily Digest] Nhắc việc mỗi sáng cho nhóm G1–G5';
+            const ONBOARDING_PREFIX = '[Onboarding]';
+
+            // Lấy danh sách thành viên đã accept repo để biết ai nhận @mention được
+            const collabs = await github.paginate(github.rest.repos.listCollaborators, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            const collabSet = new Set(collabs.map(c => c.login));
+
+            // Lấy toàn bộ Issue đang mở
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+
+            // Tìm Issue Daily Digest cố định
+            let digestIssue = openIssues.find(i => !i.pull_request && i.title === DIGEST_TITLE);
+
+            // Lọc chỉ lấy task/bug thực tế (bỏ PR và bỏ các issue hệ thống)
+            const workIssues = openIssues.filter(
+              i => !i.pull_request && i.title !== DIGEST_TITLE && !i.title.startsWith(ONBOARDING_PREFIX)
+            );
+
+            // Tính ngày giờ hiện tại theo GMT+7
+            const nowUtc = new Date();
+            const vnTime = new Date(nowUtc.getTime() + 7 * 60 * 60 * 1000);
+            const dateStr = vnTime.toISOString().slice(0, 10);
+            const dayOfWeek = vnTime.getUTCDay(); // 0 = CN, 4 = Thứ 5
+            const isReviewDay = dayOfWeek === 4 || dayOfWeek === 0;
+
+            const buckets = new Map(MEMBERS.map(m => [m.key, []]));
+            const unassigned = [];
+
+            for (const issue of workIssues) {
+              const assigneeLogins = (issue.assignees || []).map(a => a.login);
+              let matched = MEMBERS.find(m => assigneeLogins.includes(m.login));
+              if (!matched) {
+                matched = MEMBERS.find(m => issue.title.startsWith(m.prefix));
+              }
+              if (matched) {
+                buckets.get(matched.key).push(issue);
+              } else {
+                unassigned.push(issue);
+              }
+            }
+
+            const lines = [];
+            lines.push(`# ☀️ Nhắc việc buổi sáng — Ngày ${dateStr} (08:00 GMT+7)`);
+            lines.push('');
+            if (isReviewDay) {
+              lines.push('> 🔔 **HÔM NAY LÀ ĐỢT REVIEW PR (hạn 23:59)!** Các bạn nhớ đẩy PR hoàn chỉnh, ghi `Closes #<issue>` và kiểm tra `Android CI` xanh.');
+              lines.push('');
+            }
+            lines.push(`Tổng số Issue đang mở: **${workIssues.length}** · Bảng Kanban: https://github.com/users/tkien-ngdinh/projects/3`);
+            lines.push('');
+
+            const mentions = [];
+            for (const m of MEMBERS) {
+              const list = buckets.get(m.key) || [];
+              const joined = collabSet.has(m.login);
+              const tag = joined ? `@${m.login}` : `\`@${m.login}\` *(chờ accept repo)*`;
+              if (joined && list.length > 0) mentions.push(`@${m.login}`);
+
+              lines.push(`## ${m.key} · ${m.name} (${tag}) — ${list.length} việc mở`);
+              if (list.length === 0) {
+                lines.push('- ✅ Hiện không có Issue mở.');
+              } else {
+                for (const it of list) {
+                  const labels = (it.labels || []).map(l => l.name);
+                  const isUrgent = labels.includes('Ưu tiên cao');
+                  const ms = it.milestone ? ` · *${it.milestone.title}*` : '';
+                  const urgentBadge = isUrgent ? ' 🔥 **[Ưu tiên cao]**' : '';
+                  lines.push(`- [ ] [#${it.number}](${it.html_url}) ${it.title}${urgentBadge}${ms}`);
+                }
+              }
+              lines.push('');
+            }
+
+            if (unassigned.length > 0) {
+              lines.push(`## Chưa phân gói (${unassigned.length})`);
+              for (const it of unassigned) {
+                lines.push(`- [ ] [#${it.number}](${it.html_url}) ${it.title}`);
+              }
+              lines.push('');
+            }
+
+            const body = lines.join('\n');
+
+            if (!digestIssue) {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: DIGEST_TITLE,
+                body,
+              });
+              digestIssue = created.data;
+            } else {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: digestIssue.number,
+                body,
+              });
+            }
+
+            // Đăng comment tóm tắt mỗi sáng để GitHub gửi thông báo nhắc việc cho từng thành viên
+            const summaryParts = MEMBERS.map(m => {
+              const c = (buckets.get(m.key) || []).length;
+              return `**${m.key} (${m.name})**: ${c} việc`;
+            }).join(' · ');
+
+            const commentLines = [
+              `☀️ **Cập nhật sáng ${dateStr}:** ${summaryParts}`,
+              isReviewDay ? '🔔 **Nhắc đợt review hôm nay (23:59):** Nhớ tạo/cập nhật PR và kiểm tra CI xanh nhé!' : '',
+              mentions.length > 0 ? `Ping: ${mentions.join(' ')}` : '',
+              `👉 Xem chi tiết danh sách từng người ở mô tả phía trên (#${digestIssue.number}).`,
+            ].filter(Boolean);
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: digestIssue.number,
+              body: commentLines.join('\n\n'),
+            });
