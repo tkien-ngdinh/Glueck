@@ -1,0 +1,221 @@
+name: PR Governance & SLA Guard
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, ready_for_review, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+
+jobs:
+  governance-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kiểm tra quy chuẩn PR, ranh giới gói G1–G5, đồng bộ Contract & tính hạn SLA
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const prNumber = pr.number;
+            const author = (pr.user && pr.user.login) || '';
+            const branch = pr.head.ref || '';
+            const body = pr.body || '';
+            const MARKER = '<!-- glueck-pr-guard -->';
+
+            // Bản đồ gói sở hữu theo thành viên
+            const AUTHOR_PKG = {
+              'nguyenthanhhauyen': { key: 'G1', dir: 'features/g1_profile_comms/' },
+              'TLXT':              { key: 'G2', dir: 'features/g2_medication/' },
+              'tkien-ngdinh':      { key: 'G3', dir: 'features/g3_tracking_chat/' },
+              'doquynh1':          { key: 'G4', dir: 'features/g4_care_coordination/' },
+              'bicdiep':           { key: 'G5', dir: 'features/g5_experience_location/' },
+            };
+
+            const ALL_FEATURE_DIRS = [
+              { key: 'G1', dir: 'app/src/main/java/com/glueck/app/features/g1_profile_comms/' },
+              { key: 'G2', dir: 'app/src/main/java/com/glueck/app/features/g2_medication/' },
+              { key: 'G3', dir: 'app/src/main/java/com/glueck/app/features/g3_tracking_chat/' },
+              { key: 'G4', dir: 'app/src/main/java/com/glueck/app/features/g4_care_coordination/' },
+              { key: 'G5', dir: 'app/src/main/java/com/glueck/app/features/g5_experience_location/' },
+            ];
+
+            // Lấy danh sách file thay đổi trong PR
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: prNumber,
+              per_page: 100,
+            });
+            const filenames = files.map(f => f.filename);
+            const totalAdditions = files.reduce((sum, f) => sum + (f.additions || 0), 0);
+            const totalDeletions = files.reduce((sum, f) => sum + (f.deletions || 0), 0);
+
+            const checks = [];
+            let hardBlockReason = null;
+
+            // 1. Kiểm tra liên kết Issue `Closes #<id>`
+            const issueMatches = [...body.matchAll(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)];
+            const linkedIssueNumbers = [...new Set(issueMatches.map(m => Number(m[1])))];
+            let linkedIssues = [];
+            for (const num of linkedIssueNumbers) {
+              try {
+                const { data: iss } = await github.rest.issues.get({ owner, repo, issue_number: num });
+                linkedIssues.push(iss);
+              } catch (e) {
+                // Bỏ qua nếu số issue không tồn tại
+              }
+            }
+
+            if (linkedIssueNumbers.length > 0) {
+              const refs = linkedIssues.map(i => `#${i.number} (*${i.title}*)`).join(', ') || linkedIssueNumbers.map(n => `#${n}`).join(', ');
+              checks.push(`| 🔗 Liên kết Issue (\`Closes #id\`) | ✅ Đạt | Đã gắn ${refs} (tự động nhảy cột Project #3) |`);
+            } else {
+              checks.push(`| 🔗 Liên kết Issue (\`Closes #id\`) | ⚠️ Cảnh báo | Chưa thấy \`Closes #<số-issue>\` hợp lệ trong mô tả PR — thẻ trên Project #3 sẽ không tự chuyển sang \`Done\` khi merge! |`);
+            }
+
+            // 2. Kiểm tra tên nhánh chuẩn CONTRIBUTING.md
+            const branchRegex = /^(feat|fix|hotfix|refactor|design|data|test|docs|chore|spike)\/[a-z0-9._-]+$/i;
+            if (branchRegex.test(branch)) {
+              checks.push(`| 🌿 Quy ước tên nhánh | ✅ Đạt | \`${branch}\` |`);
+            } else {
+              checks.push(`| 🌿 Quy ước tên nhánh | ⚠️ Cảnh báo | \`${branch}\` chưa khớp chuẩn \`<loại>/<issue-id>-<mô-tả>\` (vd: \`feat/25-c02-access-checker\`) |`);
+            }
+
+            // 3. Kiểm tra Luật Đóng băng tính năng GĐ4 (từ 00:00 ngày 20/12/2026 GMT+7)
+            const freezeStartMs = Date.parse('2026-12-20T00:00:00+07:00');
+            if (Date.now() >= freezeStartMs && branch.startsWith('feat/')) {
+              hardBlockReason = 'Dự án đã bước vào giai đoạn **Đóng băng tính năng (`GĐ4` từ 20/12/2026)** — không chấp nhận nhánh `feat/*`, chỉ nhận `fix/*`, `hotfix/*`, `docs/*`, `test/*`, `chore/*`.';
+              checks.push(`| ❄️ Luật Đóng băng GĐ4 | ❌ Chặn | ${hardBlockReason} |`);
+            }
+
+            // 4. Kiểm tra cô lập gói (Module Isolation G1–G5)
+            const authorInfo = AUTHOR_PKG[author];
+            const touchedForeignPkgs = [];
+            if (authorInfo) {
+              for (const pkg of ALL_FEATURE_DIRS) {
+                if (pkg.key !== authorInfo.key && filenames.some(fn => fn.startsWith(pkg.dir))) {
+                  touchedForeignPkgs.push(pkg.key);
+                }
+              }
+            }
+            if (touchedForeignPkgs.length === 0) {
+              checks.push(`| 📦 Ranh giới gói (\`G1–G5\`) | ✅ Đạt | Không sửa chéo thư mục \`features/gX_*\` của gói khác |`);
+            } else {
+              checks.push(`| 📦 Ranh giới gói (\`G1–G5\`) | ⚠️ Cảnh báo | \`@${author}\` (${authorInfo.key}) có chạm vào gói **${touchedForeignPkgs.join(', ')}** — bắt buộc có Approve từ chủ gói tương ứng! |`);
+            }
+
+            // 5. Kiểm tra đồng bộ Contract (.kt <-> docs/contracts/*.md)
+            const touchedCoreContractKt = filenames.some(
+              fn => (fn.startsWith('app/src/main/java/com/glueck/app/core/contracts/') ||
+                     fn.startsWith('app/src/main/java/com/glueck/app/core/auth/')) &&
+                    fn.endsWith('.kt')
+            );
+            const touchedDocsContractMd = filenames.some(fn => fn.startsWith('docs/contracts/') && fn.endsWith('.md'));
+
+            if (!touchedCoreContractKt) {
+              checks.push(`| 📜 Đồng bộ Contract | ✅ Đạt | Không thay đổi chữ ký \`core/contracts/\` |`);
+            } else if (touchedCoreContractKt && touchedDocsContractMd) {
+              checks.push(`| 📜 Đồng bộ Contract | ✅ Đạt | Đã cập nhật đồng thời cả Kotlin Interface lẫn tài liệu \`docs/contracts/\` |`);
+            } else {
+              checks.push(`| 📜 Đồng bộ Contract | ⚠️ Cảnh báo | PR có sửa \`core/contracts/\` hoặc \`core/auth/\` nhưng **chưa thấy cập nhật file đặc tả \`.md\` trong \`docs/contracts/\`**! |`);
+            }
+
+            // 6. Chống PR rỗng (.gitkeep), kiểm tra file Test & thông số kỹ thuật (bài học TA-07)
+            const nonGitkeepFiles = files.filter(f => !f.filename.endsWith('.gitkeep'));
+            if (files.length > 0 && nonGitkeepFiles.length === 0) {
+              hardBlockReason = 'PR chỉ chứa file rỗng `.gitkeep`, không có code hoặc tài liệu thực chất (vi phạm quy tắc nghiệm thu).';
+              checks.push(`| 🧪 Kiểm chứng thực chất | ❌ Chặn | ${hardBlockReason} |`);
+            } else {
+              const touchedProdLogic = filenames.some(
+                fn => (fn.startsWith('app/src/main/java/') && fn.endsWith('.kt')) ||
+                      (fn.startsWith('functions/src/') && fn.endsWith('.ts'))
+              );
+              const touchedTests = filenames.some(
+                fn => fn.includes('/test/') || fn.includes('/androidTest/') || fn.endsWith('.test.ts') || fn.endsWith('Test.kt')
+              );
+              if (touchedProdLogic && !touchedTests) {
+                checks.push(`| 🧪 Minh chứng Unit/UI Test | ⚠️ Lưu ý | Có thay đổi code Kotlin/TS (\`+${totalAdditions}/-${totalDeletions}\`) nhưng chưa thấy thêm/sửa file Test trong PR này |`);
+              } else {
+                checks.push(`| 🧪 Minh chứng Code & Test | ✅ Đạt | \`${files.length}\` file thay đổi (\`+${totalAdditions} / -${totalDeletions}\`) |`);
+              }
+            }
+
+            // Phát hiện thông số Android API số thập phân sai lệch (vd: API 37.2)
+            if (/API\s*(?:Level\s*)?\d+\.\d+/i.test(body)) {
+              checks.push(`| 🔍 Thông số Android API | ⚠️ Cảnh báo | Mô tả PR có ghi số thập phân kiểu \`API xx.x\` — Android API Level luôn là **số nguyên** (vd: \`API 34\`, \`API 37\`), vui lòng kiểm tra lại! |`);
+            }
+
+            // 7. Tính mức SLA & hạn phản hồi theo GMT+7
+            const allLabels = [
+              ...(pr.labels || []).map(l => l.name),
+              ...linkedIssues.flatMap(i => (i.labels || []).map(l => l.name)),
+            ];
+            const isTier0 =
+              allLabels.includes('Ưu tiên cao') ||
+              allLabels.includes('Hợp đồng API') ||
+              touchedCoreContractKt ||
+              filenames.some(fn => fn.startsWith('firebase/'));
+
+            const slaHours = isTier0 ? 12 : 24;
+            const createdMs = new Date(pr.created_at).getTime();
+            const deadlineVn = new Date(createdMs + slaHours * 3600000 + 7 * 3600000);
+            const deadlineStr = deadlineVn.toISOString().slice(0, 16).replace('T', ' ') + ' GMT+7';
+
+            const slaBanner = pr.draft
+              ? `📝 **Draft PR (Soi sớm chữ ký hàm):** Khuyến khích Reviewer góp ý sớm phần Interface trước khi tác giả hoàn thiện test.`
+              : isTier0
+                ? `⚡ **Mức ưu tiên: Tier 0 (Đường găng / Contract / Rules) — SLA phản hồi ≤ 12 giờ**\n> ⏰ **Hạn phản hồi mục tiêu:** trước **\`${deadlineStr}\`** *(Quá 12h chưa có review, PM \`@tkien-ngdinh\` được quyền vào duyệt backup mở khóa ngay).*`
+                : `📋 **Mức ưu tiên: Tier 1 (Tiêu chuẩn) — SLA phản hồi ≤ 24 giờ** *(hoặc dứt điểm trong đợt Thứ 5 / Chủ nhật 23:59)*\n> ⏰ **Mốc 24h tham chiếu:** **\`${deadlineStr}\`**`;
+
+            const commentBody = [
+              MARKER,
+              `### 🛡️ Glueck PR Governance & SLA Summary`,
+              '',
+              `> ${slaBanner}`,
+              '',
+              '| Hạng mục kiểm tra | Kết quả | Chi tiết đối chiếu |',
+              '|---|---|---|',
+              ...checks,
+              '',
+              '<details>',
+              '<summary><strong>📋 Checklist 4 điểm bắt buộc dành cho Reviewer trước khi bấm Approve</strong></summary>',
+              '',
+              '1. **Diff thực chất:** Code/tài liệu giải quyết đúng Acceptance Criteria của Issue (không duyệt file rỗng/placeholder).',
+              '2. **Minh chứng chạy thật:** `Android CI` & `Secret Scan` xanh 100%; nếu sửa UI hoặc phần cứng phải có ảnh chụp/log thực tế khớp repo.',
+              '3. **Thông số chính xác:** Không để lọt thông số sai lệch do AI sinh chưa kiểm chứng.',
+              '4. **Đúng ranh giới & bảo mật:** Không sửa chéo `features/gX_*` trái phép, không lộ dữ liệu nhạy cảm lên log/push payload.',
+              '</details>',
+            ].join('\n');
+
+            // Cập nhật sticky comment (không spam nhiều comment khi push thêm commit)
+            const existingComments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const botComment = existingComments.find(c => (c.body || '').includes(MARKER));
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: botComment.id,
+                body: commentBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: prNumber,
+                body: commentBody,
+              });
+            }
+
+            if (hardBlockReason) {
+              core.setFailed(hardBlockReason);
+            }

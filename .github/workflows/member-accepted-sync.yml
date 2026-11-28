@@ -20,11 +20,11 @@ jobs:
             const { owner, repo } = context.repo;
 
             const MEMBERS = [
-              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1', onboardingIssue: 1 },
-              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2', onboardingIssue: 2 },
-              { key: 'G3', name: 'Kiên (PM)', login: 'tkien-ngdinh', prefix: '[G3', onboardingIssue: 3 },
-              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4', onboardingIssue: 4 },
-              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5', onboardingIssue: 5 },
+              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1', onboardingIssue: 20 },
+              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2', onboardingIssue: 21 },
+              { key: 'G3', name: 'Kiên (PM)', login: 'tkien-ngdinh', prefix: '[G3', onboardingIssue: 22 },
+              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4', onboardingIssue: 23 },
+              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5', onboardingIssue: 24 },
             ];
 
             const ONBOARDING_TITLE = '[Onboarding] Theo dõi thành viên tham gia Repo & Cài đặt GĐ0';

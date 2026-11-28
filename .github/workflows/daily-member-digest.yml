@@ -1,20 +1,28 @@
-name: Daily Member Digest (08:00 GMT+7)
+name: Daily & Evening Team Digest (07:45 & 20:30 GMT+7)
 
 on:
   schedule:
-    # 01:00 UTC = 08:00 sáng (GMT+7) mỗi ngày
-    - cron: '0 1 * * *'
-  workflow_dispatch: {}
+    # 00:45 UTC = 07:45 sáng (GMT+7): Mở việc đầu ngày
+    - cron: '45 0 * * *'
+    # 13:30 UTC = 20:30 tối (GMT+7): Cảnh báo SLA PR & nhắc hạn trước 23:59
+    - cron: '30 13 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Chế độ chạy thủ công (auto / morning / evening)'
+        required: false
+        default: 'auto'
 
 permissions:
   issues: write
+  pull-requests: read
   contents: read
 
 jobs:
-  daily-digest:
+  team-digest:
     runs-on: ubuntu-latest
     steps:
-      - name: Tổng hợp & nhắc việc mỗi sáng cho G1–G5
+      - name: Tổng hợp tiến độ, đồng hồ SLA PR & nhắc việc 2 phiên/ngày (07:45 & 20:30 GMT+7)
         uses: actions/github-script@v7
         with:
           script: |
@@ -30,8 +38,9 @@ jobs:
 
             const DIGEST_TITLE = '[Daily Digest] Nhắc việc mỗi sáng cho nhóm G1–G5';
             const ONBOARDING_PREFIX = '[Onboarding]';
+            const PROJECT_START_MS = Date.parse('2026-11-29T00:00:00+07:00');
 
-            // Lấy danh sách thành viên đã accept repo để biết ai nhận @mention được
+            // 1. Lấy danh sách thành viên đã accept repo
             const collabs = await github.paginate(github.rest.repos.listCollaborators, {
               owner,
               repo,
@@ -39,29 +48,96 @@ jobs:
             });
             const collabSet = new Set(collabs.map(c => c.login));
 
-            // Lấy toàn bộ Issue đang mở
-            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+            // 2. Lấy toàn bộ Issue & PR đang mở
+            const openItems = await github.paginate(github.rest.issues.listForRepo, {
               owner,
               repo,
               state: 'open',
               per_page: 100,
             });
 
-            // Tìm Issue Daily Digest cố định
-            let digestIssue = openIssues.find(i => !i.pull_request && i.title === DIGEST_TITLE);
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
 
-            // Lọc chỉ lấy task/bug thực tế (bỏ PR và bỏ các issue hệ thống)
-            const workIssues = openIssues.filter(
+            let digestIssue = openItems.find(i => !i.pull_request && i.title === DIGEST_TITLE);
+
+            const workIssues = openItems.filter(
               i => !i.pull_request && i.title !== DIGEST_TITLE && !i.title.startsWith(ONBOARDING_PREFIX)
             );
+            const issueMap = new Map(workIssues.map(i => [i.number, i]));
 
-            // Tính ngày giờ hiện tại theo GMT+7
+            // 3. Xác định thời gian GMT+7 & chế độ Sáng (07:45) / Tối (20:30)
             const nowUtc = new Date();
             const vnTime = new Date(nowUtc.getTime() + 7 * 60 * 60 * 1000);
             const dateStr = vnTime.toISOString().slice(0, 10);
+            const vnHour = vnTime.getUTCHours();
+            const vnMin = String(vnTime.getUTCMinutes()).padStart(2, '0');
+            const timeStr = `${String(vnHour).padStart(2, '0')}:${vnMin}`;
             const dayOfWeek = vnTime.getUTCDay(); // 0 = CN, 4 = Thứ 5
             const isReviewDay = dayOfWeek === 4 || dayOfWeek === 0;
 
+            const manualMode = (context.payload.inputs && context.payload.inputs.mode) || 'auto';
+            const isEvening = manualMode === 'evening' || (manualMode === 'auto' && vnHour >= 15);
+
+            const todayMidnightMs = Date.parse(`${dateStr}T00:00:00+07:00`);
+            const dayIdx = Math.floor((todayMidnightMs - PROJECT_START_MS) / 86400000) + 1;
+            const sprintBadge = dayIdx < 1
+              ? 'Trước Ngày 1 (Chuẩn bị GĐ0)'
+              : (dayIdx > 28 ? 'Hoàn tất 28 ngày' : `Ngày ${dayIdx}/28 · Tuần ${Math.ceil(dayIdx / 7)}`);
+
+            // 4. Phân tích PR đang mở & Đồng hồ SLA (Tier 0 <= 12h, Tier 1 <= 24h)
+            const prSummaries = [];
+            const slaAlertMentions = new Set();
+
+            for (const pr of openPrs) {
+              const match = (pr.body || '').match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i);
+              const linkedNum = match ? Number(match[1]) : null;
+              const linkedIssue = linkedNum ? issueMap.get(linkedNum) : null;
+              const prLabels = (pr.labels || []).map(l => l.name);
+              const issueLabels = linkedIssue ? (linkedIssue.labels || []).map(l => l.name) : [];
+              const allLabels = [...prLabels, ...issueLabels];
+
+              const isTier0 = allLabels.includes('Ưu tiên cao') || allLabels.includes('Hợp đồng API');
+              const limitH = isTier0 ? 12 : 24;
+              const warnH = isTier0 ? 8 : 18;
+              const ageH = Math.round(((nowUtc.getTime() - new Date(pr.created_at).getTime()) / 3600000) * 10) / 10;
+
+              const reviewers = (pr.requested_reviewers || []).map(r => r.login);
+              const reviewerText = reviewers.length > 0
+                ? reviewers.map(r => (collabSet.has(r) ? `@${r}` : `\`@${r}\``)).join(', ')
+                : '*(chưa gắn Reviewer)*';
+
+              let slaBadge = `🟢 ${ageH}h/${limitH}h`;
+              if (pr.draft) {
+                slaBadge = `📝 Draft (${ageH}h)`;
+              } else if (ageH > limitH) {
+                slaBadge = `🔴 **QUÁ SLA (${ageH}h > ${limitH}h)**`;
+                reviewers.forEach(r => { if (collabSet.has(r)) slaAlertMentions.add(`@${r}`); });
+                if (isTier0) slaAlertMentions.add('@tkien-ngdinh');
+              } else if (ageH >= warnH) {
+                slaBadge = `🟡 **Sắp chạm trần (${ageH}h/${limitH}h)**`;
+                reviewers.forEach(r => { if (collabSet.has(r)) slaAlertMentions.add(`@${r}`); });
+              }
+
+              prSummaries.push({
+                number: pr.number,
+                title: pr.title,
+                url: pr.html_url,
+                author: pr.user ? pr.user.login : 'unknown',
+                linkedNum,
+                tierBadge: isTier0 ? '⚡ Tier 0 ≤12h' : '📋 Tier 1 ≤24h',
+                slaBadge,
+                reviewerText,
+                isBreached: !pr.draft && ageH > limitH,
+                isWarning: !pr.draft && ageH >= warnH && ageH <= limitH,
+              });
+            }
+
+            // 5. Chia giỏ Issue theo G1–G5
             const buckets = new Map(MEMBERS.map(m => [m.key, []]));
             const unassigned = [];
 
@@ -78,21 +154,40 @@ jobs:
               }
             }
 
+            // 6. Soạn nội dung bảng tổng hợp trên Issue cố định
+            const headerIcon = isEvening ? '🌙' : '☀️';
+            const sessionLabel = isEvening ? 'Rà soát tối & Cảnh báo SLA' : 'Mở việc buổi sáng';
             const lines = [];
-            lines.push(`# ☀️ Nhắc việc buổi sáng — Ngày ${dateStr} (08:00 GMT+7)`);
+
+            lines.push(`# ${headerIcon} ${sessionLabel} — ${dateStr} (${timeStr} GMT+7 · ${sprintBadge})`);
             lines.push('');
             if (isReviewDay) {
-              lines.push('> 🔔 **HÔM NAY LÀ ĐỢT REVIEW PR (hạn 23:59)!** Các bạn nhớ đẩy PR hoàn chỉnh, ghi `Closes #<issue>` và kiểm tra `Android CI` xanh.');
+              lines.push('> 🔔 **HÔM NAY LÀ ĐỢT REVIEW PR CỐ ĐỊNH (hạn 23:59 GMT+7)!** Các bạn đẩy PR nhớ ghi `Closes #<issue>`, đính kèm minh chứng test thực tế và đảm bảo `Android CI` + `Secret Scan` xanh.');
               lines.push('');
             }
-            lines.push(`Tổng số Issue đang mở: **${workIssues.length}** · Bảng Kanban: https://github.com/users/tkien-ngdinh/projects/3`);
+            lines.push(
+              `📊 **Tổng quan:** **${workIssues.length}** Issue đang mở · **${openPrs.length}** PR đang chờ · ` +
+              `[Mở Kanban Project #3](https://github.com/users/tkien-ngdinh/projects/3) · ` +
+              `[Mở Google Sheet Tracking](https://docs.google.com/spreadsheets/d/1tLBeIywJNOXLRiAWWmXc-DDDozBXcVTjn2WeD5GcCGg/edit)`
+            );
+            lines.push('');
+
+            lines.push(`## 🔍 Hàng đợi Pull Request & Đồng hồ SLA (${prSummaries.length})`);
+            if (prSummaries.length === 0) {
+              lines.push('- ✅ Hiện không có Pull Request nào đang tồn đọng.');
+            } else {
+              for (const p of prSummaries) {
+                const linkNote = p.linkedNum ? ` *(Closes #${p.linkedNum})*` : ' ⚠️ *(Thiếu `Closes #<id>`)*';
+                lines.push(`- [PR #${p.number}](${p.url}) **${p.title}** bởi \`@${p.author}\`${linkNote} — ${p.tierBadge} · ${p.slaBadge} → Reviewer: ${p.reviewerText}`);
+              }
+            }
             lines.push('');
 
             const mentions = [];
             for (const m of MEMBERS) {
               const list = buckets.get(m.key) || [];
               const joined = collabSet.has(m.login);
-              const tag = joined ? `@${m.login}` : `\`@${m.login}\` *(chờ accept repo)*`;
+              const tag = joined ? `@${m.login}` : `\`@${m.login}\` *(⏳ chờ accept repo)*`;
               if (joined && list.length > 0) mentions.push(`@${m.login}`);
 
               lines.push(`## ${m.key} · ${m.name} (${tag}) — ${list.length} việc mở`);
@@ -137,18 +232,42 @@ jobs:
               });
             }
 
-            // Đăng comment tóm tắt mỗi sáng để GitHub gửi thông báo nhắc việc cho từng thành viên
+            // 7. Đăng comment thông báo ngắn gọn theo phiên Sáng / Tối
             const summaryParts = MEMBERS.map(m => {
               const c = (buckets.get(m.key) || []).length;
-              return `**${m.key} (${m.name})**: ${c} việc`;
+              return `**${m.key} (${m.name})**: ${c}`;
             }).join(' · ');
 
+            const breachedCount = prSummaries.filter(p => p.isBreached).length;
+            const warningCount = prSummaries.filter(p => p.isWarning).length;
+
             const commentLines = [
-              `☀️ **Cập nhật sáng ${dateStr}:** ${summaryParts}`,
-              isReviewDay ? '🔔 **Nhắc đợt review hôm nay (23:59):** Nhớ tạo/cập nhật PR và kiểm tra CI xanh nhé!' : '',
-              mentions.length > 0 ? `Ping: ${mentions.join(' ')}` : '',
-              `👉 Xem chi tiết danh sách từng người ở mô tả phía trên (#${digestIssue.number}).`,
-            ].filter(Boolean);
+              `${headerIcon} **${sessionLabel} (${dateStr} · ${timeStr} GMT+7 · ${sprintBadge}):** Mở ${workIssues.length} task (${summaryParts}) · PR mở: **${prSummaries.length}**`,
+            ];
+
+            if (breachedCount > 0 || warningCount > 0) {
+              commentLines.push(
+                `🚨 **Cảnh báo SLA Review PR:** Có **${breachedCount}** PR quá hạn và **${warningCount}** PR sắp chạm trần! ` +
+                (slaAlertMentions.size > 0 ? `Nhờ xử lý ưu tiên: ${Array.from(slaAlertMentions).join(' ')}` : '')
+              );
+            }
+
+            if (isReviewDay) {
+              commentLines.push(
+                isEvening
+                  ? '⏰ **Còn ~3.5 giờ tới hạn chốt đợt Review 23:59 tối nay!** Nhớ đẩy code, gắn `Closes #<id>` và hoàn tất review đúng hạn.'
+                  : '🔔 **Hôm nay có đợt Review cố định (23:59):** Chủ động mở PR sớm để CI chạy và Reviewer kịp phản hồi nhé!'
+              );
+            }
+
+            // Phiên sáng ping toàn bộ người còn việc; phiên tối chỉ ping những ai dính SLA hoặc vào tối Review để tránh nhiễu
+            if (!isEvening && mentions.length > 0) {
+              commentLines.push(`Ping đầu ngày: ${mentions.join(' ')}`);
+            } else if (isEvening && isReviewDay && mentions.length > 0) {
+              commentLines.push(`Ping chốt đợt Review tối nay: ${mentions.join(' ')}`);
+            }
+
+            commentLines.push(`👉 Chi tiết đầy đủ đã cập nhật ở đầu Issue #${digestIssue.number}.`);
 
             await github.rest.issues.createComment({
               owner,
