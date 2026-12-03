@@ -46,3 +46,33 @@
 - **Gradle sync lỗi JDK:** Đặt Gradle JDK trong Android Studio (`Settings > Build, Execution, Deployment > Build Tools > Gradle`) về JDK 21+ hoặc JBR đi kèm.
 - **`firebase emulators:start` báo thiếu Java:** Đảm bảo `java -version` chạy được trong cùng cửa sổ terminal mở emulator.
 - **CI báo lỗi `secret-scan`:** Gỡ ngay file bí mật khỏi Git (`git rm --cached <file>`) và xoay vòng key nếu đã lỡ push.
+
+## 5. Thiết lập Firebase & Local Emulator Suite (Spark Plan - Miễn phí 100%)
+
+> **Lưu ý hạ tầng (No-Blaze / Free Tier):**
+> Project `glueck-app` giữ nguyên gói **Spark (miễn phí, không gắn thẻ thanh toán)**:
+> - **Cloud (Firebase Console):** Chỉ bật **Authentication** (Email/Password + Google) và **Firestore** (`asia-southeast1`). Không bật Cloud Storage và không deploy Cloud Functions lên Firebase Cloud.
+> - **Local Development:** Chạy toàn bộ Auth (`:9099`), Firestore (`:8080`), Functions (`:5001`), Storage (`:9199`) và UI (`:4000`) trên **Firebase Local Emulator Suite** (miễn phí 100%).
+
+### 1. Lấy `google-services.json` (chỉ lưu Local)
+1. Chấp nhận lời mời quyền **Editor** gửi về Gmail.
+2. Vào [Firebase Console](https://console.firebase.google.com) → chọn project `glueck-app`.
+3. Vào **Project settings → General → Your apps → `com.glueck.app`** → bấm **Download `google-services.json`**.
+4. Đặt file vào đường dẫn: `app/google-services.json`.
+5. **Bảo mật:** Tuyệt đối KHÔNG commit `app/google-services.json` và `functions/.env` lên Git.
+
+### 2. Chạy Local Emulator Suite
+**Yêu cầu:** Node.js (v20+), Java JDK (11+), `firebase-tools` (`npm install -g firebase-tools`).
+
+```bash
+cd functions && npm install && npm run build && cd ..
+firebase emulators:start --config firebase/firebase.json --project glueck-app-60a0d
+```
+
+**Kiểm tra `healthz`:**
+
+```bash
+curl -i [http://127.0.0.1:5001/glueck-app/asia-southeast1/healthz](http://127.0.0.1:5001/glueck-app/asia-southeast1/healthz)
+# Mong đợi: HTTP/1.1 200 OK
+```
+*(Android Emulator kết nối về máy host qua IP `10.0.2.2` thay vì `127.0.0.1`.)*
