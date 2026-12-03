@@ -142,6 +142,24 @@ Không bắt/swallow coroutine cancellation thành `Result.success`.
 
 ### 3.2 Idempotency và scheduleVersion
 
+**Quy tắc chốt:** `scheduleVersion` là watermark chống lùi của từng lịch, **không phải định danh nội dung bất biến**.
+Ba hàm delta là lệnh sửa rõ ràng; `reconcile` là đối soát toàn bộ trạng thái, không phải lệnh replay các delta cũ.
+Bản AlarmManager thật phải giữ đúng quy tắc này như FAKE.
+
+| API khi version bằng watermark | Nội dung được chấp nhận |
+|---|---|
+| `schedule` | Thêm ID chưa có; ID đã có phải giữ nguyên nội dung |
+| `update` | Sửa nội dung ID đang tồn tại; không tạo ID mới |
+| `cancel` | Bỏ ID nếu có; gọi lại khi ID vắng mặt vẫn thành công |
+| `reconcile` | Snapshot phải khớp tập mong muốn **sau delta cuối cùng**, bỏ qua thứ tự; khác nội dung trả `Conflict` |
+
+Ví dụ version 1: `schedule(A)` → `schedule(B)` → `update(A')` → `cancel(B)` đều hợp lệ.
+Lúc này `reconcile(v1, [A'])` hợp lệ; `[A]` hoặc `[A', B]` ở v1 bị từ chối.
+**Không có bảo đảm chống replay delta cũ cùng version:** ví dụ `schedule(B)` sau cancel có thể thêm B trở lại.
+Caller phải tuần tự hóa các delta; không dùng cùng version cho hai transaction nghiệp vụ độc lập.
+C17 nên commit thay đổi nghiệp vụ bằng **snapshot đầy đủ và version mới hơn**, rồi retry nguyên snapshot đó;
+không dựng lại snapshot trước delta mới nhất ở cùng version.
+
 - Một `occurrenceId` chỉ có tối đa một đăng ký. Mutex bảo vệ mutation trong FAKE.
 - `schedule` cùng ID/nội dung lặp lại không nhân bản. `update` thay đăng ký cùng ID, lặp lại nội dung mới vẫn chỉ một.
 - `cancel` ID vắng mặt thành công; vẫn giữ watermark (kể cả lịch chưa từng có nhắc) để chặn sự kiện cũ đến muộn.
@@ -155,6 +173,9 @@ Không bắt/swallow coroutine cancellation thành `Result.success`.
   Không bù nhắc quá giờ, không suy missed/intake. `expiresAtEpochMillis` là hạn nguồn, không phải cam kết phát trước hạn.
 - `scheduledCount`: số đăng ký hiện hành của lịch sau đối soát; `cancelledCount`: số ID trước đó đã đăng ký và nay bị loại;
   `skippedPastCount`: số mục trong snapshot có trigger <= now. Cùng version gọi lại trước khi clock/quyền đổi có cancelledCount = 0.
+  Ví dụ retry snapshot có 2 nhắc tương lai vẫn trả `scheduledCount = 2`, dù không thêm ID mới nào.
+- `update` có trigger đã qua trả `Expired` và giữ nguyên occurrence cũ, registration cũ và watermark;
+  kết quả lỗi không tự hủy nhắc đang có. Muốn bỏ nhắc, caller phải gọi `cancel` hoặc gửi snapshot version mới loại mục đó.
 
 ### 3.3 Exact alarm, fallback và giới hạn
 
@@ -165,6 +186,11 @@ Không tự mở Settings hay xin quyền từ receiver. `hasExactAlarmPermissio
 FAKE dùng capability này qua DI, nhưng **chỉ mô phỏng** quyết định: có quyền → `EXACT`; thiếu quyền → `INEXACT`;
 mọi đăng ký và kết quả reconcile đều có `isSimulated = true`. Test inject capability có thể đổi và clock có thể điều khiển.
 FAKE không gọi `setExact*`, `set*`, PendingIntent, NotificationManager hay WorkManager.
+
+`timing` được tính lúc commit, không tự cập nhật khi capability thay đổi.
+Consumer phải gọi lại `reconcile` với snapshot local hiện hành khi quyền đổi (kể cả sau khi quay lại từ Settings).
+Chưa có receiver cho `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`; đây là phần tích hợp adapter thật,
+không được suy từ `timing` cũ rằng quyền hiện tại vẫn còn.
 
 Fallback chọn nhắc không chính xác; không hứa thời điểm thực tế, có thể bị trễ do Doze/battery/OEM.
 Adapter AlarmManager thật về sau phải kiểm quyền ngay trước khi đặt, xử lý cả SecurityException do quyền đổi giữa check/set,
@@ -183,8 +209,12 @@ Action hợp lệ dùng `goAsync`, chạy coroutine có timeout phối hợp 8 g
 Dispatcher nhường thực thi giữa các lịch; FAKE kiểm cancellation trong vòng lặp và trước commit để không tiếp tục ghi khi đã hủy.
 Timeout không phải giới hạn cứng của Android: thời gian chờ dispatcher/đoạn CPU không nhường thực thi có thể làm chậm `finish()`;
 nguồn local phải nhỏ/nhanh. Deadline receiver thực tế vẫn cần test thiết bị.
-Không gọi mạng, sync nền hay call state. Dispatcher dừng ở lỗi đầu tiên; các lịch đã đối soát trước lỗi không bị rollback.
-Log chỉ thông báo lỗi chung, không chứa snapshot/ID/nguồn y tế.
+Không gọi mạng, sync nền hay call state. Nếu một snapshot trả failure (kể cả `Conflict`/version cũ),
+dispatcher vẫn đối soát các snapshot còn lại; mỗi lịch thành công được giữ nguyên, không rollback cả batch.
+Sau vòng lặp, dispatcher trả lỗi đầu tiên và gắn các lỗi tiếp theo vào `suppressed` (không tự suppress cùng instance).
+Source lỗi vẫn dừng ngay vì chưa có tập snapshot đáng tin cậy. Coroutine cancellation/timeout luôn dừng ngay và được ném lại,
+kể cả cancellation được bọc trong `Result.failure`; không coi đó là lỗi lịch thông thường để tiếp tục.
+Runner chỉ log thông báo lỗi chung, không log throwable, snapshot/ID/nguồn y tế.
 
 Đây là khung xử lý nhanh bằng nguồn local. Khi cần I/O dài, phải chuyển sang unique background work ở task tích hợp,
 không kéo dài receiver. Không đăng ký LOCKED_BOOT_COMPLETED/directBootAware vì chưa có nguồn device-protected.
@@ -196,6 +226,9 @@ Không có bằng chứng alarm được tái lập sau reboot, Doze, force-stop
 Đường dẫn: [FakeLocalReminderScheduler.kt](../../app/src/main/java/com/glueck/app/features/g2_medication/data/FakeLocalReminderScheduler.kt).
 Hilt binding tại [G2DiModule.kt](../../app/src/main/java/com/glueck/app/features/g2_medication/di/G2DiModule.kt) luôn dùng FAKE cho T02a trong #30,
 kể cả khi chọn Firebase Emulator cho phần khác; không trình bày đây là adapter Emulator/Firebase.
+FAKE hiện cũng chưa bị chặn ở build release: chưa dùng scheduler này để phát hành tính năng nhắc thật.
+Khi adapter thật sẵn sàng, thay provider và hai binding interface trong `G2DiModule`, giữ chung nguồn local bền vững;
+bổ sung kiểm tra cấu hình release không dùng FAKE trong task tích hợp.
 
 Dữ liệu test là dữ liệu tổng hợp: `g2:profile-01`, `dose-01`, `dose-02`, `fake-prescription-01`;
 lịch thứ hai dùng `g3:profile-02`/`fake-visit-01` để chứng minh contract trung lập với miền. Không có dữ liệu sức khỏe thật.
@@ -257,6 +290,21 @@ JUnit XML mới ghi nhận **32/32 test pass**, 0 failure, 0 error, 0 skip. Tên
 **NOT RUN trên thiết bị** gồm kiểm tra quyền exact alarm thật, đăng ký/phát alarm thật, reboot/khôi phục sau process death, Doze, force-stop, broadcast đổi giờ/múi giờ, notification delivery/action và deadline receiver.
 
 **GitHub Actions CI — NOT RUN.** Các kết quả trên đến từ PowerShell cục bộ và smoke test trên AVD.
+
+### 4.3 Sửa theo review PR #40 (2026-12-03)
+
+- Dispatcher tiếp tục sau snapshot lỗi, trả lỗi đầu tiên kèm các lỗi tiếp theo trong `suppressed` sau khi xử lý hết batch.
+  Cancellation không bị gom như lỗi lịch. Test dùng scheduler FAKE thật để xác nhận lịch sau mục stale vẫn được đăng ký.
+- Giữ semantics delta + watermark hiện có; bảng ở mục 3.2, KDoc và test đã chốt hành vi cùng version cho cả bốn API.
+- Bổ sung test `update` đã quá giờ giữ registration/version cũ. Test từ chối quyền exact alarm vẫn assert trực tiếp
+  `INEXACT`, `isSimulated = true` và danh sách registration; không chỉ kiểm `isSuccess`.
+- **35/35 test JVM PASS:** dispatcher 13, scheduler 22. Biên dịch trực tiếp các source/test Kotlin bằng Kotlin 2.2.10,
+  JDK 21, JUnit 4.13.2 và coroutines/core-test 1.10.2 (đúng phiên bản khai báo trong repo), không dùng Android stubs.
+  Log tại `app/build/reports/pr40-review/compile.txt` và `app/build/reports/pr40-review/junit.txt` trên workspace chạy sửa.
+- Lần này **chưa chạy được Gradle unit-test/lint/assemble**: wrapper không tải được Gradle 9.6.0 (`Network is unreachable`).
+  Kết quả JVM trực tiếp không thay thế Android build, Hilt codegen, lint, bốn skeleton test hay smoke test AVD.
+  CI trên commit sửa cần được xác nhận riêng tại tab Checks của PR; không dùng kết quả local ngày 29/11 cho commit mới.
+- Không thêm `gradle/gradle-daemon-jvm.properties` hay thay dependency/cấu hình máy cá nhân.
 
 ## 5. Ký duyệt giữa Provider & Consumers
 
