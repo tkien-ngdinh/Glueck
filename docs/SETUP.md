@@ -53,6 +53,7 @@
 > Project `glueck-app` giữ nguyên gói **Spark (miễn phí, không gắn thẻ thanh toán)**:
 > - **Cloud (Firebase Console):** Chỉ bật **Authentication** (Email/Password + Google) và **Firestore** (`asia-southeast1`). Không bật Cloud Storage và không deploy Cloud Functions lên Firebase Cloud.
 > - **Local Development:** Chạy toàn bộ Auth (`:9099`), Firestore (`:8080`), Functions (`:5001`), Storage (`:9199`) và UI (`:4000`) trên **Firebase Local Emulator Suite** (miễn phí 100%).
+> - **Điều kiện hoàn thành (Spark AC):** Với gói Spark, tiêu chí hoàn thành cho Storage & Functions là chạy kiểm thử thành công trên **Local Emulator Suite** (thay cho phần triển khai Cloud chưa thực hiện do giữ gói miễn phí, đã được xác nhận).
 
 ### 1. Lấy `google-services.json` (chỉ lưu Local)
 1. Chấp nhận lời mời quyền **Editor** gửi về Gmail.
@@ -72,7 +73,7 @@ firebase emulators:start --config firebase/firebase.json --project glueck-app-60
 **Kiểm tra `healthz`:**
 
 ```bash
-curl -i [http://127.0.0.1:5001/glueck-app/asia-southeast1/healthz](http://127.0.0.1:5001/glueck-app/asia-southeast1/healthz)
+curl -i http://127.0.0.1:5001/glueck-app-60a0d/asia-southeast1/healthz
 # Mong đợi: HTTP/1.1 200 OK
 ```
 *(Android Emulator kết nối về máy host qua IP `10.0.2.2` thay vì `127.0.0.1`.)*
