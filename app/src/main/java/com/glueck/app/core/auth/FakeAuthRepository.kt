@@ -1,31 +1,41 @@
 package com.glueck.app.core.auth
 
+import com.glueck.app.core.contracts.ContractError
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Fake T01: test nhanh 5 vai trò ([CareRole]) và đổi `activeProfileId`. */
 @Singleton
-class FakeAuthRepository @Inject constructor() : AuthRepository {
-    private val _currentSession = MutableStateFlow(
-        UserSession(
-            uid = "fake-user-001",
-            displayName = "Glueck Demo",
-            email = "demo@glueck.local",
-            isSignedIn = false,
-            activeProfileId = "profile-self-001",
-            defaultRole = CareRole.OWNER,
-        ),
+class FakeAuthRepository @Inject constructor(
+    private val cleanupRegistry: SessionCleanupRegistry,
+) : AuthRepository {
+    private val signedOut = UserSession(
+        uid = "",
+        displayName = "",
+        email = "",
+        isSignedIn = false,
+        activeProfileId = null,
+        defaultRole = CareRole.OWNER,
     )
+    private val _currentSession = MutableStateFlow(signedOut)
 
     override val currentSession: StateFlow<UserSession> = _currentSession.asStateFlow()
 
     override suspend fun signInDemo(role: CareRole): Result<UserSession> {
-        val updated = _currentSession.value.copy(
-            uid = "fake-${role.name.lowercase()}-001",
+        val previous = _currentSession.value
+        val newUid = "fake-${role.name.lowercase()}-001"
+        if (previous.isSignedIn && previous.uid != newUid) {
+            cleanupRegistry.runAll(CleanupReason.ACCOUNT_SWITCH)
+        }
+        val updated = UserSession(
+            uid = newUid,
             displayName = "Demo ${role.name}",
+            email = "${role.name.lowercase()}@glueck.local",
             isSignedIn = true,
+            activeProfileId = defaultProfileFor(role),
             defaultRole = role,
         )
         _currentSession.value = updated
@@ -33,15 +43,21 @@ class FakeAuthRepository @Inject constructor() : AuthRepository {
     }
 
     override suspend fun setActiveProfile(profileId: String): Result<Unit> {
-        _currentSession.value = _currentSession.value.copy(activeProfileId = profileId)
+        val session = _currentSession.value
+        if (!session.isSignedIn) return Result.failure(ContractError.Unauthenticated())
+        _currentSession.value = session.copy(activeProfileId = profileId)
         return Result.success(Unit)
     }
 
     override suspend fun signOut(): Result<Unit> {
-        _currentSession.value = _currentSession.value.copy(
-            isSignedIn = false,
-            defaultRole = CareRole.OWNER,
-        )
+        try {
+            cleanupRegistry.runAll(CleanupReason.SIGN_OUT)
+        } finally {
+            _currentSession.value = signedOut
+        }
         return Result.success(Unit)
     }
+
+    private fun defaultProfileFor(role: CareRole) = "profile-self-001".takeIf { role == CareRole.OWNER }
+        ?: "profile-${role.name.lowercase()}-001"
 }

@@ -2,6 +2,7 @@ package com.glueck.app
 
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.features.g1_profile_comms.data.FakeG1DataSource
@@ -26,7 +27,7 @@ class GlueckSkeletonTest {
 
     @Test
     fun fakeAuthRepository_supportsDemoSignInAndProfileSwitch() = runTest {
-        val repo = FakeAuthRepository()
+        val repo = FakeAuthRepository(SessionCleanupRegistry())
         assertFalse(repo.currentSession.value.isSignedIn)
 
         repo.signInDemo(CareRole.FAMILY_CAREGIVER)
