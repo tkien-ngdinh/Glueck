@@ -41,6 +41,52 @@ class FakeLocalReminderSchedulerTest {
     }
 
     @Test
+    fun sameVersionScheduleDeltas_extendDesiredSetAndRejectEarlierSnapshot() = runTest {
+        scheduler.schedule("g2:profile-01", 1L, first).getOrThrow()
+        scheduler.schedule("g2:profile-01", 1L, second).getOrThrow()
+
+        assertTrue(scheduler.reconcile(snapshot(1L, first)).exceptionOrNull() is ContractError.Conflict)
+        val result = scheduler.reconcile(snapshot(1L, second, first)).getOrThrow()
+
+        assertEquals(listOf(first, second), scheduler.scheduledReminders.value.map { it.reminder })
+        assertEquals(snapshot(1L, second, first), scheduler.currentSchedules().getOrThrow().single())
+        assertEquals(2, result.scheduledCount)
+        assertEquals(0, result.cancelledCount)
+    }
+
+    @Test
+    fun sameVersionUpdateAndCancelDeltas_requireLatestContentsWhenReconciling() = runTest {
+        scheduler.reconcile(snapshot(1L, first, second)).getOrThrow()
+        val changed = first.copy(triggerAtEpochMillis = 2_500L)
+
+        scheduler.update("g2:profile-01", 1L, changed).getOrThrow()
+        assertTrue(scheduler.reconcile(snapshot(1L, first, second)).exceptionOrNull() is ContractError.Conflict)
+        scheduler.reconcile(snapshot(1L, changed, second)).getOrThrow()
+        scheduler.cancel("g2:profile-01", 1L, second.occurrenceId).getOrThrow()
+        scheduler.cancel("g2:profile-01", 1L, second.occurrenceId).getOrThrow()
+        assertTrue(scheduler.reconcile(snapshot(1L, changed, second)).exceptionOrNull() is ContractError.Conflict)
+
+        val result = scheduler.reconcile(snapshot(1L, changed)).getOrThrow()
+
+        assertEquals(changed, scheduler.scheduledReminders.value.single().reminder)
+        assertEquals(snapshot(1L, changed), scheduler.currentSchedules().getOrThrow().single())
+        assertEquals(1, result.scheduledCount)
+        assertEquals(0, result.cancelledCount)
+    }
+
+    @Test
+    fun expiredUpdate_keepsPreviousRegistrationAndVersion() = runTest {
+        scheduler.schedule("g2:profile-01", 1L, first).getOrThrow()
+        val before = scheduler.scheduledReminders.value.single()
+
+        val result = scheduler.update("g2:profile-01", 2L, first.copy(triggerAtEpochMillis = now))
+
+        assertTrue(result.exceptionOrNull() is ContractError.Expired)
+        assertEquals(before, scheduler.scheduledReminders.value.single())
+        assertEquals(snapshot(1L, first), scheduler.currentSchedules().getOrThrow().single())
+    }
+
+    @Test
     fun update_replacesTimeAndVersionWithoutDuplicatingOccurrence() = runTest {
         scheduler.schedule("g2:profile-01", 1L, first).getOrThrow()
         val changed = first.copy(triggerAtEpochMillis = 2_500L)
