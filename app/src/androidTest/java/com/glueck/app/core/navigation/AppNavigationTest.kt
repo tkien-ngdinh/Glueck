@@ -1,0 +1,112 @@
+package com.glueck.app.core.navigation
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.glueck.app.GlueckShell
+import com.glueck.app.core.data.AppLanguagePreference
+import com.glueck.app.core.designsystem.GlueckTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AppNavigationTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun bottomBar_switchesAcrossAllFivePackageTabs() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        lateinit var navController: NavHostController
+
+        composeRule.setContent {
+            val controller = rememberNavController()
+            navController = controller
+            GlueckTheme {
+                GlueckShell(
+                    languagePreference = AppLanguagePreference.VIETNAMESE,
+                    onSelectLanguage = {},
+                    navController = controller,
+                )
+            }
+        }
+
+        AppRoute.topLevelRoutes.forEach { tab ->
+            val label = context.getString(tab.labelRes)
+            composeRule.onNodeWithText(label).assertIsDisplayed()
+            composeRule.onNodeWithText(label).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(label).assertIsSelected()
+            composeRule.runOnIdle {
+                assertEquals(tab.route, navController.currentDestination?.route)
+            }
+        }
+    }
+
+    @Test
+    fun navHost_navigatesSafelyThroughAll25ScreensAndPopsBack() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        lateinit var navController: NavHostController
+
+        composeRule.setContent {
+            val controller = rememberNavController()
+            navController = controller
+            GlueckTheme {
+                GlueckShell(
+                    languagePreference = AppLanguagePreference.VIETNAMESE,
+                    onSelectLanguage = {},
+                    navController = controller,
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+
+        // Guard against invalid/blank routes before testing all 25 destinations.
+        composeRule.runOnIdle {
+            assertFalse(navController.navigateSafe(""))
+            assertFalse(navController.navigateSafe("unknown/route/does-not-exist"))
+            assertFalse(navController.popBackStackSafe())
+        }
+
+        GlueckScreen.allScreens.forEach { screen ->
+            composeRule.runOnIdle {
+                val navigated = navController.navigateToScreen(screen)
+                assertTrue("Failed to navigate to ${screen.screenId}", navigated)
+            }
+            composeRule.waitForIdle()
+
+            val expectedTitle = context.getString(screen.titleRes)
+            composeRule.onNodeWithText(expectedTitle).assertIsDisplayed()
+            composeRule.runOnIdle {
+                assertEquals(screen.routePattern, navController.currentDestination?.route)
+                assertTrue(navController.popBackStackSafe())
+            }
+            composeRule.waitForIdle()
+        }
+    }
+
+    @Test
+    fun assetsMockFolder_parsesAllSeedJsonFilesOnAndroid() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bundle = MockSeedLoader.loadFromAssets(context.assets)
+
+        assertTrue(bundle.familyProfiles.containsKey("profiles"))
+        assertTrue(bundle.medicationsSample.containsKey("davCatalogSamples"))
+        assertTrue(bundle.whoMaternalChild.containsKey("maternalChild"))
+        assertTrue(bundle.careShiftsSample.containsKey("careTasks"))
+        assertTrue(bundle.chatChannelsSample.containsKey("channels"))
+    }
+}

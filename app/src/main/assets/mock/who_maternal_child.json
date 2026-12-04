@@ -1,0 +1,78 @@
+{
+  "schemaVersion": "1.0.0",
+  "visits": [
+    {
+      "visitId": "visit-01",
+      "profileId": "profile-grandpa-01",
+      "companionProfileId": "profile-mom-01",
+      "clinicName": "Phòng khám Tim mạch (mẫu)",
+      "scheduledAtUtc": "2026-12-08T01:30:00Z",
+      "checklist": [
+        "Mang sổ đo huyết áp 14 ngày gần nhất",
+        "Mang vỏ hộp thuốc Amlodipin đang dùng"
+      ],
+      "questions": [
+        "Có cần điều chỉnh giờ uống thuốc khi thời tiết lạnh?"
+      ],
+      "pdfReady": true
+    }
+  ],
+  "healthLogs": [
+    {
+      "logId": "hlog-01",
+      "profileId": "profile-grandpa-01",
+      "metricType": "BLOOD_PRESSURE",
+      "systolicMmHg": 128,
+      "diastolicMmHg": 78,
+      "pulseBpm": 72,
+      "recordedAtUtc": "2026-12-04T00:30:00Z",
+      "sourceType": "USER_ENTERED"
+    },
+    {
+      "logId": "hlog-02",
+      "profileId": "profile-grandpa-01",
+      "metricType": "STEPS",
+      "steps": 3450,
+      "recordedAtUtc": "2026-12-03T13:00:00Z",
+      "sourceType": "STEP_SESSION"
+    }
+  ],
+  "maternalChild": {
+    "profileId": "profile-child-01",
+    "motherProfileId": "profile-mom-01",
+    "stage": "CHILD_TODDLER",
+    "whoReference": "WHO_2006_CHILD_GROWTH",
+    "measurements": [
+      {
+        "measurementId": "who-01",
+        "ageMonths": 36,
+        "sex": "FEMALE",
+        "weightKg": 13.9,
+        "heightCm": 95.1,
+        "weightPercentile": 50.0,
+        "heightPercentile": 52.0,
+        "recordedAt": "2026-11-30",
+        "sourceDocId": "doc-visit-01"
+      }
+    ],
+    "milestones": [
+      {
+        "milestoneId": "ms-01",
+        "title": "Kiểm tra tăng trưởng 36 tháng",
+        "completed": true
+      }
+    ]
+  },
+  "goals": [
+    {
+      "goalId": "goal-01",
+      "profileId": "profile-mom-01",
+      "goalVersion": 1,
+      "title": "Đi bộ nhẹ 6.000 bước/ngày",
+      "targetValue": 6000,
+      "unit": "bước",
+      "currentProgress": 4800,
+      "status": "ACTIVE"
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "1.0.0",
+  "channels": [
+    {
+      "channelId": "channel-family-01",
+      "householdId": "household-01",
+      "channelType": "FAMILY",
+      "title": "Nhóm chăm sóc Ông Minh",
+      "memberIds": [
+        "profile-mom-01",
+        "profile-dad-01",
+        "profile-grandpa-01"
+      ],
+      "unreadCount": 1,
+      "messages": [
+        {
+          "messageId": "msg-01",
+          "clientMessageId": "cmsg-1001",
+          "senderId": "profile-mom-01",
+          "text": "Sáng nay ông đã uống Amlodipin 5mg lúc 08:00.",
+          "attachedDocId": "doc-rx-01",
+          "attachedShareId": null,
+          "attachedCallId": null,
+          "sentAtUtc": "2026-12-04T01:05:00Z"
+        },
+        {
+          "messageId": "msg-02",
+          "clientMessageId": "cmsg-1002",
+          "senderId": "profile-dad-01",
+          "text": "Bố đang đưa ông đi dạo công viên gần nhà, gửi thẻ vị trí 30 phút nhé.",
+          "attachedDocId": null,
+          "attachedShareId": "share-01",
+          "attachedCallId": "call-01",
+          "sentAtUtc": "2026-12-04T01:20:00Z"
+        }
+      ]
+    },
+    {
+      "channelId": "channel-care-01",
+      "householdId": "household-01",
+      "channelType": "CARE_SHIFT",
+      "title": "Trao đổi ca hỗ trợ cuối tuần",
+      "memberIds": [
+        "profile-mom-01",
+        "helper-01"
+      ],
+      "unreadCount": 0,
+      "messages": [
+        {
+          "messageId": "msg-03",
+          "clientMessageId": "cmsg-1003",
+          "senderId": "helper-01",
+          "text": "Nhờ chị Hà xác nhận đề nghị đổi ca sáng thứ Bảy.",
+          "attachedDocId": null,
+          "attachedShareId": null,
+          "attachedCallId": null,
+          "sentAtUtc": "2026-12-04T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "callId": "call-01",
+      "callerId": "profile-mom-01",
+      "calleeId": "profile-grandpa-01",
+      "channelId": "channel-family-01",
+      "mediaType": "VIDEO",
+      "status": "ENDED",
+      "durationSec": 185
+    }
+  ],
+  "locationShares": [
+    {
+      "shareId": "share-01",
+      "sharerId": "profile-dad-01",
+      "recipientIds": [
+        "profile-mom-01"
+      ],
+      "mode": "LIVE",
+      "ttlMinutes": 30,
+      "sequence": 4,
+      "latitude": 10.762622,
+      "longitude": 106.682241,
+      "accuracyMeters": 12.0,
+      "status": "ACTIVE"
+    }
+  ],
+  "readingArticles": [
+    {
+      "articleId": "read-01",
+      "topic": "ELDER_CARE",
+      "title": "Cách theo dõi huyết áp tại nhà đúng thời điểm",
+      "sourceName": "Bộ Y tế – Tài liệu truyền thông sức khỏe",
+      "publishedYear": 2025,
+      "summary": "Đo cùng khung giờ mỗi ngày sau khi nghỉ ngơi 5 phút và ghi nhận kèm tình trạng sinh hoạt."
+    }
+  ],
+  "familyQueueItems": [
+    {
+      "queueId": "q-01",
+      "profileId": "profile-grandpa-01",
+      "targetScreenId": "S04",
+      "targetArg": "profile-grandpa-01",
+      "priorityRank": 1,
+      "reason": "Sắp đến giờ nhắc uống thuốc sáng mai"
+    },
+    {
+      "queueId": "q-02",
+      "profileId": "profile-grandpa-01",
+      "targetScreenId": "S06",
+      "targetArg": "visit-01",
+      "priorityRank": 2,
+      "reason": "Lịch tái khám tim mạch cần hoàn tất checklist"
+    }
+  ]
+}
