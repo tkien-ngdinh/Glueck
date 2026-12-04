@@ -74,6 +74,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation("androidx.sqlite:sqlite-bundled:2.5.2")
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
 
