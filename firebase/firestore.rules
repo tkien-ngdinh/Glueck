@@ -1,7 +1,125 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Mặc định từ chối toàn bộ; BE Lead (Quỳnh · G4) mở từng collection theo AccessChecker (C02)
+
+    // --- Common Auth & Server-Time Helpers (C02) ---
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function currentUid() {
+      return request.auth.uid;
+    }
+
+    // Deterministic grant document ID: "<profileId>__<granteeUid>"
+    function grantPath(profileId, uid) {
+      return /databases/$(database)/documents/profile_grants/$(profileId + '__' + uid);
+    }
+
+    function hasActiveGrant(profileId) {
+      return isSignedIn()
+        && exists(grantPath(profileId, currentUid()))
+        && isGrantValidNow(get(grantPath(profileId, currentUid())).data);
+    }
+
+    function isGrantValidNow(grant) {
+      return grant.status == 'ACTIVE'
+        && grant.effectiveFrom <= request.time
+        && (grant.expiresAt == null || request.time < grant.expiresAt);
+    }
+
+    function hasScopeAction(profileId, scope, action) {
+      return hasActiveGrant(profileId)
+        && scope in get(grantPath(profileId, currentUid())).data.scopes
+        && action in get(grantPath(profileId, currentUid())).data.scopes[scope];
+    }
+
+    function isCallPolicyValidNow(policy) {
+      return policy.isRevoked == false
+        && policy.effectiveFrom <= request.time
+        && (policy.expiresAt == null || request.time < policy.expiresAt);
+    }
+
+    // --- C02 Collections (Owned by G4) ---
+
+    // 1. Profile Grants: Owner manages lifecycle; grantee can only read their own grant.
+    match /profile_grants/{grantId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.granteeAccountId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.revision == 1;
+
+      allow update: if isSignedIn()
+        && resource.data.ownerAccountId == currentUid()
+        && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.revision == resource.data.revision + 1;
+
+      allow delete: if false; // Never hard-delete grants; revoke via status='REVOKED' for auditability.
+    }
+
+    // 2. Call Policies: Decoupled from health scopes; participants can read, owner manages.
+    match /call_policies/{policyId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.callerAccountId == currentUid()
+            || resource.data.calleeAccountId == currentUid());
+
+      allow create, update: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 3. Invitations: Owner creates/revokes; invited recipient can read or accept/decline once.
+    match /invitations/{invitationId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.inviteeAccountId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.expiresAt > request.time;
+
+      allow update: if isSignedIn()
+        && (
+          resource.data.ownerAccountId == currentUid()
+          || (resource.data.inviteeAccountId == currentUid()
+              && resource.data.status == 'PENDING'
+              && resource.data.expiresAt > request.time
+              && request.resource.data.status in ['ACCEPTED', 'DECLINED'])
+        );
+
+      allow delete: if false;
+    }
+
+    // 4. Access Audits: Append-only minimal audit log (never stores health content).
+    match /access_audits/{auditId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.actorId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.actorId == currentUid()
+        && request.resource.data.occurredAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 5. Profile-scoped subcollections skeleton (expanded by domain owners via C02 helpers)
+    match /profiles/{profileId} {
+      allow read: if hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+      allow write: if hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE');
+    }
+
+    // Default deny-all for every other path
     match /{document=**} {
       allow read, write: if false;
     }

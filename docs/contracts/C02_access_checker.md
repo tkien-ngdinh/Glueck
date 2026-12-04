@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `Toàn bộ G1 (C01, C11, C16, C18, C19), G2 (C03, C04, C05, C17, C21), G3 (C06, C07, C08, C20, C25), G4 (C09, C10, C22, C23, T02b), G5 (C12, C13, C14, C24, T03)`
 - **Issue GitHub:** `#25`
 - **Vị trí Kotlin Interface:** `core/contracts/AccessChecker.kt`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) - [ ] Bản Fake - [ ] Bản Emulator/Firebase`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) - [x] Bản Fake - [ ] Bản Emulator/Firebase`
 
 ---
 
