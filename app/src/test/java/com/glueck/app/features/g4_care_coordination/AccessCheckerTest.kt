@@ -15,6 +15,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -278,6 +281,7 @@ class AccessCheckerTest {
         val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
             checker.observeAccessChanged(FakeAccessChecker.ACTOR_FAMILY_CAREGIVER).first()
         }
+        runCurrent()
 
         checker.revokeScopes(
             grantId = FakeAccessChecker.GRANT_FAMILY,
@@ -319,6 +323,7 @@ class AccessCheckerTest {
         val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
             checker.observeAccessChanged(FakeAccessChecker.ACTOR_EXTERNAL_HELPER).first()
         }
+        runCurrent()
 
         checker.closeEngagement(FakeAccessChecker.DEFAULT_ENGAGEMENT_ID)
 
@@ -341,6 +346,67 @@ class AccessCheckerTest {
             context = CallContextRef(engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID),
         )
         assertTrue(callResult.exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `observer automatically receives EXPIRED event when grant TTL elapses without manual revoke`() = runTest {
+        val virtualClock = { BASE_SERVER_NOW + testScheduler.currentTime }
+        val timedChecker = FakeAccessChecker(clock = virtualClock, seedDefaults = true)
+
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            timedChecker.observeAccessChanged(FakeAccessChecker.ACTOR_EXTERNAL_HELPER).first()
+        }
+        runCurrent()
+
+        // Advance virtual time to the 7-day expiry boundary (no manual revoke call)
+        advanceTimeBy(7L * ONE_DAY_MILLIS)
+        runCurrent()
+
+        val event = eventDeferred.await()
+        assertEquals(AccessChangeReason.EXPIRED, event.reason)
+        assertEquals(FakeAccessChecker.GRANT_HELPER, event.grantId)
+        assertTrue(event.callPolicyRevoked)
+    }
+
+    @Test
+    fun `revoking call policy invalidates both directions and embedded grant policy while preserving health scopes`() = runTest {
+        val familyEventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            checker.observeAccessChanged(FakeAccessChecker.ACTOR_FAMILY_CAREGIVER).first()
+        }
+        val ownerEventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            checker.observeAccessChanged(FakeAccessChecker.ACTOR_OWNER).first()
+        }
+        runCurrent()
+
+        checker.revokeCallPolicy(
+            callerAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+            calleeAccountId = FakeAccessChecker.ACTOR_OWNER,
+        )
+
+        assertEquals(AccessChangeReason.CALL_POLICY_REVOKED, familyEventDeferred.await().reason)
+        assertEquals(AccessChangeReason.CALL_POLICY_REVOKED, ownerEventDeferred.await().reason)
+
+        // Both directions must now be forbidden
+        val forwardCall = checker.canCall(
+            callerAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+            calleeAccountId = FakeAccessChecker.ACTOR_OWNER,
+        )
+        val reverseCall = checker.canCall(
+            callerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            calleeAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+        )
+        assertTrue(forwardCall.exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(reverseCall.exceptionOrNull() is ContractError.Forbidden)
+
+        // Health scopes on the grant remain unaffected
+        val healthAccess = checker.checkAccess(
+            actorId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            scope = CareScope.MEDICATION,
+            action = CareAction.READ,
+        )
+        assertTrue(healthAccess.isSuccess)
     }
 
     companion object {

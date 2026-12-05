@@ -18,6 +18,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +54,8 @@ class FakeAccessChecker internal constructor(
     private val grantsById = LinkedHashMap<String, ProfileGrant>()
     private val callPoliciesByPair = LinkedHashMap<Pair<String, String>, CallPolicy>()
     private val accessEvents = MutableSharedFlow<AccessChangedEvent>(extraBufferCapacity = 64)
+    private val stateVersion = MutableStateFlow(0L)
+    private val emittedExpiredKeys = mutableSetOf<String>()
 
     init {
         if (seedDefaults) {
@@ -254,8 +262,32 @@ class FakeAccessChecker internal constructor(
      * @param actorId Authenticated account ID to filter events for.
      * @return [Flow] emitting permission changes for [actorId].
      */
-    override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> =
-        accessEvents.filter { it.actorId == actorId }
+    /**
+     * Observes real-time [AccessChangedEvent]s targeted at [actorId], including automatic
+     * [AccessChangeReason.EXPIRED] emissions when grant or call policy TTLs elapse on [clock].
+     *
+     * @param actorId Authenticated account ID to filter events for.
+     * @return [Flow] emitting permission changes and TTL expirations for [actorId].
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> {
+        val mutationFlow = accessEvents.filter { it.actorId == actorId }
+        val expiryFlow = stateVersion.flatMapLatest {
+            flow {
+                while (true) {
+                    val nextDelayMillis = computeNextExpiryDelayMillis(actorId) ?: break
+                    if (nextDelayMillis > 0L) {
+                        delay(nextDelayMillis)
+                    }
+                    val expiredEvents = collectNewlyExpiredEvents(actorId, clock())
+                    for (event in expiredEvents) {
+                        emit(event)
+                    }
+                }
+            }
+        }
+        return merge(mutationFlow, expiryFlow)
+    }
 
     /**
      * Inserts or updates a [ProfileGrant] in the fake store and emits an [AccessChangedEvent].
@@ -273,6 +305,7 @@ class FakeAccessChecker internal constructor(
                 callPoliciesByPair[grant.granteeAccountId to grant.ownerAccountId] = policy
                 callPoliciesByPair[grant.ownerAccountId to grant.granteeAccountId] = policy
             }
+            stateVersion.value += 1L
             AccessChangedEvent(
                 eventId = nextEventId(),
                 actorId = grant.granteeAccountId,
@@ -300,6 +333,7 @@ class FakeAccessChecker internal constructor(
     ) {
         mutex.withLock {
             callPoliciesByPair[callerAccountId to calleeAccountId] = policy
+            stateVersion.value += 1L
         }
     }
 
@@ -327,6 +361,7 @@ class FakeAccessChecker internal constructor(
                 updatedAtEpochMillis = now,
             )
             grantsById[grantId] = nextGrant
+            stateVersion.value += 1L
             emittedEvent = AccessChangedEvent(
                 eventId = nextEventId(),
                 actorId = existing.granteeAccountId,
@@ -373,6 +408,7 @@ class FakeAccessChecker internal constructor(
                 callPoliciesByPair[existing.granteeAccountId to existing.ownerAccountId] = revokedCallPolicy
                 callPoliciesByPair[existing.ownerAccountId to existing.granteeAccountId] = revokedCallPolicy
             }
+            stateVersion.value += 1L
             emittedEvent = AccessChangedEvent(
                 eventId = nextEventId(),
                 actorId = existing.granteeAccountId,
@@ -391,6 +427,163 @@ class FakeAccessChecker internal constructor(
     }
 
     /**
+     * Revokes the [CallPolicy] across all lookup paths (both A->B, B->A directions and any
+     * owning [ProfileGrant.callPolicy]) without touching health-data scopes, and broadcasts
+     * [AccessChangeReason.CALL_POLICY_REVOKED] to both affected accounts.
+     *
+     * @param callerAccountId First participant account ID.
+     * @param calleeAccountId Second participant account ID.
+     * @param profileId Profile ID for event metadata.
+     */
+    suspend fun revokeCallPolicy(
+        callerAccountId: String,
+        calleeAccountId: String,
+        profileId: String = DEFAULT_PROFILE_ID,
+    ) {
+        val emittedEvents = mutableListOf<AccessChangedEvent>()
+        mutex.withLock {
+            val existing = callPoliciesByPair[callerAccountId to calleeAccountId]
+                ?: callPoliciesByPair[calleeAccountId to callerAccountId]
+                ?: grantsById.values.firstOrNull { grant ->
+                    grant.callPolicy != null && (
+                            (grant.granteeAccountId == callerAccountId && grant.ownerAccountId == calleeAccountId) ||
+                                    (grant.ownerAccountId == callerAccountId && grant.granteeAccountId == calleeAccountId)
+                            )
+                }?.callPolicy
+                ?: return@withLock
+
+            val targetPolicyId = existing.policyId
+            val now = clock()
+            val affectedActors = linkedSetOf(callerAccountId, calleeAccountId)
+
+            // 1. Revoke all pair entries matching either direction or the same policyId
+            for ((pair, policy) in callPoliciesByPair.entries.toList()) {
+                val matchesPair = (pair.first == callerAccountId && pair.second == calleeAccountId) ||
+                        (pair.first == calleeAccountId && pair.second == callerAccountId)
+                if (matchesPair || policy.policyId == targetPolicyId) {
+                    callPoliciesByPair[pair] = policy.copy(isRevoked = true)
+                    affectedActors.add(pair.first)
+                    affectedActors.add(pair.second)
+                }
+            }
+
+            // 2. Revoke embedded callPolicy inside any matching ProfileGrant
+            var resolvedProfileId = profileId
+            for ((grantId, grant) in grantsById.entries.toList()) {
+                val grantPolicy = grant.callPolicy ?: continue
+                val matchesPair = (grant.granteeAccountId == callerAccountId && grant.ownerAccountId == calleeAccountId) ||
+                        (grant.ownerAccountId == callerAccountId && grant.granteeAccountId == calleeAccountId)
+                if (matchesPair || grantPolicy.policyId == targetPolicyId) {
+                    resolvedProfileId = grant.profileId
+                    grantsById[grantId] = grant.copy(
+                        callPolicy = grantPolicy.copy(isRevoked = true),
+                        revision = grant.revision + 1L,
+                        updatedAtEpochMillis = now,
+                    )
+                }
+            }
+
+            stateVersion.value += 1L
+            for (actor in affectedActors) {
+                emittedEvents.add(
+                    AccessChangedEvent(
+                        eventId = nextEventId(),
+                        actorId = actor,
+                        profileId = resolvedProfileId,
+                        grantId = targetPolicyId,
+                        reason = AccessChangeReason.CALL_POLICY_REVOKED,
+                        callPolicyRevoked = true,
+                        occurredAtEpochMillis = now,
+                        revision = 1L,
+                    ),
+                )
+            }
+        }
+        for (event in emittedEvents) {
+            accessEvents.emit(event)
+        }
+    }
+
+    private suspend fun computeNextExpiryDelayMillis(actorId: String): Long? = mutex.withLock {
+        val now = clock()
+        var earliestExpiry: Long? = null
+
+        for (grant in grantsById.values) {
+            if (grant.granteeAccountId != actorId) continue
+            if (grant.status == GrantStatus.REVOKED) continue
+            val expiresAt = grant.expiresAtEpochMillis ?: continue
+            val key = "grant:${grant.grantId}:${grant.revision}"
+            if (key in emittedExpiredKeys) continue
+            if (earliestExpiry == null || expiresAt < earliestExpiry) {
+                earliestExpiry = expiresAt
+            }
+        }
+
+        for ((pair, policy) in callPoliciesByPair) {
+            if (pair.first != actorId || policy.isRevoked) continue
+            val expiresAt = policy.expiresAtEpochMillis ?: continue
+            val key = "policy:${policy.policyId}:${pair.first}"
+            if (key in emittedExpiredKeys) continue
+            if (earliestExpiry == null || expiresAt < earliestExpiry) {
+                earliestExpiry = expiresAt
+            }
+        }
+
+        earliestExpiry?.let { (it - now).coerceAtLeast(0L) }
+    }
+
+    private suspend fun collectNewlyExpiredEvents(
+        actorId: String,
+        serverNow: Long,
+    ): List<AccessChangedEvent> = mutex.withLock {
+        val events = mutableListOf<AccessChangedEvent>()
+
+        for (grant in grantsById.values) {
+            if (grant.granteeAccountId != actorId) continue
+            if (grant.status == GrantStatus.REVOKED) continue
+            val expiresAt = grant.expiresAtEpochMillis ?: continue
+            val key = "grant:${grant.grantId}:${grant.revision}"
+            if (serverNow >= expiresAt && emittedExpiredKeys.add(key)) {
+                events.add(
+                    AccessChangedEvent(
+                        eventId = nextEventId(),
+                        actorId = actorId,
+                        profileId = grant.profileId,
+                        grantId = grant.grantId,
+                        reason = AccessChangeReason.EXPIRED,
+                        revokedScopes = grant.scopes.keys,
+                        callPolicyRevoked = grant.callPolicy != null,
+                        occurredAtEpochMillis = serverNow,
+                        revision = grant.revision,
+                    ),
+                )
+            }
+        }
+
+        for ((pair, policy) in callPoliciesByPair) {
+            if (pair.first != actorId || policy.isRevoked) continue
+            val expiresAt = policy.expiresAtEpochMillis ?: continue
+            val key = "policy:${policy.policyId}:${pair.first}"
+            if (serverNow >= expiresAt && emittedExpiredKeys.add(key)) {
+                events.add(
+                    AccessChangedEvent(
+                        eventId = nextEventId(),
+                        actorId = actorId,
+                        profileId = DEFAULT_PROFILE_ID,
+                        grantId = policy.policyId,
+                        reason = AccessChangeReason.EXPIRED,
+                        callPolicyRevoked = true,
+                        occurredAtEpochMillis = serverNow,
+                        revision = 1L,
+                    ),
+                )
+            }
+        }
+
+        events
+    }
+
+    /**
      * Revokes all grants and call policies tied to a closed C10 support engagement.
      *
      * @param engagementId Closed engagement ID.
@@ -404,37 +597,6 @@ class FakeAccessChecker internal constructor(
         for (grantId in matchingIds) {
             revokeGrant(grantId, reason = AccessChangeReason.ENGAGEMENT_CLOSED)
         }
-    }
-
-    /**
-     * Revokes only the [CallPolicy] between two accounts without touching health-data scopes.
-     *
-     * @param callerAccountId Caller account ID.
-     * @param calleeAccountId Callee account ID.
-     * @param profileId Profile ID for event metadata.
-     */
-    suspend fun revokeCallPolicy(
-        callerAccountId: String,
-        calleeAccountId: String,
-        profileId: String = DEFAULT_PROFILE_ID,
-    ) {
-        var emittedEvent: AccessChangedEvent? = null
-        mutex.withLock {
-            val existing = callPoliciesByPair[callerAccountId to calleeAccountId] ?: return@withLock
-            val revoked = existing.copy(isRevoked = true)
-            callPoliciesByPair[callerAccountId to calleeAccountId] = revoked
-            emittedEvent = AccessChangedEvent(
-                eventId = nextEventId(),
-                actorId = callerAccountId,
-                profileId = profileId,
-                grantId = existing.policyId,
-                reason = AccessChangeReason.CALL_POLICY_REVOKED,
-                callPolicyRevoked = true,
-                occurredAtEpochMillis = clock(),
-                revision = 1L,
-            )
-        }
-        emittedEvent?.let { accessEvents.emit(it) }
     }
 
     private fun resolveEffectiveStatus(grant: ProfileGrant, serverNow: Long): GrantStatus =
