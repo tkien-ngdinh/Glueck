@@ -11,6 +11,13 @@ interface MedicationSummaryProvider {
         profileId: String,
         untilExclusiveEpochMillis: Long,
     ): Result<MedicationSnapshot<MedicationOccurrence>>
+
+    /** Reads open occurrences in [fromInclusiveEpochMillis, untilExclusiveEpochMillis), including overdue ones. */
+    suspend fun openIntakes(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): Result<MedicationSnapshot<MedicationOccurrence>>
 }
 
 /** Read-only stock within a household. Authorization is independent of profile access. */
@@ -39,6 +46,8 @@ data class MedicationProduct(
     val strengthText: String?,
     val dosageForm: String?,
     val dav: DavMedicationSource?,
+    /** Original source text, if present; never inferred from the medicine name. */
+    val activeIngredientText: String? = null,
 )
 
 data class DavMedicationSource(
@@ -95,9 +104,9 @@ data class CabinetStockItem(
 ) {
     val alert: CabinetStockAlert
         get() = when {
-            availableQuantity == null || unit.isNullOrBlank() -> CabinetStockAlert.UNKNOWN
+            availableQuantity == null || availableQuantity.signum() < 0 || unit.isNullOrBlank() -> CabinetStockAlert.UNKNOWN
             availableQuantity.signum() == 0 -> CabinetStockAlert.OUT_OF_STOCK
-            lowStockThreshold == null -> CabinetStockAlert.UNKNOWN
+            lowStockThreshold == null || lowStockThreshold.signum() < 0 -> CabinetStockAlert.UNKNOWN
             availableQuantity <= lowStockThreshold -> CabinetStockAlert.LOW
             else -> CabinetStockAlert.IN_STOCK
         }
