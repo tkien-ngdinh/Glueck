@@ -46,22 +46,39 @@ class FakeG2MedicationReadApi internal constructor(
         untilExclusiveEpochMillis: Long,
     ): Result<MedicationSnapshot<MedicationOccurrence>> =
         read(profileId, fixtures.medicationGrants, activeProfileRequired = true) { now ->
-            val profile = fixtures.profiles[profileId]
-            val medications = profile?.activeMedications.orEmpty().associateBy { it.medicationId }
-            val occurrences = profile?.occurrences.orEmpty().asSequence()
-                .filter { it.dueAtEpochMillis >= now && it.dueAtEpochMillis < untilExclusiveEpochMillis }
-                .filter {
-                    it.status == MedicationOccurrenceStatus.SCHEDULED ||
-                        it.status == MedicationOccurrenceStatus.SNOOZED
-                }
-                .filter { it.scheduleVersion == profile?.currentScheduleVersions?.get(it.scheduleId) }
-                .mapNotNull { occurrence ->
-                    medications[occurrence.medicationId]?.let { occurrence.toContract(it) }
-                }
-                .sortedWith(compareBy(MedicationOccurrence::dueAtEpochMillis, MedicationOccurrence::occurrenceId))
-                .toList()
-            MedicationSnapshot(profileId, occurrences, profile?.revision, profile?.updatedAtEpochMillis)
+            openOccurrenceSnapshot(profileId, now, untilExclusiveEpochMillis)
         }
+
+    override suspend fun openIntakes(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): Result<MedicationSnapshot<MedicationOccurrence>> =
+        read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
+            openOccurrenceSnapshot(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis)
+        }
+
+    private fun openOccurrenceSnapshot(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): MedicationSnapshot<MedicationOccurrence> {
+        val profile = fixtures.profiles[profileId]
+        val medications = profile?.activeMedications.orEmpty().associateBy { it.medicationId }
+        val occurrences = profile?.occurrences.orEmpty().asSequence()
+            .filter { it.dueAtEpochMillis >= fromInclusiveEpochMillis && it.dueAtEpochMillis < untilExclusiveEpochMillis }
+            .filter {
+                it.status == MedicationOccurrenceStatus.SCHEDULED ||
+                    it.status == MedicationOccurrenceStatus.SNOOZED
+            }
+            .filter { it.scheduleVersion == profile?.currentScheduleVersions?.get(it.scheduleId) }
+            .mapNotNull { occurrence ->
+                medications[occurrence.medicationId]?.let { occurrence.toContract(it) }
+            }
+            .sortedWith(compareBy(MedicationOccurrence::dueAtEpochMillis, MedicationOccurrence::occurrenceId))
+            .toList()
+        return MedicationSnapshot(profileId, occurrences, profile?.revision, profile?.updatedAtEpochMillis)
+    }
 
     override suspend fun stock(householdId: String): Result<CabinetStockSnapshot> =
         read(householdId, fixtures.stockGrants, activeProfileRequired = false) {
@@ -150,6 +167,7 @@ internal fun DavCatalogDrug.toMedicationProduct() = MedicationProduct(
     strengthText = strengthText,
     dosageForm = dosageForm,
     dav = DavMedicationSource(sourceId, sourceUrl, retrievedAtUtc),
+    activeIngredientText = activeIngredientText,
 )
 
 private fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
