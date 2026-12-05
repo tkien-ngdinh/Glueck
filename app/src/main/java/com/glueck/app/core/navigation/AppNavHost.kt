@@ -3,10 +3,6 @@ package com.glueck.app.core.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.navigation.NavController
-import androidx.navigation.NavDestination
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -51,21 +47,23 @@ fun AppNavHost(
             composable(AppRoute.CareCoordination.route) {
                 G4CareCoordinationPlaceholderScreen()
             }
+
+            GlueckScreen.allScreens.forEach { screen ->
+                composable(
+                    route = screen.routePattern,
+                    arguments = screen.navArguments,
+                ) { entry ->
+                    val argValue = screen.argName?.let { key ->
+                        entry.arguments?.getString(key)
+                    }
+                    ScreenRoutePlaceholder(
+                        screen = screen,
+                        argValue = argValue,
+                        canNavigateBack = navController.previousBackStackEntry != null,
+                        onNavigateBack = { navController.popBackStackSafe() },
+                    )
+                }
+            }
         }
-    }
-}
-
-private fun NavDestination?.isInTopLevelRoute(destination: AppRoute): Boolean =
-    this?.hierarchy?.any { it.route == destination.route } == true
-
-private fun NavController.navigateToTopLevelRoute(destination: AppRoute) {
-    if (currentDestination.isInTopLevelRoute(destination)) return
-
-    navigate(destination.route) {
-        popUpTo(graph.findStartDestination().id) {
-            saveState = true
-        }
-        launchSingleTop = true
-        restoreState = true
     }
 }

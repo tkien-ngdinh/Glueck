@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "1.0.0",
+  "davCatalogSamples": [
+    {
+      "davId": "VN-21845-19",
+      "brandName": "Amlodipin 5mg",
+      "activeIngredient": "Amlodipine",
+      "strength": "5 mg",
+      "dosageForm": "Viên nén",
+      "manufacturer": "Dược Hậu Giang",
+      "sourceDocId": "doc-rx-01"
+    },
+    {
+      "davId": "VN-19402-18",
+      "brandName": "Paracetamol 500mg",
+      "activeIngredient": "Paracetamol",
+      "strength": "500 mg",
+      "dosageForm": "Viên nén",
+      "manufacturer": "Imexpharm",
+      "sourceDocId": null
+    },
+    {
+      "davId": "VN-30811-21",
+      "brandName": "Dung dịch sát khuẩn mũi trẻ em",
+      "activeIngredient": null,
+      "strength": null,
+      "dosageForm": null,
+      "manufacturer": "Traphaco",
+      "sourceDocId": null
+    }
+  ],
+  "occurrences": [
+    {
+      "occurrenceId": "occ-01",
+      "profileId": "profile-grandpa-01",
+      "davId": "VN-21845-19",
+      "medicationName": "Amlodipin 5mg",
+      "doseInstruction": "1 viên sau ăn sáng",
+      "scheduledAtUtc": "2026-12-04T01:00:00Z",
+      "scheduleVersion": 2,
+      "status": "TAKEN",
+      "confirmedBy": "profile-mom-01"
+    },
+    {
+      "occurrenceId": "occ-02",
+      "profileId": "profile-grandpa-01",
+      "davId": "VN-21845-19",
+      "medicationName": "Amlodipin 5mg",
+      "doseInstruction": "1 viên sau ăn sáng",
+      "scheduledAtUtc": "2026-12-05T01:00:00Z",
+      "scheduleVersion": 2,
+      "status": "PENDING",
+      "confirmedBy": null
+    }
+  ],
+  "inventoryBatches": [
+    {
+      "batchId": "batch-01",
+      "householdId": "household-01",
+      "davId": "VN-21845-19",
+      "medicationName": "Amlodipin 5mg",
+      "location": "Tủ thuốc phòng khách · Ngăn A",
+      "lotNumber": "LOT2611A",
+      "expiryDate": "2027-08-31",
+      "quantityRemaining": 24,
+      "unit": "viên",
+      "pendingVerification": false
+    },
+    {
+      "batchId": "batch-02",
+      "householdId": "household-01",
+      "davId": "VN-19402-18",
+      "medicationName": "Paracetamol 500mg",
+      "location": "Tủ thuốc phòng khách · Ngăn B",
+      "lotNumber": "LOT2605P",
+      "expiryDate": "2027-03-15",
+      "quantityRemaining": 10,
+      "unit": "viên",
+      "pendingVerification": false
+    }
+  ],
+  "transitionChangeSets": [
+    {
+      "changeSetId": "cs-01",
+      "profileId": "profile-grandpa-01",
+      "sourceDocId": "doc-rx-01",
+      "baseScheduleVersion": 1,
+      "targetScheduleVersion": 2,
+      "items": [
+        {
+          "davId": "VN-21845-19",
+          "medicationName": "Amlodipin 5mg",
+          "decision": "KEEP",
+          "note": "Giữ nguyên liều buổi sáng theo đơn mới"
+        }
+      ]
+    }
+  ],
+  "vaccinations": [
+    {
+      "vaccinationId": "vac-01",
+      "profileId": "profile-child-01",
+      "vaccineName": "Cúm mùa tứ giá",
+      "doseNumber": 2,
+      "status": "COMPLETED",
+      "date": "2026-10-18",
+      "certificateDocId": "doc-visit-01"
+    },
+    {
+      "vaccinationId": "vac-02",
+      "profileId": "profile-child-01",
+      "vaccineName": "Viêm não Nhật Bản (nhắc lại)",
+      "doseNumber": 3,
+      "status": "SCHEDULED",
+      "date": "2026-12-18",
+      "certificateDocId": null
+    }
+  ]
+}

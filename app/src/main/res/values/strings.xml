@@ -60,4 +60,63 @@
     <!-- Mandatory medical/data disclaimer -->
     <string name="disclaimer_medical_title">Lưu ý y tế &amp; dữ liệu cá nhân</string>
     <string name="disclaimer_medical_body">Glueck giúp tổ chức thông tin do người dùng cung cấp, không chẩn đoán, kê đơn hay thay thế tư vấn y tế chuyên môn. Không trì hoãn liên hệ cấp cứu để thao tác ứng dụng.</string>
+
+    <!-- Navigation & 25-screen route placeholders (S01-S25) -->
+    <string name="nav_back">Quay lại</string>
+    <string name="nav_screen_badge">%1$s · %2$s · %3$s</string>
+    <string name="nav_route_pattern_label">Mẫu route: %1$s</string>
+    <string name="nav_route_arg_label">Tham số (%1$s): %2$s</string>
+    <string name="nav_route_no_arg">Không yêu cầu tham số đường dẫn</string>
+    <string name="nav_placeholder_week2_hint">Màn hình khung định tuyến cho %1$s. Chủ gói sẽ gắn UI hoàn chỉnh tại Tuần 2 mà không đổi hợp đồng route.</string>
+
+    <string name="screen_s01_title">Hồ sơ và dòng thời gian</string>
+    <string name="screen_s01_desc">Hồ sơ sức khỏe liên kết, tiền sử, tài liệu nguồn và dòng thời gian.</string>
+    <string name="screen_s02_title">Chia sẻ hồ sơ và quyền</string>
+    <string name="screen_s02_desc">Quản lý lời mời, phạm vi quyền xem/ghi/gọi theo thời hạn và thu hồi.</string>
+    <string name="screen_s03_title">Nhập và đối chiếu thuốc</string>
+    <string name="screen_s03_desc">Nhập tay, quét đơn/bill OCR và đối chiếu danh mục thuốc DAV 55k.</string>
+    <string name="screen_s04_title">Thuốc hôm nay</string>
+    <string name="screen_s04_desc">Dòng thời gian các lần uống thuốc, xác nhận/hoãn và sửa có lý do.</string>
+    <string name="screen_s05_title">Kho thuốc gia đình</string>
+    <string name="screen_s05_desc">Tồn kho theo vị trí/lô, hạn dùng và sổ giao dịch nhập xuất.</string>
+    <string name="screen_s06_title">Chuẩn bị và kết quả khám</string>
+    <string name="screen_s06_desc">Lịch hẹn, câu hỏi trước khám, bản tổng hợp và xuất PDF.</string>
+    <string name="screen_s07_title">Sức khỏe theo thời gian</string>
+    <string name="screen_s07_desc">Ghi chỉ số sinh hiệu, triệu chứng, bước chân và biểu đồ diễn biến.</string>
+    <string name="screen_s08_title">Hành trình mẹ bé</string>
+    <string name="screen_s08_desc">Mốc thai kỳ, nhật ký chăm bé và đường tham chiếu tăng trưởng WHO.</string>
+    <string name="screen_s09_title">Việc chăm sóc và bàn giao</string>
+    <string name="screen_s09_desc">Giao nhận công việc chăm sóc và sổ bàn giao theo nguồn.</string>
+    <string name="screen_s10_title">Đợt hỗ trợ và lịch ca</string>
+    <string name="screen_s10_desc">Thương lượng đề xuất đợt hỗ trợ, chốt ca và kiểm tra trùng giờ.</string>
+    <string name="screen_s11_title">Cuộc gọi hai chiều</string>
+    <string name="screen_s11_desc">Gọi video/âm thanh 1-1 qua LiveKit kèm kiểm quyền thu hồi.</string>
+    <string name="screen_s12_title">Thẻ thông tin khẩn cấp</string>
+    <string name="screen_s12_desc">Bản chia sẻ tối thiểu thuốc hiện hành, dị ứng và liên hệ khẩn.</string>
+    <string name="screen_s13_title">Hôm nay và cấu hình widget</string>
+    <string name="screen_s13_desc">Hàng đợi việc ưu tiên theo hồ sơ, EasyMode và cấu hình widget.</string>
+    <string name="screen_s14_title">Trợ lý tiếng Việt</string>
+    <string name="screen_s14_desc">Hội thoại giọng nói/chữ với thẻ xác nhận hành động an toàn.</string>
+    <string name="screen_s15_title">Bài đọc và nghe đọc</string>
+    <string name="screen_s15_desc">Kho bài đọc chăm sóc có trích nguồn, tóm tắt và nghe đọc.</string>
+    <string name="screen_s16_title">Không gian riêng tư</string>
+    <string name="screen_s16_desc">Ghi chú riêng khóa sinh trắc, lựa chọn AI và quản lý xóa dữ liệu.</string>
+    <string name="screen_s17_title">Đối chiếu sau tái khám</string>
+    <string name="screen_s17_desc">So sánh đơn mới với lịch hiện hành để giữ, đổi hoặc dừng thuốc.</string>
+    <string name="screen_s18_title">Tôi cần hỗ trợ</string>
+    <string name="screen_s18_desc">Gửi yêu cầu trợ giúp và xác nhận người nhận trách nhiệm.</string>
+    <string name="screen_s19_title">Hồ sơ mang theo</string>
+    <string name="screen_s19_desc">Chuẩn bị và mở bộ hồ sơ mã hóa ngoại tuyến có checksum.</string>
+    <string name="screen_s20_title">Mục tiêu và tiến độ</string>
+    <string name="screen_s20_desc">Đặt mục tiêu sinh hoạt theo giai đoạn và đối chiếu bằng chứng.</string>
+    <string name="screen_s21_title">Sổ tiêm chủng</string>
+    <string name="screen_s21_desc">Theo dõi mũi đã tiêm, chứng từ đính kèm và lịch hẹn tiêm.</string>
+    <string name="screen_s22_title">Thiết bị đang ở đâu</string>
+    <string name="screen_s22_desc">Đặt mượn và bàn giao thiết bị chăm sóc qua mã QR.</string>
+    <string name="screen_s23_title">Ca cần người thay</string>
+    <string name="screen_s23_desc">Xử lý vắng ca đột xuất và chuyển giao người hỗ trợ.</string>
+    <string name="screen_s24_title">Bản đồ gia đình và người chăm sóc</string>
+    <string name="screen_s24_desc">Chia sẻ vị trí có thời hạn 15/30/60 phút và tìm điểm hẹn.</string>
+    <string name="screen_s25_title">Kênh trò chuyện</string>
+    <string name="screen_s25_desc">Nhắn tin gia đình, đính kèm tài liệu, thẻ vị trí và gọi 1-1.</string>
 </resources>

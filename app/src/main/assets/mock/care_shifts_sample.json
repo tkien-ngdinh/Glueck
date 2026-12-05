@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "1.0.0",
+  "careTasks": [
+    {
+      "taskId": "care-task-01",
+      "profileId": "profile-grandpa-01",
+      "assigneeId": "profile-dad-01",
+      "title": "Đo huyết áp buổi chiều và ghi nhận lên sổ",
+      "dueAtUtc": "2026-12-04T10:00:00Z",
+      "status": "IN_PROGRESS",
+      "handoffConfirmedBy": null
+    }
+  ],
+  "supportEngagements": [
+    {
+      "engagementId": "eng-01",
+      "householdId": "household-01",
+      "profileId": "profile-grandpa-01",
+      "helperId": "helper-01",
+      "helperName": "Cô Nguyễn Thị Lan",
+      "proposalVersion": 1,
+      "status": "ACTIVE",
+      "shifts": [
+        {
+          "shiftId": "shift-01",
+          "startUtc": "2026-12-05T01:00:00Z",
+          "endUtc": "2026-12-05T05:00:00Z",
+          "assignedTo": "helper-01"
+        }
+      ]
+    }
+  ],
+  "shiftReplacements": [
+    {
+      "requestId": "shift-req-01",
+      "engagementId": "eng-01",
+      "shiftId": "shift-01",
+      "requestedBy": "helper-01",
+      "candidateHelperId": "profile-dad-01",
+      "reason": "Bận việc gia đình buổi sáng thứ Bảy",
+      "status": "PENDING_CONFIRMATION"
+    }
+  ],
+  "helpRequests": [
+    {
+      "requestId": "help-01",
+      "profileId": "profile-grandpa-01",
+      "createdBy": "profile-grandpa-01",
+      "reason": "Cần người hỗ trợ đo lại huyết áp và kiểm tra hộp thuốc tối",
+      "recipientIds": [
+        "profile-mom-01",
+        "profile-dad-01"
+      ],
+      "claimedBy": "profile-mom-01",
+      "status": "CLAIMED"
+    }
+  ],
+  "sharedAssets": [
+    {
+      "assetId": "asset-01",
+      "householdId": "household-01",
+      "name": "Máy đo huyết áp bắp tay Omron",
+      "qrCode": "GLUECK-ASSET-01",
+      "currentHolderId": "profile-grandpa-01",
+      "condition": "GOOD",
+      "status": "CHECKED_OUT"
+    }
+  ]
+}

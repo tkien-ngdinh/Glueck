@@ -1,0 +1,167 @@
+{
+  "schemaVersion": "1.0.0",
+  "household": {
+    "householdId": "household-01",
+    "name": "Gia đình Bác Minh (3 thế hệ)",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "profiles": [
+    {
+      "profileId": "profile-grandpa-01",
+      "householdId": "household-01",
+      "displayName": "Ông Nguyễn Văn Minh",
+      "generation": "GRANDPARENT",
+      "birthYear": 1952,
+      "role": "CARE_RECIPIENT",
+      "easyModeRecommended": true,
+      "allergies": [
+        {
+          "allergyId": "allergy-01",
+          "substance": "Penicillin",
+          "severity": "HIGH",
+          "sourceType": "USER_DECLARED",
+          "recordedBy": "profile-mom-01",
+          "recordedAtUtc": "2026-11-20T08:30:00Z"
+        }
+      ],
+      "conditions": [
+        "Tăng huyết áp (theo dõi định kỳ)"
+      ],
+      "emergencyContacts": [
+        {
+          "name": "Chị Trần Thu Hà",
+          "relation": "Con gái",
+          "phone": "0900000101"
+        }
+      ]
+    },
+    {
+      "profileId": "profile-mom-01",
+      "householdId": "household-01",
+      "displayName": "Chị Trần Thu Hà",
+      "generation": "PARENT",
+      "birthYear": 1992,
+      "role": "OWNER",
+      "easyModeRecommended": false,
+      "allergies": [],
+      "conditions": [],
+      "emergencyContacts": [
+        {
+          "name": "Anh Nguyễn Hoàng Nam",
+          "relation": "Chồng",
+          "phone": "0900000102"
+        }
+      ]
+    },
+    {
+      "profileId": "profile-dad-01",
+      "householdId": "household-01",
+      "displayName": "Anh Nguyễn Hoàng Nam",
+      "generation": "PARENT",
+      "birthYear": 1990,
+      "role": "FAMILY_CAREGIVER",
+      "easyModeRecommended": false,
+      "allergies": [],
+      "conditions": [],
+      "emergencyContacts": []
+    },
+    {
+      "profileId": "profile-child-01",
+      "householdId": "household-01",
+      "displayName": "Bé Nguyễn An Nhiên",
+      "generation": "CHILD",
+      "birthYear": 2023,
+      "role": "CARE_RECIPIENT",
+      "easyModeRecommended": false,
+      "allergies": [],
+      "conditions": [],
+      "emergencyContacts": [
+        {
+          "name": "Chị Trần Thu Hà",
+          "relation": "Mẹ",
+          "phone": "0900000101"
+        }
+      ]
+    }
+  ],
+  "accessGrants": [
+    {
+      "grantId": "grant-01",
+      "profileId": "profile-grandpa-01",
+      "granteeId": "profile-dad-01",
+      "role": "FAMILY_CAREGIVER",
+      "scopes": [
+        "READ_PROFILE",
+        "WRITE_MEDICATION",
+        "READ_HEALTH_LOG",
+        "CALL_DIRECT"
+      ],
+      "expiresAtUtc": null,
+      "status": "ACTIVE"
+    },
+    {
+      "grantId": "grant-02",
+      "profileId": "profile-grandpa-01",
+      "granteeId": "helper-01",
+      "role": "EXTERNAL_HELPER",
+      "scopes": [
+        "READ_CARE_TASKS",
+        "WRITE_HANDOFF",
+        "CALL_DIRECT"
+      ],
+      "expiresAtUtc": "2026-12-12T16:59:59Z",
+      "status": "ACTIVE"
+    },
+    {
+      "grantId": "grant-03",
+      "profileId": "profile-grandpa-01",
+      "granteeId": "viewer-01",
+      "role": "VIEW_ONLY",
+      "scopes": [
+        "READ_EMERGENCY_CARD"
+      ],
+      "expiresAtUtc": "2026-12-26T16:59:59Z",
+      "status": "ACTIVE"
+    }
+  ],
+  "documents": [
+    {
+      "docId": "doc-rx-01",
+      "profileId": "profile-grandpa-01",
+      "title": "Đơn thuốc tái khám tháng 11/2026",
+      "documentType": "PRESCRIPTION",
+      "revision": 2,
+      "checksumSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "recordedBy": "profile-mom-01",
+      "recordedAtUtc": "2026-11-28T09:15:00Z"
+    },
+    {
+      "docId": "doc-visit-01",
+      "profileId": "profile-child-01",
+      "title": "Phiếu cân đo khám nhi định kỳ",
+      "documentType": "VISIT_NOTE",
+      "revision": 1,
+      "checksumSha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+      "recordedBy": "profile-mom-01",
+      "recordedAtUtc": "2026-11-30T03:00:00Z"
+    }
+  ],
+  "timeline": [
+    {
+      "timelineId": "tl-01",
+      "profileId": "profile-grandpa-01",
+      "sourceType": "DOCUMENT",
+      "sourceId": "doc-rx-01",
+      "summary": "Lưu đơn thuốc tái khám tim mạch",
+      "timestampUtc": "2026-11-28T09:15:00Z"
+    },
+    {
+      "timelineId": "tl-02",
+      "profileId": "profile-grandpa-01",
+      "sourceType": "VISIT",
+      "sourceId": "visit-01",
+      "summary": "Chuẩn bị hồ sơ khám định kỳ",
+      "timestampUtc": "2026-12-03T02:00:00Z"
+    }
+  ]
+}

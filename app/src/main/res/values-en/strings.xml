@@ -60,4 +60,63 @@
     <!-- Mandatory medical/data disclaimer -->
     <string name="disclaimer_medical_title">Health &amp; Personal Data Notice</string>
     <string name="disclaimer_medical_body">Glueck organizes user-provided information and does not diagnose, prescribe, or replace professional medical advice. Never delay emergency care to use the app.</string>
+
+    <!-- Navigation & 25-screen route placeholders (S01-S25) -->
+    <string name="nav_back">Back</string>
+    <string name="nav_screen_badge">%1$s · %2$s · %3$s</string>
+    <string name="nav_route_pattern_label">Route pattern: %1$s</string>
+    <string name="nav_route_arg_label">Argument (%1$s): %2$s</string>
+    <string name="nav_route_no_arg">No path argument required</string>
+    <string name="nav_placeholder_week2_hint">Routing shell screen for %1$s. The package owner will attach full UI in Week 2 without changing route contracts.</string>
+
+    <string name="screen_s01_title">Profile and Timeline</string>
+    <string name="screen_s01_desc">Linked health profile, medical history, source documents, and timeline.</string>
+    <string name="screen_s02_title">Profile Sharing and Access</string>
+    <string name="screen_s02_desc">Manage invitations, time-bound read/write/call scopes, and revocations.</string>
+    <string name="screen_s03_title">Medication Import and Matching</string>
+    <string name="screen_s03_desc">Manual entry, prescription/bill OCR, and DAV 55k catalog matching.</string>
+    <string name="screen_s04_title">Today Medications</string>
+    <string name="screen_s04_desc">Dose timeline, confirm/snooze actions, and reasoned corrections.</string>
+    <string name="screen_s05_title">Household Medication Inventory</string>
+    <string name="screen_s05_desc">Stock by location/batch, expiry alerts, and inventory ledger.</string>
+    <string name="screen_s06_title">Visit Preparation and Summary</string>
+    <string name="screen_s06_desc">Appointments, pre-visit checklist, summary preview, and PDF export.</string>
+    <string name="screen_s07_title">Health Over Time</string>
+    <string name="screen_s07_desc">Record vitals, symptoms, steps, and visualize trend charts.</string>
+    <string name="screen_s08_title">Maternal and Child Journey</string>
+    <string name="screen_s08_desc">Pregnancy milestones, baby logs, and WHO growth reference curves.</string>
+    <string name="screen_s09_title">Care Tasks and Handoff</string>
+    <string name="screen_s09_desc">Assign care tasks and append-only source-backed shift handoffs.</string>
+    <string name="screen_s10_title">Support Engagement and Shifts</string>
+    <string name="screen_s10_desc">Negotiate engagement proposals, claim shifts, and check overlaps.</string>
+    <string name="screen_s11_title">Two-Way Call</string>
+    <string name="screen_s11_desc">1-to-1 LiveKit video/audio call with instant permission revocation.</string>
+    <string name="screen_s12_title">Emergency Info Card</string>
+    <string name="screen_s12_desc">Minimal shared card of current meds, allergies, and emergency contacts.</string>
+    <string name="screen_s13_title">Today and Widget Setup</string>
+    <string name="screen_s13_desc">Profile-aware priority task queue, EasyMode, and home widget setup.</string>
+    <string name="screen_s14_title">Vietnamese Assistant</string>
+    <string name="screen_s14_desc">Voice/text assistant with explicit confirmation action cards.</string>
+    <string name="screen_s15_title">Trusted Reading and Audio</string>
+    <string name="screen_s15_desc">Source-cited care articles with summaries and text-to-speech playback.</string>
+    <string name="screen_s16_title">Private Space</string>
+    <string name="screen_s16_desc">Biometric-locked notes, AI consent settings, and account data deletion.</string>
+    <string name="screen_s17_title">Post-Visit Prescription Transition</string>
+    <string name="screen_s17_desc">Compare new prescriptions with active schedules to keep, change, or stop.</string>
+    <string name="screen_s18_title">Help Request</string>
+    <string name="screen_s18_desc">Send urgent assistance requests and confirm a single primary responder.</string>
+    <string name="screen_s19_title">Offline Profile Pack</string>
+    <string name="screen_s19_desc">Prepare and open encrypted offline health packs with checksums.</string>
+    <string name="screen_s20_title">Goals and Progress</string>
+    <string name="screen_s20_desc">Set stage-based self-care goals and track linked evidence logs.</string>
+    <string name="screen_s21_title">Vaccination Log</string>
+    <string name="screen_s21_desc">Track recorded doses, attached certificates, and upcoming schedules.</string>
+    <string name="screen_s22_title">Shared Care Assets</string>
+    <string name="screen_s22_desc">Reserve and hand off reusable care equipment via QR codes.</string>
+    <string name="screen_s23_title">Shift Replacement</string>
+    <string name="screen_s23_desc">Handle unexpected absences and transfer shift duties with audit trail.</string>
+    <string name="screen_s24_title">Family and Caregiver Map</string>
+    <string name="screen_s24_desc">Time-limited 15/30/60-minute location sharing and meetup points.</string>
+    <string name="screen_s25_title">Family Chat Channels</string>
+    <string name="screen_s25_desc">Family messaging with document links, location cards, and 1-1 calls.</string>
 </resources>
