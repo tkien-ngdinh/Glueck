@@ -190,6 +190,7 @@ class FakeG2MedicationReadApiTest {
         val stock = api.stock(householdId).getOrThrow().items.single()
 
         for (product in listOf(active.product, upcoming.product, stock.product)) {
+            assertNull(product.activeIngredientText)
             assertNull(product.strengthText)
             assertNull(product.dosageForm)
             assertEquals(DavMedicationSource(dav.sourceId, dav.sourceUrl, dav.retrievedAtUtc), product.dav)
@@ -257,17 +258,24 @@ class FakeG2MedicationReadApiTest {
         val noQuantity = stockItem.copy(stockId = "d", availableQuantity = null)
         val noUnit = stockItem.copy(stockId = "e", unit = null)
         val noThreshold = stockItem.copy(stockId = "f", lowStockThreshold = null)
-        val cabinet = CabinetStockSnapshot(householdId, now, listOf(inStock, noQuantity, noThreshold, low, noUnit, out))
+        val negativeQuantity = stockItem.copy(stockId = "g", availableQuantity = BigDecimal("-1"))
+        val negativeThreshold = stockItem.copy(stockId = "h", lowStockThreshold = BigDecimal("-1"))
+        val cabinet = CabinetStockSnapshot(
+            householdId, now,
+            listOf(inStock, noQuantity, noThreshold, low, noUnit, out, negativeQuantity, negativeThreshold),
+        )
         val api = api(fixtures.copy(cabinets = mapOf(householdId to cabinet)))
         auth.signInDemo(CareRole.VIEW_ONLY).getOrThrow()
 
         val items = api.stock(householdId).getOrThrow().items
-        assertEquals(listOf("a", "b", "c", "d", "e", "f"), items.map { it.stockId })
+        assertEquals(listOf("a", "b", "c", "d", "e", "f", "g", "h"), items.map { it.stockId })
         assertEquals(
             listOf(
                 CabinetStockAlert.OUT_OF_STOCK,
                 CabinetStockAlert.LOW,
                 CabinetStockAlert.IN_STOCK,
+                CabinetStockAlert.UNKNOWN,
+                CabinetStockAlert.UNKNOWN,
                 CabinetStockAlert.UNKNOWN,
                 CabinetStockAlert.UNKNOWN,
                 CabinetStockAlert.UNKNOWN,
@@ -288,8 +296,105 @@ class FakeG2MedicationReadApiTest {
             val cabinet = G2DiModule.provideCabinetStockQuery(mode, forbiddenFake)
             assertFailure<ContractError.NotFound>(meds.currentMedications(profileId))
             assertFailure<ContractError.NotFound>(meds.upcomingIntakes(profileId, now + 100))
+            assertFailure<ContractError.NotFound>(meds.openIntakes(profileId, now - 100, now + 100))
             assertFailure<ContractError.NotFound>(cabinet.stock(householdId))
         }
+    }
+
+    @Test
+    fun openIntakesKeepOverdueOpenOccurrencesWithinExplicitWindow() = runTest {
+        val overdueSnoozed = occurrence("b-snoozed", now - 10).copy(
+            status = MedicationOccurrenceStatus.SNOOZED,
+            scheduledAtEpochMillis = now - 200,
+        )
+        val rows = listOf(
+            occurrence("before-start", now - 101),
+            occurrence("at-start", now - 100),
+            occurrence("z-overdue", now - 10),
+            overdueSnoozed,
+            occurrence("a-overdue", now - 10),
+            occurrence("at-now", now),
+            occurrence("future", now + 10),
+            occurrence("at-end", now + 100),
+            occurrence("recorded", now - 10).copy(status = MedicationOccurrenceStatus.RECORDED),
+            occurrence("canceled", now - 10).copy(status = MedicationOccurrenceStatus.CANCELED),
+            occurrence("old-version", now - 10).copy(scheduleVersion = 1),
+            occurrence("removed-schedule", now - 10).copy(scheduleId = "removed"),
+            occurrence("inactive-med", now - 10).copy(medicationId = "inactive"),
+        )
+        val profile = fixtures.profiles.getValue(profileId).copy(occurrences = rows)
+        val api = api(fixtures.copy(profiles = mapOf(profileId to profile)))
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+
+        val snapshot = api.openIntakes(profileId, now - 100, now + 100).getOrThrow()
+        assertEquals(
+            listOf("at-start", "a-overdue", "b-snoozed", "z-overdue", "at-now", "future"),
+            snapshot.items.map { it.occurrenceId },
+        )
+        assertEquals(now - 200, snapshot.items[2].scheduledAtEpochMillis)
+        assertEquals(MedicationOccurrenceStatus.SNOOZED, snapshot.items[2].status)
+        assertEquals(7L, snapshot.revision)
+        assertEquals(now - 100, snapshot.updatedAtEpochMillis)
+        assertEquals(listOf("at-now", "future"), api.upcomingIntakes(profileId, now + 100)
+            .getOrThrow().items.map { it.occurrenceId })
+        assertTrue(api.openIntakes(profileId, now, now).getOrThrow().items.isEmpty())
+        assertTrue(api.openIntakes(profileId, now + 1, now).getOrThrow().items.isEmpty())
+    }
+
+    @Test
+    fun openIntakesRequireMedicationGrantAndCurrentSessionEvenForEmptyWindows() = runTest {
+        val api = api()
+        assertFailure<ContractError.Unauthenticated>(api.openIntakes(profileId, now, now))
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        assertFailure<ContractError.Conflict>(api.openIntakes(" ", now, now))
+        assertFailure<ContractError.Forbidden>(api.openIntakes("other", now, now))
+        val empty = api(fixtures.copy(profiles = emptyMap())).openIntakes(profileId, now - 100, now + 100)
+            .getOrThrow()
+        assertTrue(empty.items.isEmpty())
+        assertNull(empty.revision)
+        val expired = api(fixtures.copy(medicationGrants = mapOf(
+            (owner to profileId) to FakeG2ReadGrant(expiresAtEpochMillis = now),
+        )))
+        assertFailure<ContractError.Expired>(expired.openIntakes(profileId, now, now))
+        val revoked = api(fixtures.copy(medicationGrants = mapOf(
+            (owner to profileId) to FakeG2ReadGrant(revoked = true),
+        )))
+        assertFailure<ContractError.Forbidden>(revoked.openIntakes(profileId, now, now))
+        auth.setActiveProfile("other").getOrThrow()
+        assertFailure<ContractError.Forbidden>(api.openIntakes(profileId, now, now))
+        auth.signInDemo(CareRole.VIEW_ONLY).getOrThrow()
+        auth.setActiveProfile(profileId).getOrThrow()
+        assertTrue(api.stock(householdId).isSuccess)
+        assertFailure<ContractError.Forbidden>(api.openIntakes(profileId, now, now))
+        auth.signOut().getOrThrow()
+        assertFailure<ContractError.Unauthenticated>(api.openIntakes(profileId, now, now))
+    }
+
+    @Test
+    fun activeIngredientTextIsPreservedAcrossMedicationOccurrenceAndStock() = runTest {
+        val product = dav.copy(activeIngredientText = "Hoạt chất fixture 5 mg").toMedicationProduct()
+        val profile = fixtures.profiles.getValue(profileId).copy(
+            activeMedications = listOf(medication.copy(product = product)),
+        )
+        val api = api(fixtures.copy(
+            profiles = mapOf(profileId to profile),
+            cabinets = mapOf(householdId to CabinetStockSnapshot(
+                householdId, now, listOf(stockItem.copy(product = product)),
+            )),
+        ))
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val products = listOf(
+            api.currentMedications(profileId).getOrThrow().items.single().product,
+            api.upcomingIntakes(profileId, now + 100).getOrThrow().items.single().product,
+            api.openIntakes(profileId, now - 100, now + 100).getOrThrow().items.single().product,
+        )
+        auth.signInDemo(CareRole.VIEW_ONLY).getOrThrow()
+        for (actual in products + api.stock(householdId).getOrThrow().items.single().product) {
+            assertEquals("Hoạt chất fixture 5 mg", actual.activeIngredientText)
+            assertEquals(product.dav, actual.dav)
+        }
+        assertEquals("", dav.copy(activeIngredientText = "").toMedicationProduct().activeIngredientText)
+        assertNull(dav.toMedicationProduct().activeIngredientText)
     }
 
     private fun api(data: FakeG2MedicationFixtures = fixtures) = FakeG2MedicationReadApi(auth, data) { now }
