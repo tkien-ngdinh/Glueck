@@ -81,6 +81,12 @@ private object UnavailableMedicationReadApi : MedicationSummaryProvider, Cabinet
         untilExclusiveEpochMillis: Long,
     ): Result<MedicationSnapshot<MedicationOccurrence>> = unavailable()
 
+    override suspend fun openIntakes(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): Result<MedicationSnapshot<MedicationOccurrence>> = unavailable()
+
     override suspend fun stock(householdId: String): Result<CabinetStockSnapshot> = unavailable()
 
     private fun <T> unavailable(): Result<T> =
