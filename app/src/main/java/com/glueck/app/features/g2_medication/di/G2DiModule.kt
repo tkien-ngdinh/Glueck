@@ -1,13 +1,17 @@
 package com.glueck.app.features.g2_medication.di
 
+import android.content.Context
 import com.glueck.app.core.contracts.LocalReminderScheduleSource
 import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.notification.AndroidExactAlarmPermission
+import com.glueck.app.features.g2_medication.data.DavCatalogDao
 import com.glueck.app.features.g2_medication.data.FakeLocalReminderScheduler
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 /**
@@ -28,4 +32,12 @@ object G2DiModule {
 
     @Provides
     fun provideLocalReminderScheduleSource(fake: FakeLocalReminderScheduler): LocalReminderScheduleSource = fake
+
+    @Provides
+    @Singleton
+    fun provideDavCatalogDao(@ApplicationContext context: Context): DavCatalogDao =
+        DavCatalogDao(
+            File(context.filesDir, "dav_catalog.sqlite"),
+            File(context.filesDir, "dav_catalog.sqlite.sha256"),
+        )
 }

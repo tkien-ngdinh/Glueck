@@ -1,0 +1,114 @@
+package com.glueck.app.features.g2_medication.data
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import java.io.File
+import java.security.MessageDigest
+
+data class DavCatalogDrug(
+    val sourceId: Long,
+    val medicineName: String,
+    val normalizedName: String,
+    val registrationNumber: String,
+    val activeIngredientText: String?,
+    val strengthText: String?,
+    val dosageForm: String?,
+    val manufacturerName: String?,
+    val sourceUrl: String,
+    val retrievedAtUtc: String,
+    val rank: Double?,
+)
+
+/** Separate immutable catalog, never part of T03's Room outbox database. */
+class DavCatalogDao(
+    private val catalogFile: File,
+    private val checksumFile: File,
+) {
+    private val driver = BundledSQLiteDriver()
+    @Volatile private var verified = false
+
+    fun search(query: String): List<DavCatalogDrug> {
+        val expression = DavSearchQuery.toMatchExpression(query) ?: return emptyList()
+        return connection().use { db ->
+            db.prepare(SEARCH_SQL).use { statement ->
+                statement.bindText(1, expression)
+                buildList {
+                    while (statement.step()) add(statement.drug(rankColumn = 10))
+                }
+            }
+        }
+    }
+
+    fun findBySourceId(sourceId: Long): DavCatalogDrug? = connection().use { db ->
+        db.prepare(BY_ID_SQL).use { statement ->
+            statement.bindLong(1, sourceId)
+            if (statement.step()) statement.drug(rankColumn = null) else null
+        }
+    }
+
+    private fun connection(): SQLiteConnection {
+        verifySnapshot()
+        return driver.open(catalogFile.absolutePath, SQLITE_OPEN_READONLY)
+    }
+
+    private fun verifySnapshot() {
+        if (verified) return
+        synchronized(this) {
+            if (verified) return
+            require(catalogFile.isFile && checksumFile.isFile) {
+                "DAV catalog or SHA-256 sidecar is missing in app filesDir"
+            }
+            val expected = checksumFile.readText().trim().split(Regex("\\s+"), limit = 2).first()
+            require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Invalid DAV checksum sidecar" }
+            val digest = MessageDigest.getInstance("SHA-256")
+            catalogFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(expected.equals(actual, ignoreCase = true)) { "DAV catalog SHA-256 mismatch" }
+            driver.open(catalogFile.absolutePath, SQLITE_OPEN_READONLY).use { db ->
+                db.prepare("SELECT value FROM catalog_metadata WHERE key='schema_version'").use { statement ->
+                    require(statement.step() && statement.getText(0) == "1") { "Unsupported DAV catalog schema" }
+                }
+                db.prepare("SELECT value FROM catalog_metadata WHERE key='fts_version'").use { statement ->
+                    require(statement.step() && statement.getText(0) == "5") { "DAV catalog is not FTS5" }
+                }
+            }
+            verified = true
+        }
+    }
+
+    private fun SQLiteStatement.drug(rankColumn: Int?): DavCatalogDrug = DavCatalogDrug(
+        sourceId = getLong(0),
+        medicineName = getText(1),
+        normalizedName = getText(2),
+        registrationNumber = getText(3),
+        activeIngredientText = textOrNull(4),
+        strengthText = textOrNull(5),
+        dosageForm = textOrNull(6),
+        manufacturerName = textOrNull(7),
+        sourceUrl = getText(8),
+        retrievedAtUtc = getText(9),
+        rank = rankColumn?.let { getDouble(it) },
+    )
+
+    private fun SQLiteStatement.textOrNull(index: Int) = if (isNull(index)) null else getText(index)
+
+    private companion object {
+        // SQLite's SQLITE_OPEN_READONLY flag; BundledSQLite's constants are internal to AndroidX.
+        const val SQLITE_OPEN_READONLY = 0x00000001
+        const val COLUMNS = "m.source_id,m.medicine_name,m.normalized_name,m.registration_number," +
+            "m.active_ingredient_text,m.strength_text,m.dosage_form,m.manufacturer_name," +
+            "m.source_url,m.retrieved_at_utc"
+        const val SEARCH_SQL = "SELECT $COLUMNS,bm25(medicines_fts,8.0,4.0,3.0,2.0,1.0) " +
+            "FROM medicines_fts JOIN medicines m ON m.source_id=medicines_fts.rowid " +
+            "WHERE medicines_fts MATCH ? ORDER BY 11 ASC,m.source_id ASC LIMIT 5"
+        const val BY_ID_SQL = "SELECT $COLUMNS FROM medicines m WHERE m.source_id=?"
+    }
+}
