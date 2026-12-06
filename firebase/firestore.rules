@@ -1,7 +1,172 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Mặc định từ chối toàn bộ; BE Lead (Quỳnh · G4) mở từng collection theo AccessChecker (C02)
+
+    // --- Common Auth, Ownership & Server-Time Helpers (C02) ---
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function currentUid() {
+      return request.auth.uid;
+    }
+
+    function profilePath(profileId) {
+      return /databases/$(database)/documents/profiles/$(profileId);
+    }
+
+    // Trusted ownership check against the profile document itself (fail-closed if missing).
+    function isProfileOwner(profileId) {
+      return isSignedIn()
+        && profileId is string
+        && exists(profilePath(profileId))
+        && get(profilePath(profileId)).data.ownerAccountId == currentUid();
+    }
+
+    // Deterministic grant document ID: "<profileId>__<granteeUid>"
+    function grantPath(profileId, uid) {
+      return /databases/$(database)/documents/profile_grants/$(profileId + '__' + uid);
+    }
+
+    function isGrantValidNow(grant) {
+      return grant.status == 'ACTIVE'
+        && grant.effectiveFrom <= request.time
+        && (grant.expiresAt == null || request.time < grant.expiresAt);
+    }
+
+    function hasActiveGrant(profileId) {
+      return isSignedIn()
+        && exists(grantPath(profileId, currentUid()))
+        && isGrantValidNow(get(grantPath(profileId, currentUid())).data);
+    }
+
+    function hasScopeAction(profileId, scope, action) {
+      return hasActiveGrant(profileId)
+        && scope in get(grantPath(profileId, currentUid())).data.scopes
+        && action in get(grantPath(profileId, currentUid())).data.scopes[scope];
+    }
+
+    // --- C02 Collections (Owned by G4) ---
+
+    // 1. Profile Grants: Only the verified owner of /profiles/{profileId} may create/update grants.
+    match /profile_grants/{grantId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.granteeAccountId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.profileId is string
+        && request.resource.data.granteeAccountId is string
+        && grantId == request.resource.data.profileId + '__' + request.resource.data.granteeAccountId
+        && request.resource.data.ownerAccountId == currentUid()
+        && isProfileOwner(request.resource.data.profileId)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.revision == 1;
+
+      allow update: if isSignedIn()
+        && resource.data.ownerAccountId == currentUid()
+        && isProfileOwner(resource.data.profileId)
+        && grantId == resource.data.profileId + '__' + resource.data.granteeAccountId
+        && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.profileId == resource.data.profileId
+        && request.resource.data.granteeAccountId == resource.data.granteeAccountId
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.revision == resource.data.revision + 1;
+
+      allow delete: if false; // Never hard-delete grants; revoke via status='REVOKED' for auditability.
+    }
+
+    // 2. Call Policies: Split create/update; client create requires verified profile ownership.
+    // Standalone call policies without profileId may only be created server-side (Cloud Functions/Admin).
+    match /call_policies/{policyId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.callerAccountId == currentUid()
+            || resource.data.calleeAccountId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.profileId is string
+        && isProfileOwner(request.resource.data.profileId)
+        && request.resource.data.callerAccountId is string
+        && request.resource.data.calleeAccountId is string
+        && request.resource.data.callerAccountId != request.resource.data.calleeAccountId
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && resource.data.ownerAccountId == currentUid()
+        && isProfileOwner(resource.data.profileId)
+        && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.profileId == resource.data.profileId
+        && request.resource.data.callerAccountId == resource.data.callerAccountId
+        && request.resource.data.calleeAccountId == resource.data.calleeAccountId
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 3. Invitations: Strict whitelist on update; one-time PENDING -> ACCEPTED/DECLINED/REVOKED transition.
+    match /invitations/{invitationId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.inviteeAccountId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && isProfileOwner(request.resource.data.profileId)
+        && request.resource.data.inviteeAccountId is string
+        && request.resource.data.inviteeAccountId != currentUid()
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && resource.data.status == 'PENDING'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (resource.data.ownerAccountId == currentUid()
+              && request.resource.data.status == 'REVOKED')
+          || (resource.data.inviteeAccountId == currentUid()
+              && resource.data.expiresAt > request.time
+              && request.resource.data.status in ['ACCEPTED', 'DECLINED'])
+        );
+
+      allow delete: if false;
+    }
+
+    // 4. Access Audits: Append-only minimal audit log (never stores health content).
+    match /access_audits/{auditId} {
+      allow read: if isSignedIn()
+        && (resource.data.ownerAccountId == currentUid()
+            || resource.data.actorId == currentUid());
+
+      allow create: if isSignedIn()
+        && request.resource.data.actorId == currentUid()
+        && request.resource.data.occurredAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 5. Profile-scoped documents skeleton (ownerAccountId immutable after create).
+    match /profiles/{profileId} {
+      allow read: if isProfileOwner(profileId)
+        || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if (isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
+        && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Default deny-all for every other path
     match /{document=**} {
       allow read, write: if false;
     }
