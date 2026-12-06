@@ -8,18 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 
 @Composable
 fun <T> UiStateHost(
@@ -28,17 +26,19 @@ fun <T> UiStateHost(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit,
 ) {
+    val spacing = GlueckTheme.spacing
+
     when (state) {
         UiState.Loading -> {
             Box(
                 modifier = modifier
                     .fillMaxSize()
-                    .padding(24.dp),
+                    .padding(spacing.xxl),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
                     CircularProgressIndicator()
                     Text(
@@ -51,14 +51,11 @@ fun <T> UiStateHost(
         }
 
         UiState.Empty -> {
-            OutlinedCard(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+            GlueckCard(
+                modifier = modifier.padding(spacing.lg),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Text(
                         text = stringResource(R.string.state_empty_title),
@@ -80,24 +77,22 @@ fun <T> UiStateHost(
                 !state.fallbackMessage.isNullOrBlank() -> state.fallbackMessage
                 else -> stringResource(R.string.state_error_generic)
             }
-            OutlinedCard(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+            GlueckCard(
+                modifier = modifier.padding(spacing.lg),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
                     Text(
                         text = errorText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(onClick = onRetry) {
-                        Text(text = stringResource(R.string.action_retry))
-                    }
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    GlueckButton(
+                        text = stringResource(R.string.action_retry),
+                        onClick = onRetry,
+                    )
                 }
             }
         }

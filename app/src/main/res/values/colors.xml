@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Temporary starter placeholders; official brand palette will be defined by FE Lead (@bicdiep) in Issue #34 -->
-    <color name="placeholder_primary">#0E6B64</color>
-    <color name="placeholder_container">#CDEEE9</color>
+    <color name="glueck_primary">#006B6D</color>
+    <color name="glueck_primary_container">#C5EFEF</color>
+    <color name="glueck_mint_mist">#E6F8F8</color>
+    <color name="glueck_surface_dark">#0A1213</color>
 </resources>
