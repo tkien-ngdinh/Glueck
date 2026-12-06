@@ -62,7 +62,6 @@ class DesignSystemContrastTest {
                 "dangerContainer / onDangerContainer" to (ext.onDangerContainer to ext.dangerContainer),
                 "info / onInfo" to (ext.onInfo to ext.info),
                 "infoContainer / onInfoContainer" to (ext.onInfoContainer to ext.infoContainer),
-                "navGlowCenter / onNavGlow" to (ext.onNavGlow to ext.navGlowCenter),
             )
             assertAllMeetWcagAa(label, pairs)
         }

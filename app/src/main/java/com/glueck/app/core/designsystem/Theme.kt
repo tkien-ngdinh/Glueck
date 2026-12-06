@@ -61,7 +61,7 @@ internal val GlueckLightExtendedColors = GlueckExtendedColors(
     backgroundGradientTop = Cyan100,
     backgroundGradientBottom = Neutral0,
     navPillSurface = Neutral0.copy(alpha = 0.94f),
-    navGlowCenter = Cyan600,
+    navGlowCenter = Cyan400,
     onNavGlow = Neutral0,
     cardBorder = Neutral200,
 )
@@ -86,7 +86,7 @@ internal val GlueckDarkExtendedColors = GlueckExtendedColors(
     backgroundGradientTop = Cyan950,
     backgroundGradientBottom = Neutral950,
     navPillSurface = Neutral900.copy(alpha = 0.94f),
-    navGlowCenter = Cyan600,
+    navGlowCenter = Cyan400,
     onNavGlow = Neutral0,
     cardBorder = Neutral700,
 )
