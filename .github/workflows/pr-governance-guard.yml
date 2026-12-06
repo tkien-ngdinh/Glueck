@@ -1,8 +1,8 @@
-name: PR Governance & SLA Guard
+name: PR Governance & 1-1 Review Guard
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, ready_for_review, reopened]
+    types: [opened, edited, synchronize, ready_for_review, reopened, review_requested, review_request_removed]
     branches: [main]
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
   governance-check:
     runs-on: ubuntu-latest
     steps:
-      - name: Kiểm tra quy chuẩn PR, ranh giới gói G1–G5, đồng bộ Contract & tính hạn SLA
+      - name: Kiểm tra quy chuẩn PR, ranh giới gói G1–G5, đồng bộ Contract & vòng review 1-1
         uses: actions/github-script@v7
         with:
           script: |
@@ -33,6 +33,15 @@ jobs:
               'tkien-ngdinh':      { key: 'G3', dir: 'features/g3_tracking_chat/' },
               'doquynh1':          { key: 'G4', dir: 'features/g4_care_coordination/' },
               'bicdiep':           { key: 'G5', dir: 'features/g5_experience_location/' },
+            };
+
+            // Vòng review cố định 1-1: Quỳnh -> Tân -> Uyên -> Kiên -> Diệp -> Quỳnh
+            const REVIEW_RING = {
+              'doquynh1':          'TLXT',
+              'TLXT':              'nguyenthanhhauyen',
+              'nguyenthanhhauyen': 'tkien-ngdinh',
+              'tkien-ngdinh':      'bicdiep',
+              'bicdiep':           'doquynh1',
             };
 
             const ALL_FEATURE_DIRS = [
@@ -105,7 +114,7 @@ jobs:
             if (touchedForeignPkgs.length === 0) {
               checks.push(`| 📦 Ranh giới gói (\`G1–G5\`) | ✅ Đạt | Không sửa chéo thư mục \`features/gX_*\` của gói khác |`);
             } else {
-              checks.push(`| 📦 Ranh giới gói (\`G1–G5\`) | ⚠️ Cảnh báo | \`@${author}\` (${authorInfo.key}) có chạm vào gói **${touchedForeignPkgs.join(', ')}** — bắt buộc có Approve từ chủ gói tương ứng! |`);
+              checks.push(`| 📦 Ranh giới gói (\`G1–G5\`) | ⚠️ Cảnh báo | \`@${author}\` (${authorInfo.key}) có chạm vào gói **${touchedForeignPkgs.join(', ')}** — cần chủ gói liên quan xác nhận trước khi merge! |`);
             }
 
             // 5. Kiểm tra đồng bộ Contract (.kt <-> docs/contracts/*.md)
@@ -149,33 +158,28 @@ jobs:
               checks.push(`| 🔍 Thông số Android API | ⚠️ Cảnh báo | Mô tả PR có ghi số thập phân kiểu \`API xx.x\` — Android API Level luôn là **số nguyên** (vd: \`API 34\`, \`API 37\`), vui lòng kiểm tra lại! |`);
             }
 
-            // 7. Tính mức SLA & hạn phản hồi theo GMT+7
-            const allLabels = [
-              ...(pr.labels || []).map(l => l.name),
-              ...linkedIssues.flatMap(i => (i.labels || []).map(l => l.name)),
-            ];
-            const isTier0 =
-              allLabels.includes('Ưu tiên cao') ||
-              allLabels.includes('Hợp đồng API') ||
-              touchedCoreContractKt ||
-              filenames.some(fn => fn.startsWith('firebase/'));
+            // 7. Kiểm tra Reviewer cố định 1-1 (không dùng SLA / đợt review tách riêng)
+            const expectedReviewer = REVIEW_RING[author] || null;
+            const requestedReviewers = (pr.requested_reviewers || []).map(r => r.login);
+            if (expectedReviewer) {
+              if (requestedReviewers.length === 1 && requestedReviewers[0] === expectedReviewer) {
+                checks.push(`| 👤 Reviewer cố định (1-1) | ✅ Đạt | Đã gắn đúng 1 Reviewer: \`@${expectedReviewer}\` |`);
+              } else if (requestedReviewers.length === 0) {
+                checks.push(`| 👤 Reviewer cố định (1-1) | ⚠️ Lưu ý | Chưa gắn Reviewer — theo vòng 1-1, PR của \`@${author}\` do **\`@${expectedReviewer}\`** review duy nhất |`);
+              } else {
+                checks.push(`| 👤 Reviewer cố định (1-1) | ⚠️ Lưu ý | Đang gắn ${requestedReviewers.map(r => `\`@${r}\``).join(', ')} — quy ước mỗi PR chỉ 1 Reviewer cố định (**\`@${expectedReviewer}\`**) |`);
+              }
+            }
 
-            const slaHours = isTier0 ? 12 : 24;
-            const createdMs = new Date(pr.created_at).getTime();
-            const deadlineVn = new Date(createdMs + slaHours * 3600000 + 7 * 3600000);
-            const deadlineStr = deadlineVn.toISOString().slice(0, 16).replace('T', ' ') + ' GMT+7';
-
-            const slaBanner = pr.draft
-              ? `📝 **Draft PR (Soi sớm chữ ký hàm):** Khuyến khích Reviewer góp ý sớm phần Interface trước khi tác giả hoàn thiện test.`
-              : isTier0
-                ? `⚡ **Mức ưu tiên: Tier 0 (Đường găng / Contract / Rules) — SLA phản hồi ≤ 12 giờ**\n> ⏰ **Hạn phản hồi mục tiêu:** trước **\`${deadlineStr}\`** *(Quá 12h chưa có review, PM \`@tkien-ngdinh\` được quyền vào duyệt backup mở khóa ngay).*`
-                : `📋 **Mức ưu tiên: Tier 1 (Tiêu chuẩn) — SLA phản hồi ≤ 24 giờ** *(hoặc dứt điểm trong đợt Thứ 5 / Chủ nhật 23:59)*\n> ⏰ **Mốc 24h tham chiếu:** **\`${deadlineStr}\`**`;
+            const reviewBanner = pr.draft
+              ? `📝 **Draft PR (Mở sớm để xem trước):** Khuyến khích ${expectedReviewer ? `\`@${expectedReviewer}\`` : 'Reviewer'} góp ý sớm để kịp sửa và merge trước hạn buộc phải xong của Issue.`
+              : `🔄 **Quy ước Review 1-1 cố định:** ${expectedReviewer ? `PR của \`@${author}\` do **\`@${expectedReviewer}\`** review duy nhất.` : 'Mỗi PR chỉ có 1 Reviewer duy nhất.'} Tác giả và Reviewer tự phối hợp feedback & chỉnh sửa để **merge \`Done\` trước \`Due Date\` của Issue** *(không tách SLA giờ hay đợt review riêng)*.`;
 
             const commentBody = [
               MARKER,
-              `### 🛡️ Glueck PR Governance & SLA Summary`,
+              `### 🛡️ Glueck PR Governance Summary`,
               '',
-              `> ${slaBanner}`,
+              `> ${reviewBanner}`,
               '',
               '| Hạng mục kiểm tra | Kết quả | Chi tiết đối chiếu |',
               '|---|---|---|',
