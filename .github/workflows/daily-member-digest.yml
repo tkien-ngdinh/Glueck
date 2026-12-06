@@ -4,7 +4,7 @@ on:
   schedule:
     # 00:45 UTC = 07:45 sáng (GMT+7): Mở việc đầu ngày
     - cron: '45 0 * * *'
-    # 13:30 UTC = 20:30 tối (GMT+7): Cảnh báo SLA PR & nhắc hạn trước 23:59
+    # 13:30 UTC = 20:30 tối (GMT+7): Nhắc việc buổi tối & hàng đợi PR 1-1
     - cron: '30 13 * * *'
   workflow_dispatch:
     inputs:
@@ -22,20 +22,22 @@ jobs:
   team-digest:
     runs-on: ubuntu-latest
     steps:
-      - name: Tổng hợp tiến độ, đồng hồ SLA PR & nhắc việc 2 phiên/ngày (07:45 & 20:30 GMT+7)
+      - name: Tổng hợp tiến độ, hàng đợi PR 1-1 & nhắc việc 2 phiên/ngày (07:45 & 20:30 GMT+7)
         uses: actions/github-script@v7
         with:
           script: |
             const { owner, repo } = context.repo;
 
+            // Vòng review cố định 1-1: Quỳnh -> Tân -> Uyên -> Kiên -> Diệp -> Quỳnh
             const MEMBERS = [
-              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1' },
-              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2' },
-              { key: 'G3', name: 'Kiên', login: 'tkien-ngdinh', prefix: '[G3' },
-              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4' },
-              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5' },
+              { key: 'G1', name: 'Uyên', login: 'nguyenthanhhauyen', prefix: '[G1', reviewer: 'tkien-ngdinh' },
+              { key: 'G2', name: 'Tân', login: 'TLXT', prefix: '[G2', reviewer: 'nguyenthanhhauyen' },
+              { key: 'G3', name: 'Kiên', login: 'tkien-ngdinh', prefix: '[G3', reviewer: 'bicdiep' },
+              { key: 'G4', name: 'Quỳnh', login: 'doquynh1', prefix: '[G4', reviewer: 'TLXT' },
+              { key: 'G5', name: 'Diệp', login: 'bicdiep', prefix: '[G5', reviewer: 'doquynh1' },
             ];
 
+            const MEMBER_BY_LOGIN = new Map(MEMBERS.map(m => [m.login, m]));
             const DIGEST_TITLE = '[Daily Digest] Nhắc việc mỗi sáng cho nhóm G1–G5';
             const ONBOARDING_PREFIX = '[Onboarding]';
             const PROJECT_START_MS = Date.parse('2026-11-29T00:00:00+07:00');
@@ -68,7 +70,6 @@ jobs:
             const workIssues = openItems.filter(
               i => !i.pull_request && i.title !== DIGEST_TITLE && !i.title.startsWith(ONBOARDING_PREFIX)
             );
-            const issueMap = new Map(workIssues.map(i => [i.number, i]));
 
             // 3. Xác định thời gian GMT+7 & chế độ Sáng (07:45) / Tối (20:30)
             const nowUtc = new Date();
@@ -77,8 +78,6 @@ jobs:
             const vnHour = vnTime.getUTCHours();
             const vnMin = String(vnTime.getUTCMinutes()).padStart(2, '0');
             const timeStr = `${String(vnHour).padStart(2, '0')}:${vnMin}`;
-            const dayOfWeek = vnTime.getUTCDay(); // 0 = CN, 4 = Thứ 5
-            const isReviewDay = dayOfWeek === 4 || dayOfWeek === 0;
 
             const manualMode = (context.payload.inputs && context.payload.inputs.mode) || 'auto';
             const isEvening = manualMode === 'evening' || (manualMode === 'auto' && vnHour >= 15);
@@ -89,51 +88,45 @@ jobs:
               ? 'Trước Ngày 1 (Chuẩn bị GĐ0)'
               : (dayIdx > 28 ? 'Hoàn tất 28 ngày' : `Ngày ${dayIdx}/28 · Tuần ${Math.ceil(dayIdx / 7)}`);
 
-            // 4. Phân tích PR đang mở & Đồng hồ SLA (Tier 0 <= 12h, Tier 1 <= 24h)
+            // 4. Phân tích PR đang mở theo vòng review cố định 1-1 (không tách SLA giờ)
             const prSummaries = [];
-            const slaAlertMentions = new Set();
+            const reviewerMentions = new Set();
 
             for (const pr of openPrs) {
               const match = (pr.body || '').match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i);
               const linkedNum = match ? Number(match[1]) : null;
-              const linkedIssue = linkedNum ? issueMap.get(linkedNum) : null;
-              const prLabels = (pr.labels || []).map(l => l.name);
-              const issueLabels = linkedIssue ? (linkedIssue.labels || []).map(l => l.name) : [];
-              const allLabels = [...prLabels, ...issueLabels];
-
-              const isTier0 = allLabels.includes('Ưu tiên cao') || allLabels.includes('Hợp đồng API');
-              const limitH = isTier0 ? 12 : 24;
-              const warnH = isTier0 ? 8 : 18;
               const ageH = Math.round(((nowUtc.getTime() - new Date(pr.created_at).getTime()) / 3600000) * 10) / 10;
 
-              const reviewers = (pr.requested_reviewers || []).map(r => r.login);
-              const reviewerText = reviewers.length > 0
-                ? reviewers.map(r => (collabSet.has(r) ? `@${r}` : `\`@${r}\``)).join(', ')
-                : '*(chưa gắn Reviewer)*';
+              const author = pr.user ? pr.user.login : 'unknown';
+              const authorMember = MEMBER_BY_LOGIN.get(author);
+              const expectedReviewer = authorMember ? authorMember.reviewer : null;
 
-              let slaBadge = `🟢 ${ageH}h/${limitH}h`;
-              if (pr.draft) {
-                slaBadge = `📝 Draft (${ageH}h)`;
-              } else if (ageH > limitH) {
-                slaBadge = `🔴 **QUÁ SLA (${ageH}h > ${limitH}h)**`;
-                reviewers.forEach(r => { if (collabSet.has(r)) slaAlertMentions.add(`@${r}`); });
-                if (isTier0) slaAlertMentions.add('@tkien-ngdinh');
-              } else if (ageH >= warnH) {
-                slaBadge = `🟡 **Sắp chạm trần (${ageH}h/${limitH}h)**`;
-                reviewers.forEach(r => { if (collabSet.has(r)) slaAlertMentions.add(`@${r}`); });
+              const requestedReviewers = (pr.requested_reviewers || []).map(r => r.login);
+              let reviewerText;
+              if (requestedReviewers.length > 0) {
+                reviewerText = requestedReviewers.map(r => (collabSet.has(r) ? `@${r}` : `\`@${r}\``)).join(', ');
+                if (!pr.draft) {
+                  requestedReviewers.forEach(r => { if (collabSet.has(r)) reviewerMentions.add(`@${r}`); });
+                }
+              } else if (expectedReviewer) {
+                reviewerText = `*(chưa gắn — vòng 1-1: @${expectedReviewer})*`;
+                if (!pr.draft && collabSet.has(expectedReviewer)) {
+                  reviewerMentions.add(`@${expectedReviewer}`);
+                }
+              } else {
+                reviewerText = '*(chưa gắn Reviewer)*';
               }
+
+              const statusBadge = pr.draft ? `📝 Draft (${ageH}h)` : `🔄 Đang mở (${ageH}h)`;
 
               prSummaries.push({
                 number: pr.number,
                 title: pr.title,
                 url: pr.html_url,
-                author: pr.user ? pr.user.login : 'unknown',
+                author,
                 linkedNum,
-                tierBadge: isTier0 ? '⚡ Tier 0 ≤12h' : '📋 Tier 1 ≤24h',
-                slaBadge,
+                statusBadge,
                 reviewerText,
-                isBreached: !pr.draft && ageH > limitH,
-                isWarning: !pr.draft && ageH >= warnH && ageH <= limitH,
               });
             }
 
@@ -156,29 +149,27 @@ jobs:
 
             // 6. Soạn nội dung bảng tổng hợp trên Issue cố định
             const headerIcon = isEvening ? '🌙' : '☀️';
-            const sessionLabel = isEvening ? 'Rà soát tối & Cảnh báo SLA' : 'Mở việc buổi sáng';
+            const sessionLabel = isEvening ? 'Rà soát tối & Hàng đợi PR 1-1' : 'Mở việc buổi sáng';
             const lines = [];
 
             lines.push(`# ${headerIcon} ${sessionLabel} — ${dateStr} (${timeStr} GMT+7 · ${sprintBadge})`);
             lines.push('');
-            if (isReviewDay) {
-              lines.push('> 🔔 **HÔM NAY LÀ ĐỢT REVIEW PR CỐ ĐỊNH (hạn 23:59 GMT+7)!** Các bạn đẩy PR nhớ ghi `Closes #<issue>`, đính kèm minh chứng test thực tế và đảm bảo `Android CI` + `Secret Scan` xanh.');
-              lines.push('');
-            }
             lines.push(
               `📊 **Tổng quan:** **${workIssues.length}** Issue đang mở · **${openPrs.length}** PR đang chờ · ` +
               `[Mở Kanban Project #3](https://github.com/users/tkien-ngdinh/projects/3) · ` +
               `[Mở Google Sheet Tracking](https://docs.google.com/spreadsheets/d/1tLBeIywJNOXLRiAWWmXc-DDDozBXcVTjn2WeD5GcCGg/edit)`
             );
             lines.push('');
+            lines.push('> 🔄 **Vòng Review 1-1 cố định:** `Quỳnh → Tân → Uyên → Kiên → Diệp → Quỳnh`. Tác giả và Reviewer tự phối hợp sửa xong để merge `Done` trước `Due Date` của Issue *(không tách SLA giờ hay đợt review riêng)*.');
+            lines.push('');
 
-            lines.push(`## 🔍 Hàng đợi Pull Request & Đồng hồ SLA (${prSummaries.length})`);
+            lines.push(`## 🔍 Hàng đợi Pull Request 1-1 (${prSummaries.length})`);
             if (prSummaries.length === 0) {
               lines.push('- ✅ Hiện không có Pull Request nào đang tồn đọng.');
             } else {
               for (const p of prSummaries) {
                 const linkNote = p.linkedNum ? ` *(Closes #${p.linkedNum})*` : ' ⚠️ *(Thiếu `Closes #<id>`)*';
-                lines.push(`- [PR #${p.number}](${p.url}) **${p.title}** bởi \`@${p.author}\`${linkNote} — ${p.tierBadge} · ${p.slaBadge} → Reviewer: ${p.reviewerText}`);
+                lines.push(`- [PR #${p.number}](${p.url}) **${p.title}** bởi \`@${p.author}\`${linkNote} — ${p.statusBadge} → Reviewer: ${p.reviewerText}`);
               }
             }
             lines.push('');
@@ -190,7 +181,7 @@ jobs:
               const tag = joined ? `@${m.login}` : `\`@${m.login}\` *(⏳ chờ accept repo)*`;
               if (joined && list.length > 0) mentions.push(`@${m.login}`);
 
-              lines.push(`## ${m.key} · ${m.name} (${tag}) — ${list.length} việc mở`);
+              lines.push(`## ${m.key} · ${m.name} (${tag}) — ${list.length} việc mở · Reviewer 1-1: \`@${m.reviewer}\``);
               if (list.length === 0) {
                 lines.push('- ✅ Hiện không có Issue mở.');
               } else {
@@ -238,33 +229,16 @@ jobs:
               return `**${m.key} (${m.name})**: ${c}`;
             }).join(' · ');
 
-            const breachedCount = prSummaries.filter(p => p.isBreached).length;
-            const warningCount = prSummaries.filter(p => p.isWarning).length;
-
             const commentLines = [
               `${headerIcon} **${sessionLabel} (${dateStr} · ${timeStr} GMT+7 · ${sprintBadge}):** Mở ${workIssues.length} task (${summaryParts}) · PR mở: **${prSummaries.length}**`,
             ];
 
-            if (breachedCount > 0 || warningCount > 0) {
-              commentLines.push(
-                `🚨 **Cảnh báo SLA Review PR:** Có **${breachedCount}** PR quá hạn và **${warningCount}** PR sắp chạm trần! ` +
-                (slaAlertMentions.size > 0 ? `Nhờ xử lý ưu tiên: ${Array.from(slaAlertMentions).join(' ')}` : '')
-              );
+            if (reviewerMentions.size > 0) {
+              commentLines.push(`🔍 **PR đang chờ feedback/duyệt (vòng 1-1):** Nhờ ${Array.from(reviewerMentions).join(' ')} phối hợp tác giả hoàn tất trước \`Due Date\` trên Project #3.`);
             }
 
-            if (isReviewDay) {
-              commentLines.push(
-                isEvening
-                  ? '⏰ **Còn ~3.5 giờ tới hạn chốt đợt Review 23:59 tối nay!** Nhớ đẩy code, gắn `Closes #<id>` và hoàn tất review đúng hạn.'
-                  : '🔔 **Hôm nay có đợt Review cố định (23:59):** Chủ động mở PR sớm để CI chạy và Reviewer kịp phản hồi nhé!'
-              );
-            }
-
-            // Phiên sáng ping toàn bộ người còn việc; phiên tối chỉ ping những ai dính SLA hoặc vào tối Review để tránh nhiễu
             if (!isEvening && mentions.length > 0) {
               commentLines.push(`Ping đầu ngày: ${mentions.join(' ')}`);
-            } else if (isEvening && isReviewDay && mentions.length > 0) {
-              commentLines.push(`Ping chốt đợt Review tối nay: ${mentions.join(' ')}`);
             }
 
             commentLines.push(`👉 Chi tiết đầy đủ đã cập nhật ở đầu Issue #${digestIssue.number}.`);
