@@ -159,4 +159,17 @@
     <string name="showcase_s12_meds_title">Regular medications</string>
     <string name="showcase_s12_med_1_schedule">Morning, Evening</string>
     <string name="showcase_s12_med_2_schedule">Morning</string>
+
+    <!-- T03 Sync conflict dialog -->
+    <string name="sync_conflict_title">Sync conflict detected</string>
+    <string name="sync_conflict_subtitle">This item was updated both on this device and on the server. Choose which version to keep.</string>
+    <string name="sync_conflict_icon_desc">Sync conflict warning</string>
+    <string name="sync_conflict_badge">%1$s · Base rev %2$d</string>
+    <string name="sync_conflict_badge_with_server">%1$s · Base %2$d / Server %3$d</string>
+    <string name="sync_conflict_local_label">This device</string>
+    <string name="sync_conflict_server_label">Server version</string>
+    <string name="sync_conflict_base_label">Original version</string>
+    <string name="sync_conflict_keep_local">Keep this device</string>
+    <string name="sync_conflict_keep_server">Use server version</string>
+    <string name="sync_conflict_defer">Decide later</string>
 </resources>
