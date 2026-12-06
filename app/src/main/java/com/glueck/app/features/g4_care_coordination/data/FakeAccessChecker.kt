@@ -8,7 +8,7 @@ import com.glueck.app.core.contracts.CallContextRef
 import com.glueck.app.core.contracts.CallDecision
 import com.glueck.app.core.contracts.CallPolicy
 import com.glueck.app.core.contracts.CareAction
-import com.glueck.app.core.contracts.CareRole
+import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.GrantStatus
@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.emitAll
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,7 +56,6 @@ class FakeAccessChecker internal constructor(
     private val callPoliciesByPair = LinkedHashMap<Pair<String, String>, CallPolicy>()
     private val accessEvents = MutableSharedFlow<AccessChangedEvent>(extraBufferCapacity = 64)
     private val stateVersion = MutableStateFlow(0L)
-    private val emittedExpiredKeys = mutableSetOf<String>()
 
     init {
         if (seedDefaults) {
@@ -257,14 +257,9 @@ class FakeAccessChecker internal constructor(
     }
 
     /**
-     * Observes real-time [AccessChangedEvent]s targeted at [actorId].
-     *
-     * @param actorId Authenticated account ID to filter events for.
-     * @return [Flow] emitting permission changes for [actorId].
-     */
-    /**
      * Observes real-time [AccessChangedEvent]s targeted at [actorId], including automatic
-     * [AccessChangeReason.EXPIRED] emissions when grant or call policy TTLs elapse on [clock].
+     * [AccessChangeReason.EXPIRED] emissions when grant or standalone call policy TTLs elapse on [clock].
+     * Each subscriber tracks its own emitted expiry keys so concurrent collectors never starve one another.
      *
      * @param actorId Authenticated account ID to filter events for.
      * @return [Flow] emitting permission changes and TTL expirations for [actorId].
@@ -272,19 +267,24 @@ class FakeAccessChecker internal constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> {
         val mutationFlow = accessEvents.filter { it.actorId == actorId }
-        val expiryFlow = stateVersion.flatMapLatest {
-            flow {
-                while (true) {
-                    val nextDelayMillis = computeNextExpiryDelayMillis(actorId) ?: break
-                    if (nextDelayMillis > 0L) {
-                        delay(nextDelayMillis)
+        val expiryFlow = flow {
+            val localEmittedKeys = mutableSetOf<String>()
+            emitAll(
+                stateVersion.flatMapLatest {
+                    flow {
+                        while (true) {
+                            val nextDelayMillis = computeNextExpiryDelayMillis(actorId, localEmittedKeys) ?: break
+                            if (nextDelayMillis > 0L) {
+                                delay(nextDelayMillis)
+                            }
+                            val expiredEvents = collectNewlyExpiredEvents(actorId, clock(), localEmittedKeys)
+                            for (event in expiredEvents) {
+                                emit(event)
+                            }
+                        }
                     }
-                    val expiredEvents = collectNewlyExpiredEvents(actorId, clock())
-                    for (event in expiredEvents) {
-                        emit(event)
-                    }
-                }
-            }
+                },
+            )
         }
         return merge(mutationFlow, expiryFlow)
     }
@@ -504,16 +504,23 @@ class FakeAccessChecker internal constructor(
         }
     }
 
-    private suspend fun computeNextExpiryDelayMillis(actorId: String): Long? = mutex.withLock {
+    private suspend fun computeNextExpiryDelayMillis(
+        actorId: String,
+        localEmittedKeys: Set<String>,
+    ): Long? = mutex.withLock {
         val now = clock()
         var earliestExpiry: Long? = null
+        val grantEmbeddedPolicyIds = grantsById.values
+            .asSequence()
+            .filter { it.granteeAccountId == actorId }
+            .mapNotNull { it.callPolicy?.policyId }
+            .toSet()
 
         for (grant in grantsById.values) {
-            if (grant.granteeAccountId != actorId) continue
-            if (grant.status == GrantStatus.REVOKED) continue
+            if (grant.granteeAccountId != actorId || grant.status == GrantStatus.REVOKED) continue
             val expiresAt = grant.expiresAtEpochMillis ?: continue
             val key = "grant:${grant.grantId}:${grant.revision}"
-            if (key in emittedExpiredKeys) continue
+            if (key in localEmittedKeys) continue
             if (earliestExpiry == null || expiresAt < earliestExpiry) {
                 earliestExpiry = expiresAt
             }
@@ -521,9 +528,10 @@ class FakeAccessChecker internal constructor(
 
         for ((pair, policy) in callPoliciesByPair) {
             if (pair.first != actorId || policy.isRevoked) continue
+            if (policy.policyId in grantEmbeddedPolicyIds) continue
             val expiresAt = policy.expiresAtEpochMillis ?: continue
             val key = "policy:${policy.policyId}:${pair.first}"
-            if (key in emittedExpiredKeys) continue
+            if (key in localEmittedKeys) continue
             if (earliestExpiry == null || expiresAt < earliestExpiry) {
                 earliestExpiry = expiresAt
             }
@@ -535,15 +543,20 @@ class FakeAccessChecker internal constructor(
     private suspend fun collectNewlyExpiredEvents(
         actorId: String,
         serverNow: Long,
+        localEmittedKeys: MutableSet<String>,
     ): List<AccessChangedEvent> = mutex.withLock {
         val events = mutableListOf<AccessChangedEvent>()
+        val grantEmbeddedPolicyIds = grantsById.values
+            .asSequence()
+            .filter { it.granteeAccountId == actorId }
+            .mapNotNull { it.callPolicy?.policyId }
+            .toSet()
 
         for (grant in grantsById.values) {
-            if (grant.granteeAccountId != actorId) continue
-            if (grant.status == GrantStatus.REVOKED) continue
+            if (grant.granteeAccountId != actorId || grant.status == GrantStatus.REVOKED) continue
             val expiresAt = grant.expiresAtEpochMillis ?: continue
             val key = "grant:${grant.grantId}:${grant.revision}"
-            if (serverNow >= expiresAt && emittedExpiredKeys.add(key)) {
+            if (serverNow >= expiresAt && localEmittedKeys.add(key)) {
                 events.add(
                     AccessChangedEvent(
                         eventId = nextEventId(),
@@ -562,9 +575,10 @@ class FakeAccessChecker internal constructor(
 
         for ((pair, policy) in callPoliciesByPair) {
             if (pair.first != actorId || policy.isRevoked) continue
+            if (policy.policyId in grantEmbeddedPolicyIds) continue
             val expiresAt = policy.expiresAtEpochMillis ?: continue
             val key = "policy:${policy.policyId}:${pair.first}"
-            if (serverNow >= expiresAt && emittedExpiredKeys.add(key)) {
+            if (serverNow >= expiresAt && localEmittedKeys.add(key)) {
                 events.add(
                     AccessChangedEvent(
                         eventId = nextEventId(),
@@ -805,16 +819,16 @@ class FakeAccessChecker internal constructor(
     }
 
     companion object {
-        const val DEFAULT_PROFILE_ID = "profile-main-01"
-        const val DEFAULT_HOUSEHOLD_ID = "household-01"
+        const val DEFAULT_PROFILE_ID = "profile-self-001"
+        const val DEFAULT_HOUSEHOLD_ID = "household-demo-001"
         const val DEFAULT_ENGAGEMENT_ID = "engagement-01"
 
-        const val ACTOR_OWNER = "uid-owner-01"
-        const val ACTOR_CARE_RECIPIENT = "uid-recipient-01"
-        const val ACTOR_FAMILY_CAREGIVER = "uid-family-01"
-        const val ACTOR_EXTERNAL_HELPER = "uid-helper-01"
-        const val ACTOR_VIEW_ONLY = "uid-viewer-01"
-        const val ACTOR_INVENTORY_MANAGER = "uid-inventory-01"
+        const val ACTOR_OWNER = "fake-owner-001"
+        const val ACTOR_CARE_RECIPIENT = "fake-care_recipient-001"
+        const val ACTOR_FAMILY_CAREGIVER = "fake-family_caregiver-001"
+        const val ACTOR_EXTERNAL_HELPER = "fake-external_helper-001"
+        const val ACTOR_VIEW_ONLY = "fake-view_only-001"
+        const val ACTOR_INVENTORY_MANAGER = "fake-inventory-001"
 
         const val GRANT_OWNER = "grant-owner-01"
         const val GRANT_RECIPIENT = "grant-recipient-01"

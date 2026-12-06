@@ -77,7 +77,8 @@ service cloud.firestore {
       allow delete: if false; // Never hard-delete grants; revoke via status='REVOKED' for auditability.
     }
 
-    // 2. Call Policies: Split create/update; owner & participant IDs are immutable after creation.
+    // 2. Call Policies: Split create/update; client create requires verified profile ownership.
+    // Standalone call policies without profileId may only be created server-side (Cloud Functions/Admin).
     match /call_policies/{policyId} {
       allow read: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
@@ -86,20 +87,20 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.profileId is string
+        && isProfileOwner(request.resource.data.profileId)
         && request.resource.data.callerAccountId is string
         && request.resource.data.calleeAccountId is string
         && request.resource.data.callerAccountId != request.resource.data.calleeAccountId
-        && (!('profileId' in request.resource.data)
-            || request.resource.data.profileId == null
-            || isProfileOwner(request.resource.data.profileId))
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isSignedIn()
         && resource.data.ownerAccountId == currentUid()
+        && isProfileOwner(resource.data.profileId)
         && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.profileId == resource.data.profileId
         && request.resource.data.callerAccountId == resource.data.callerAccountId
         && request.resource.data.calleeAccountId == resource.data.calleeAccountId
-        && request.resource.data.get('profileId', null) == resource.data.get('profileId', null)
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;

@@ -53,7 +53,9 @@ interface AccessChecker {
 }
 ```
 
-Chi tiết đầy đủ các enum và DTO (`CareRole`, `CareScope`, `CareAction`, `GrantStatus`, `CallPolicy`, `ProfileGrant`, `AccessDecision`, `CallContextRef`, `CallDecision`, `AccessChangeReason`, `AccessChangedEvent`) nằm tại `core/contracts/AccessChecker.kt`.
+- Chi tiết đầy đủ các enum và DTO (`CareScope`, `CareAction`, `GrantStatus`, `CallPolicy`, `ProfileGrant`, `AccessDecision`, `CallContextRef`, `CallDecision`, `AccessChangeReason`, `AccessChangedEvent`) nằm tại `core/contracts/AccessChecker.kt`.
+
+- `CareRole` dùng chung từ `com.glueck.app.core.auth.CareRole` (T01)
 
 ---
 

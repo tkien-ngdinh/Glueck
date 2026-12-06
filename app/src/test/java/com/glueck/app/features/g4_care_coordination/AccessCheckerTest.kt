@@ -5,7 +5,7 @@ import com.glueck.app.core.contracts.AccessChangedEvent
 import com.glueck.app.core.contracts.CallContextRef
 import com.glueck.app.core.contracts.CallPolicy
 import com.glueck.app.core.contracts.CareAction
-import com.glueck.app.core.contracts.CareRole
+import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.GrantStatus
@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
@@ -407,6 +408,41 @@ class AccessCheckerTest {
             action = CareAction.READ,
         )
         assertTrue(healthAccess.isSuccess)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `multiple concurrent collectors each receive exactly one EXPIRED event without duplicates`() = runTest {
+        val virtualClock = { BASE_SERVER_NOW + testScheduler.currentTime }
+        val timedChecker = FakeAccessChecker(clock = virtualClock, seedDefaults = true)
+
+        val eventsCollector1 = mutableListOf<AccessChangedEvent>()
+        val eventsCollector2 = mutableListOf<AccessChangedEvent>()
+
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            timedChecker.observeAccessChanged(FakeAccessChecker.ACTOR_EXTERNAL_HELPER).collect {
+                eventsCollector1.add(it)
+            }
+        }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            timedChecker.observeAccessChanged(FakeAccessChecker.ACTOR_EXTERNAL_HELPER).collect {
+                eventsCollector2.add(it)
+            }
+        }
+        runCurrent()
+
+        advanceTimeBy(7L * ONE_DAY_MILLIS)
+        runCurrent()
+
+        assertEquals(1, eventsCollector1.size)
+        assertEquals(1, eventsCollector2.size)
+
+        for (event in listOf(eventsCollector1.single(), eventsCollector2.single())) {
+            assertEquals(AccessChangeReason.EXPIRED, event.reason)
+            assertEquals(FakeAccessChecker.GRANT_HELPER, event.grantId)
+            assertEquals(FakeAccessChecker.DEFAULT_PROFILE_ID, event.profileId)
+            assertTrue(event.callPolicyRevoked)
+        }
     }
 
     companion object {

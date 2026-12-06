@@ -1,6 +1,7 @@
 package com.glueck.app.core.contracts
 
 import kotlinx.coroutines.flow.Flow
+import com.glueck.app.core.auth.CareRole
 
 /**
  * C02 Access Control & Call Policy contract, owned by G4 (BE Lead).
@@ -80,27 +81,6 @@ interface AccessChecker {
      * @return Cold/hot [Flow] emitting [AccessChangedEvent] on each permission state transition.
      */
     fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent>
-}
-
-/**
- * Five canonical user roles defined in PROPOSAL_SPEC (Section II).
- * Roles describe relationship intent only; actual authorization is always enforced via [ProfileGrant.scopes] and [ProfileGrant.callPolicy].
- */
-enum class CareRole {
-    /** Self-manager / profile owner with full control over their own profile and sharing lifecycle. */
-    OWNER,
-
-    /** Care recipient who owns or is linked to an account; can view/record/call per capability and grant. */
-    CARE_RECIPIENT,
-
-    /** Family caregiver participating in tasks, logs, and handoffs within explicitly granted scopes. */
-    FAMILY_CAREGIVER,
-
-    /** External helper invited for a bounded support engagement (C10); access terminates when engagement ends. */
-    EXTERNAL_HELPER,
-
-    /** Read-only observer; cannot mutate data or re-share to others. */
-    VIEW_ONLY,
 }
 
 /**

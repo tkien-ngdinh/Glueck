@@ -117,14 +117,62 @@ describe("C02 Firestore Security Rules", () => {
     await assertSucceeds(getDoc(doc(helperDb, "profiles", "profile-B")));
   });
 
-  // --- P1 #2: Block CallPolicy takeover by non-owner ---
+  // --- P1 #2: Block unauthorized CallPolicy create (missing/null/unowned profileId) & takeover ---
+  it("denies CallPolicy create when profileId is missing, null, or not owned by actor", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
+
+    // Missing profileId -> MUST FAIL
+    await assertFails(
+      setDoc(doc(attackerDb, "call_policies", "policy-no-profile"), {
+        ownerAccountId: "uid-A",
+        callerAccountId: "uid-A",
+        calleeAccountId: "uid-B",
+        isRevoked: false,
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Explicit null profileId -> MUST FAIL
+    await assertFails(
+      setDoc(doc(attackerDb, "call_policies", "policy-null-profile"), {
+        ownerAccountId: "uid-A",
+        profileId: null,
+        callerAccountId: "uid-A",
+        calleeAccountId: "uid-B",
+        isRevoked: false,
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // profileId owned by uid-B, not uid-A -> MUST FAIL
+    await assertFails(
+      setDoc(doc(attackerDb, "call_policies", "policy-other-profile"), {
+        ownerAccountId: "uid-A",
+        profileId: "profile-B",
+        callerAccountId: "uid-A",
+        calleeAccountId: "uid-B",
+        isRevoked: false,
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
   it("denies non-owner update/takeover of CallPolicy and keeps owner/participants immutable", async () => {
+    await seedProfile("profile-B", "uid-B");
     const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
     const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
 
     await assertSucceeds(
       setDoc(doc(ownerDb, "call_policies", "policy-1"), {
         ownerAccountId: "uid-B",
+        profileId: "profile-B",
         callerAccountId: "uid-B",
         calleeAccountId: "uid-helper",
         isRevoked: false,
