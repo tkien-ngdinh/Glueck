@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTheme
@@ -68,7 +69,7 @@ fun GlueckBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = spacing.lg, vertical = spacing.md),
+            .padding(horizontal = spacing.md, vertical = spacing.md),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -77,13 +78,13 @@ fun GlueckBottomBar(
             border = BorderStroke(1.dp, extended.cardBorder),
             shadowElevation = 2.dp,
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 420.dp),
+                .fillMaxWidth()
+                .widthIn(max = 440.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.md, vertical = 8.dp),
+                    .padding(horizontal = spacing.sm, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -139,7 +140,7 @@ private fun GlueckNavBarItem(
                 role = Role.Tab
                 selected = isSelected
             }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -171,7 +172,8 @@ private fun GlueckNavBarItem(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = labelColor,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
+import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
@@ -44,14 +45,18 @@ import com.glueck.app.core.ui.LanguagePickerDialog
 @Composable
 fun GlueckApp(
     languageManager: LanguageManager,
+    easyModeManager: EasyModeManager,
     modifier: Modifier = Modifier,
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
+    val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
 
-    GlueckTheme {
+    GlueckTheme(easyMode = easyMode) {
         GlueckShell(
             languagePreference = languagePreference,
             onSelectLanguage = languageManager::selectLanguage,
+            easyMode = easyMode,
+            onToggleEasyMode = easyModeManager::setEasyMode,
             modifier = modifier,
         )
     }
@@ -62,12 +67,16 @@ fun GlueckShell(
     languagePreference: AppLanguagePreference,
     onSelectLanguage: (AppLanguagePreference) -> Unit,
     modifier: Modifier = Modifier,
+    easyMode: Boolean = false,
+    onToggleEasyMode: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
     AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
         GlueckScaffold(
             languagePreference = languagePreference,
             onSelectLanguage = onSelectLanguage,
+            easyMode = easyMode,
+            onToggleEasyMode = onToggleEasyMode,
             selectedRoute = selectedRoute,
             onSelectRoute = onSelectRoute,
             modifier = modifier,
@@ -81,6 +90,8 @@ fun GlueckShell(
 private fun GlueckScaffold(
     languagePreference: AppLanguagePreference,
     onSelectLanguage: (AppLanguagePreference) -> Unit,
+    easyMode: Boolean,
+    onToggleEasyMode: (Boolean) -> Unit,
     selectedRoute: AppRoute?,
     onSelectRoute: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -166,6 +177,8 @@ private fun GlueckScaffold(
                 showLanguageDialog = false
                 onSelectLanguage(selected)
             },
+            easyMode = easyMode,
+            onToggleEasyMode = onToggleEasyMode,
             onDismiss = { showLanguageDialog = false },
         )
     }

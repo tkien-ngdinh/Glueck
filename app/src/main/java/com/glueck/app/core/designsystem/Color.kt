@@ -11,7 +11,7 @@ val Cyan100 = Color(0xFFE6F8F8)
 val Cyan200 = Color(0xFFC5EFEF)
 val Cyan300 = Color(0xFF8BE2E3)
 val Cyan400 = Color(0xFF28BDBF)
-val Cyan600 = Color(0xFF0D8A8C)
+val Cyan600 = Color(0xFF007678) // >= 4.5:1 contrast with white (5.51:1) for secondary & nav glow
 val Cyan700 = Color(0xFF006B6D)
 val Cyan800 = Color(0xFF004D4F)
 val Cyan900 = Color(0xFF003638)

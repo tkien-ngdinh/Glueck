@@ -7,6 +7,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.glueck.app.core.ui.glueckScreenEnterTransition
+import com.glueck.app.core.ui.glueckScreenExitTransition
+import com.glueck.app.core.ui.rememberPrefersReducedMotion
 import com.glueck.app.features.g1_profile_comms.ui.G1ProfileCommsPlaceholderScreen
 import com.glueck.app.features.g2_medication.ui.G2MedicationPlaceholderScreen
 import com.glueck.app.features.g3_tracking_chat.ui.G3TrackingChatPlaceholderScreen
@@ -25,11 +28,16 @@ fun AppNavHost(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val selectedRoute = AppRoute.topLevelRoutes.firstOrNull { currentDestination.isInTopLevelRoute(it) }
+    val reducedMotion = rememberPrefersReducedMotion()
 
     layout(selectedRoute, navController::navigateToTopLevelRoute) { modifier ->
         NavHost(
             navController = navController,
             startDestination = AppRoute.FamilyHome.route,
+            enterTransition = { glueckScreenEnterTransition(reducedMotion) },
+            exitTransition = { glueckScreenExitTransition(reducedMotion) },
+            popEnterTransition = { glueckScreenEnterTransition(reducedMotion) },
+            popExitTransition = { glueckScreenExitTransition(reducedMotion) },
             modifier = modifier,
         ) {
             composable(AppRoute.FamilyHome.route) {

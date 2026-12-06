@@ -119,4 +119,8 @@
     <string name="screen_s24_desc">Chia sẻ vị trí có thời hạn 15/30/60 phút và tìm điểm hẹn.</string>
     <string name="screen_s25_title">Kênh trò chuyện</string>
     <string name="screen_s25_desc">Nhắn tin gia đình, đính kèm tài liệu, thẻ vị trí và gọi 1-1.</string>
+
+    <!-- EasyMode & Display settings -->
+    <string name="settings_easy_mode_title">Chế độ chữ lớn (EasyMode)</string>
+    <string name="settings_easy_mode_desc">Tăng cỡ chữ và vùng chạm tối thiểu 56dp cho người lớn tuổi.</string>
 </resources>

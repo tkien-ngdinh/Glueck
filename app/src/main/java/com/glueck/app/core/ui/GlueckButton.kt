@@ -1,6 +1,7 @@
 package com.glueck.app.core.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,9 +54,14 @@ fun GlueckButton(
     val spacing = GlueckTheme.spacing
     val extendedColors = GlueckTheme.colors
     val loadingStateText = stringResource(R.string.state_loading)
+    val interactionSource = remember { MutableInteractionSource() }
 
     val buttonModifier = modifier
         .heightIn(min = spacing.minTouchTarget)
+        .glueckPressScale(
+            interactionSource = interactionSource,
+            enabled = enabled && !loading,
+        )
         .semantics {
             role = Role.Button
             if (loading) {
@@ -76,6 +83,7 @@ fun GlueckButton(
         OutlinedButton(
             onClick = { if (!loading) onClick() },
             enabled = enabled || loading,
+            interactionSource = interactionSource,
             shape = MaterialTheme.shapes.small,
             border = BorderStroke(
                 width = 1.dp,
@@ -116,6 +124,7 @@ fun GlueckButton(
     Button(
         onClick = { if (!loading) onClick() },
         enabled = enabled || loading,
+        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,

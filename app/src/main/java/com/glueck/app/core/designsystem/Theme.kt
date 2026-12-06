@@ -41,7 +41,7 @@ data class GlueckExtendedColors(
     val cardBorder: Color,
 )
 
-private val LightExtendedColors = GlueckExtendedColors(
+internal val GlueckLightExtendedColors = GlueckExtendedColors(
     success = Green700,
     onSuccess = Neutral0,
     successContainer = Green100,
@@ -66,7 +66,7 @@ private val LightExtendedColors = GlueckExtendedColors(
     cardBorder = Neutral200,
 )
 
-private val DarkExtendedColors = GlueckExtendedColors(
+internal val GlueckDarkExtendedColors = GlueckExtendedColors(
     success = Green300,
     onSuccess = Green900,
     successContainer = Green900,
@@ -91,9 +91,9 @@ private val DarkExtendedColors = GlueckExtendedColors(
     cardBorder = Neutral700,
 )
 
-val LocalGlueckExtendedColors = staticCompositionLocalOf { LightExtendedColors }
+val LocalGlueckExtendedColors = staticCompositionLocalOf { GlueckLightExtendedColors }
 
-private val LightColorScheme = lightColorScheme(
+internal val GlueckLightColorScheme = lightColorScheme(
     primary = Cyan700,
     onPrimary = Neutral0,
     primaryContainer = Cyan200,
@@ -120,7 +120,7 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = Red900,
 )
 
-private val DarkColorScheme = darkColorScheme(
+internal val GlueckDarkColorScheme = darkColorScheme(
     primary = Cyan300,
     onPrimary = Cyan900,
     primaryContainer = Cyan900,
@@ -171,11 +171,11 @@ fun GlueckTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        darkTheme -> GlueckDarkColorScheme
+        else -> GlueckLightColorScheme
     }
 
-    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    val extendedColors = if (darkTheme) GlueckDarkExtendedColors else GlueckLightExtendedColors
     val spacing = if (easyMode) EasyGlueckSpacing else StandardGlueckSpacing
 
     CompositionLocalProvider(

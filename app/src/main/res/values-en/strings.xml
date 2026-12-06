@@ -119,4 +119,8 @@
     <string name="screen_s24_desc">Time-limited 15/30/60-minute location sharing and meetup points.</string>
     <string name="screen_s25_title">Family Chat Channels</string>
     <string name="screen_s25_desc">Family messaging with document links, location cards, and 1-1 calls.</string>
+
+    <!-- EasyMode & Display settings -->
+    <string name="settings_easy_mode_title">Large Text Mode (EasyMode)</string>
+    <string name="settings_easy_mode_desc">Enlarges text sizes and 56dp touch targets for older adults.</string>
 </resources>

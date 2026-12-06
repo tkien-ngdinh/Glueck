@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +39,8 @@ fun LanguagePickerDialog(
     currentPreference: AppLanguagePreference,
     onSelectPreference: (AppLanguagePreference) -> Unit,
     onDismiss: () -> Unit,
+    easyMode: Boolean = false,
+    onToggleEasyMode: ((Boolean) -> Unit)? = null,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -102,6 +106,14 @@ fun LanguagePickerDialog(
                     )
                 }
 
+                if (onToggleEasyMode != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    EasyModeToggleRow(
+                        easyMode = easyMode,
+                        onToggleEasyMode = onToggleEasyMode,
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(spacing.xs))
 
                 GlueckButton(
@@ -111,6 +123,51 @@ fun LanguagePickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun EasyModeToggleRow(
+    easyMode: Boolean,
+    onToggleEasyMode: (Boolean) -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    Surface(
+        onClick = { onToggleEasyMode(!easyMode) },
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = spacing.minTouchTarget),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_easy_mode_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_easy_mode_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = easyMode,
+                onCheckedChange = onToggleEasyMode,
+            )
         }
     }
 }
