@@ -81,6 +81,9 @@ class FakeProfileDocumentStore internal constructor(
         }
     }
 
+    /** What is remembered about a withdrawn item. [createdByAccountId] is null if it never existed. */
+    private data class Tombstone(val revision: Long, val createdByAccountId: String?)
+
     private val mutex = Mutex()
     /** Bumped on sign-out and account switch, so writes started earlier can be dropped. */
     private val sessionGeneration = AtomicLong()
@@ -88,7 +91,7 @@ class FakeProfileDocumentStore internal constructor(
     private val histories = linkedMapOf<Pair<String, String>, MutableList<HealthHistoryEntry>>()
     private val storedDocuments = linkedMapOf<String, StoredDocument>()
     private val timelineItems = linkedMapOf<Pair<String, SourceRef>, TimelineItem>()
-    private val withdrawnRevisions = linkedMapOf<Pair<String, SourceRef>, Long>()
+    private val withdrawals = linkedMapOf<Pair<String, SourceRef>, Tombstone>()
 
     init {
         cleanupRegistry.register("c01-pending-writes") { sessionGeneration.incrementAndGet() }
@@ -187,6 +190,11 @@ class FakeProfileDocumentStore internal constructor(
                 throw ContractError.Conflict(message = "${request.type} cannot be stored under ${request.scope}")
             }
             require(actor, request.targetId, request.scope, CareAction.WRITE, request.engagementId)
+            // A retry must also be allowed on what is already stored under this ID.
+            storedDocuments[request.documentId]?.let { existing ->
+                val first = existing.revisions.first().metadata
+                require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId, existing.channelItem())
+            }
         },
     ) { actor, bytes ->
         val checksum = sha256(bytes)
@@ -194,7 +202,6 @@ class FakeProfileDocumentStore internal constructor(
         val existing = storedDocuments[request.documentId]
         if (existing != null) {
             val first = existing.revisions.first().metadata
-            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId, existing.channelItem())
             val sameRequest = first.toRequest() == request && first.checksumSha256 == checksum
             if (!sameRequest) throw ContractError.Conflict(serverRevision = existing.latest().revision)
             return@writeContent existing.latest()
@@ -232,7 +239,7 @@ class FakeProfileDocumentStore internal constructor(
             writableDocument(actor, documentId)
         },
     ) { actor, bytes ->
-        val stored = writableDocument(actor, documentId)
+        val stored = storedDocuments.getValue(documentId)
         val checksum = sha256(bytes)
         val current = stored.latest()
         // A retried request must not create a duplicate revision.
@@ -306,9 +313,9 @@ class FakeProfileDocumentStore internal constructor(
         requireTimelineChange(actor, event.targetId, event.scope, event.source, event.engagementId)
 
         val key = event.targetId to event.source
-        val withdrawn = withdrawnRevisions[key]
-        if (withdrawn != null && event.sourceRevision <= withdrawn) {
-            throw ContractError.Conflict(serverRevision = withdrawn)
+        val tombstone = withdrawals[key]
+        if (tombstone != null && event.sourceRevision <= tombstone.revision) {
+            throw ContractError.Conflict(serverRevision = tombstone.revision)
         }
         val current = timelineItems[key]
         if (current != null) {
@@ -321,14 +328,17 @@ class FakeProfileDocumentStore internal constructor(
             if (event.sourceRevision <= current.event.sourceRevision) {
                 throw ContractError.Conflict(serverRevision = current.event.sourceRevision)
             }
+        } else {
+            requireWithdrawnOwner(actor, event.targetId, event.scope, event.source, event.engagementId, tombstone)
         }
         TimelineItem(
             itemId = "tl:${event.targetId}:${event.source.sourceType}:${event.source.sourceId}",
             event = event,
             publishedByAccountId = actor,
+            createdByAccountId = current?.createdByAccountId ?: tombstone?.createdByAccountId ?: actor,
         ).also {
             timelineItems[key] = it
-            withdrawnRevisions.remove(key)
+            withdrawals.remove(key)
         }
     }
 
@@ -337,7 +347,10 @@ class FakeProfileDocumentStore internal constructor(
         requireTimelineChange(actor, targetId, scope, source, engagementId)
         val key = targetId to source
         val existing = timelineItems[key]
-        if (existing != null) {
+        val tombstone = withdrawals[key]
+        if (existing == null) {
+            requireWithdrawnOwner(actor, targetId, scope, source, engagementId, tombstone)
+        } else {
             val current = existing.event
             requireTimelineWrite(
                 actor, targetId, current.scope, source.sourceType, current.engagementId, channelItem(existing),
@@ -347,7 +360,10 @@ class FakeProfileDocumentStore internal constructor(
             }
             timelineItems.remove(key)
         }
-        withdrawnRevisions[key] = maxOf(withdrawnRevisions[key] ?: revision, revision)
+        withdrawals[key] = Tombstone(
+            revision = maxOf(tombstone?.revision ?: revision, revision),
+            createdByAccountId = existing?.createdByAccountId ?: tombstone?.createdByAccountId,
+        )
     }
 
     override suspend fun timeline(query: TimelineQuery): Result<TimelinePage> = read { actor ->
@@ -395,13 +411,14 @@ class FakeProfileDocumentStore internal constructor(
         }
 
     /**
-     * Reads the content outside the lock, since a stream can be slow, then checks the session
-     * and permission again right before committing.
+     * Reads the content outside the lock, since a stream can be slow, then checks permission and
+     * the session again. [commit] is not suspending, so the session cannot end between the last
+     * check and the write.
      */
     private suspend fun <T> writeContent(
         content: DocumentContentSource,
         authorize: suspend (String) -> Unit,
-        commit: suspend (String, ByteArray) -> T,
+        commit: (String, ByteArray) -> T,
     ): Result<T> {
         var generation = 0L
         val actor = write { id ->
@@ -473,7 +490,22 @@ class FakeProfileDocumentStore internal constructor(
     private fun channelItem(item: TimelineItem): ChannelItemRef {
         val source = item.event.source
         val document = storedDocuments[source.sourceId].takeIf { source.sourceType == SourceType.DOCUMENT }
-        return document?.channelItem() ?: ChannelItemRef(source, item.publishedByAccountId)
+        return document?.channelItem() ?: ChannelItemRef(source, item.createdByAccountId)
+    }
+
+    /** A withdrawn item still belongs to its creator. */
+    private suspend fun requireWithdrawnOwner(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        source: SourceRef,
+        engagementId: String?,
+        tombstone: Tombstone?,
+    ) {
+        val creator = tombstone?.createdByAccountId ?: return
+        requireTimelineWrite(
+            actor, targetId, scope, source.sourceType, engagementId, ChannelItemRef(source, creator),
+        )
     }
 
     private suspend fun can(
@@ -626,6 +658,7 @@ class FakeProfileDocumentStore internal constructor(
             itemId = "tl:$DEMO_PROFILE_ID:${source.sourceType}:${source.sourceId}",
             event = TimelineEvent(DEMO_PROFILE_ID, CareScope.MEDICATION, source, 1, now, "Lưu đơn thuốc mẫu"),
             publishedByAccountId = DEMO_OWNER_ID,
+            createdByAccountId = DEMO_OWNER_ID,
         )
     }
 

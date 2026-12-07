@@ -31,10 +31,12 @@ class FakeChannelAccessChecker @Inject constructor() : ChannelAccessChecker {
     ): Boolean {
         val member = members[channelId to accountId] ?: return false
         val own = item?.createdByAccountId == accountId
+        // Sent items follow the current join time, even for their creator; unsent ones are private.
+        val visible = item == null ||
+            sentAt[channelId to item.source]?.let { it > member.joinedAt } ?: own
         return when (action) {
-            CareAction.READ -> item == null || own ||
-                sentAt[channelId to item.source]?.let { it > member.joinedAt } == true
-            CareAction.WRITE -> member.canWrite && (item == null || own || member.isAdmin)
+            CareAction.READ -> visible
+            CareAction.WRITE -> member.canWrite && (item == null || member.isAdmin || (own && visible))
             else -> false
         }
     }

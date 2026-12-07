@@ -3,6 +3,7 @@ package com.glueck.app.features.g1_profile_comms
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -365,6 +366,91 @@ class FakeProfileDocumentStoreTest {
         channels.markSent("channel-a", SourceRef(SourceType.DOCUMENT, "chat-3"))
         signIn(CareRole.OWNER)
         assertTrue(store.replaceContent("chat-1", 1, "image/jpeg", bytes("b")).isSuccess)
+    }
+
+    @Test
+    fun rejoiningHidesOwnSentMediaButNotUnsentUploads() = runTest {
+        channels.join("channel-a", FakeAccessChecker.ACTOR_OWNER)
+        val media = newDocument("sent", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA).copy(targetId = "channel-a")
+        signIn(CareRole.OWNER)
+        store.addDocument(media, bytes("a")).getOrThrow()
+        store.addDocument(media.copy(documentId = "unsent"), bytes("b")).getOrThrow()
+        channels.markSent("channel-a", SourceRef(SourceType.DOCUMENT, "sent"))
+        assertTrue(store.openContent("sent").isSuccess)
+
+        channels.leave("channel-a", FakeAccessChecker.ACTOR_OWNER)
+        channels.join("channel-a", FakeAccessChecker.ACTOR_OWNER)
+
+        assertFailure<ContractError.Forbidden>(store.openContent("sent"))
+        assertFailure<ContractError.Forbidden>(store.replaceContent("sent", 1, "image/jpeg", bytes("c")))
+        assertEquals("unsent", store.documents(DocumentQuery("channel-a")).getOrThrow().single().documentId)
+    }
+
+    @Test
+    fun chatItemStaysWithItsCreatorAfterAnAdminRevision() = runTest {
+        channels.join("channel-a", FakeAccessChecker.ACTOR_FAMILY_CAREGIVER)
+        channels.join("channel-a", FakeAccessChecker.ACTOR_OWNER, isAdmin = true)
+        channels.join("channel-a", FakeAccessChecker.ACTOR_VIEW_ONLY)
+        val message = SourceRef(SourceType.CHAT_MESSAGE, "message-1")
+        fun revision(number: Long) = TimelineEvent("channel-a", CareScope.CARE_CHAT, message, number, now)
+        fun removal(number: Long) = TimelineWithdrawal("channel-a", CareScope.CARE_CHAT, message, number)
+
+        signIn(CareRole.FAMILY_CAREGIVER)
+        store.publish(revision(1)).getOrThrow()
+        channels.markSent("channel-a", message)
+        signIn(CareRole.OWNER)
+        val moderated = store.publish(revision(2)).getOrThrow()
+        assertEquals(FakeAccessChecker.ACTOR_OWNER, moderated.publishedByAccountId)
+        assertEquals(FakeAccessChecker.ACTOR_FAMILY_CAREGIVER, moderated.createdByAccountId)
+
+        signIn(CareRole.FAMILY_CAREGIVER)
+        store.publish(revision(3)).getOrThrow()
+        store.withdraw(removal(4)).getOrThrow()
+
+        // Another member can neither revive nor re-withdraw it.
+        signIn(CareRole.VIEW_ONLY)
+        assertFailure<ContractError.Forbidden>(store.publish(revision(5)))
+        assertFailure<ContractError.Forbidden>(store.withdraw(removal(9)))
+
+        signIn(CareRole.OWNER)
+        val revived = store.publish(revision(5)).getOrThrow()
+        assertEquals(FakeAccessChecker.ACTOR_FAMILY_CAREGIVER, revived.createdByAccountId)
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertTrue(store.withdraw(removal(6)).isSuccess)
+    }
+
+    @Test
+    fun sessionEndingDuringTheLastPermissionCheckStopsTheWrite() = runTest {
+        var armed = false
+        val slowAccess = object : AccessChecker by access {
+            // The last suspending step of a write check.
+            override suspend fun listVisibleProfiles(
+                actorId: String,
+                requiredScope: CareScope?,
+                serverNowEpochMillis: Long?,
+            ): Result<List<ProfileGrant>> {
+                val result = access.listVisibleProfiles(actorId, requiredScope, serverNowEpochMillis)
+                if (armed) {
+                    armed = false
+                    auth.signOut().getOrThrow()
+                    auth.signInDemo(CareRole.OWNER).getOrThrow()
+                }
+                return result
+            }
+        }
+        val slowStore = FakeProfileDocumentStore(auth, slowAccess, channels, cleanup, { now }, seedDefaults = true)
+        signIn(CareRole.OWNER)
+        slowStore.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        // Arms the check only once the content has been read.
+        val content = DocumentContentSource {
+            armed = true
+            "v2".byteInputStream()
+        }
+
+        assertFailure<ContractError.Forbidden>(slowStore.replaceContent("doc-1", 1, "image/jpeg", content))
+        assertFailure<ContractError.Forbidden>(slowStore.addDocument(newDocument("doc-2"), content))
+        assertEquals(1L, slowStore.document("doc-1").getOrThrow().revision)
+        assertFailure<ContractError.Forbidden>(slowStore.document("doc-2"))
     }
 
     @Test

@@ -87,8 +87,8 @@ Actor luôn lấy từ `AuthRepository.currentSession` (T01). Quyền được k
 |---|---|---|
 | Liệt kê kênh | `READ`, `item = null` | Là thành viên |
 | Thêm tệp, đẩy mục mới | `WRITE`, `item = null` | Có quyền gửi trong kênh |
-| Xem, mở tệp, đọc timeline | `READ` + item | Mặc định chỉ từ lúc gia nhập, tính theo lúc **tin được gửi**; tệp chưa gửi chỉ người tải thấy |
-| Thay, gắn, gỡ tệp; sửa, gỡ mục | `WRITE` + item | Người tạo hoặc quản trị kênh, và còn quyền ghi |
+| Xem, mở tệp, đọc timeline | `READ` + item | Mặc định chỉ từ lần gia nhập **hiện tại**, tính theo lúc **tin được gửi**, áp dụng cả cho người tạo; tệp chưa gửi chỉ người tải thấy |
+| Thay, gắn, gỡ tệp; sửa, gỡ mục | `WRITE` + item | Quản trị kênh, hoặc người tạo còn đọc được mục đó; đều phải còn quyền ghi |
 
 - Grant `CARE_CHAT` của C02 không tự mở được kênh. Điều kiện theo đợt của kênh chăm sóc do bản thực thi của G3 xét.
 
@@ -117,6 +117,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 - `link` / `unlink` idempotent, không đổi revision. `unlink` không bao giờ xóa tệp.
 - `publish`: mỗi (`targetId`, `SourceRef`) có một mục. `sourceRevision` lớn hơn → thay; gửi lại y hệt → giữ nguyên; còn lại → `Conflict`.
 - Nguồn bị hủy → `withdraw` kèm `sourceRevision`. Lệnh gỡ cũ hơn mục đang có → `Conflict`, không xóa. Mốc gỡ được giữ lại, nên `publish` có revision nhỏ hơn hoặc bằng mốc → `Conflict`, kể cả khi lệnh gỡ đến trước lần đẩy đầu tiên.
+- `TimelineItem.createdByAccountId` là người đẩy lần đầu, giữ nguyên qua các revision, kể cả sau khi gỡ rồi đẩy lại; `publishedByAccountId` là người đẩy bản hiện tại.
 - Timeline sắp mới nhất trước, rồi `itemId`; phân trang bằng `nextCursor`.
 
 | Tình huống | `ContractError` |

@@ -261,7 +261,10 @@ data class TimelineWithdrawal(
 data class TimelineItem(
     val itemId: String,
     val event: TimelineEvent,
+    /** Who published the current revision. */
     val publishedByAccountId: String,
+    /** Who first published this source; unchanged by later revisions, withdrawal and republishing. */
+    val createdByAccountId: String,
 )
 
 data class TimelineQuery(
