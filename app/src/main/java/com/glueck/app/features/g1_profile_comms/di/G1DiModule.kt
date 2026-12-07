@@ -30,7 +30,7 @@ object G1DiModule {
         fake: Provider<FakeChannelAccessChecker>,
     ): ChannelAccessChecker = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> ChannelAccessChecker { _, _ -> false }
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> ChannelAccessChecker { _, _, _, _ -> false }
     }
 
     @Provides

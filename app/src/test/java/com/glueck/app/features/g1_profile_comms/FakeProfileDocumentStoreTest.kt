@@ -40,10 +40,11 @@ import org.junit.Test
 
 class FakeProfileDocumentStoreTest {
     private var now = 1_800_000_000_000L
-    private val auth = FakeAuthRepository(SessionCleanupRegistry())
+    private val cleanup = SessionCleanupRegistry()
+    private val auth = FakeAuthRepository(cleanup)
     private val access = FakeAccessChecker(clock = { now })
     private val channels = FakeChannelAccessChecker()
-    private val store = FakeProfileDocumentStore(auth, access, channels, { now }, seedDefaults = true)
+    private val store = FakeProfileDocumentStore(auth, access, channels, cleanup, { now }, seedDefaults = true)
     private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
     private val demoDocument = FakeProfileDocumentStore.DEMO_DOCUMENT_ID
 
@@ -287,6 +288,7 @@ class FakeProfileDocumentStoreTest {
         signIn(CareRole.OWNER)
         store.addDocument(media, bytes("a")).getOrThrow()
         store.addDocument(media.copy(documentId = "chat-2", targetId = "channel-b"), bytes("b")).getOrThrow()
+        channels.markSent("channel-a", SourceRef(SourceType.DOCUMENT, "chat-1"))
 
         signIn(CareRole.VIEW_ONLY)
         assertEquals("chat-1", store.documents(DocumentQuery("channel-a")).getOrThrow().single().documentId)
@@ -302,6 +304,113 @@ class FakeProfileDocumentStoreTest {
         signIn(CareRole.VIEW_ONLY)
         assertFailure<ContractError.Forbidden>(store.openContent("chat-1"))
         assertFailure<ContractError.Forbidden>(store.documents(DocumentQuery("channel-a")))
+    }
+
+    @Test
+    fun newMemberSeesOnlyMediaSentAfterJoiningAndNeverUnsentOnes() = runTest {
+        channels.join("channel-a", FakeAccessChecker.ACTOR_OWNER)
+        val media = newDocument("before", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA).copy(targetId = "channel-a")
+        signIn(CareRole.OWNER)
+        for (id in listOf("before", "after", "pending")) {
+            store.addDocument(media.copy(documentId = id), bytes(id)).getOrThrow()
+        }
+        fun source(id: String) = SourceRef(SourceType.DOCUMENT, id)
+        fun timelineEvent(id: String) = TimelineEvent("channel-a", CareScope.CARE_CHAT, source(id), 1, now)
+        channels.markSent("channel-a", source("before"))
+        store.publish(timelineEvent("before")).getOrThrow()
+
+        channels.join("channel-a", FakeAccessChecker.ACTOR_FAMILY_CAREGIVER)
+        channels.markSent("channel-a", source("after"))
+        store.publish(timelineEvent("after")).getOrThrow()
+
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertEquals("after", store.documents(DocumentQuery("channel-a")).getOrThrow().single().documentId)
+        assertTrue(store.openContent("after").isSuccess)
+        assertFailure<ContractError.Forbidden>(store.openContent("before"))
+        assertFailure<ContractError.Forbidden>(store.openContent("pending"))
+        assertEquals(
+            listOf("after"),
+            store.timeline(TimelineQuery("channel-a")).getOrThrow().items.map { it.event.source.sourceId },
+        )
+
+        signIn(CareRole.OWNER)
+        assertTrue(store.openContent("pending").isSuccess)
+    }
+
+    @Test
+    fun channelWritesNeedWriteAccessAndOwnershipOrAdmin() = runTest {
+        channels.join("channel-a", FakeAccessChecker.ACTOR_OWNER)
+        channels.join("channel-a", FakeAccessChecker.ACTOR_VIEW_ONLY, canWrite = false)
+        channels.join("channel-a", FakeAccessChecker.ACTOR_FAMILY_CAREGIVER)
+        val media = newDocument("chat-1", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA).copy(targetId = "channel-a")
+        val message = SourceRef(SourceType.CHAT_MESSAGE, "message-1")
+        signIn(CareRole.OWNER)
+        store.addDocument(media, bytes("a")).getOrThrow()
+        channels.markSent("channel-a", SourceRef(SourceType.DOCUMENT, "chat-1"))
+
+        signIn(CareRole.VIEW_ONLY)
+        assertTrue(store.openContent("chat-1").isSuccess)
+        assertFailure<ContractError.Forbidden>(store.addDocument(media.copy(documentId = "chat-2"), bytes("b")))
+        assertFailure<ContractError.Forbidden>(store.replaceContent("chat-1", 1, "image/jpeg", bytes("b")))
+        assertFailure<ContractError.Forbidden>(store.link("chat-1", message))
+        assertFailure<ContractError.Forbidden>(store.unlink("chat-1", message))
+
+        // Another writer may add media but not change someone else's.
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertTrue(store.addDocument(media.copy(documentId = "chat-3"), bytes("c")).isSuccess)
+        assertFailure<ContractError.Forbidden>(store.replaceContent("chat-1", 1, "image/jpeg", bytes("b")))
+        assertFailure<ContractError.Forbidden>(store.link("chat-1", message))
+
+        channels.join("channel-a", FakeAccessChecker.ACTOR_FAMILY_CAREGIVER, isAdmin = true)
+        channels.markSent("channel-a", SourceRef(SourceType.DOCUMENT, "chat-3"))
+        signIn(CareRole.OWNER)
+        assertTrue(store.replaceContent("chat-1", 1, "image/jpeg", bytes("b")).isSuccess)
+    }
+
+    @Test
+    fun grantTiedToAnotherEngagementIsNotAFallbackForAnyRole() = runTest {
+        access.upsertGrant(
+            ProfileGrant(
+                grantId = "grant-family-b",
+                profileId = profileId,
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                granteeAccountId = FakeAccessChecker.ACTOR_VIEW_ONLY,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "test",
+                scopes = mapOf(CareScope.VACCINATION to setOf(CareAction.READ, CareAction.WRITE)),
+                engagementId = "engagement-b",
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = now,
+                revision = 1,
+                updatedAtEpochMillis = now,
+            ),
+        )
+        val certificate = newDocument("a", CareScope.VACCINATION, DocumentType.VACCINATION_CERTIFICATE)
+        signIn(CareRole.OWNER)
+        store.addDocument(certificate.copy(engagementId = "engagement-a"), bytes("a")).getOrThrow()
+        store.addDocument(certificate.copy(documentId = "b", engagementId = "engagement-b"), bytes("b")).getOrThrow()
+
+        signIn(CareRole.VIEW_ONLY)
+        assertFailure<ContractError.Forbidden>(store.openContent("a"))
+        assertTrue(store.openContent("b").isSuccess)
+        assertFailure<ContractError.Forbidden>(store.addDocument(certificate.copy(documentId = "c"), bytes("c")))
+    }
+
+    @Test
+    fun uploadFromAnEndedSessionIsDroppedAfterSigningInAgain() = runTest {
+        signIn(CareRole.OWNER)
+        store.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        val relogin = whileReading {
+            auth.signOut().getOrThrow()
+            auth.signInDemo(CareRole.OWNER).getOrThrow()
+        }
+
+        assertFailure<ContractError.Forbidden>(store.addDocument(newDocument("doc-2"), relogin))
+        assertFailure<ContractError.Forbidden>(store.replaceContent("doc-1", 1, "image/jpeg", relogin))
+        assertFailure<ContractError.Forbidden>(store.document("doc-2"))
+        assertEquals(1L, store.document("doc-1").getOrThrow().revision)
+        // A write started in the new session works normally.
+        assertTrue(store.addDocument(newDocument("doc-3"), bytes("c")).isSuccess)
     }
 
     @Test

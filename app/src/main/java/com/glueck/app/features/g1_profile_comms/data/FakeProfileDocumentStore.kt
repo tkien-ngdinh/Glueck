@@ -2,10 +2,12 @@ package com.glueck.app.features.g1_profile_comms.data
 
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ChannelAccessChecker
+import com.glueck.app.core.contracts.ChannelItemRef
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
@@ -34,6 +36,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -51,13 +54,18 @@ class FakeProfileDocumentStore internal constructor(
     private val auth: AuthRepository,
     private val access: AccessChecker,
     private val channels: ChannelAccessChecker,
+    cleanupRegistry: SessionCleanupRegistry,
     private val clock: () -> Long,
     seedDefaults: Boolean,
 ) : ProfileRepository, DocumentRepository, TimelineAdapter {
 
     @Inject
-    constructor(auth: AuthRepository, access: AccessChecker, channels: ChannelAccessChecker) :
-        this(auth, access, channels, { System.currentTimeMillis() }, seedDefaults = true)
+    constructor(
+        auth: AuthRepository,
+        access: AccessChecker,
+        channels: ChannelAccessChecker,
+        cleanupRegistry: SessionCleanupRegistry,
+    ) : this(auth, access, channels, cleanupRegistry, { System.currentTimeMillis() }, seedDefaults = true)
 
     private class StoredRevision(val metadata: MedicalDocument, val bytes: ByteArray)
 
@@ -66,9 +74,16 @@ class FakeProfileDocumentStore internal constructor(
         val links: MutableSet<SourceRef> = linkedSetOf(),
     ) {
         fun latest(): MedicalDocument = revisions.last().metadata.copy(links = links.toSet())
+
+        /** The uploader stays the creator even if an administrator later replaces the content. */
+        fun channelItem(): ChannelItemRef = revisions.first().metadata.let {
+            ChannelItemRef(SourceRef(SourceType.DOCUMENT, it.documentId), it.recordedByAccountId)
+        }
     }
 
     private val mutex = Mutex()
+    /** Bumped on sign-out and account switch, so writes started earlier can be dropped. */
+    private val sessionGeneration = AtomicLong()
     private val profiles = linkedMapOf<String, Profile>()
     private val histories = linkedMapOf<Pair<String, String>, MutableList<HealthHistoryEntry>>()
     private val storedDocuments = linkedMapOf<String, StoredDocument>()
@@ -76,6 +91,7 @@ class FakeProfileDocumentStore internal constructor(
     private val withdrawnRevisions = linkedMapOf<Pair<String, SourceRef>, Long>()
 
     init {
+        cleanupRegistry.register("c01-pending-writes") { sessionGeneration.incrementAndGet() }
         if (seedDefaults) seed()
     }
 
@@ -178,7 +194,7 @@ class FakeProfileDocumentStore internal constructor(
         val existing = storedDocuments[request.documentId]
         if (existing != null) {
             val first = existing.revisions.first().metadata
-            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId)
+            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId, existing.channelItem())
             val sameRequest = first.toRequest() == request && first.checksumSha256 == checksum
             if (!sameRequest) throw ContractError.Conflict(serverRevision = existing.latest().revision)
             return@writeContent existing.latest()
@@ -244,9 +260,12 @@ class FakeProfileDocumentStore internal constructor(
         requireInput(query.targetId)
         requireAnyGrant(actor, query.targetId)
         storedDocuments.values
+            .filter { it.latest().targetId == query.targetId }
+            .filter {
+                val metadata = it.latest()
+                can(actor, metadata.targetId, metadata.scope, CareAction.READ, metadata.engagementId, it.channelItem())
+            }
             .map { it.latest() }
-            .filter { it.targetId == query.targetId }
-            .filter { can(actor, it.targetId, it.scope, CareAction.READ, it.engagementId) }
             .filter { query.types.isEmpty() || it.type in query.types }
             .filter { query.linkedTo == null || query.linkedTo in it.links }
             .sortedWith(compareByDescending<MedicalDocument> { it.recordedAtEpochMillis }.thenBy { it.documentId })
@@ -295,7 +314,9 @@ class FakeProfileDocumentStore internal constructor(
         if (current != null) {
             // Relabelling an item needs write access to the scope it currently has.
             val old = current.event
-            requireTimelineWrite(actor, old.targetId, old.scope, old.source.sourceType, old.engagementId)
+            requireTimelineWrite(
+                actor, old.targetId, old.scope, old.source.sourceType, old.engagementId, channelItem(current),
+            )
             if (current.event == event) return@write current
             if (event.sourceRevision <= current.event.sourceRevision) {
                 throw ContractError.Conflict(serverRevision = current.event.sourceRevision)
@@ -315,9 +336,12 @@ class FakeProfileDocumentStore internal constructor(
         val (targetId, scope, source, revision, engagementId) = withdrawal
         requireTimelineChange(actor, targetId, scope, source, engagementId)
         val key = targetId to source
-        val current = timelineItems[key]?.event
-        if (current != null) {
-            requireTimelineWrite(actor, targetId, current.scope, source.sourceType, current.engagementId)
+        val existing = timelineItems[key]
+        if (existing != null) {
+            val current = existing.event
+            requireTimelineWrite(
+                actor, targetId, current.scope, source.sourceType, current.engagementId, channelItem(existing),
+            )
             if (current.sourceRevision > revision) {
                 throw ContractError.Conflict(serverRevision = current.sourceRevision)
             }
@@ -333,7 +357,9 @@ class FakeProfileDocumentStore internal constructor(
         val after = query.after
         val matches = timelineItems.values
             .filter { it.event.targetId == query.targetId }
-            .filter { can(actor, query.targetId, it.event.scope, CareAction.READ, it.event.engagementId) }
+            .filter {
+                can(actor, query.targetId, it.event.scope, CareAction.READ, it.event.engagementId, channelItem(it))
+            }
             .filter { query.sourceTypes.isEmpty() || it.event.source.sourceType in query.sourceTypes }
             .filter { item ->
                 val time = item.event.timestampUtcEpochMillis
@@ -377,7 +403,12 @@ class FakeProfileDocumentStore internal constructor(
         authorize: suspend (String) -> Unit,
         commit: suspend (String, ByteArray) -> T,
     ): Result<T> {
-        val actor = write { it.also { id -> authorize(id) } }.getOrElse { return Result.failure(it) }
+        var generation = 0L
+        val actor = write { id ->
+            generation = sessionGeneration.get()
+            authorize(id)
+            id
+        }.getOrElse { return Result.failure(it) }
         val bytes = try {
             withContext(Dispatchers.IO) { readBytes(content) }
         } catch (e: ContractError) {
@@ -387,6 +418,8 @@ class FakeProfileDocumentStore internal constructor(
             requireSameActor(actor, current)
             authorize(actor)
             requireSameActor(actor, actorId())
+            // The same account may have signed out and back in while the content was read.
+            if (sessionGeneration.get() != generation) throw ContractError.Forbidden("Session ended")
             commit(actor, bytes)
         }
     }
@@ -406,23 +439,41 @@ class FakeProfileDocumentStore internal constructor(
         scope: CareScope,
         action: CareAction,
         engagementId: String? = null,
+        item: ChannelItemRef? = null,
     ) {
         if (scope == CareScope.CARE_CHAT) {
-            if (!channels.isActiveMember(targetId, actor)) throw ContractError.Forbidden("Not a channel member")
+            if (!channels.canAccess(targetId, actor, action, item)) {
+                throw ContractError.Forbidden("Channel policy denies $action")
+            }
             return
         }
         if (engagementId == null) {
-            val decision = access.checkAccess(actor, targetId, scope, action).getOrThrow()
-            if (action != CareAction.READ && decision.role == CareRole.EXTERNAL_HELPER) {
-                throw ContractError.Forbidden("External helpers must write within an engagement")
+            access.checkAccess(actor, targetId, scope, action).getOrThrow()
+            if (action != CareAction.READ && !hasUnscopedGrant(actor, targetId, scope, action)) {
+                throw ContractError.Forbidden("Engagement grants must write within their engagement")
             }
             return
         }
         val scoped = access.checkAccess(actor, targetId, scope, action, engagementId)
         if (scoped.isSuccess) return
-        // Family and owner grants carry no engagement; a helper's other engagement must not count.
-        val general = access.checkAccess(actor, targetId, scope, action).getOrNull()
-        if (general == null || general.role == CareRole.EXTERNAL_HELPER) scoped.getOrThrow()
+        // Only a grant tied to no engagement may stand in; one for another engagement must not.
+        if (!hasUnscopedGrant(actor, targetId, scope, action)) scoped.getOrThrow()
+    }
+
+    private suspend fun hasUnscopedGrant(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        action: CareAction,
+    ): Boolean = access.listVisibleProfiles(actor, scope).getOrThrow().any {
+        it.profileId == targetId && it.engagementId == null && it.role != CareRole.EXTERNAL_HELPER &&
+            action in it.scopes[scope].orEmpty()
+    }
+
+    private fun channelItem(item: TimelineItem): ChannelItemRef {
+        val source = item.event.source
+        val document = storedDocuments[source.sourceId].takeIf { source.sourceType == SourceType.DOCUMENT }
+        return document?.channelItem() ?: ChannelItemRef(source, item.publishedByAccountId)
     }
 
     private suspend fun can(
@@ -431,8 +482,9 @@ class FakeProfileDocumentStore internal constructor(
         scope: CareScope,
         action: CareAction,
         engagementId: String? = null,
+        item: ChannelItemRef? = null,
     ): Boolean = try {
-        require(actor, targetId, scope, action, engagementId)
+        require(actor, targetId, scope, action, engagementId, item)
         true
     } catch (e: ContractError) {
         false
@@ -445,7 +497,7 @@ class FakeProfileDocumentStore internal constructor(
 
     /** Tells "no access to this target" apart from "nothing readable here". */
     private suspend fun requireAnyGrant(actor: String, targetId: String) {
-        if (channels.isActiveMember(targetId, actor)) return
+        if (channels.canAccess(targetId, actor, CareAction.READ, null)) return
         val grants = access.listVisibleProfiles(actor).getOrThrow()
         if (grants.none { it.profileId == targetId }) {
             require(actor, targetId, CareScope.PROFILE_CORE, CareAction.READ)
@@ -480,13 +532,14 @@ class FakeProfileDocumentStore internal constructor(
         scope: CareScope,
         type: SourceType,
         engagementId: String?,
+        item: ChannelItemRef? = null,
     ) {
         if (type == SourceType.MEDICATION_INTAKE && scope == CareScope.MEDICATION &&
             can(actor, targetId, scope, CareAction.CONFIRM_INTAKE, engagementId)
         ) {
             return
         }
-        require(actor, targetId, scope, CareAction.WRITE, engagementId)
+        require(actor, targetId, scope, CareAction.WRITE, engagementId, item)
     }
 
     private suspend fun readableDocument(actor: String, documentId: String): StoredDocument =
@@ -500,7 +553,7 @@ class FakeProfileDocumentStore internal constructor(
         // Same error for unknown IDs so callers cannot probe which documents exist.
         val stored = storedDocuments[documentId] ?: throw ContractError.Forbidden()
         val metadata = stored.latest()
-        require(actor, metadata.targetId, metadata.scope, action, metadata.engagementId)
+        require(actor, metadata.targetId, metadata.scope, action, metadata.engagementId, stored.channelItem())
         return stored
     }
 

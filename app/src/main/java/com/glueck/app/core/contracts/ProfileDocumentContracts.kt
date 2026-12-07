@@ -7,18 +7,32 @@ import java.io.InputStream
  *
  * - The actor always comes from the T01 session, never from a parameter.
  * - Calls are authorized through C02 [AccessChecker] on (targetId, CareScope, CareAction, engagementId),
- *   except CARE_CHAT, which is authorized by current membership through [ChannelAccessChecker].
+ *   except CARE_CHAT, which is authorized per channel, action and item through [ChannelAccessChecker].
  * - targetId is a profile ID, a household ID for HOUSEHOLD_INVENTORY / SHARED_ASSETS,
  *   or a channel ID for CARE_CHAT.
  * - engagementId ties a record to a C10 support engagement; null means it is not tied to one.
  * - Times are UTC epoch milliseconds. Failures use [ContractError].
  */
 
-/** C25 channel membership, to be implemented by G3. Must reflect the current state on every call. */
+/** C25 channel policy, to be implemented by G3. Must reflect the current state on every call. */
 fun interface ChannelAccessChecker {
-    /** False for unknown channels, outsiders, and members who left or were removed. */
-    suspend fun isActiveMember(channelId: String, accountId: String): Boolean
+    /**
+     * False for unknown channels, outsiders, and members who left or were removed.
+     *
+     * With [item] = null the question is about the channel itself: READ to list it, WRITE to add
+     * something new. With an [item], the policy must also apply:
+     * - READ: only history the member may see (by default from the time they joined, based on when
+     *   the message carrying the item was sent); an item not sent yet is visible to its creator only.
+     * - WRITE: change or remove that item; its creator or a channel administrator with write access.
+     */
+    suspend fun canAccess(channelId: String, accountId: String, action: CareAction, item: ChannelItemRef?): Boolean
 }
+
+/** A stored thing inside a channel: an uploaded document or a published timeline source. */
+data class ChannelItemRef(
+    val source: SourceRef,
+    val createdByAccountId: String,
+)
 
 /** Declared profile data. All calls require PROFILE_CORE. */
 interface ProfileRepository {
