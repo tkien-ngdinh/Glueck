@@ -13,6 +13,7 @@ import com.glueck.app.core.contracts.SyncOutboxStatus
 import com.glueck.app.core.contracts.SyncResult
 import com.glueck.app.core.database.SyncOutboxDao
 import com.glueck.app.core.database.SyncOutboxEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -23,10 +24,13 @@ import javax.inject.Singleton
 
 interface SyncOutboxStore {
     fun observeAll(): Flow<List<SyncOutboxEntity>>
+    fun observeByAccount(accountId: String): Flow<List<SyncOutboxEntity>>
     suspend fun insertIfAbsent(entity: SyncOutboxEntity): Boolean
     suspend fun getByOperationId(operationId: String): SyncOutboxEntity?
     suspend fun getByStatus(status: SyncOutboxStatus): List<SyncOutboxEntity>
+    suspend fun getByAccountAndStatus(accountId: String, status: SyncOutboxStatus): List<SyncOutboxEntity>
     suspend fun update(entity: SyncOutboxEntity)
+    suspend fun deleteByAccountId(accountId: String)
 }
 
 @Singleton
@@ -34,6 +38,9 @@ class RoomSyncOutboxStore @Inject constructor(
     private val dao: SyncOutboxDao,
 ) : SyncOutboxStore {
     override fun observeAll(): Flow<List<SyncOutboxEntity>> = dao.observeAll()
+
+    override fun observeByAccount(accountId: String): Flow<List<SyncOutboxEntity>> =
+        dao.observeByAccount(accountId)
 
     override suspend fun insertIfAbsent(entity: SyncOutboxEntity): Boolean =
         dao.insertIfAbsent(entity) != -1L
@@ -44,8 +51,17 @@ class RoomSyncOutboxStore @Inject constructor(
     override suspend fun getByStatus(status: SyncOutboxStatus): List<SyncOutboxEntity> =
         dao.getByStatus(status.name)
 
+    override suspend fun getByAccountAndStatus(
+        accountId: String,
+        status: SyncOutboxStatus,
+    ): List<SyncOutboxEntity> = dao.getByAccountAndStatus(accountId, status.name)
+
     override suspend fun update(entity: SyncOutboxEntity) {
         dao.update(entity)
+    }
+
+    override suspend fun deleteByAccountId(accountId: String) {
+        dao.deleteByAccountId(accountId)
     }
 }
 
@@ -54,6 +70,9 @@ class InMemorySyncOutboxStore : SyncOutboxStore {
     private val state = MutableStateFlow<List<SyncOutboxEntity>>(emptyList())
 
     override fun observeAll(): Flow<List<SyncOutboxEntity>> = state
+
+    override fun observeByAccount(accountId: String): Flow<List<SyncOutboxEntity>> =
+        state.map { list -> list.filter { it.accountId == accountId } }
 
     override suspend fun insertIfAbsent(entity: SyncOutboxEntity): Boolean {
         if (items.containsKey(entity.operationId)) return false
@@ -68,9 +87,24 @@ class InMemorySyncOutboxStore : SyncOutboxStore {
     override suspend fun getByStatus(status: SyncOutboxStatus): List<SyncOutboxEntity> =
         items.values.filter { it.status == status.name }.sortedBy { it.createdAtEpochMs }
 
+    override suspend fun getByAccountAndStatus(
+        accountId: String,
+        status: SyncOutboxStatus,
+    ): List<SyncOutboxEntity> =
+        items.values
+            .filter { it.accountId == accountId && it.status == status.name }
+            .sortedBy { it.createdAtEpochMs }
+
     override suspend fun update(entity: SyncOutboxEntity) {
         if (items.containsKey(entity.operationId)) {
             items[entity.operationId] = entity
+            emit()
+        }
+    }
+
+    override suspend fun deleteByAccountId(accountId: String) {
+        val removed = items.entries.removeAll { it.value.accountId == accountId }
+        if (removed) {
             emit()
         }
     }
@@ -104,8 +138,18 @@ class FakeSyncEngine(
     override fun observeOutbox(): Flow<List<SyncOutboxItem>> =
         store.observeAll().map { entities -> entities.map { it.toOutboxItem() } }
 
+    override fun observeOutboxForAccount(accountId: String): Flow<List<SyncOutboxItem>> =
+        store.observeByAccount(accountId).map { entities -> entities.map { it.toOutboxItem() } }
+
     override fun observeConflicts(): Flow<List<SyncConflictItem>> =
         store.observeAll().map { entities ->
+            entities
+                .filter { it.status == SyncOutboxStatus.CONFLICT.name }
+                .mapNotNull { it.toConflictItem() }
+        }
+
+    override fun observeConflictsForAccount(accountId: String): Flow<List<SyncConflictItem>> =
+        store.observeByAccount(accountId).map { entities ->
             entities
                 .filter { it.status == SyncOutboxStatus.CONFLICT.name }
                 .mapNotNull { it.toConflictItem() }
@@ -115,6 +159,7 @@ class FakeSyncEngine(
         mutex.withLock {
             runCatching {
                 require(operation.operationId.isNotBlank()) { "operationId must not be blank" }
+                require(operation.accountId.isNotBlank()) { "accountId must not be blank" }
                 require(operation.entityType.isNotBlank()) { "entityType must not be blank" }
                 require(operation.entityId.isNotBlank()) { "entityId must not be blank" }
                 require(operation.baseRevision >= 0L) { "baseRevision must be >= 0" }
@@ -123,6 +168,8 @@ class FakeSyncEngine(
                 val inserted = store.insertIfAbsent(
                     SyncOutboxEntity(
                         operationId = operation.operationId,
+                        accountId = operation.accountId,
+                        profileId = operation.profileId,
                         entityType = operation.entityType,
                         entityId = operation.entityId,
                         baseRevision = operation.baseRevision,
@@ -137,9 +184,28 @@ class FakeSyncEngine(
             }
         }
 
-    override suspend fun syncPending(): Result<SyncBatchSummary> = mutex.withLock {
+    override suspend fun syncPending(accountId: String?): Result<SyncBatchSummary> = mutex.withLock {
         runCatching {
-            val pending = store.getByStatus(SyncOutboxStatus.PENDING)
+            val recoveryTime = clock()
+            val stuckInFlight = if (accountId != null) {
+                store.getByAccountAndStatus(accountId, SyncOutboxStatus.IN_FLIGHT)
+            } else {
+                store.getByStatus(SyncOutboxStatus.IN_FLIGHT)
+            }
+            for (stuck in stuckInFlight) {
+                store.update(
+                    stuck.copy(
+                        status = SyncOutboxStatus.PENDING.name,
+                        updatedAtEpochMs = recoveryTime,
+                    ),
+                )
+            }
+
+            val pending = if (accountId != null) {
+                store.getByAccountAndStatus(accountId, SyncOutboxStatus.PENDING)
+            } else {
+                store.getByStatus(SyncOutboxStatus.PENDING)
+            }
             var accepted = 0
             var conflict = 0
             var forbidden = 0
@@ -156,11 +222,19 @@ class FakeSyncEngine(
 
                 val operation = entity.toOperation()
                 val adapter = adapters[entity.entityType]
-                val result = adapter?.push(operation)
-                    ?: SyncResult.Accepted(
-                        newRevision = entity.baseRevision + 1L,
-                        syncedAtEpochMs = now,
+                val result = runCatching {
+                    adapter?.push(operation)
+                        ?: SyncResult.Accepted(
+                            newRevision = entity.baseRevision + 1L,
+                            syncedAtEpochMs = now,
+                        )
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    SyncResult.Retryable(
+                        reason = error.message ?: "Unexpected adapter error",
+                        error = error as? ContractError,
                     )
+                }
 
                 when (result) {
                     is SyncResult.Accepted -> {
@@ -284,10 +358,19 @@ class FakeSyncEngine(
             )
         }
     }
+
+    override suspend fun clearAccountOutbox(accountId: String): Result<Unit> = mutex.withLock {
+        runCatching {
+            require(accountId.isNotBlank()) { "accountId must not be blank" }
+            store.deleteByAccountId(accountId)
+        }
+    }
 }
 
 private fun SyncOutboxEntity.toOperation(): SyncOperation = SyncOperation(
     operationId = operationId,
+    accountId = accountId,
+    profileId = profileId,
     entityType = entityType,
     entityId = entityId,
     baseRevision = baseRevision,
@@ -297,6 +380,8 @@ private fun SyncOutboxEntity.toOperation(): SyncOperation = SyncOperation(
 
 private fun SyncOutboxEntity.toOutboxItem(): SyncOutboxItem = SyncOutboxItem(
     operationId = operationId,
+    accountId = accountId,
+    profileId = profileId,
     entityType = entityType,
     entityId = entityId,
     baseRevision = baseRevision,
@@ -312,6 +397,8 @@ private fun SyncOutboxEntity.toConflictItem(): SyncConflictItem? {
     val server = serverPayloadJson ?: return null
     return SyncConflictItem(
         operationId = operationId,
+        accountId = accountId,
+        profileId = profileId,
         entityType = entityType,
         entityId = entityId,
         baseRevision = baseRevision,

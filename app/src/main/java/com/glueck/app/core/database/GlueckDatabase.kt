@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "sync_outbox")
 data class SyncOutboxEntity(
     @PrimaryKey val operationId: String,
+    val accountId: String,
+    val profileId: String? = null,
     val entityType: String,
     val entityId: String,
     val baseRevision: Long,
@@ -37,11 +39,17 @@ interface SyncOutboxDao {
     @Query("SELECT * FROM sync_outbox ORDER BY createdAtEpochMs ASC")
     fun observeAll(): Flow<List<SyncOutboxEntity>>
 
+    @Query("SELECT * FROM sync_outbox WHERE accountId = :accountId ORDER BY createdAtEpochMs ASC")
+    fun observeByAccount(accountId: String): Flow<List<SyncOutboxEntity>>
+
     @Query("SELECT * FROM sync_outbox WHERE status = :status ORDER BY updatedAtEpochMs ASC")
     fun observeByStatus(status: String): Flow<List<SyncOutboxEntity>>
 
     @Query("SELECT * FROM sync_outbox WHERE status = :status ORDER BY createdAtEpochMs ASC")
     suspend fun getByStatus(status: String): List<SyncOutboxEntity>
+
+    @Query("SELECT * FROM sync_outbox WHERE accountId = :accountId AND status = :status ORDER BY createdAtEpochMs ASC")
+    suspend fun getByAccountAndStatus(accountId: String, status: String): List<SyncOutboxEntity>
 
     @Query("SELECT * FROM sync_outbox WHERE operationId = :operationId LIMIT 1")
     suspend fun getByOperationId(operationId: String): SyncOutboxEntity?
@@ -55,11 +63,14 @@ interface SyncOutboxDao {
 
     @Query("DELETE FROM sync_outbox WHERE operationId = :operationId")
     suspend fun deleteByOperationId(operationId: String)
+
+    @Query("DELETE FROM sync_outbox WHERE accountId = :accountId")
+    suspend fun deleteByAccountId(accountId: String)
 }
 
 @Database(
     entities = [SyncOutboxEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class GlueckDatabase : RoomDatabase() {

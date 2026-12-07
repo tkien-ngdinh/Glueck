@@ -45,6 +45,8 @@ class SyncOutboxDaoTest {
     fun insertIfAbsent_ignoresDuplicateOperationId() = runTest {
         val first = SyncOutboxEntity(
             operationId = "op-room-1",
+            accountId = "acc-1",
+            profileId = "profile-1",
             entityType = "medication_intake",
             entityId = "dose-1",
             baseRevision = 1L,
@@ -65,6 +67,8 @@ class SyncOutboxDaoTest {
     fun updateAndQueryByStatus_persistsConflictAndServerPayload() = runTest {
         val entity = SyncOutboxEntity(
             operationId = "op-room-2",
+            accountId = "acc-1",
+            profileId = null,
             entityType = "care_task",
             entityId = "task-9",
             baseRevision = 2L,

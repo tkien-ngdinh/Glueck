@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.Flow
 interface SyncEngine {
     fun observeOutbox(): Flow<List<SyncOutboxItem>>
 
+    fun observeOutboxForAccount(accountId: String): Flow<List<SyncOutboxItem>>
+
     fun observeConflicts(): Flow<List<SyncConflictItem>>
+
+    fun observeConflictsForAccount(accountId: String): Flow<List<SyncConflictItem>>
 
     /**
      * Enqueues an offline write operation idempotently by [SyncOperation.operationId].
@@ -20,9 +24,10 @@ interface SyncEngine {
 
     /**
      * Flushes pending operations through registered [SyncAdapter]s.
+     * When [accountId] is provided, only operations belonging to that account are synced.
      * Operations returning Conflict or Forbidden remain in the outbox awaiting review.
      */
-    suspend fun syncPending(): Result<SyncBatchSummary>
+    suspend fun syncPending(accountId: String? = null): Result<SyncBatchSummary>
 
     /**
      * Resolves a Conflict item using the user's explicit choice (local vs server).
@@ -36,6 +41,11 @@ interface SyncEngine {
      * Re-queues a Forbidden or Conflict item for another sync attempt after user action.
      */
     suspend fun retryOperation(operationId: String): Result<Unit>
+
+    /**
+     * Removes all outbox entries belonging to [accountId] (e.g., on logout/account switch).
+     */
+    suspend fun clearAccountOutbox(accountId: String): Result<Unit>
 }
 
 /**
@@ -55,6 +65,8 @@ interface SyncAdapter {
 
 data class SyncOperation(
     val operationId: String,
+    val accountId: String,
+    val profileId: String? = null, // null for household-level data such as C05 inventory / C22 equipment
     val entityType: String,
     val entityId: String,
     val baseRevision: Long,
@@ -95,6 +107,7 @@ sealed interface SyncResult {
 
     data class Forbidden(
         val reason: String = "Forbidden",
+        val error: ContractError? = null,
     ) : SyncResult
 
     data class Retryable(
@@ -105,6 +118,8 @@ sealed interface SyncResult {
 
 data class SyncOutboxItem(
     val operationId: String,
+    val accountId: String,
+    val profileId: String? = null,
     val entityType: String,
     val entityId: String,
     val baseRevision: Long,
@@ -118,6 +133,8 @@ data class SyncOutboxItem(
 
 data class SyncConflictItem(
     val operationId: String,
+    val accountId: String,
+    val profileId: String? = null,
     val entityType: String,
     val entityId: String,
     val baseRevision: Long,

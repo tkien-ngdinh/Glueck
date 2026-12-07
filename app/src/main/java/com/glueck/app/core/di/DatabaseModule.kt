@@ -22,7 +22,9 @@ object DatabaseModule {
             context,
             GlueckDatabase::class.java,
             "glueck.db",
-        ).build()
+        )
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
 
     @Provides
     fun provideSyncOutboxDao(db: GlueckDatabase): SyncOutboxDao = db.syncOutboxDao()

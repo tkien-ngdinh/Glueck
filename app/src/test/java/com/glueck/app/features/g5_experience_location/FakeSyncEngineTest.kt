@@ -7,6 +7,7 @@ import com.glueck.app.core.contracts.SyncEnqueueOutcome
 import com.glueck.app.core.contracts.SyncOperation
 import com.glueck.app.core.contracts.SyncOutboxStatus
 import com.glueck.app.core.contracts.SyncResult
+import com.glueck.app.core.database.SyncOutboxEntity
 import com.glueck.app.features.g5_experience_location.data.FakeSyncEngine
 import com.glueck.app.features.g5_experience_location.data.InMemorySyncOutboxStore
 import kotlinx.coroutines.async
@@ -22,12 +23,16 @@ class FakeSyncEngineTest {
 
     private fun sampleOp(
         operationId: String = "op-001",
+        accountId: String = "acc-user-a",
+        profileId: String? = "profile-1",
         entityType: String = "medication_intake",
         entityId: String = "intake-42",
         baseRevision: Long = 3L,
         payloadJson: String = """{"status":"TAKEN"}""",
     ) = SyncOperation(
         operationId = operationId,
+        accountId = accountId,
+        profileId = profileId,
         entityType = entityType,
         entityId = entityId,
         baseRevision = baseRevision,
@@ -211,5 +216,81 @@ class FakeSyncEngineTest {
         val item = engine.observeOutbox().first().single()
         assertEquals(SyncOutboxStatus.PENDING, item.status)
         assertEquals(1, item.retryCount)
+    }
+
+    @Test
+    fun accountIsolation_filtersByAccountAndClearsOnAccountSwitch() = runTest {
+        val store = InMemorySyncOutboxStore()
+        val adapter = object : SyncAdapter {
+            override val entityType = "medication_intake"
+            override suspend fun push(operation: SyncOperation): SyncResult =
+                if (operation.accountId == "acc-a") {
+                    SyncResult.Conflict(
+                        base = """{"v":1}""",
+                        local = operation.payloadJson,
+                        server = """{"v":2}""",
+                        serverRevision = 2L,
+                    )
+                } else {
+                    SyncResult.Accepted(newRevision = operation.baseRevision + 1L, syncedAtEpochMs = now)
+                }
+        }
+        val engine = FakeSyncEngine(store, mapOf(adapter.entityType to adapter)) { now }
+
+        engine.enqueue(sampleOp(operationId = "op-a", accountId = "acc-a")).getOrThrow()
+        engine.enqueue(sampleOp(operationId = "op-b", accountId = "acc-b", profileId = null)).getOrThrow()
+
+        val summaryB = engine.syncPending(accountId = "acc-b").getOrThrow()
+        assertEquals(1, summaryB.acceptedCount)
+        assertEquals(0, summaryB.conflictCount)
+        assertEquals(SyncOutboxStatus.PENDING, engine.observeOutboxForAccount("acc-a").first().single().status)
+
+        engine.syncPending(accountId = "acc-a").getOrThrow()
+        assertEquals(1, engine.observeConflictsForAccount("acc-a").first().size)
+        assertTrue(engine.observeConflictsForAccount("acc-b").first().isEmpty())
+
+        engine.clearAccountOutbox("acc-a").getOrThrow()
+        assertTrue(engine.observeOutboxForAccount("acc-a").first().isEmpty())
+        assertEquals(1, engine.observeOutboxForAccount("acc-b").first().size)
+    }
+
+    @Test
+    fun syncPending_recoversStuckInFlightAndIsolatesAdapterExceptions() = runTest {
+        val store = InMemorySyncOutboxStore()
+        store.insertIfAbsent(
+            SyncOutboxEntity(
+                operationId = "op-stuck",
+                accountId = "acc-user-a",
+                profileId = "profile-1",
+                entityType = "medication_intake",
+                entityId = "dose-stuck",
+                baseRevision = 1L,
+                payloadJson = """{"status":"TAKEN"}""",
+                status = SyncOutboxStatus.IN_FLIGHT.name,
+                createdAtEpochMs = 1_000L,
+            ),
+        )
+        val adapter = object : SyncAdapter {
+            override val entityType = "medication_intake"
+            override suspend fun push(operation: SyncOperation): SyncResult {
+                if (operation.operationId == "op-boom") {
+                    throw IllegalStateException("Adapter crash")
+                }
+                return SyncResult.Accepted(newRevision = operation.baseRevision + 1L, syncedAtEpochMs = now)
+            }
+        }
+        val engine = FakeSyncEngine(store, mapOf(adapter.entityType to adapter)) { now }
+        engine.enqueue(sampleOp(operationId = "op-boom")).getOrThrow()
+
+        val summary = engine.syncPending().getOrThrow()
+        assertEquals(1, summary.acceptedCount)
+        assertEquals(1, summary.retryableCount)
+        assertTrue(summary.shouldScheduleRetry)
+
+        val items = engine.observeOutbox().first().associateBy { it.operationId }
+        assertEquals(SyncOutboxStatus.SYNCED, items.getValue("op-stuck").status)
+        assertEquals(SyncOutboxStatus.PENDING, items.getValue("op-boom").status)
+        assertEquals(1, items.getValue("op-boom").retryCount)
+        assertEquals("Adapter crash", items.getValue("op-boom").lastError)
     }
 }

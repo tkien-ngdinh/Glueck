@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.glueck.app.R
 import com.glueck.app.core.contracts.SyncConflictItem
+import com.glueck.app.core.contracts.SyncConflictResolution
 import com.glueck.app.core.designsystem.GlueckTheme
 
 /**
@@ -51,8 +52,9 @@ fun SyncConflictDialog(
     localSummary: String = conflict.localPayloadJson,
     serverSummary: String = conflict.serverPayloadJson,
     baseSummary: String? = conflict.basePayloadJson,
-    isResolving: Boolean = false,
+    resolvingAction: SyncConflictResolution? = null,
 ) {
+    val isResolving = resolvingAction != null
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
 
@@ -155,7 +157,7 @@ fun SyncConflictDialog(
                         onClick = onKeepLocal,
                         variant = GlueckButtonVariant.Primary,
                         enabled = !isResolving,
-                        loading = isResolving,
+                        loading = resolvingAction == SyncConflictResolution.KEEP_LOCAL,
                         leadingIcon = Icons.Rounded.PhoneAndroid,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -165,6 +167,7 @@ fun SyncConflictDialog(
                         onClick = onKeepServer,
                         variant = GlueckButtonVariant.Secondary,
                         enabled = !isResolving,
+                        loading = resolvingAction == SyncConflictResolution.KEEP_SERVER,
                         leadingIcon = Icons.Rounded.CloudDone,
                         modifier = Modifier.fillMaxWidth(),
                     )

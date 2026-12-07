@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.glueck.app.R
 import com.glueck.app.core.contracts.SyncConflictItem
+import com.glueck.app.core.contracts.SyncConflictResolution
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.SyncConflictDialog
 import org.junit.Assert.assertEquals
@@ -25,6 +26,8 @@ class SyncConflictDialogTest {
 
     private val sampleConflict = SyncConflictItem(
         operationId = "op-ui-1",
+        accountId = "acc-1",
+        profileId = "profile-1",
         entityType = "medication_intake",
         entityId = "dose-7",
         baseRevision = 2L,
@@ -65,21 +68,23 @@ class SyncConflictDialogTest {
     }
 
     @Test
-    fun resolvingState_disablesActionButtons() {
+    fun resolvingState_disablesOtherActionButtons() {
+        var clicked = false
         composeRule.setContent {
             GlueckTheme {
                 SyncConflictDialog(
                     conflict = sampleConflict,
-                    onKeepLocal = {},
-                    onKeepServer = {},
-                    onDismiss = {},
-                    isResolving = true,
+                    onKeepLocal = { clicked = true },
+                    onKeepServer = { clicked = true },
+                    onDismiss = { clicked = true },
+                    resolvingAction = SyncConflictResolution.KEEP_SERVER,
                 )
             }
         }
 
         composeRule.onNodeWithText(context.getString(R.string.sync_conflict_keep_local)).assertIsNotEnabled()
-        composeRule.onNodeWithText(context.getString(R.string.sync_conflict_keep_server)).assertIsNotEnabled()
+        composeRule.onNodeWithText(context.getString(R.string.sync_conflict_keep_server)).performClick()
+        assertEquals(false, clicked)
         composeRule.onNodeWithText(context.getString(R.string.sync_conflict_defer)).assertIsNotEnabled()
     }
 }

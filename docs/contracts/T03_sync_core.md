@@ -24,11 +24,14 @@
 ```kotlin
 interface SyncEngine {
     fun observeOutbox(): Flow<List<SyncOutboxItem>>
+    fun observeOutboxForAccount(accountId: String): Flow<List<SyncOutboxItem>>
     fun observeConflicts(): Flow<List<SyncConflictItem>>
+    fun observeConflictsForAccount(accountId: String): Flow<List<SyncConflictItem>>
     suspend fun enqueue(operation: SyncOperation): Result<SyncEnqueueOutcome>
-    suspend fun syncPending(): Result<SyncBatchSummary>
+    suspend fun syncPending(accountId: String? = null): Result<SyncBatchSummary>
     suspend fun resolveConflict(operationId: String, resolution: SyncConflictResolution): Result<Unit>
     suspend fun retryOperation(operationId: String): Result<Unit>
+    suspend fun clearAccountOutbox(accountId: String): Result<Unit>
 }
 
 interface SyncAdapter {
@@ -41,6 +44,17 @@ interface SyncAdapter {
     ): Result<Unit> = Result.success(Unit)
 }
 
+data class SyncOperation(
+    val operationId: String,
+    val accountId: String,
+    val profileId: String? = null, // null cho dữ liệu cấp hộ gia đình (kho thuốc C05 / thiết bị C22)
+    val entityType: String,
+    val entityId: String,
+    val baseRevision: Long,
+    val payloadJson: String,
+    val createdAtEpochMs: Long,
+)
+
 sealed interface SyncResult {
     data class Accepted(val newRevision: Long, val syncedAtEpochMs: Long = 0L) : SyncResult
     data class Conflict(
@@ -49,7 +63,7 @@ sealed interface SyncResult {
         val server: String,
         val serverRevision: Long? = null,
     ) : SyncResult
-    data class Forbidden(val reason: String = "Forbidden") : SyncResult
+    data class Forbidden(val reason: String = "Forbidden", val error: ContractError? = null) : SyncResult
     data class Retryable(val reason: String, val error: ContractError? = null) : SyncResult
 }
 ```
@@ -64,9 +78,12 @@ sealed interface SyncResult {
 2. **Xử lý kết quả từ `SyncAdapter.push`:**
    - `Accepted(newRevision)` → cập nhật `baseRevision = newRevision`, chuyển trạng thái `SYNCED`.
    - `Conflict(base, local, server, serverRevision)` → giữ trạng thái `CONFLICT` (chờ rà soát), lưu đủ 3 payload để `SyncConflictDialog` hiển thị cho người dùng chọn `KEEP_LOCAL` hoặc `KEEP_SERVER`.
-   - `Forbidden(reason)` → giữ trạng thái `FORBIDDEN` (chờ rà soát quyền / `C02`), không tự retry vô hạn.
+   - `Forbidden(reason, error)` → giữ trạng thái `FORBIDDEN` (chờ rà soát quyền / `C02`), không tự retry vô hạn. Quy ước map lỗi từ `C02`: `ContractError.Forbidden` / `ContractError.Expired` giữ `FORBIDDEN` chờ rà soát, còn `ContractError.Unauthenticated` trả `Retryable` chờ làm mới phiên.
    - `Retryable(reason, error)` → giữ `PENDING`, tăng `retryCount`, báo `SyncOutboxWorker` trả `Result.retry()` theo backoff mũ (`BackoffPolicy.EXPONENTIAL`, 30s).
-3. **UI Xung đột dùng chung (`SyncConflictDialog`):**
+3. **Cách ly theo tài khoản & Khôi phục `IN_FLIGHT`:**
+   - Mọi `SyncOperation` mang `accountId` (và `profileId` tùy chọn) để `observeOutboxForAccount`, `observeConflictsForAccount`, `syncPending(accountId)` và `clearAccountOutbox(accountId)` không rò rỉ hoặc đẩy nhầm dữ liệu khi đổi tài khoản. Tuần 2 nối `clearAccountOutbox(accountId)` vào `SessionCleanupRegistry` (`T01`) và `AccessChecker.observeAccessChanged` (`C02`).
+   - Đầu mỗi lượt `syncPending()`, các bản ghi đang kẹt `IN_FLIGHT` (do app tắt đột ngột) được đưa về `PENDING`, và từng item gọi `adapter?.push` được bọc `runCatching` riêng để không làm chết cả batch.
+4. **UI Xung đột dùng chung (`SyncConflictDialog`):**
    - Tuân thủ [DESIGN_TOKEN_RULES.md](../DESIGN_TOKEN_RULES.md): dùng `GlueckTheme.colors` / `GlueckTheme.spacing`, `GlueckButton`, `GlueckCard`, `GlueckStatusBadge`, hỗ trợ `EasyMode` (cuộn được, vùng chạm ≥ `56.dp`, nhãn VI/EN đầy đủ).
 
 ---
