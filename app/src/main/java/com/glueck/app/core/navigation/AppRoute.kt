@@ -1,7 +1,13 @@
 package com.glueck.app.core.navigation
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.FamilyRestroom
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
@@ -22,35 +28,53 @@ sealed class AppRoute(
     val route: String,
     @param:StringRes val labelRes: Int,
     val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
+    @param:DrawableRes val iconRes: Int,
+    @param:DrawableRes val selectedIconRes: Int = iconRes,
 ) {
     data object FamilyHome : AppRoute(
         route = "g5_experience_location",
         labelRes = R.string.nav_g5_home,
         icon = Icons.Outlined.Home,
+        selectedIcon = Icons.Filled.Home,
+        iconRes = R.drawable.ic_nav_home,
+        selectedIconRes = R.drawable.ic_nav_home_filled,
     )
 
     data object ProfilesComms : AppRoute(
         route = "g1_profile_comms",
         labelRes = R.string.nav_g1_profiles,
         icon = Icons.Outlined.PersonOutline,
+        selectedIcon = Icons.Filled.Person,
+        iconRes = R.drawable.ic_nav_profiles,
+        selectedIconRes = R.drawable.ic_nav_profiles_filled,
     )
 
     data object Medication : AppRoute(
         route = "g2_medication",
         labelRes = R.string.nav_g2_medication,
         icon = Icons.Outlined.Medication,
+        selectedIcon = Icons.Filled.Medication,
+        iconRes = R.drawable.ic_nav_meds,
+        selectedIconRes = R.drawable.ic_nav_meds_filled,
     )
 
     data object HealthTracking : AppRoute(
         route = "g3_tracking_chat",
         labelRes = R.string.nav_g3_health,
         icon = Icons.Outlined.FavoriteBorder,
+        selectedIcon = Icons.Filled.Favorite,
+        iconRes = R.drawable.ic_nav_tracking,
+        selectedIconRes = R.drawable.ic_nav_tracking_filled,
     )
 
     data object CareCoordination : AppRoute(
         route = "g4_care_coordination",
         labelRes = R.string.nav_g4_care,
         icon = Icons.Outlined.FamilyRestroom,
+        selectedIcon = Icons.Filled.FamilyRestroom,
+        iconRes = R.drawable.ic_nav_care,
+        selectedIconRes = R.drawable.ic_nav_care_filled,
     )
 
     companion object {

@@ -1,6 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Temporary starter placeholders; official brand palette will be defined by FE Lead (@bicdiep) in Issue #34 -->
-    <color name="placeholder_primary">#0E6B64</color>
-    <color name="placeholder_container">#CDEEE9</color>
-</resources>
+<resources />

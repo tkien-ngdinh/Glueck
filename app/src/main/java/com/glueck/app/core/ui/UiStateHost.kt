@@ -1,5 +1,10 @@
 package com.glueck.app.core.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,18 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 
 @Composable
 fun <T> UiStateHost(
@@ -28,80 +31,92 @@ fun <T> UiStateHost(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit,
 ) {
-    when (state) {
-        UiState.Loading -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.state_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+    val spacing = GlueckTheme.spacing
+    val reducedMotion = rememberPrefersReducedMotion()
 
-        UiState.Empty -> {
-            OutlinedCard(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.state_empty_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.state_empty_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                fadeIn(tween(GlueckMotionTokens.StandardMs)) togetherWith
+                    fadeOut(tween(GlueckMotionTokens.QuickMs))
             }
-        }
-
-        is UiState.Error -> {
-            val errorText = when {
-                state.messageResId != null -> stringResource(state.messageResId)
-                !state.fallbackMessage.isNullOrBlank() -> state.fallbackMessage
-                else -> stringResource(R.string.state_error_generic)
-            }
-            OutlinedCard(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        },
+        label = "uiStateTransition",
+        modifier = modifier,
+    ) { currentState ->
+        when (currentState) {
+            UiState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(spacing.xxl),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = errorText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(onClick = onRetry) {
-                        Text(text = stringResource(R.string.action_retry))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = stringResource(R.string.state_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
-        }
 
-        is UiState.Success -> content(state.data)
+            UiState.Empty -> {
+                GlueckCard(
+                    modifier = Modifier.padding(spacing.lg),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.state_empty_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.state_empty_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            is UiState.Error -> {
+                val errorText = when {
+                    currentState.messageResId != null -> stringResource(currentState.messageResId)
+                    !currentState.fallbackMessage.isNullOrBlank() -> currentState.fallbackMessage
+                    else -> stringResource(R.string.state_error_generic)
+                }
+                GlueckCard(
+                    modifier = Modifier.padding(spacing.lg),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Text(
+                            text = errorText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        GlueckButton(
+                            text = stringResource(R.string.action_retry),
+                            onClick = onRetry,
+                        )
+                    }
+                }
+            }
+
+            is UiState.Success -> content(currentState.data)
+        }
     }
 }

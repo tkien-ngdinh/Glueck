@@ -3,25 +3,24 @@ package com.glueck.app.core.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModulePlaceholderScreen(
     @StringRes titleRes: Int,
@@ -31,59 +30,63 @@ fun ModulePlaceholderScreen(
     packageName: String,
     modifier: Modifier = Modifier,
 ) {
+    val spacing = GlueckTheme.spacing
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
+        GlueckCard(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 Text(
                     text = stringResource(titleRes),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
                     text = stringResource(descriptionRes),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(spacing.xs))
                 Text(
                     text = stringResource(
                         R.string.placeholder_owner_label,
                         stringResource(ownerRes),
                     ),
                     style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-                Text(
-                    text = stringResource(R.string.placeholder_package_label, packageName),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.placeholder_features_label,
-                        stringResource(featuresRes),
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    GlueckStatusBadge(
+                        text = stringResource(R.string.placeholder_package_label, packageName),
+                        tone = GlueckBadgeTone.Info,
+                    )
+                    GlueckStatusBadge(
+                        text = stringResource(
+                            R.string.placeholder_features_label,
+                            stringResource(featuresRes),
+                        ),
+                        tone = GlueckBadgeTone.Neutral,
+                    )
+                }
             }
         }
 
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        GlueckCard {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Text(
                     text = stringResource(R.string.state_empty_title),
