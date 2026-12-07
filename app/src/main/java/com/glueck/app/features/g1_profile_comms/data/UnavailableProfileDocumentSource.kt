@@ -12,6 +12,7 @@ import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.TimelineAdapter
 import com.glueck.app.core.contracts.TimelineEvent
 import com.glueck.app.core.contracts.TimelineQuery
+import com.glueck.app.core.contracts.TimelineWithdrawal
 
 /** Used in EMULATOR/FIREBASE until the real C01 source exists (#55); never falls back to fake data. */
 internal object UnavailableProfileDocumentSource : ProfileRepository, DocumentRepository, TimelineAdapter {
@@ -42,6 +43,6 @@ internal object UnavailableProfileDocumentSource : ProfileRepository, DocumentRe
     override suspend fun unlink(documentId: String, source: SourceRef) = unavailable<Nothing>()
 
     override suspend fun publish(event: TimelineEvent) = unavailable<Nothing>()
-    override suspend fun withdraw(targetId: String, source: SourceRef) = unavailable<Nothing>()
+    override suspend fun withdraw(withdrawal: TimelineWithdrawal) = unavailable<Nothing>()
     override suspend fun timeline(query: TimelineQuery) = unavailable<Nothing>()
 }

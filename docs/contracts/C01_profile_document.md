@@ -42,16 +42,20 @@ interface DocumentRepository {
 
 interface TimelineAdapter {
     suspend fun publish(event: TimelineEvent): Result<TimelineItem>
-    suspend fun withdraw(targetId: String, source: SourceRef): Result<Unit>
+    suspend fun withdraw(withdrawal: TimelineWithdrawal): Result<Unit>
     suspend fun timeline(query: TimelineQuery): Result<TimelinePage>
 }
 ```
 
-`targetId` là `profileId`, hoặc `householdId` với `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` (giống C02). Thời gian là epoch millis UTC.
+`targetId` là `profileId`; `householdId` với `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` (giống C02); `channelId` với `CARE_CHAT`. Thời gian là epoch millis UTC.
+
+C01 cũng khai báo `ChannelAccessChecker.isActiveMember(channelId, accountId)` để G3 cung cấp tư cách thành viên kênh C25.
 
 ## 3. Quyền
 
-Actor luôn lấy từ `AuthRepository.currentSession` (T01). Mọi lệnh kiểm quyền qua `AccessChecker` (C02) tại thời điểm gọi. C01 không đòi `targetId` trùng hồ sơ đang chọn.
+Actor luôn lấy từ `AuthRepository.currentSession` (T01). Quyền được kiểm tại thời điểm gọi qua `AccessChecker` (C02), riêng `CARE_CHAT` qua thành viên kênh. C01 không đòi `targetId` trùng hồ sơ đang chọn.
+
+`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất hoặc bị thu hồi giữa chừng thì không ghi gì.
 
 | Thao tác | Quyền cần có |
 |---|---|
@@ -73,6 +77,23 @@ Actor luôn lấy từ `AuthRepository.currentSession` (T01). Mọi lệnh kiể
 | G4 · C22 ảnh thiết bị | `ASSET_CONDITION_PHOTO` | `SHARED_ASSETS` |
 | Khác | `OTHER` | `PROFILE_CORE` |
 
+### Chat media (`CARE_CHAT`)
+
+- `targetId` là `channelId`, kể cả kênh gia đình hoặc 1–1 không gắn hồ sơ.
+- Tải lên, liệt kê, mở tệp, đẩy timeline đều đòi người gọi **đang là thành viên kênh đó**. Người ngoài kênh và người đã rời kênh (kể cả người đã gửi tệp) nhận `Forbidden`.
+- Grant `CARE_CHAT` của C02 không tự mở được kênh. Điều kiện theo đợt của kênh chăm sóc do bản thực thi `ChannelAccessChecker` của G3 xét.
+
+### Đợt hỗ trợ (`engagementId`)
+
+Tài liệu và sự kiện thuộc một đợt C10 phải ghi `engagementId`; giá trị này giữ nguyên qua các revision tài liệu.
+
+| Bản ghi | Đọc | Ghi |
+|---|---|---|
+| Có `engagementId` | Grant đúng đợt đó, hoặc grant không phải `EXTERNAL_HELPER` | Như cột đọc, với action ghi |
+| Không có `engagementId` (dùng chung của hồ sơ) | Mọi grant còn hiệu lực có đúng scope, kể cả của `EXTERNAL_HELPER` | `EXTERNAL_HELPER` bị từ chối |
+
+Grant còn hiệu lực ở đợt B không mở được bản ghi của đợt A.
+
 `SourceType` giới hạn tương tự cho timeline (xem enum). Liên kết tài liệu (`link`) không giới hạn loại nguồn vì nó không cấp thêm quyền.
 
 ### Không phát URL công khai
@@ -83,8 +104,10 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 
 - `addDocument`: consumer tự sinh `documentId` ổn định và giữ nguyên khi retry. Cùng request + cùng nội dung → trả bản đã lưu; khác → `Conflict`. `DocumentContentSource.open()` phải trả stream mới mỗi lần.
 - `replaceContent`, `updateProfile`, `saveHealthHistory`: truyền `baseRevision`. Lệch → `Conflict(serverRevision)`. Revision cũ vẫn đọc được. `replaceContent` và `saveHealthHistory` gửi lại y hệt sau khi đã thành công sẽ không tạo thêm revision; `updateProfile` gửi lại sẽ trả `Conflict`.
+- Tiền sử `FROM_DOCUMENT` lưu `DocumentRevisionRef(documentId, revision)`: đúng bản đã dùng làm bằng chứng, thuộc cùng hồ sơ và người ghi đọc được. Mở lại bằng `openContent(documentId, revision)`.
 - `link` / `unlink` idempotent, không đổi revision. `unlink` không bao giờ xóa tệp.
-- `publish`: mỗi (`targetId`, `SourceRef`) có một mục. `sourceRevision` lớn hơn → thay; gửi lại y hệt → giữ nguyên; còn lại → `Conflict`. Nguồn bị hủy → `withdraw`.
+- `publish`: mỗi (`targetId`, `SourceRef`) có một mục. `sourceRevision` lớn hơn → thay; gửi lại y hệt → giữ nguyên; còn lại → `Conflict`.
+- Nguồn bị hủy → `withdraw` kèm `sourceRevision`. Lệnh gỡ cũ hơn mục đang có → `Conflict`, không xóa. Mốc gỡ được giữ lại, nên `publish` có revision nhỏ hơn hoặc bằng mốc → `Conflict`, kể cả khi lệnh gỡ đến trước lần đẩy đầu tiên.
 - Timeline sắp mới nhất trước, rồi `itemId`; phân trang bằng `nextCursor`.
 
 | Tình huống | `ContractError` |
@@ -102,6 +125,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 `FakeProfileDocumentStore` (bind trong `G1DiModule`) chạy ở `DataSourceMode.FAKE`, lưu trong bộ nhớ, quyền lấy từ `FakeAccessChecker` được inject qua interface C02.
 
 - Dữ liệu mẫu: hồ sơ `profile-self-001`, một dị ứng, đơn thuốc `doc-demo-001` và một mục timeline.
+- `FakeChannelAccessChecker`: kênh mẫu `channel-demo-001` có `fake-owner-001`; dùng `join` / `leave` để thử. Binding này nằm tạm ở `G1DiModule`, G3 chuyển sang gói mình khi có bản thật.
 - Upload thành công ngay (`AVAILABLE`). `PENDING_UPLOAD` / `UPLOADING` / `FAILED` để dành cho bản thật, Fake không mô phỏng.
 - Quyền theo seed C02: ví dụ `fake-view_only-001` đọc được đơn mẫu (có `MEDICATION`) nhưng không đọc được hồ sơ. Seed hiện chưa có grant `SHARED_ASSETS` / `HOUSEHOLD_INVENTORY` cho owner trên `household-demo-001`; G2/G4 cần `upsertGrant` khi thử luồng theo gia đình.
 
@@ -127,8 +151,9 @@ timelineAdapter.publish(
 
 ## 6. Điểm cần consumer xác nhận
 
-- **G3 (Kiên):** `CHAT_MEDIA` đang kiểm quyền theo `targetId` + `CARE_CHAT`. Kênh gia đình không gắn hồ sơ/hộ nào thì chưa biểu diễn được, vì C02 chưa kiểm theo thành viên kênh.
-- **G4 (Quỳnh):** C01 gọi `checkAccess` không truyền `engagementId`; cần xác nhận quyền của `EXTERNAL_HELPER` theo đợt vẫn đúng như vậy ở bản thật.
+- **G2 (Tân):** loại và scope cho ảnh đơn, hóa đơn, chứng từ tiêm đã đủ chưa?
+- **G3 (Kiên):** `targetId = channelId` và `ChannelAccessChecker` đã đủ cho C25 chưa?
+- **G4 (Quỳnh):** xác nhận bảng quyền theo đợt ở mục 3, nhất là việc `EXTERNAL_HELPER` đọc được bản ghi dùng chung; và `CARE_CHAT` xét theo thành viên kênh thay vì `AccessChecker`.
 - **G5 (Diệp):** C12 dùng `revision` của hồ sơ/tiền sử và C19 dùng `checksumSha256`, `sizeBytes`, `revision` của tài liệu — đã đủ chưa?
 
 ## 7. Ký duyệt

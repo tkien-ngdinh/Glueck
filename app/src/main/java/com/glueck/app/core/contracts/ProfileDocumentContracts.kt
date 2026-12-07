@@ -6,10 +6,19 @@ import java.io.InputStream
  * C01 Profile, Document and Timeline API, owned by G1. Spec: docs/contracts/C01_profile_document.md
  *
  * - The actor always comes from the T01 session, never from a parameter.
- * - Every call is authorized through C02 [AccessChecker] on (targetId, CareScope, CareAction).
- * - targetId is a profile ID, or a household ID for HOUSEHOLD_INVENTORY / SHARED_ASSETS.
+ * - Calls are authorized through C02 [AccessChecker] on (targetId, CareScope, CareAction, engagementId),
+ *   except CARE_CHAT, which is authorized by current membership through [ChannelAccessChecker].
+ * - targetId is a profile ID, a household ID for HOUSEHOLD_INVENTORY / SHARED_ASSETS,
+ *   or a channel ID for CARE_CHAT.
+ * - engagementId ties a record to a C10 support engagement; null means it is not tied to one.
  * - Times are UTC epoch milliseconds. Failures use [ContractError].
  */
+
+/** C25 channel membership, to be implemented by G3. Must reflect the current state on every call. */
+fun interface ChannelAccessChecker {
+    /** False for unknown channels, outsiders, and members who left or were removed. */
+    suspend fun isActiveMember(channelId: String, accountId: String): Boolean
+}
 
 /** Declared profile data. All calls require PROFILE_CORE. */
 interface ProfileRepository {
@@ -81,8 +90,12 @@ interface TimelineAdapter {
      */
     suspend fun publish(event: TimelineEvent): Result<TimelineItem>
 
-    /** Removes the item of a deleted or cancelled source. Idempotent. */
-    suspend fun withdraw(targetId: String, source: SourceRef): Result<Unit>
+    /**
+     * Removes the item of a deleted or cancelled source and remembers the revision, so a late
+     * [publish] at that revision or older is a Conflict. A withdrawal older than the published
+     * item is a Conflict and removes nothing. Idempotent.
+     */
+    suspend fun withdraw(withdrawal: TimelineWithdrawal): Result<Unit>
 
     /** Newest first, filtered to scopes the actor may read. */
     suspend fun timeline(query: TimelineQuery): Result<TimelinePage>
@@ -114,8 +127,11 @@ data class HealthHistoryDraft(
     val kind: HealthHistoryKind,
     val text: String,
     val sourceKind: RecordSourceKind,
-    /** Required for FROM_DOCUMENT; must be a document of the same profile that the actor can read. */
-    val sourceDocumentId: String? = null,
+    /**
+     * Exact evidence revision. Required for FROM_DOCUMENT and null otherwise; must belong to
+     * the same profile and be readable by the actor.
+     */
+    val sourceDocument: DocumentRevisionRef? = null,
     /** False marks the entry as no longer applicable without erasing it. */
     val isActive: Boolean = true,
 )
@@ -126,6 +142,11 @@ data class HealthHistoryEntry(
     val revision: Long,
     val recordedByAccountId: String,
     val recordedAtEpochMillis: Long,
+)
+
+data class DocumentRevisionRef(
+    val documentId: String,
+    val revision: Long,
 )
 
 enum class DocumentType(val allowedScopes: Set<CareScope>) {
@@ -153,6 +174,7 @@ data class NewDocument(
     val type: DocumentType,
     val title: String,
     val mimeType: String,
+    val engagementId: String? = null,
 )
 
 data class MedicalDocument(
@@ -170,6 +192,7 @@ data class MedicalDocument(
     val recordedByAccountId: String,
     val recordedAtEpochMillis: Long,
     val links: Set<SourceRef> = emptySet(),
+    val engagementId: String? = null,
 )
 
 data class DocumentQuery(
@@ -209,6 +232,16 @@ data class TimelineEvent(
     val timestampUtcEpochMillis: Long,
     /** Short preview, visible to anyone who can read [scope]. Null shows the reference only. */
     val summary: String? = null,
+    val engagementId: String? = null,
+)
+
+data class TimelineWithdrawal(
+    val targetId: String,
+    val scope: CareScope,
+    val source: SourceRef,
+    /** Source revision at which it was deleted or cancelled. */
+    val sourceRevision: Long,
+    val engagementId: String? = null,
 )
 
 data class TimelineItem(

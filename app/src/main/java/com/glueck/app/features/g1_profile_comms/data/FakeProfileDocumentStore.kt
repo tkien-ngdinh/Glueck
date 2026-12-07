@@ -1,9 +1,11 @@
 package com.glueck.app.features.g1_profile_comms.data
 
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ChannelAccessChecker
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
@@ -27,30 +29,35 @@ import com.glueck.app.core.contracts.TimelineEvent
 import com.glueck.app.core.contracts.TimelineItem
 import com.glueck.app.core.contracts.TimelinePage
 import com.glueck.app.core.contracts.TimelineQuery
+import com.glueck.app.core.contracts.TimelineWithdrawal
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * In-memory C01 implementation for FAKE mode. Data is synthetic and lost with the process.
- * Permissions come from the injected C02 [AccessChecker]; the actor from the T01 session.
+ * Permissions come from the injected C02 [AccessChecker] and C25 [ChannelAccessChecker];
+ * the actor from the T01 session.
  */
 @Singleton
 class FakeProfileDocumentStore internal constructor(
     private val auth: AuthRepository,
     private val access: AccessChecker,
+    private val channels: ChannelAccessChecker,
     private val clock: () -> Long,
     seedDefaults: Boolean,
 ) : ProfileRepository, DocumentRepository, TimelineAdapter {
 
     @Inject
-    constructor(auth: AuthRepository, access: AccessChecker) :
-        this(auth, access, { System.currentTimeMillis() }, seedDefaults = true)
+    constructor(auth: AuthRepository, access: AccessChecker, channels: ChannelAccessChecker) :
+        this(auth, access, channels, { System.currentTimeMillis() }, seedDefaults = true)
 
     private class StoredRevision(val metadata: MedicalDocument, val bytes: ByteArray)
 
@@ -66,6 +73,7 @@ class FakeProfileDocumentStore internal constructor(
     private val histories = linkedMapOf<Pair<String, String>, MutableList<HealthHistoryEntry>>()
     private val storedDocuments = linkedMapOf<String, StoredDocument>()
     private val timelineItems = linkedMapOf<Pair<String, SourceRef>, TimelineItem>()
+    private val withdrawnRevisions = linkedMapOf<Pair<String, SourceRef>, Long>()
 
     init {
         if (seedDefaults) seed()
@@ -118,11 +126,16 @@ class FakeProfileDocumentStore internal constructor(
         requireProfileAccess(actor, profileId, CareAction.WRITE)
         requireInput(draft.entryId, draft.text)
         existingProfile(profileId)
-        if (draft.sourceKind == RecordSourceKind.FROM_DOCUMENT) {
-            val documentId = draft.sourceDocumentId ?: throw ContractError.Conflict(message = "Missing source document")
-            if (readableDocument(actor, documentId).latest().targetId != profileId) {
+        val evidence = draft.sourceDocument
+        if ((draft.sourceKind == RecordSourceKind.FROM_DOCUMENT) != (evidence != null)) {
+            throw ContractError.Conflict(message = "Source document does not match source kind")
+        }
+        if (evidence != null) {
+            val stored = readableDocument(actor, evidence.documentId)
+            if (stored.latest().targetId != profileId) {
                 throw ContractError.Conflict(message = "Source document belongs to another target")
             }
+            if (stored.revisions.none { it.metadata.revision == evidence.revision }) throw ContractError.NotFound()
         }
 
         val key = profileId to draft.entryId
@@ -150,22 +163,25 @@ class FakeProfileDocumentStore internal constructor(
     override suspend fun addDocument(
         request: NewDocument,
         content: DocumentContentSource,
-    ): Result<MedicalDocument> = write { actor ->
-        requireInput(request.documentId, request.targetId, request.title, request.mimeType)
-        require(actor, request.targetId, request.scope, CareAction.WRITE)
-        if (request.scope !in request.type.allowedScopes) {
-            throw ContractError.Conflict(message = "${request.type} cannot be stored under ${request.scope}")
-        }
-        val bytes = readBytes(content)
+    ): Result<MedicalDocument> = writeContent(
+        content,
+        authorize = { actor ->
+            requireInput(request.documentId, request.targetId, request.title, request.mimeType)
+            if (request.scope !in request.type.allowedScopes) {
+                throw ContractError.Conflict(message = "${request.type} cannot be stored under ${request.scope}")
+            }
+            require(actor, request.targetId, request.scope, CareAction.WRITE, request.engagementId)
+        },
+    ) { actor, bytes ->
         val checksum = sha256(bytes)
 
         val existing = storedDocuments[request.documentId]
         if (existing != null) {
             val first = existing.revisions.first().metadata
-            require(actor, first.targetId, first.scope, CareAction.WRITE)
+            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId)
             val sameRequest = first.toRequest() == request && first.checksumSha256 == checksum
             if (!sameRequest) throw ContractError.Conflict(serverRevision = existing.latest().revision)
-            return@write existing.latest()
+            return@writeContent existing.latest()
         }
 
         val metadata = MedicalDocument(
@@ -181,6 +197,7 @@ class FakeProfileDocumentStore internal constructor(
             revision = 1,
             recordedByAccountId = actor,
             recordedAtEpochMillis = clock(),
+            engagementId = request.engagementId,
         )
         StoredDocument(mutableListOf(StoredRevision(metadata, bytes)))
             .also { storedDocuments[request.documentId] = it }
@@ -192,15 +209,19 @@ class FakeProfileDocumentStore internal constructor(
         baseRevision: Long,
         mimeType: String,
         content: DocumentContentSource,
-    ): Result<MedicalDocument> = write { actor ->
+    ): Result<MedicalDocument> = writeContent(
+        content,
+        authorize = { actor ->
+            requireInput(mimeType)
+            writableDocument(actor, documentId)
+        },
+    ) { actor, bytes ->
         val stored = writableDocument(actor, documentId)
-        requireInput(mimeType)
-        val bytes = readBytes(content)
         val checksum = sha256(bytes)
         val current = stored.latest()
         // A retried request must not create a duplicate revision.
         if (current.revision == baseRevision + 1 && current.checksumSha256 == checksum && current.mimeType == mimeType) {
-            return@write current
+            return@writeContent current
         }
         requireRevision(current.revision, baseRevision)
         val next = stored.revisions.last().metadata.copy(
@@ -221,10 +242,11 @@ class FakeProfileDocumentStore internal constructor(
 
     override suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>> = read { actor ->
         requireInput(query.targetId)
-        val readable = readableScopes(actor, query.targetId)
+        requireAnyGrant(actor, query.targetId)
         storedDocuments.values
             .map { it.latest() }
-            .filter { it.targetId == query.targetId && it.scope in readable }
+            .filter { it.targetId == query.targetId }
+            .filter { can(actor, it.targetId, it.scope, CareAction.READ, it.engagementId) }
             .filter { query.types.isEmpty() || it.type in query.types }
             .filter { query.linkedTo == null || query.linkedTo in it.links }
             .sortedWith(compareByDescending<MedicalDocument> { it.recordedAtEpochMillis }.thenBy { it.documentId })
@@ -262,23 +284,18 @@ class FakeProfileDocumentStore internal constructor(
     // region Timeline
 
     override suspend fun publish(event: TimelineEvent): Result<TimelineItem> = write { actor ->
-        requireInput(event.targetId, event.source.sourceId)
-        requireTimelineWrite(actor, event.targetId, event.scope, event.source.sourceType)
-        if (event.scope !in event.source.sourceType.allowedScopes) {
-            throw ContractError.Conflict(message = "${event.source.sourceType} cannot use ${event.scope}")
-        }
-        if (event.source.sourceType == SourceType.DOCUMENT) {
-            val document = readableDocument(actor, event.source.sourceId).latest()
-            if (document.targetId != event.targetId || document.scope != event.scope) {
-                throw ContractError.Conflict(message = "Timeline item does not match its document")
-            }
-        }
+        requireTimelineChange(actor, event.targetId, event.scope, event.source, event.engagementId)
 
         val key = event.targetId to event.source
+        val withdrawn = withdrawnRevisions[key]
+        if (withdrawn != null && event.sourceRevision <= withdrawn) {
+            throw ContractError.Conflict(serverRevision = withdrawn)
+        }
         val current = timelineItems[key]
         if (current != null) {
             // Relabelling an item needs write access to the scope it currently has.
-            requireTimelineWrite(actor, event.targetId, current.event.scope, event.source.sourceType)
+            val old = current.event
+            requireTimelineWrite(actor, old.targetId, old.scope, old.source.sourceType, old.engagementId)
             if (current.event == event) return@write current
             if (event.sourceRevision <= current.event.sourceRevision) {
                 throw ContractError.Conflict(serverRevision = current.event.sourceRevision)
@@ -288,29 +305,35 @@ class FakeProfileDocumentStore internal constructor(
             itemId = "tl:${event.targetId}:${event.source.sourceType}:${event.source.sourceId}",
             event = event,
             publishedByAccountId = actor,
-        ).also { timelineItems[key] = it }
+        ).also {
+            timelineItems[key] = it
+            withdrawnRevisions.remove(key)
+        }
     }
 
-    override suspend fun withdraw(targetId: String, source: SourceRef): Result<Unit> = write { actor ->
-        requireInput(targetId, source.sourceId)
+    override suspend fun withdraw(withdrawal: TimelineWithdrawal): Result<Unit> = write { actor ->
+        val (targetId, scope, source, revision, engagementId) = withdrawal
+        requireTimelineChange(actor, targetId, scope, source, engagementId)
         val key = targetId to source
-        val current = timelineItems[key]
-        if (current == null) {
-            requireAnyGrant(actor, targetId)
-        } else {
-            requireTimelineWrite(actor, targetId, current.event.scope, source.sourceType)
+        val current = timelineItems[key]?.event
+        if (current != null) {
+            requireTimelineWrite(actor, targetId, current.scope, source.sourceType, current.engagementId)
+            if (current.sourceRevision > revision) {
+                throw ContractError.Conflict(serverRevision = current.sourceRevision)
+            }
             timelineItems.remove(key)
         }
-        Unit
+        withdrawnRevisions[key] = maxOf(withdrawnRevisions[key] ?: revision, revision)
     }
 
     override suspend fun timeline(query: TimelineQuery): Result<TimelinePage> = read { actor ->
         requireInput(query.targetId)
         if (query.limit <= 0) throw ContractError.Conflict(message = "limit must be positive")
-        val readable = readableScopes(actor, query.targetId)
+        requireAnyGrant(actor, query.targetId)
         val after = query.after
         val matches = timelineItems.values
-            .filter { it.event.targetId == query.targetId && it.event.scope in readable }
+            .filter { it.event.targetId == query.targetId }
+            .filter { can(actor, query.targetId, it.event.scope, CareAction.READ, it.event.engagementId) }
             .filter { query.sourceTypes.isEmpty() || it.event.source.sourceType in query.sourceTypes }
             .filter { item ->
                 val time = item.event.timestampUtcEpochMillis
@@ -345,17 +368,75 @@ class FakeProfileDocumentStore internal constructor(
             Result.failure(e)
         }
 
+    /**
+     * Reads the content outside the lock, since a stream can be slow, then checks the session
+     * and permission again right before committing.
+     */
+    private suspend fun <T> writeContent(
+        content: DocumentContentSource,
+        authorize: suspend (String) -> Unit,
+        commit: suspend (String, ByteArray) -> T,
+    ): Result<T> {
+        val actor = write { it.also { id -> authorize(id) } }.getOrElse { return Result.failure(it) }
+        val bytes = try {
+            withContext(Dispatchers.IO) { readBytes(content) }
+        } catch (e: ContractError) {
+            return Result.failure(e)
+        }
+        return write { current ->
+            requireSameActor(actor, current)
+            authorize(actor)
+            requireSameActor(actor, actorId())
+            commit(actor, bytes)
+        }
+    }
+
+    private fun requireSameActor(expected: String, current: String) {
+        if (expected != current) throw ContractError.Forbidden("Session changed")
+    }
+
     /** Like [write], but drops the result if the account changed while it was being built. */
     private suspend fun <T> read(block: suspend (String) -> T): Result<T> = write { actor ->
-        block(actor).also { if (actorId() != actor) throw ContractError.Forbidden("Session changed") }
+        block(actor).also { requireSameActor(actor, actorId()) }
     }
 
-    private suspend fun require(actor: String, targetId: String, scope: CareScope, action: CareAction) {
-        access.checkAccess(actor, targetId, scope, action).getOrThrow()
+    private suspend fun require(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        action: CareAction,
+        engagementId: String? = null,
+    ) {
+        if (scope == CareScope.CARE_CHAT) {
+            if (!channels.isActiveMember(targetId, actor)) throw ContractError.Forbidden("Not a channel member")
+            return
+        }
+        if (engagementId == null) {
+            val decision = access.checkAccess(actor, targetId, scope, action).getOrThrow()
+            if (action != CareAction.READ && decision.role == CareRole.EXTERNAL_HELPER) {
+                throw ContractError.Forbidden("External helpers must write within an engagement")
+            }
+            return
+        }
+        val scoped = access.checkAccess(actor, targetId, scope, action, engagementId)
+        if (scoped.isSuccess) return
+        // Family and owner grants carry no engagement; a helper's other engagement must not count.
+        val general = access.checkAccess(actor, targetId, scope, action).getOrNull()
+        if (general == null || general.role == CareRole.EXTERNAL_HELPER) scoped.getOrThrow()
     }
 
-    private suspend fun can(actor: String, targetId: String, scope: CareScope, action: CareAction): Boolean =
-        access.checkAccess(actor, targetId, scope, action).isSuccess
+    private suspend fun can(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        action: CareAction,
+        engagementId: String? = null,
+    ): Boolean = try {
+        require(actor, targetId, scope, action, engagementId)
+        true
+    } catch (e: ContractError) {
+        false
+    }
 
     private suspend fun requireProfileAccess(actor: String, profileId: String, action: CareAction) {
         requireInput(profileId)
@@ -364,25 +445,48 @@ class FakeProfileDocumentStore internal constructor(
 
     /** Tells "no access to this target" apart from "nothing readable here". */
     private suspend fun requireAnyGrant(actor: String, targetId: String) {
+        if (channels.isActiveMember(targetId, actor)) return
         val grants = access.listVisibleProfiles(actor).getOrThrow()
         if (grants.none { it.profileId == targetId }) {
             require(actor, targetId, CareScope.PROFILE_CORE, CareAction.READ)
         }
     }
 
-    private suspend fun readableScopes(actor: String, targetId: String): Set<CareScope> {
-        requireAnyGrant(actor, targetId)
-        return CareScope.entries.filter { can(actor, targetId, it, CareAction.READ) }.toSet()
+    /** Shared checks for publishing and withdrawing. */
+    private suspend fun requireTimelineChange(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        source: SourceRef,
+        engagementId: String?,
+    ) {
+        requireInput(targetId, source.sourceId)
+        if (scope !in source.sourceType.allowedScopes) {
+            throw ContractError.Conflict(message = "${source.sourceType} cannot use $scope")
+        }
+        requireTimelineWrite(actor, targetId, scope, source.sourceType, engagementId)
+        if (source.sourceType == SourceType.DOCUMENT) {
+            val document = readableDocument(actor, source.sourceId).latest()
+            if (document.targetId != targetId || document.scope != scope || document.engagementId != engagementId) {
+                throw ContractError.Conflict(message = "Timeline item does not match its document")
+            }
+        }
     }
 
     /** Intake confirmers may add intake events without general medication write access. */
-    private suspend fun requireTimelineWrite(actor: String, targetId: String, scope: CareScope, type: SourceType) {
+    private suspend fun requireTimelineWrite(
+        actor: String,
+        targetId: String,
+        scope: CareScope,
+        type: SourceType,
+        engagementId: String?,
+    ) {
         if (type == SourceType.MEDICATION_INTAKE && scope == CareScope.MEDICATION &&
-            can(actor, targetId, scope, CareAction.CONFIRM_INTAKE)
+            can(actor, targetId, scope, CareAction.CONFIRM_INTAKE, engagementId)
         ) {
             return
         }
-        require(actor, targetId, scope, CareAction.WRITE)
+        require(actor, targetId, scope, CareAction.WRITE, engagementId)
     }
 
     private suspend fun readableDocument(actor: String, documentId: String): StoredDocument =
@@ -396,7 +500,7 @@ class FakeProfileDocumentStore internal constructor(
         // Same error for unknown IDs so callers cannot probe which documents exist.
         val stored = storedDocuments[documentId] ?: throw ContractError.Forbidden()
         val metadata = stored.latest()
-        require(actor, metadata.targetId, metadata.scope, action)
+        require(actor, metadata.targetId, metadata.scope, action, metadata.engagementId)
         return stored
     }
 
@@ -423,7 +527,7 @@ class FakeProfileDocumentStore internal constructor(
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun MedicalDocument.toRequest() = NewDocument(documentId, targetId, scope, type, title, mimeType)
+    private fun MedicalDocument.toRequest() = NewDocument(documentId, targetId, scope, type, title, mimeType, engagementId)
 
     // endregion
 
