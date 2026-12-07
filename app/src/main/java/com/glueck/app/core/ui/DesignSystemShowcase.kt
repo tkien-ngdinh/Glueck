@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Medication
@@ -29,12 +30,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 
 /**
@@ -56,7 +60,7 @@ fun ShowcaseS04MedicationSchedule(
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             Text(
-                text = "Lịch uống thuốc hôm nay",
+                text = stringResource(R.string.showcase_s04_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -70,12 +74,12 @@ fun ShowcaseS04MedicationSchedule(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "08:00 - Sáng nay",
+                            text = stringResource(R.string.showcase_s04_due_time),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         GlueckStatusBadge(
-                            text = "Sắp tới lịch",
+                            text = stringResource(R.string.showcase_s04_due_soon),
                             tone = GlueckBadgeTone.Warning,
                             icon = Icons.Rounded.Schedule,
                         )
@@ -86,7 +90,7 @@ fun ShowcaseS04MedicationSchedule(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "1 viên - Sau bữa ăn sáng",
+                        text = stringResource(R.string.showcase_s04_due_dose),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -96,14 +100,14 @@ fun ShowcaseS04MedicationSchedule(
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         GlueckButton(
-                            text = "Đã uống",
+                            text = stringResource(R.string.showcase_s04_action_taken),
                             onClick = {},
                             variant = GlueckButtonVariant.Primary,
                             leadingIcon = Icons.Rounded.Check,
                             modifier = Modifier.weight(1f),
                         )
                         GlueckButton(
-                            text = "Hoãn 15 phút",
+                            text = stringResource(R.string.showcase_s04_action_snooze),
                             onClick = {},
                             variant = GlueckButtonVariant.Secondary,
                         )
@@ -117,12 +121,12 @@ fun ShowcaseS04MedicationSchedule(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Các cữ khác trong ngày",
+                    text = stringResource(R.string.showcase_s04_other_doses),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = "1/3 đã uống",
+                    text = stringResource(R.string.showcase_s04_progress),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -158,13 +162,13 @@ fun ShowcaseS04MedicationSchedule(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "07:00 - 1 viên",
+                                text = stringResource(R.string.showcase_s04_dose_1_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         GlueckStatusBadge(
-                            text = "Đã uống",
+                            text = stringResource(R.string.showcase_s04_action_taken),
                             tone = GlueckBadgeTone.Success,
                             icon = Icons.Rounded.Check,
                         )
@@ -199,13 +203,13 @@ fun ShowcaseS04MedicationSchedule(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "21:00 - 1 viên trước khi ngủ",
+                                text = stringResource(R.string.showcase_s04_dose_2_sub),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         GlueckStatusBadge(
-                            text = "Chờ tới giờ",
+                            text = stringResource(R.string.showcase_s04_waiting),
                             tone = GlueckBadgeTone.Neutral,
                         )
                     }
@@ -232,14 +236,9 @@ fun ShowcaseS07HealthLogForm(
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         Text(
-            text = "Ghi chỉ số sức khỏe",
+            text = stringResource(R.string.showcase_s07_title),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-            text = "Chọn loại chỉ số và nhập kết quả đo gần nhất.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         FlowRow(
@@ -247,59 +246,75 @@ fun ShowcaseS07HealthLogForm(
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             val chipShape = RoundedCornerShape(999.dp)
-            FilterChip(selected = true, onClick = {}, shape = chipShape, label = { Text("Huyết áp") })
-            FilterChip(selected = false, onClick = {}, shape = chipShape, label = { Text("Đường huyết") })
-            FilterChip(selected = false, onClick = {}, shape = chipShape, label = { Text("Nhịp tim") })
+            FilterChip(
+                selected = true,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_bp)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
+            FilterChip(
+                selected = false,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_glucose)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
+            FilterChip(
+                selected = false,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_hr)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
         }
 
-        GlueckCard {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
-                Text(
-                    text = "Thông số đo huyết áp",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                GlueckTextField(
-                    value = "128",
-                    onValueChange = {},
-                    label = "Tâm thu (mmHg)",
-                    supportingText = "Ngưỡng tham chiếu bình thường: 90 – 129 mmHg",
-                )
-                GlueckTextField(
-                    value = "210",
-                    onValueChange = {},
-                    label = "Tâm trương (mmHg)",
-                    errorMessage = "Giá trị vượt ngưỡng hợp lệ (40 – 140 mmHg). Vui lòng kiểm tra lại.",
-                )
-                GlueckTextField(
-                    value = "Đo sau khi nghỉ 10 phút",
-                    onValueChange = {},
-                    label = "Ghi chú",
-                    singleLine = false,
-                )
-            }
-        }
+        GlueckTextField(
+            value = "128",
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_systolic_label),
+            supportingText = stringResource(R.string.showcase_s07_systolic_hint),
+        )
+        GlueckTextField(
+            value = "210",
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_diastolic_label),
+            errorMessage = stringResource(R.string.showcase_s07_diastolic_error),
+        )
+        GlueckTextField(
+            value = stringResource(R.string.showcase_s07_note_sample),
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_note_label),
+            singleLine = false,
+        )
+
+        Spacer(modifier = Modifier.height(spacing.xs))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlueckButton(
-                text = "Hủy",
+            TextButton(
                 onClick = {},
-                variant = GlueckButtonVariant.Secondary,
-            )
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            ) {
+                Text(
+                    text = stringResource(R.string.showcase_s07_action_cancel),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             GlueckButton(
-                text = "Lưu chỉ số",
+                text = stringResource(R.string.showcase_s07_action_save),
                 onClick = {},
                 variant = GlueckButtonVariant.Primary,
-                leadingIcon = Icons.Rounded.Add,
                 modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShowcaseS12EmergencyCard(
     modifier: Modifier = Modifier,
@@ -316,69 +331,112 @@ fun ShowcaseS12EmergencyCard(
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         Text(
-            text = "Thẻ khẩn cấp",
+            text = stringResource(R.string.showcase_s12_title),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
 
-        // Priority info block: critical allergy & primary emergency action
-        GlueckCard(containerColor = extended.dangerContainer) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = extended.danger,
-                    contentColor = extended.onDanger,
-                ) {
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                Text(
+                    text = stringResource(R.string.showcase_s12_patient),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Warning,
                             contentDescription = null,
-                            modifier = Modifier.padding(end = 2.dp),
+                            tint = extended.danger,
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Ưu tiên cấp cứu",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = stringResource(R.string.showcase_s12_allergy_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extended.danger,
                         )
                     }
+                    Text(
+                        text = "Penicillin",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                Text(
-                    text = "Nguyễn Văn An - 72 tuổi",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = extended.onDangerContainer,
-                )
-                Text(
-                    text = "Nhóm máu: O+ - Dị ứng nặng: Penicillin",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = extended.onDangerContainer,
-                )
-                Spacer(modifier = Modifier.height(spacing.xs))
-                GlueckButton(
-                    text = "Gọi người thân (0903 xxx xxx)",
-                    onClick = {},
-                    variant = GlueckButtonVariant.Danger,
-                    leadingIcon = Icons.Rounded.Call,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text(
+                        text = stringResource(R.string.showcase_s12_blood_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "O+",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text(
+                        text = stringResource(R.string.showcase_s12_contact_sub),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    GlueckButton(
+                        text = stringResource(R.string.showcase_s12_action_call),
+                        onClick = {},
+                        variant = GlueckButtonVariant.Danger,
+                        leadingIcon = Icons.Rounded.Call,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
         GlueckCard {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Text(
-                    text = "Thuốc đang dùng thường xuyên",
+                    text = stringResource(R.string.showcase_s12_meds_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(
-                    text = "• Metformin 500mg (Sáng, Tối)\n• Amlodipine 5mg (Sáng)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Metformin 500mg",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.showcase_s12_med_1_schedule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Amlodipine 5mg",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.showcase_s12_med_2_schedule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

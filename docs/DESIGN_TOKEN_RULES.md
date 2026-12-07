@@ -98,10 +98,12 @@ Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/B
    - Khi dùng `animate*AsState` hoặc `AnimatedVisibility`, dùng chung token thời gian/easing và tôn trọng cài đặt giảm chuyển động (reduced motion) của hệ thống.
 4. **Chống "Slop" & Chuẩn Icon / Ngôn ngữ:**
    - **Không dùng Emoji** (⚠️, ✅, 🔍, 💊...) làm icon giao diện hoặc trạng thái trong UI/code; luôn dùng **Material Icons / Vector Drawable** ăn theo `LocalContentColor`.
+   - **Không dùng dấu chấm giữa dòng (`·`)** để nối hai từ/mệnh đề trong text hiển thị UI; dùng dấu gạch ngang (` - `) hoặc tách dòng rõ ràng cho dễ đọc.
    - Mọi icon hành động phải có `contentDescription` lấy từ `strings.xml` (VI/EN), không để chuỗi cứng trong code; dùng `Modifier.semantics { role = Role.Button }` cho các thành phần tùy biến có hành vi bấm.
-   - Đảm bảo độ tương phản chữ/nền tối thiểu **WCAG AA (≥ 4.5:1)** ở cả Light và Dark Mode (ưu tiên **≥ 7:1** ở `EasyMode` nếu khả thi).
+   - Đảm bảo độ tương phản chữ/nền tối thiểu **WCAG AA (≥ 4.5:1)** và viền ô nhập/thành phần tương tác (**≥ 3:1**, dùng `outline` đặc) ở cả Light và Dark Mode (ưu tiên **≥ 7:1** ở `EasyMode` nếu khả thi).
 5. **Phân Cấp Thị Giác (Visual Hierarchy):**
-   - Mỗi màn hình cần có **1 điểm nhấn chính** (ví dụ: thẻ nhắc uống thuốc tiếp theo hoặc nút khẩn cấp), tránh dàn 3–4 card giống hệt nhau không có trọng tâm.
+   - Mỗi màn hình cần có **1 điểm nhấn chính** (ví dụ: thẻ nhắc uống thuốc tiếp theo hoặc 1 nút khẩn cấp `Danger`), tránh dàn 3–4 card giống hệt nhau hoặc nhấn đỏ đồng loạt cả nền thẻ, badge và nút.
+   - Form ngắn hạn chế lồng card thừa và không lặp tiêu đề trùng với chip/tab đang chọn; sắp xếp theo thứ tự **tiêu đề → nhóm chọn → trường nhập → thao tác**.
 
 ---
 
@@ -111,6 +113,6 @@ Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/B
 - [ ] Màu sử dụng trong UI đã đi qua **Semantic (`MaterialTheme.colorScheme` hoặc `GlueckTheme.colors`)** chưa?
 - [ ] Nút hành động phá hủy/khẩn cấp (Xóa, Hủy, Cảnh báo) có dùng đúng `error`/`danger` ở cả nút bấm lẫn dialog xác nhận chưa?
 - [ ] Trạng thái `Loading` có giữ nguyên độ đậm (không bị mờ như `Disabled`) và có `stateDescription` chưa?
-- [ ] Đã loại bỏ hoàn toàn emoji khỏi UI component (dùng Vector/Material Icon thay thế) chưa?
-- [ ] Đã kiểm tra hiển thị ở cả **Light Mode**, **Dark Mode** và **EasyMode** chưa?
-- [ ] Component dùng chung đã kiểm tra **vùng chạm (≥ 48.dp / ≥ 56.dp)**, **độ tương phản (≥ 4.5:1)** và **`contentDescription` từ `strings.xml`** chưa?
+- [ ] Đã loại bỏ hoàn toàn emoji và dấu chấm nối chữ (`·`) khỏi UI text/component (dùng Vector/Material Icon và ` - `) chưa?
+- [ ] Đã kiểm tra hiển thị ở cả **Light Mode**, **Dark Mode**, **EasyMode** và màn hẹp (`320–360dp`) chưa?
+- [ ] Component dùng chung đã kiểm tra **vùng chạm (≥ 48.dp / ≥ 56.dp)**, **độ tương phản chữ (≥ 4.5:1) / viền (≥ 3:1)** và **`contentDescription` từ `strings.xml`** chưa?

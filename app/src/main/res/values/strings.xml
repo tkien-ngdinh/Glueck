@@ -123,4 +123,40 @@
     <!-- EasyMode & Display settings -->
     <string name="settings_easy_mode_title">Chế độ chữ lớn (EasyMode)</string>
     <string name="settings_easy_mode_desc">Tăng cỡ chữ và vùng chạm tối thiểu 56dp cho người lớn tuổi.</string>
+
+    <!-- Design System Showcase (S04 / S07 / S12) -->
+    <string name="showcase_s04_title">Lịch uống thuốc hôm nay</string>
+    <string name="showcase_s04_due_time">08:00 - Sáng nay</string>
+    <string name="showcase_s04_due_soon">Sắp tới lịch</string>
+    <string name="showcase_s04_due_dose">1 viên - Sau bữa ăn sáng</string>
+    <string name="showcase_s04_action_taken">Đã uống</string>
+    <string name="showcase_s04_action_snooze">Hoãn 15 phút</string>
+    <string name="showcase_s04_other_doses">Các cữ khác trong ngày</string>
+    <string name="showcase_s04_progress">1/3 đã uống</string>
+    <string name="showcase_s04_dose_1_sub">07:00 - 1 viên</string>
+    <string name="showcase_s04_dose_2_sub">21:00 - 1 viên trước khi ngủ</string>
+    <string name="showcase_s04_waiting">Chờ tới giờ</string>
+
+    <string name="showcase_s07_title">Ghi chỉ số sức khỏe</string>
+    <string name="showcase_s07_chip_bp">Huyết áp</string>
+    <string name="showcase_s07_chip_glucose">Đường huyết</string>
+    <string name="showcase_s07_chip_hr">Nhịp tim</string>
+    <string name="showcase_s07_systolic_label">Tâm thu (mmHg)</string>
+    <string name="showcase_s07_systolic_hint">Bình thường: 90 – 129 mmHg</string>
+    <string name="showcase_s07_diastolic_label">Tâm trương (mmHg)</string>
+    <string name="showcase_s07_diastolic_error">Ngoài ngưỡng 40–140 mmHg. Kiểm tra số tâm trương trên máy đo rồi nhập lại.</string>
+    <string name="showcase_s07_note_label">Ghi chú</string>
+    <string name="showcase_s07_note_sample">Đo sau khi nghỉ 10 phút</string>
+    <string name="showcase_s07_action_cancel">Hủy</string>
+    <string name="showcase_s07_action_save">Lưu chỉ số</string>
+
+    <string name="showcase_s12_title">Thẻ khẩn cấp</string>
+    <string name="showcase_s12_patient">Nguyễn Văn An - 72 tuổi</string>
+    <string name="showcase_s12_allergy_label">Dị ứng nặng</string>
+    <string name="showcase_s12_blood_label">Nhóm máu</string>
+    <string name="showcase_s12_contact_sub">Người liên hệ: Con gái - 0903 xxx xxx</string>
+    <string name="showcase_s12_action_call">Gọi người thân</string>
+    <string name="showcase_s12_meds_title">Thuốc đang dùng thường xuyên</string>
+    <string name="showcase_s12_med_1_schedule">Sáng, Tối</string>
+    <string name="showcase_s12_med_2_schedule">Sáng</string>
 </resources>

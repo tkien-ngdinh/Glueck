@@ -67,6 +67,20 @@ class DesignSystemContrastTest {
         }
     }
 
+    @Test
+    fun `outline border meets WCAG non-text 3_0 to 1 in light and dark`() {
+        listOf(
+            "LightOutline" to (GlueckLightColorScheme.outline to GlueckLightColorScheme.background),
+            "DarkOutline" to (GlueckDarkColorScheme.outline to GlueckDarkColorScheme.background),
+        ).forEach { (label, pair) ->
+            val ratio = contrastRatio(pair.first, pair.second)
+            assertTrue(
+                "$label contrast ratio was %.2f:1, expected >= 3.00:1".format(ratio),
+                ratio >= 3.0,
+            )
+        }
+    }
+
     private fun assertAllMeetWcagAa(
         paletteName: String,
         pairs: List<Pair<String, Pair<Color, Color>>>,
