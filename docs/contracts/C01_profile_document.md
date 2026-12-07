@@ -55,7 +55,7 @@ C01 cũng khai báo `ChannelAccessChecker.canAccess(channelId, accountId, action
 
 Actor luôn lấy từ `AuthRepository.currentSession` (T01). Quyền được kiểm tại thời điểm gọi qua `AccessChecker` (C02), riêng `CARE_CHAT` qua chính sách kênh. C01 không đòi `targetId` trùng hồ sơ đang chọn.
 
-`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì.
+`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì. Lần kiểm phiên cuối và thao tác ghi là một bước không tách rời với việc đăng xuất; bản thật (#55) phải giữ bảo đảm này.
 
 | Thao tác | Quyền cần có |
 |---|---|

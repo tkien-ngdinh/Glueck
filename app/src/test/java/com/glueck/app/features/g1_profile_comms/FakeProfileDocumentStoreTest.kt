@@ -29,6 +29,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.di.G1DiModule
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import javax.inject.Provider
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -451,6 +452,43 @@ class FakeProfileDocumentStoreTest {
         assertFailure<ContractError.Forbidden>(slowStore.addDocument(newDocument("doc-2"), content))
         assertEquals(1L, slowStore.document("doc-1").getOrThrow().revision)
         assertFailure<ContractError.Forbidden>(slowStore.document("doc-2"))
+    }
+
+    @Test
+    fun signOutOnAnotherThreadWaitsForTheContentCommit() = runTest {
+        var armed = false
+        var logout: Thread? = null
+        var endedDuringCommit = false
+        // The store reads its clock inside the commit, after the last session check.
+        val clock = {
+            if (armed) {
+                armed = false
+                logout = thread { runBlocking { auth.signOut().getOrThrow() } }
+                    .also { it.join(500) }
+                endedDuringCommit = logout?.isAlive == false
+            }
+            now
+        }
+        val racingStore = FakeProfileDocumentStore(auth, access, channels, cleanup, clock, seedDefaults = true)
+        signIn(CareRole.OWNER)
+        racingStore.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        val content = DocumentContentSource {
+            armed = true
+            "v2".byteInputStream()
+        }
+
+        for (write in listOf<suspend () -> Result<*>>(
+            { racingStore.replaceContent("doc-1", 1, "image/jpeg", content) },
+            { racingStore.addDocument(newDocument("doc-2"), content) },
+        )) {
+            signIn(CareRole.OWNER)
+            logout = null
+            // The write passed its check first, so it completes and the sign-out follows it.
+            assertTrue(write().isSuccess)
+            logout!!.join()
+            assertTrue(!endedDuringCommit)
+            assertTrue(!auth.currentSession.value.isSignedIn)
+        }
     }
 
     @Test

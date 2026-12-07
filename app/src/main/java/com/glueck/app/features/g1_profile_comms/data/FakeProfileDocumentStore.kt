@@ -87,6 +87,11 @@ class FakeProfileDocumentStore internal constructor(
     private val mutex = Mutex()
     /** Bumped on sign-out and account switch, so writes started earlier can be dropped. */
     private val sessionGeneration = AtomicLong()
+    /**
+     * Held while invalidating a session and while checking it plus writing content, so a sign-out
+     * on another thread cannot slip between the two. Separate from [mutex], which spans suspensions.
+     */
+    private val sessionLock = Any()
     private val profiles = linkedMapOf<String, Profile>()
     private val histories = linkedMapOf<Pair<String, String>, MutableList<HealthHistoryEntry>>()
     private val storedDocuments = linkedMapOf<String, StoredDocument>()
@@ -94,7 +99,9 @@ class FakeProfileDocumentStore internal constructor(
     private val withdrawals = linkedMapOf<Pair<String, SourceRef>, Tombstone>()
 
     init {
-        cleanupRegistry.register("c01-pending-writes") { sessionGeneration.incrementAndGet() }
+        cleanupRegistry.register("c01-pending-writes") {
+            synchronized(sessionLock) { sessionGeneration.incrementAndGet() }
+        }
         if (seedDefaults) seed()
     }
 
@@ -196,9 +203,7 @@ class FakeProfileDocumentStore internal constructor(
                 require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId, existing.channelItem())
             }
         },
-    ) { actor, bytes ->
-        val checksum = sha256(bytes)
-
+    ) { actor, bytes, checksum ->
         val existing = storedDocuments[request.documentId]
         if (existing != null) {
             val first = existing.revisions.first().metadata
@@ -238,9 +243,8 @@ class FakeProfileDocumentStore internal constructor(
             requireInput(mimeType)
             writableDocument(actor, documentId)
         },
-    ) { actor, bytes ->
+    ) { actor, bytes, checksum ->
         val stored = storedDocuments.getValue(documentId)
-        val checksum = sha256(bytes)
         val current = stored.latest()
         // A retried request must not create a duplicate revision.
         if (current.revision == baseRevision + 1 && current.checksumSha256 == checksum && current.mimeType == mimeType) {
@@ -411,14 +415,14 @@ class FakeProfileDocumentStore internal constructor(
         }
 
     /**
-     * Reads the content outside the lock, since a stream can be slow, then checks permission and
-     * the session again. [commit] is not suspending, so the session cannot end between the last
-     * check and the write.
+     * Reads and hashes the content outside the locks, since both can be slow, then checks
+     * permission and the session again. The last session check and [commit], which does not
+     * suspend, run under [sessionLock].
      */
     private suspend fun <T> writeContent(
         content: DocumentContentSource,
         authorize: suspend (String) -> Unit,
-        commit: (String, ByteArray) -> T,
+        commit: (actor: String, bytes: ByteArray, checksum: String) -> T,
     ): Result<T> {
         var generation = 0L
         val actor = write { id ->
@@ -426,18 +430,20 @@ class FakeProfileDocumentStore internal constructor(
             authorize(id)
             id
         }.getOrElse { return Result.failure(it) }
-        val bytes = try {
-            withContext(Dispatchers.IO) { readBytes(content) }
+        val (bytes, checksum) = try {
+            withContext(Dispatchers.IO) { readBytes(content).let { it to sha256(it) } }
         } catch (e: ContractError) {
             return Result.failure(e)
         }
         return write { current ->
             requireSameActor(actor, current)
             authorize(actor)
-            requireSameActor(actor, actorId())
-            // The same account may have signed out and back in while the content was read.
-            if (sessionGeneration.get() != generation) throw ContractError.Forbidden("Session ended")
-            commit(actor, bytes)
+            synchronized(sessionLock) {
+                requireSameActor(actor, actorId())
+                // The same account may have signed out and back in while the content was read.
+                if (sessionGeneration.get() != generation) throw ContractError.Forbidden("Session ended")
+                commit(actor, bytes, checksum)
+            }
         }
     }
 
