@@ -1,0 +1,138 @@
+# Contract: Profile, Document & Timeline API (`C01`)
+
+- **Chủ sở hữu (Provider):** `Uyên - G1`
+- **Bên tiêu thụ (Consumers):** `G2 (C03, C21)`, `G3 (C06, C25)`, `G4 (C22)`, `G5 (C12)`, `G1 (C19)`
+- **Issue GitHub:** `#29`
+- **Vị trí Kotlin Interface:** `core/contracts/ProfileDocumentContracts.kt`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Bản Emulator/Firebase (#55)`
+
+---
+
+## 1. Mục đích & Ranh giới sở hữu
+
+- **G1 sở hữu:** `Profile`, `HealthHistory`, `MedicalDocument`, `DocumentLink` và chỉ mục timeline. Consumer không ghi thẳng vào collection/table của G1.
+- `TimelineItem` chỉ giữ tham chiếu (`sourceType`, `sourceId`, `timestampUtcEpochMillis`) và một `summary` ngắn tùy chọn. Bản ghi gốc vẫn thuộc gói tạo ra nó; muốn mở chi tiết, UI điều hướng sang gói đó và gói đó tự kiểm quyền.
+- Liên hệ khẩn cấp (`CareContact`) thuộc G4 theo [C02](C02_access_checker.md), không nằm trong C01.
+- Chưa có trong v1: tạo hồ sơ mới (cần luồng cấp grant của C02), xóa tài liệu, `Flow` quan sát/Paging 3, UI `S01` (#49).
+
+## 2. Interface
+
+Inject qua Hilt. Chữ ký đầy đủ và DTO nằm trong file `.kt`.
+
+```kotlin
+interface ProfileRepository {
+    suspend fun visibleProfiles(): Result<List<Profile>>
+    suspend fun profile(profileId: String): Result<Profile>
+    suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate): Result<Profile>
+    suspend fun healthHistory(profileId: String): Result<List<HealthHistoryEntry>>
+    suspend fun saveHealthHistory(profileId: String, draft: HealthHistoryDraft, baseRevision: Long?): Result<HealthHistoryEntry>
+    suspend fun healthHistoryRevisions(profileId: String, entryId: String): Result<List<HealthHistoryEntry>>
+}
+
+interface DocumentRepository {
+    suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument>
+    suspend fun replaceContent(documentId: String, baseRevision: Long, mimeType: String, content: DocumentContentSource): Result<MedicalDocument>
+    suspend fun document(documentId: String): Result<MedicalDocument>
+    suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>>
+    suspend fun revisions(documentId: String): Result<List<MedicalDocument>>
+    suspend fun openContent(documentId: String, revision: Long? = null): Result<InputStream>
+    suspend fun link(documentId: String, source: SourceRef): Result<MedicalDocument>
+    suspend fun unlink(documentId: String, source: SourceRef): Result<MedicalDocument>
+}
+
+interface TimelineAdapter {
+    suspend fun publish(event: TimelineEvent): Result<TimelineItem>
+    suspend fun withdraw(targetId: String, source: SourceRef): Result<Unit>
+    suspend fun timeline(query: TimelineQuery): Result<TimelinePage>
+}
+```
+
+`targetId` là `profileId`, hoặc `householdId` với `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` (giống C02). Thời gian là epoch millis UTC.
+
+## 3. Quyền
+
+Actor luôn lấy từ `AuthRepository.currentSession` (T01). Mọi lệnh kiểm quyền qua `AccessChecker` (C02) tại thời điểm gọi. C01 không đòi `targetId` trùng hồ sơ đang chọn.
+
+| Thao tác | Quyền cần có |
+|---|---|
+| Đọc / sửa hồ sơ và tiền sử | `PROFILE_CORE` × `READ` / `WRITE` |
+| Đọc, liệt kê, mở tệp | `scope` của tài liệu × `READ` |
+| Thêm, thay nội dung, gắn/gỡ liên kết | `scope` của tài liệu × `WRITE` |
+| Đẩy / gỡ timeline | `scope` của sự kiện × `WRITE`. Riêng `MEDICATION_INTAKE` chấp nhận thêm `CONFIRM_INTAKE` |
+| Đọc timeline | Chỉ trả mục thuộc các `scope` actor được `READ`, kể cả `summary` |
+
+### Loại tài liệu và scope hợp lệ
+
+| Gói / luồng | `DocumentType` | `scope` |
+|---|---|---|
+| G2 · C03 ảnh đơn | `PRESCRIPTION` | `MEDICATION` |
+| G2 · C03/C05 ảnh hóa đơn | `PURCHASE_RECEIPT` | `MEDICATION` hoặc `HOUSEHOLD_INVENTORY` |
+| G2 · C21 chứng từ tiêm | `VACCINATION_CERTIFICATE` | `VACCINATION` |
+| G3 · C06 ghi chép / PDF khám | `VISIT_NOTE`, `VISIT_REPORT_PDF` | `VISITS_REPORTS` |
+| G3 · C25 ảnh, video, thoại trong chat | `CHAT_MEDIA` | `CARE_CHAT` |
+| G4 · C22 ảnh thiết bị | `ASSET_CONDITION_PHOTO` | `SHARED_ASSETS` |
+| Khác | `OTHER` | `PROFILE_CORE` |
+
+`SourceType` giới hạn tương tự cho timeline (xem enum). Liên kết tài liệu (`link`) không giới hạn loại nguồn vì nó không cấp thêm quyền.
+
+### Không phát URL công khai
+
+DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openContent`, kiểm quyền mỗi lần mở. Bản thật (#55) phải tải qua SDK có Auth + Storage Rules, **không** dùng `getDownloadUrl()` (token bearer dài hạn). Phần đã tải về máy không thể thu hồi từ xa; consumer lưu tạm phải tự dọn khi nhận `AccessChangedEvent` hoặc khi đăng xuất (`SessionCleanupRegistry`).
+
+## 4. Revision, idempotency và lỗi
+
+- `addDocument`: consumer tự sinh `documentId` ổn định và giữ nguyên khi retry. Cùng request + cùng nội dung → trả bản đã lưu; khác → `Conflict`. `DocumentContentSource.open()` phải trả stream mới mỗi lần.
+- `replaceContent`, `updateProfile`, `saveHealthHistory`: truyền `baseRevision`. Lệch → `Conflict(serverRevision)`. Revision cũ vẫn đọc được. `replaceContent` và `saveHealthHistory` gửi lại y hệt sau khi đã thành công sẽ không tạo thêm revision; `updateProfile` gửi lại sẽ trả `Conflict`.
+- `link` / `unlink` idempotent, không đổi revision. `unlink` không bao giờ xóa tệp.
+- `publish`: mỗi (`targetId`, `SourceRef`) có một mục. `sourceRevision` lớn hơn → thay; gửi lại y hệt → giữ nguyên; còn lại → `Conflict`. Nguồn bị hủy → `withdraw`.
+- Timeline sắp mới nhất trước, rồi `itemId`; phân trang bằng `nextCursor`.
+
+| Tình huống | `ContractError` |
+|---|---|
+| Chưa đăng nhập | `Unauthenticated` |
+| Thiếu quyền, đã thu hồi, **hoặc `documentId` không tồn tại** | `Forbidden` |
+| Grant hết hạn | `Expired` |
+| Input trắng, tệp rỗng, scope không hợp với loại, lệch revision | `Conflict` |
+| Được phép nhưng không có hồ sơ / entry / revision đó | `NotFound` |
+| Không đọc được stream đầu vào | `Retryable` |
+| `EMULATOR` / `FIREBASE` trước #55 | `NotFound` |
+
+## 5. Fake
+
+`FakeProfileDocumentStore` (bind trong `G1DiModule`) chạy ở `DataSourceMode.FAKE`, lưu trong bộ nhớ, quyền lấy từ `FakeAccessChecker` được inject qua interface C02.
+
+- Dữ liệu mẫu: hồ sơ `profile-self-001`, một dị ứng, đơn thuốc `doc-demo-001` và một mục timeline.
+- Upload thành công ngay (`AVAILABLE`). `PENDING_UPLOAD` / `UPLOADING` / `FAILED` để dành cho bản thật, Fake không mô phỏng.
+- Quyền theo seed C02: ví dụ `fake-view_only-001` đọc được đơn mẫu (có `MEDICATION`) nhưng không đọc được hồ sơ. Seed hiện chưa có grant `SHARED_ASSETS` / `HOUSEHOLD_INVENTORY` cho owner trên `household-demo-001`; G2/G4 cần `upsertGrant` khi thử luồng theo gia đình.
+
+## Ví dụ consumer (G2 đính ảnh đơn)
+
+```kotlin
+val document = documentRepository.addDocument(
+    NewDocument(documentId, profileId, CareScope.MEDICATION, DocumentType.PRESCRIPTION, title, "image/jpeg"),
+) { context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException() }.getOrElse { return }
+
+documentRepository.link(document.documentId, SourceRef(SourceType.PRESCRIPTION, prescriptionId))
+timelineAdapter.publish(
+    TimelineEvent(
+        targetId = profileId,
+        scope = CareScope.MEDICATION,
+        source = SourceRef(SourceType.PRESCRIPTION, prescriptionId),
+        sourceRevision = prescriptionRevision,
+        timestampUtcEpochMillis = confirmedAt,
+        summary = "Lưu đơn thuốc",
+    ),
+)
+```
+
+## 6. Điểm cần consumer xác nhận
+
+- **G3 (Kiên):** `CHAT_MEDIA` đang kiểm quyền theo `targetId` + `CARE_CHAT`. Kênh gia đình không gắn hồ sơ/hộ nào thì chưa biểu diễn được, vì C02 chưa kiểm theo thành viên kênh.
+- **G4 (Quỳnh):** C01 gọi `checkAccess` không truyền `engagementId`; cần xác nhận quyền của `EXTERNAL_HELPER` theo đợt vẫn đúng như vậy ở bản thật.
+- **G5 (Diệp):** C12 dùng `revision` của hồ sơ/tiền sử và C19 dùng `checksumSha256`, `sizeBytes`, `revision` của tài liệu — đã đủ chưa?
+
+## 7. Ký duyệt
+
+- [ ] Provider mở PR kèm unit test cho Fake
+- [ ] Reviewer `@tkien-ngdinh` duyệt (kiêm consumer G3)
+- [ ] Consumer G2, G4, G5 xác nhận chữ ký đủ dùng

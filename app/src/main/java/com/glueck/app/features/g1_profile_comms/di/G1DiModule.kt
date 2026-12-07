@@ -1,13 +1,52 @@
 package com.glueck.app.features.g1_profile_comms.di
 
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.ProfileRepository
+import com.glueck.app.core.contracts.TimelineAdapter
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Provider
+import javax.inject.Singleton
 
 /**
  * Hilt DI module owned exclusively by G1 (Uyên).
- * Bind G1 contracts (CallLauncher, ProfileApi, DocumentApi, etc.) here.
+ * Bind G1 contracts (C01 here, CallLauncher later) here.
  */
 @Module
 @InstallIn(SingletonComponent::class)
-object G1DiModule
+object G1DiModule {
+    @Provides
+    @Singleton
+    fun provideProfileRepository(
+        mode: DataSourceMode,
+        fake: Provider<FakeProfileDocumentStore>,
+    ): ProfileRepository = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+    }
+
+    @Provides
+    @Singleton
+    fun provideDocumentRepository(
+        mode: DataSourceMode,
+        fake: Provider<FakeProfileDocumentStore>,
+    ): DocumentRepository = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+    }
+
+    @Provides
+    @Singleton
+    fun provideTimelineAdapter(
+        mode: DataSourceMode,
+        fake: Provider<FakeProfileDocumentStore>,
+    ): TimelineAdapter = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+    }
+}

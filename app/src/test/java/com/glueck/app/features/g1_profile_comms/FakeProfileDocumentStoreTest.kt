@@ -1,0 +1,298 @@
+package com.glueck.app.features.g1_profile_comms
+
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.GrantStatus
+import com.glueck.app.core.contracts.HealthHistoryDraft
+import com.glueck.app.core.contracts.HealthHistoryKind
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.ProfileGrant
+import com.glueck.app.core.contracts.ProfileUpdate
+import com.glueck.app.core.contracts.RecordSourceKind
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.core.contracts.TimelineEvent
+import com.glueck.app.core.contracts.TimelineQuery
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.di.G1DiModule
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import javax.inject.Provider
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FakeProfileDocumentStoreTest {
+    private var now = 1_800_000_000_000L
+    private val auth = FakeAuthRepository(SessionCleanupRegistry())
+    private val access = FakeAccessChecker(clock = { now })
+    private val store = FakeProfileDocumentStore(auth, access, { now }, seedDefaults = true)
+    private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
+    private val demoDocument = FakeProfileDocumentStore.DEMO_DOCUMENT_ID
+
+    @Test
+    fun everyApiRequiresASession() = runTest {
+        assertFailure<ContractError.Unauthenticated>(store.visibleProfiles())
+        assertFailure<ContractError.Unauthenticated>(store.profile(profileId))
+        assertFailure<ContractError.Unauthenticated>(store.document(demoDocument))
+        assertFailure<ContractError.Unauthenticated>(store.addDocument(newDocument(), bytes("a")))
+        assertFailure<ContractError.Unauthenticated>(store.timeline(TimelineQuery(profileId)))
+        assertFailure<ContractError.Unauthenticated>(store.publish(event("visit-1")))
+    }
+
+    @Test
+    fun profileUpdateUsesBaseRevisionAndReadOnlyGrantCannotWrite() = runTest {
+        signIn(CareRole.OWNER)
+        assertEquals(profileId, store.visibleProfiles().getOrThrow().single().profileId)
+
+        val updated = store.updateProfile(profileId, 1, ProfileUpdate("Tên mới", 1991)).getOrThrow()
+        assertEquals(2L, updated.revision)
+        assertEquals(updated, store.profile(profileId).getOrThrow())
+        val stale = store.updateProfile(profileId, 1, ProfileUpdate("Cũ", null))
+        assertEquals(2L, (stale.exceptionOrNull() as ContractError.Conflict).serverRevision)
+
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertEquals("Tên mới", store.profile(profileId).getOrThrow().displayName)
+        assertFailure<ContractError.Forbidden>(store.updateProfile(profileId, 2, ProfileUpdate("X", null)))
+
+        signIn(CareRole.VIEW_ONLY)
+        assertTrue(store.visibleProfiles().getOrThrow().isEmpty())
+        assertFailure<ContractError.Forbidden>(store.profile(profileId))
+    }
+
+    @Test
+    fun healthHistoryKeepsEarlierRevisionsAndItsSource() = runTest {
+        signIn(CareRole.OWNER)
+        val draft = HealthHistoryDraft(
+            entryId = "h-1",
+            kind = HealthHistoryKind.CONDITION,
+            text = "Tăng huyết áp",
+            sourceKind = RecordSourceKind.FROM_DOCUMENT,
+            sourceDocumentId = demoDocument,
+        )
+        val first = store.saveHealthHistory(profileId, draft, null).getOrThrow()
+        assertEquals(first, store.saveHealthHistory(profileId, draft, null).getOrThrow())
+
+        val corrected = draft.copy(text = "Theo dõi huyết áp", isActive = false)
+        val second = store.saveHealthHistory(profileId, corrected, 1).getOrThrow()
+        assertEquals(second, store.saveHealthHistory(profileId, corrected, 1).getOrThrow())
+        assertEquals(listOf(first, second), store.healthHistoryRevisions(profileId, "h-1").getOrThrow())
+        assertTrue(second in store.healthHistory(profileId).getOrThrow())
+        assertFailure<ContractError.Conflict>(store.saveHealthHistory(profileId, draft, 1))
+        assertFailure<ContractError.Conflict>(
+            store.saveHealthHistory(profileId, draft.copy(entryId = "h-2", sourceDocumentId = null), null),
+        )
+    }
+
+    @Test
+    fun addDocumentIsIdempotentAndContentRevisionsStayReadable() = runTest {
+        signIn(CareRole.OWNER)
+        val added = store.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        assertEquals("owner", added.recordedByAccountId.removePrefix("fake-").removeSuffix("-001"))
+        assertEquals(2L, added.sizeBytes)
+        assertEquals(64, added.checksumSha256.length)
+        assertEquals(added, store.addDocument(newDocument(), bytes("v1")).getOrThrow())
+        assertFailure<ContractError.Conflict>(store.addDocument(newDocument(), bytes("other")))
+
+        val replaced = store.replaceContent("doc-1", 1, "image/png", bytes("v2")).getOrThrow()
+        assertEquals(2L, replaced.revision)
+        assertEquals(replaced, store.replaceContent("doc-1", 1, "image/png", bytes("v2")).getOrThrow())
+        assertFailure<ContractError.Conflict>(store.replaceContent("doc-1", 1, "image/png", bytes("v3")))
+        // The original upload may still be retried after a replacement.
+        assertEquals(replaced, store.addDocument(newDocument(), bytes("v1")).getOrThrow())
+
+        assertArrayEquals("v1".toByteArray(), store.openContent("doc-1", 1).getOrThrow().readBytes())
+        assertArrayEquals("v2".toByteArray(), store.openContent("doc-1").getOrThrow().readBytes())
+        assertEquals(listOf(1L, 2L), store.revisions("doc-1").getOrThrow().map { it.revision })
+    }
+
+    @Test
+    fun unlinkKeepsTheFileAndItsOtherLinks() = runTest {
+        signIn(CareRole.OWNER)
+        store.addDocument(newDocument(), bytes("rx")).getOrThrow()
+        val prescription = SourceRef(SourceType.PRESCRIPTION, "rx-1")
+        val visit = SourceRef(SourceType.VISIT, "visit-1")
+        store.link("doc-1", prescription).getOrThrow()
+        store.link("doc-1", prescription).getOrThrow()
+        assertEquals(setOf(prescription, visit), store.link("doc-1", visit).getOrThrow().links)
+
+        assertEquals(setOf(visit), store.unlink("doc-1", prescription).getOrThrow().links)
+        assertTrue(store.documents(DocumentQuery(profileId, linkedTo = prescription)).getOrThrow().isEmpty())
+        assertEquals(
+            "doc-1",
+            store.documents(DocumentQuery(profileId, linkedTo = visit)).getOrThrow().single().documentId,
+        )
+        assertTrue(store.openContent("doc-1").isSuccess)
+    }
+
+    @Test
+    fun documentAccessFollowsItsScopeAndStopsAfterRevocation() = runTest {
+        signIn(CareRole.OWNER)
+        store.addDocument(
+            newDocument("vac-1", CareScope.VACCINATION, DocumentType.VACCINATION_CERTIFICATE),
+            bytes("vac"),
+        ).getOrThrow()
+        assertFailure<ContractError.Conflict>(
+            store.addDocument(newDocument("bad", CareScope.CARE_CHAT, DocumentType.PRESCRIPTION), bytes("x")),
+        )
+
+        signIn(CareRole.VIEW_ONLY)
+        assertEquals(
+            listOf(demoDocument),
+            store.documents(DocumentQuery(profileId)).getOrThrow().map { it.documentId },
+        )
+        assertTrue(store.openContent(demoDocument).isSuccess)
+        assertFailure<ContractError.Forbidden>(store.openContent("vac-1"))
+        assertFailure<ContractError.Forbidden>(store.document("does-not-exist"))
+        assertFailure<ContractError.Forbidden>(store.addDocument(newDocument("v-2"), bytes("x")))
+        assertFailure<ContractError.Forbidden>(store.documents(DocumentQuery("other-profile")))
+
+        access.revokeGrant(FakeAccessChecker.GRANT_VIEW_ONLY)
+        assertFailure<ContractError.Forbidden>(store.openContent(demoDocument))
+        assertFailure<ContractError.Forbidden>(store.timeline(TimelineQuery(profileId)))
+    }
+
+    @Test
+    fun householdAssetPhotosDoNotNeedAProfileGrant() = runTest {
+        val household = "household-demo-001"
+        signIn(CareRole.OWNER)
+        access.upsertGrant(
+            ProfileGrant(
+                grantId = "grant-assets",
+                profileId = household,
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                granteeAccountId = FakeAccessChecker.ACTOR_OWNER,
+                role = CareRole.OWNER,
+                purpose = "test",
+                scopes = mapOf(CareScope.SHARED_ASSETS to setOf(CareAction.READ, CareAction.WRITE)),
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = now,
+                revision = 1,
+                updatedAtEpochMillis = now,
+            ),
+        )
+        val photo = newDocument("asset-1", CareScope.SHARED_ASSETS, DocumentType.ASSET_CONDITION_PHOTO)
+            .copy(targetId = household)
+        store.addDocument(photo, bytes("photo")).getOrThrow()
+        store.publish(
+            TimelineEvent(household, CareScope.SHARED_ASSETS, SourceRef(SourceType.DOCUMENT, "asset-1"), 1, now),
+        ).getOrThrow()
+        assertEquals(1, store.timeline(TimelineQuery(household)).getOrThrow().items.size)
+    }
+
+    @Test
+    fun publishUpsertsOneItemPerSource() = runTest {
+        signIn(CareRole.OWNER)
+        val first = store.publish(event("visit-1", summary = "Hẹn khám")).getOrThrow()
+        assertEquals(first, store.publish(event("visit-1", summary = "Hẹn khám")).getOrThrow())
+        assertFailure<ContractError.Conflict>(store.publish(event("visit-1", summary = "Khác")))
+        val second = store.publish(event("visit-1", revision = 2, summary = "Đổi lịch")).getOrThrow()
+        assertEquals(first.itemId, second.itemId)
+        assertFailure<ContractError.Conflict>(store.publish(event("visit-1", summary = "Hẹn khám")))
+        assertFailure<ContractError.Conflict>(
+            store.publish(event("visit-2").copy(scope = CareScope.CARE_CHAT)),
+        )
+
+        val visits = TimelineQuery(profileId, sourceTypes = setOf(SourceType.VISIT))
+        assertEquals(listOf(second), store.timeline(visits).getOrThrow().items)
+        val source = SourceRef(SourceType.VISIT, "visit-1")
+        store.withdraw(profileId, source).getOrThrow()
+        store.withdraw(profileId, source).getOrThrow()
+        assertTrue(store.timeline(visits).getOrThrow().items.isEmpty())
+    }
+
+    @Test
+    fun timelineHidesUnreadableScopesAndPagesNewestFirst() = runTest {
+        signIn(CareRole.OWNER)
+        store.publish(event("visit-old", time = now + 10)).getOrThrow()
+        store.publish(event("visit-b", time = now + 20)).getOrThrow()
+        store.publish(event("visit-a", time = now + 20)).getOrThrow()
+
+        val first = store.timeline(TimelineQuery(profileId, limit = 2)).getOrThrow()
+        assertEquals(listOf("visit-a", "visit-b"), first.items.map { it.event.source.sourceId })
+        val rest = store.timeline(TimelineQuery(profileId, after = first.nextCursor, limit = 2)).getOrThrow()
+        assertEquals(listOf("visit-old", demoDocument), rest.items.map { it.event.source.sourceId })
+        assertNull(rest.nextCursor)
+        val window = TimelineQuery(profileId, fromInclusiveEpochMillis = now + 10, untilExclusiveEpochMillis = now + 20)
+        assertEquals("visit-old", store.timeline(window).getOrThrow().items.single().event.source.sourceId)
+
+        // VIEW_ONLY has MEDICATION but not VISITS_REPORTS, so visit previews never reach it.
+        signIn(CareRole.VIEW_ONLY)
+        assertEquals(
+            listOf(demoDocument),
+            store.timeline(TimelineQuery(profileId)).getOrThrow().items.map { it.event.source.sourceId },
+        )
+    }
+
+    @Test
+    fun intakeConfirmerCanPublishIntakesButNotPrescriptions() = runTest {
+        signIn(CareRole.EXTERNAL_HELPER)
+        val intake = TimelineEvent(
+            profileId,
+            CareScope.MEDICATION,
+            SourceRef(SourceType.MEDICATION_INTAKE, "intake-1"),
+            1,
+            now,
+        )
+        assertTrue(store.publish(intake).isSuccess)
+        assertFailure<ContractError.Forbidden>(
+            store.publish(intake.copy(source = SourceRef(SourceType.PRESCRIPTION, "rx-1"))),
+        )
+    }
+
+    @Test
+    fun realModesNeverFallBackToFakeData() = runTest {
+        val fake = Provider { store }
+        assertSame(store, G1DiModule.provideProfileRepository(DataSourceMode.FAKE, fake))
+        assertSame(store, G1DiModule.provideDocumentRepository(DataSourceMode.FAKE, fake))
+        assertSame(store, G1DiModule.provideTimelineAdapter(DataSourceMode.FAKE, fake))
+
+        val unused = Provider<FakeProfileDocumentStore> { error("Loaded Fake in a real data mode") }
+        for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
+            assertFailure<ContractError.NotFound>(G1DiModule.provideProfileRepository(mode, unused).visibleProfiles())
+            assertFailure<ContractError.NotFound>(
+                G1DiModule.provideDocumentRepository(mode, unused).document(demoDocument),
+            )
+            assertFailure<ContractError.NotFound>(
+                G1DiModule.provideTimelineAdapter(mode, unused).timeline(TimelineQuery(profileId)),
+            )
+        }
+    }
+
+    private suspend fun signIn(role: CareRole) {
+        auth.signInDemo(role).getOrThrow()
+    }
+
+    private fun newDocument(
+        id: String = "doc-1",
+        scope: CareScope = CareScope.MEDICATION,
+        type: DocumentType = DocumentType.PRESCRIPTION,
+    ) = NewDocument(id, profileId, scope, type, "Tài liệu", "image/jpeg")
+
+    private fun bytes(text: String) = DocumentContentSource { text.byteInputStream() }
+
+    private fun event(id: String, revision: Long = 1, time: Long = now, summary: String? = null) = TimelineEvent(
+        profileId,
+        CareScope.VISITS_REPORTS,
+        SourceRef(SourceType.VISIT, id),
+        revision,
+        time,
+        summary,
+    )
+
+    private inline fun <reified E : ContractError> assertFailure(result: Result<*>) {
+        assertThrows(E::class.java) { result.getOrThrow() }
+    }
+}
