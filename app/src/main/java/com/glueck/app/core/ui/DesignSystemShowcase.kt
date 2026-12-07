@@ -416,6 +416,18 @@ private fun PreviewS07LightNormal() {
     GlueckTheme(darkTheme = false, easyMode = false) { ShowcaseS07HealthLogForm() }
 }
 
+@Preview(name = "S07 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS07DarkNormal() {
+    GlueckTheme(darkTheme = true, easyMode = false) { ShowcaseS07HealthLogForm() }
+}
+
+@Preview(name = "S07 Light EasyMode", showBackground = true)
+@Composable
+private fun PreviewS07LightEasy() {
+    GlueckTheme(darkTheme = false, easyMode = true) { ShowcaseS07HealthLogForm() }
+}
+
 @Preview(name = "S07 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewS07DarkEasy() {
@@ -426,6 +438,18 @@ private fun PreviewS07DarkEasy() {
 @Composable
 private fun PreviewS12LightNormal() {
     GlueckTheme(darkTheme = false, easyMode = false) { ShowcaseS12EmergencyCard() }
+}
+
+@Preview(name = "S12 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS12DarkNormal() {
+    GlueckTheme(darkTheme = true, easyMode = false) { ShowcaseS12EmergencyCard() }
+}
+
+@Preview(name = "S12 Light EasyMode", showBackground = true)
+@Composable
+private fun PreviewS12LightEasy() {
+    GlueckTheme(darkTheme = false, easyMode = true) { ShowcaseS12EmergencyCard() }
 }
 
 @Preview(name = "S12 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
