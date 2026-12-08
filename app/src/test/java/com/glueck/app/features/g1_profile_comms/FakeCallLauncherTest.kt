@@ -23,6 +23,8 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Compa
 import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -286,6 +288,23 @@ class FakeCallLauncherTest {
         release.complete(Unit)
         signOut.join()
         signIn(CareRole.OWNER)
+        assertEquals(CallStatus.RINGING, calls.createCall(request(FAMILY)).getOrThrow().status)
+    }
+
+    @Test
+    fun cancelledAccountSwitchLeavesTheOldAccountAbleToCall() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        // Registered after C11, so the switch is cancelled once C11 has already cleaned up.
+        cleanup.register("slow-handler") { awaitCancellation() }
+        val switch = launch(UnconfinedTestDispatcher(testScheduler)) {
+            auth.signInDemo(CareRole.FAMILY_CAREGIVER)
+        }
+        assertFailure<ContractError.Unauthenticated>(calls.createCall(request(FAMILY)))
+
+        switch.cancelAndJoin()
+
+        assertEquals(OWNER, auth.currentSession.value.uid)
         assertEquals(CallStatus.RINGING, calls.createCall(request(FAMILY)).getOrThrow().status)
     }
 

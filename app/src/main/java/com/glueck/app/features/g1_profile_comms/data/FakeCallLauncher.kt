@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,22 +68,28 @@ class FakeCallLauncher internal constructor(
     /** Bumped on sign-out and account switch, so calls requested earlier are not created. */
     private var sessionGeneration = 0L
 
+    /** An account being left, and the coroutines that are switching T01 away from it. */
+    private class Closing(val uid: String, val transitions: List<Job>) {
+        val inProgress get() = transitions.any { !it.isCompleted }
+    }
+
     /**
-     * Account whose C11 cleanup has run while T01 still reports it, because other handlers are
-     * still running. It may not create or change calls.
+     * Set once C11 cleanup has run while T01 still reports the account. It may not create or change
+     * calls until the session changes, or the transition ends without changing it (cancelled).
      */
     @Volatile
-    private var closingUid: String? = null
+    private var closing: Closing? = null
 
     init {
         watchScope.launch {
-            auth.currentSession.map { it.uid }.distinctUntilChanged().collect { closingUid = null }
+            auth.currentSession.map { it.uid }.distinctUntilChanged().collect { closing = null }
         }
         cleanupRegistry.register("c11-active-calls") {
             mutex.withLock {
                 sessionGeneration++
                 val actor = auth.currentSession.value.uid
-                closingUid = actor
+                val earlier = closing?.takeIf { it.uid == actor && it.inProgress }?.transitions.orEmpty()
+                closing = Closing(actor, earlier + currentCoroutineContext().job)
                 calls.value.values
                     .filter { it.status != CallStatus.ENDED && it.involves(actor) }
                     .forEach { finish(it, hangUpReason(it, actor)) }
@@ -208,7 +216,9 @@ class FakeCallLauncher internal constructor(
     private fun actorId(): String {
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
-        if (session.uid == closingUid) throw ContractError.Unauthenticated("Session is ending")
+        if (closing?.let { it.uid == session.uid && it.inProgress } == true) {
+            throw ContractError.Unauthenticated("Session is ending")
+        }
         return session.uid
     }
 
