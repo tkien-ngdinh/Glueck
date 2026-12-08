@@ -15,5 +15,5 @@
 | `C06/C07 – HealthSummary & VisitReport` | **G3 (Kiên)** | G3 (`C20`), G5 (`C12/C14`), G1 (`C19`) | `docs/contracts/G3_health_report_api.md` | Chờ task GĐ1 |
 | `C02 – AccessChecker & CallPolicy` | **G4 (Quỳnh)** | Toàn nhóm (`G1..G5` & `Functions`) | `docs/contracts/C02_access_checker.md` | Chờ task GĐ0 |
 | `T02b – PushEventRouter` | **G4 (Quỳnh)** | G1 (`C11/C18`), G3 (`C25`), G2/G5 | `docs/contracts/T02b_push_router.md` | Chờ task GĐ0 |
-| `T03 – SyncCore & ConflictEnvelope` | **G5 (Diệp)** | Toàn nhóm (adapter từng gói) | `docs/contracts/T03_sync_core.md` | Chờ task GĐ0 |
+| `T03 – SyncCore & ConflictEnvelope` | **G5 (Diệp)** | Toàn nhóm (adapter từng gói) | `docs/contracts/T03_sync_core.md` | Có `SyncContracts`, `FakeSyncEngine`, `SyncConflictDialog` & khung `WorkManager` (`#32`) |
 | `C24 – LocationShareContract` | **G5 (Diệp)** | G3 (`C25`), G1 (`C18`) | `docs/contracts/C24_location_share.md` | Chờ task GĐ0 |
