@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -75,15 +74,13 @@ class FakeCallLauncher internal constructor(
 
     /**
      * Set once C11 cleanup has run while T01 still reports the account. It may not create or change
-     * calls until the session changes, or the transition ends without changing it (cancelled).
+     * calls until the T01 transition ends: completed, failed or cancelled. T01 runs each transition
+     * in its own scope, so the job seen by the cleanup handler ends with it.
      */
     @Volatile
     private var closing: Closing? = null
 
     init {
-        watchScope.launch {
-            auth.currentSession.map { it.uid }.distinctUntilChanged().collect { closing = null }
-        }
         cleanupRegistry.register("c11-active-calls") {
             mutex.withLock {
                 sessionGeneration++

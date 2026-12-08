@@ -23,6 +23,7 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Compa
 import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -33,10 +34,12 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -306,6 +309,38 @@ class FakeCallLauncherTest {
 
         assertEquals(OWNER, auth.currentSession.value.uid)
         assertEquals(CallStatus.RINGING, calls.createCall(request(FAMILY)).getOrThrow().status)
+    }
+
+    @Test
+    fun timedOutAccountSwitchUnblocksACallerThatKeepsRunning() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        cleanup.register("slow-handler") { withTimeout(1_000) { awaitCancellation() } }
+
+        try {
+            auth.signInDemo(CareRole.FAMILY_CAREGIVER)
+            fail("The switch should time out")
+        } catch (e: TimeoutCancellationException) {
+            // The caller carries on in the same coroutine with the old session.
+        }
+
+        assertEquals(OWNER, auth.currentSession.value.uid)
+        assertEquals(CallStatus.RINGING, calls.createCall(request(FAMILY)).getOrThrow().status)
+    }
+
+    @Test
+    fun signingBackInWithinOneCoroutineCanCallAtOnce() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        var result: Result<CallSessionSummary>? = null
+
+        launch(UnconfinedTestDispatcher(testScheduler)) {
+            auth.signOut()
+            signIn(CareRole.OWNER)
+            result = calls.createCall(request(FAMILY))
+        }.join()
+
+        assertEquals(CallStatus.RINGING, result!!.getOrThrow().status)
     }
 
     @Test
