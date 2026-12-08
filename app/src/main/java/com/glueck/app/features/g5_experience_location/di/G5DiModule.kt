@@ -1,13 +1,22 @@
 package com.glueck.app.features.g5_experience_location.di
 
+import com.glueck.app.core.contracts.LocationShareContract
+import com.glueck.app.features.g5_experience_location.data.FakeLocationShareContract
+import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
 
 /**
  * Hilt DI module owned exclusively by G5 (Diệp).
- * Bind G5 contracts (T03 SyncCore, LocationShareContract, Assistant, Content, etc.) here.
+ * Bind G5 contracts (LocationShareContract, T03 SyncCore, Assistant, Content, etc.) here.
  */
 @Module
 @InstallIn(SingletonComponent::class)
-object G5DiModule
+abstract class G5DiModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindLocationShareContract(impl: FakeLocationShareContract): LocationShareContract
+}
