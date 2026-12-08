@@ -11,6 +11,7 @@ import com.glueck.app.core.contracts.ChannelItemRef
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.DocumentStatus
 import com.glueck.app.core.contracts.DocumentType
@@ -666,11 +667,43 @@ class FakeProfileDocumentStore internal constructor(
             publishedByAccountId = DEMO_OWNER_ID,
             createdByAccountId = DEMO_OWNER_ID,
         )
+        seedEvidence(now)
+    }
+
+    /** A second document and a fact taken from it, so S01 and S19 have something to show. */
+    private fun seedEvidence(now: Long) {
+        val bytes = "Glueck demo visit note: blood pressure follow-up".toByteArray()
+        val note = MedicalDocument(
+            documentId = DEMO_VISIT_NOTE_ID,
+            targetId = DEMO_PROFILE_ID,
+            scope = CareScope.VISITS_REPORTS,
+            type = DocumentType.VISIT_NOTE,
+            title = "Phiếu khám định kỳ mẫu",
+            mimeType = "text/plain",
+            sizeBytes = bytes.size.toLong(),
+            checksumSha256 = sha256(bytes),
+            status = DocumentStatus.AVAILABLE,
+            revision = 1,
+            recordedByAccountId = DEMO_OWNER_ID,
+            recordedAtEpochMillis = now - 1,
+        )
+        storedDocuments[DEMO_VISIT_NOTE_ID] = StoredDocument(mutableListOf(StoredRevision(note, bytes)))
+
+        val condition = HealthHistoryDraft(
+            entryId = "history-demo-002",
+            kind = HealthHistoryKind.CONDITION,
+            text = "Theo dõi huyết áp (dữ liệu mẫu)",
+            sourceKind = RecordSourceKind.FROM_DOCUMENT,
+            sourceDocument = DocumentRevisionRef(DEMO_VISIT_NOTE_ID, 1),
+        )
+        histories[DEMO_PROFILE_ID to condition.entryId] =
+            mutableListOf(HealthHistoryEntry(DEMO_PROFILE_ID, condition, 1, DEMO_OWNER_ID, now))
     }
 
     companion object {
         const val DEMO_PROFILE_ID = "profile-self-001"
         const val DEMO_DOCUMENT_ID = "doc-demo-001"
+        const val DEMO_VISIT_NOTE_ID = "doc-demo-002"
         private const val DEMO_OWNER_ID = "fake-owner-001"
     }
 }
