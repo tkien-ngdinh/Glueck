@@ -34,7 +34,9 @@ interface CallLauncher {
     suspend fun endCall(callId: String): Result<CallSessionSummary>
 
     /**
-     * Emits the current state and every change, completing after [CallStatus.ENDED].
+     * Emits snapshots of the latest state, not a log of transitions: a slow collector may miss
+     * intermediate statuses and revisions. It always receives the final [CallStatus.ENDED]
+     * snapshot, then completes.
      * Only the two participants may observe; others get a [ContractError] thrown by the flow.
      */
     fun observeCallState(callId: String): Flow<CallSessionSummary>

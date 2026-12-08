@@ -21,6 +21,7 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Compa
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_OWNER as OWNER
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_VIEW_ONLY as VIEW_ONLY
 import javax.inject.Provider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -264,6 +265,52 @@ class FakeCallLauncherTest {
         signIn(CareRole.OWNER)
 
         assertEquals(CallEndReason.COMPLETED, calls.observeCallState(callId).first().endReason)
+    }
+
+    @Test
+    fun noCallCanStartWhileSignOutCleanupIsStillRunning() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        val release = CompletableDeferred<Unit>()
+        // Registered after C11, so C11 has already cleaned up while this one is suspended.
+        cleanup.register("slow-handler") { release.await() }
+        val signOut = launch(UnconfinedTestDispatcher(testScheduler)) { auth.signOut() }
+
+        assertTrue(auth.currentSession.value.isSignedIn)
+        assertFailure<ContractError.Unauthenticated>(calls.createCall(request(FAMILY)))
+        assertFailure<ContractError.Unauthenticated>(calls.simulateIncomingCall(FAMILY, CallMediaType.AUDIO))
+        // A new session object for the same account does not reopen it.
+        auth.setActiveProfile("profile-other").getOrThrow()
+        assertFailure<ContractError.Unauthenticated>(calls.createCall(request(FAMILY)))
+
+        release.complete(Unit)
+        signOut.join()
+        signIn(CareRole.OWNER)
+        assertEquals(CallStatus.RINGING, calls.createCall(request(FAMILY)).getOrThrow().status)
+    }
+
+    @Test
+    fun slowCollectorMayMissStatesButStillGetsTheEnd() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        val call = calls.createCall(request(FAMILY)).getOrThrow()
+        val release = CompletableDeferred<Unit>()
+        val seen = mutableListOf<CallStatus>()
+        val observer = launch(UnconfinedTestDispatcher(testScheduler)) {
+            calls.observeCallState(call.callId).collect {
+                seen.add(it.status)
+                release.await()
+            }
+        }
+
+        calls.simulateRemoteAccept(call.callId).getOrThrow()
+        calls.simulateConnected(call.callId).getOrThrow()
+        calls.endCall(call.callId).getOrThrow()
+        release.complete(Unit)
+        observer.join()
+
+        assertTrue("intermediate states are skipped: $seen", CallStatus.CONNECTING !in seen)
+        assertEquals(CallStatus.ENDED, seen.last())
     }
 
     @Test

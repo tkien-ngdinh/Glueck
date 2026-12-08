@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -65,11 +66,22 @@ class FakeCallLauncher internal constructor(
     /** Bumped on sign-out and account switch, so calls requested earlier are not created. */
     private var sessionGeneration = 0L
 
+    /**
+     * Account whose C11 cleanup has run while T01 still reports it, because other handlers are
+     * still running. It may not create or change calls.
+     */
+    @Volatile
+    private var closingUid: String? = null
+
     init {
+        watchScope.launch {
+            auth.currentSession.map { it.uid }.distinctUntilChanged().collect { closingUid = null }
+        }
         cleanupRegistry.register("c11-active-calls") {
             mutex.withLock {
                 sessionGeneration++
                 val actor = auth.currentSession.value.uid
+                closingUid = actor
                 calls.value.values
                     .filter { it.status != CallStatus.ENDED && it.involves(actor) }
                     .forEach { finish(it, hangUpReason(it, actor)) }
@@ -98,8 +110,8 @@ class FakeCallLauncher internal constructor(
     }
 
     override suspend fun acceptCall(callId: String): Result<CallSessionSummary> = guarded {
-        val actor = actorId()
         mutex.withLock {
+            val actor = actorId()
             val call = participantCall(callId, actor)
             if (call.calleeAccountId != actor) throw ContractError.Forbidden("Only the callee can accept")
             answer(call)
@@ -107,8 +119,8 @@ class FakeCallLauncher internal constructor(
     }
 
     override suspend fun endCall(callId: String): Result<CallSessionSummary> = guarded {
-        val actor = actorId()
         mutex.withLock {
+            val actor = actorId()
             val call = participantCall(callId, actor)
             if (call.status == CallStatus.ENDED) call else finish(call, hangUpReason(call, actor))
         }
@@ -134,8 +146,8 @@ class FakeCallLauncher internal constructor(
         mediaType: CallMediaType,
         context: CallContextRef? = null,
     ): Result<CallSessionSummary> = guarded {
-        val actor = actorId()
         val created = mutex.withLock {
+            val actor = actorId()
             requireAllowed(callerAccountId, actor, mediaType, context)
             open(callerAccountId, actor, mediaType, context, actor)
         }
@@ -183,8 +195,7 @@ class FakeCallLauncher internal constructor(
         callId: String,
         block: suspend (CallSessionSummary) -> CallSessionSummary,
     ): Result<CallSessionSummary> = guarded {
-        val actor = actorId()
-        mutex.withLock { block(participantCall(callId, actor)) }
+        mutex.withLock { block(participantCall(callId, actorId())) }
     }
 
     private inline fun <T> guarded(block: () -> T): Result<T> =
@@ -197,6 +208,7 @@ class FakeCallLauncher internal constructor(
     private fun actorId(): String {
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
+        if (session.uid == closingUid) throw ContractError.Unauthenticated("Session is ending")
         return session.uid
     }
 

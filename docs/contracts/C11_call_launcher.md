@@ -40,6 +40,8 @@ data class CreateCallRequest(
 
 `CREATED → RINGING → CONNECTING → IN_CALL ⇄ RECONNECTING → ENDED`. `ENDED` có thể đến từ mọi trạng thái. `IN_CALL` chỉ khi cả hai bên đã nối media.
 
+`observeCallState` là luồng **snapshot** trạng thái mới nhất, không phải nhật ký sự kiện: collector xử lý chậm có thể bỏ qua trạng thái và `revision` trung gian, nhưng luôn nhận snapshot `ENDED` cuối rồi hoàn tất. Consumer không dựa vào việc thấy đủ từng bước chuyển.
+
 ### `CallEndReason`
 
 | Giá trị | Khi nào |
@@ -61,7 +63,7 @@ data class CreateCallRequest(
 - Chỉ hai người trong cuộc gọi được đọc, nhận hoặc kết thúc. `callId` lạ và người ngoài cùng nhận `Forbidden`.
 - `requestId`: gọi lại cùng yêu cầu trả về phiên đã tạo; dùng lại cho yêu cầu khác là `Conflict`.
 - `endCall` trên phiên đã kết thúc trả về nguyên kết quả cũ. `endCall` không đòi còn quyền gọi.
-- Đăng xuất / đổi tài khoản kết thúc cuộc gọi đang chạy của tài khoản đó.
+- Đăng xuất / đổi tài khoản kết thúc cuộc gọi đang chạy của tài khoản đó. Từ lúc C11 đã dọn tới khi T01 đổi phiên, tài khoản cũ không tạo hay đổi được cuộc gọi (`Unauthenticated`).
 - Hai người gọi nhau cùng lúc: phiên tạo trước được giữ; `createCall` còn lại nhận `Busy`.
 
 | Tình huống | Kết quả |
@@ -79,8 +81,13 @@ data class CreateCallRequest(
 // Nút Gọi thoại / Video. requestId giữ nguyên khi retry cùng một lần bấm.
 callLauncher.createCall(
     CreateCallRequest(requestId, peerAccountId, CallMediaType.VIDEO, CallContextRef(channelId = channelId)),
-).onSuccess { call -> /* lưu call.callId vào tin nhắn, mở calls/{callId} */ }
- .onFailure { error -> /* map ContractError sang thông báo */ }
+).onSuccess { call ->
+    // Luôn lưu call.callId vào tin nhắn để hiện thẻ gọi, kể cả khi đã ENDED
+    // (người nhận bận, hoặc retry requestId của phiên đã kết thúc).
+    if (call.status != CallStatus.ENDED) { /* mở calls/{callId} */ }
+}.onFailure { error ->
+    // Không có callId nên không có thẻ: hiện thông báo tại S25 (vd. Busy: bạn đang có cuộc gọi khác).
+}
 
 // Thẻ kết quả cuộc gọi
 callLauncher.observeCallState(callId)
