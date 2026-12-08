@@ -44,6 +44,43 @@
    Nếu chữ ký xung đột với bản đã cài, dùng thiết bị test khác hoặc sao lưu dữ liệu và xác nhận trước khi gỡ bản cũ.
 4. Ghi URL lượt CI, SHA, tên thiết bị, API Android và kết quả cài/mở app trong bằng chứng QA.
 
+Nếu đã cài [GitHub CLI](https://cli.github.com), có thể tải APK không cần mở trình duyệt:
+
+```bash
+gh run list --workflow android-ci.yml --branch main --event push --status success --limit 5
+gh run download <run-id> -n glueck-debug-apk
+```
+
+Không có cáp USB thì chép `app-debug.apk` sang điện thoại, mở file bằng trình quản lý tệp và cho phép "Cài ứng dụng không rõ nguồn gốc" cho ứng dụng đó.
+
+> **Chữ ký debug:** mỗi máy build (kể cả mỗi lượt chạy CI) có thể dùng một debug keystore khác nhau. Khi cài đè bị báo xung đột chữ ký thì phải gỡ bản cũ trước, và dữ liệu trong app sẽ mất.
+
+### Phát APK qua Firebase App Distribution (thủ công)
+
+App Distribution dùng được trên gói Spark. CI hiện **không** tự đẩy bản build lên đây (repo chưa có secret service account), nên người có quyền **Editor** trên project Firebase phát hành bằng tay:
+
+1. Tải `app-debug.apk` theo mục trên.
+2. Mở [Firebase Console](https://console.firebase.google.com) → project Glueck → **App Distribution** → chọn app Android `com.glueck.app` (lần đầu bấm **Get started**).
+3. Kéo thả `app-debug.apk` vào, thêm email tester hoặc nhóm tester.
+4. Ghi chú phát hành gồm SHA commit và link lượt CI, rồi bấm **Distribute**.
+5. Tester mở email mời, chấp nhận và tải app theo hướng dẫn trên điện thoại Android.
+
+Không đưa file key service account hay token Firebase vào repo.
+
+### Chạy thử 5 màn G1 ở chế độ `FAKE`
+
+Mở tab **Hồ sơ**, chọn vai trò **Chủ hồ sơ** để đăng nhập thử, rồi mở từng màn:
+
+| Màn | Thao tác thử nhanh |
+|---|---|
+| S01 Hồ sơ và dòng thời gian | Xem tiền sử, mở tài liệu nguồn, khai thêm một mục |
+| S11 Cuộc gọi hai chiều | Chọn người gọi, dùng các nút "Chỉ có ở bản demo (FAKE)" để mô phỏng đầu bên kia |
+| S16 Không gian riêng tư | Mở khóa (xác thực mô phỏng), thêm ghi chú; thoát app rồi quay lại sẽ bị khóa |
+| S18 Tôi cần hỗ trợ | Nhận yêu cầu mẫu, hoặc gửi một yêu cầu mới |
+| S19 Hồ sơ mang theo | Tạo gói; dùng nút demo để giả lỗi tải rồi tải tiếp phần thiếu |
+
+Dữ liệu `FAKE` chỉ nằm trong bộ nhớ và mất khi đóng hẳn app. Cuộc gọi không truyền âm thanh/hình ảnh, xác thực sinh trắc là mô phỏng.
+
 ## 3. Chạy Firebase Emulator Suite (`EMULATOR` mode)
 
 1. Đăng nhập Firebase CLI (nếu lần đầu): `firebase login`
