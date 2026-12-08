@@ -83,19 +83,14 @@ class FakePushEventRouter internal constructor(
 
         val now = serverNowEpochMillis ?: clock()
         val routeResult = when (payload.type) {
-            PushEventType.CALL_INCOMING -> routeIncomingCall(session.uid, payload, now)
+            PushEventType.CALL_INCOMING,
+            PushEventType.CALL_MISSED,
+                -> routeCallEvent(session.uid, payload, now)
             PushEventType.CALL_REVOKED -> Result.success(
                 buildResult(
                     payload = payload,
                     deepLinkRoute = GlueckScreen.S11TwoWayCall.createRoute(payload.targetRouteId),
                     directive = PushRouteDirective.DISCONNECT_CALL,
-                ),
-            )
-            PushEventType.CALL_MISSED -> Result.success(
-                buildResult(
-                    payload = payload,
-                    deepLinkRoute = GlueckScreen.S11TwoWayCall.createRoute(payload.targetRouteId),
-                    directive = PushRouteDirective.NAVIGATE,
                 ),
             )
             PushEventType.HELP_REQUEST_CREATED,
@@ -139,13 +134,15 @@ class FakePushEventRouter internal constructor(
         return routeEvent(payload, serverNowEpochMillis)
     }
 
-    private suspend fun routeIncomingCall(
+    private suspend fun routeCallEvent(
         calleeUid: String,
         payload: PushEventPayload,
         serverNow: Long,
     ): Result<PushRouteResult> {
         val callerUid = payload.senderAccountId
-            ?: return Result.failure(ContractError.Forbidden("Incoming call push missing senderAccountId"))
+            ?: return Result.failure(
+                ContractError.Forbidden("${payload.type.name} push missing senderAccountId"),
+            )
 
         val callCheck = accessChecker.canCall(
             callerAccountId = callerUid,

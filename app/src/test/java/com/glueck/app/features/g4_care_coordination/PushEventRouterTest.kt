@@ -292,6 +292,79 @@ class PushEventRouterTest {
         }
     }
 
+    @Test
+    fun `c11 call missed routes when CallPolicy is valid and is denied after policy revocation`() = runTest {
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+
+        val missedPayload = PushEventPayload(
+            eventId = "evt-call-missed-01",
+            type = PushEventType.CALL_MISSED,
+            targetRouteId = "call-01",
+            genericTitleKey = PushGenericTitleKey.CALL_MISSED,
+            occurredAtEpochMillis = fakeNow,
+            senderAccountId = FakeAccessChecker.ACTOR_OWNER,
+        )
+
+        // Active CallPolicy -> allowed to open call record
+        val allowed = router.routeEvent(missedPayload).getOrThrow()
+        assertEquals("calls/call-01", allowed.deepLinkRoute)
+        assertEquals(PushRouteDirective.NAVIGATE, allowed.directive)
+
+        // Simulate CallPolicy revoked AFTER push was sent -> opening push must be denied
+        accessChecker.revokeCallPolicy(
+            callerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            calleeAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+        )
+        val revokedResult = router.routeEvent(missedPayload)
+        assertTrue(revokedResult.exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    @Test
+    fun `sanitizer rejects payloads missing required context fields for eventType`() = runTest {
+        val missingFieldPayloads = listOf(
+            // CALL_INCOMING missing senderAccountId
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-missing-1",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CALL_INCOMING.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "call-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CALL_INCOMING.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+            ),
+            // CALL_MISSED missing senderAccountId
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-missing-2",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CALL_MISSED.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "call-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CALL_MISSED.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+            ),
+            // HELP_REQUEST_CREATED missing profileId
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-missing-3",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.HELP_REQUEST_CREATED.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "help-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.HELP_REQUEST.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+            ),
+            // CHAT_MESSAGE_NEW missing profileId
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-missing-4",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CHAT_MESSAGE_NEW.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "channel-family-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CHAT_MESSAGE.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+            ),
+        )
+
+        for (raw in missingFieldPayloads) {
+            val parseResult = router.parseAndValidateRawData(raw)
+            assertTrue(
+                "Expected Forbidden for missing required field in ${raw[PushPayloadSanitizer.KEY_EVENT_TYPE]}",
+                parseResult.exceptionOrNull() is ContractError.Forbidden,
+            )
+        }
+    }
+
     companion object {
         private const val BASE_SERVER_NOW = 1_765_000_000_000L
         private const val ONE_DAY_MILLIS = 86_400_000L

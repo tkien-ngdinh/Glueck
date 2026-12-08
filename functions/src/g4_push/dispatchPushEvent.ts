@@ -70,6 +70,21 @@ const EXPECTED_TITLE_BY_EVENT: Record<PushEventType, PushGenericTitleKey> = {
   SYNC_HINT: "push_title_sync_hint",
 };
 
+const REQUIRED_CONTEXT_FIELDS_BY_EVENT: Record<
+  PushEventType,
+  ReadonlyArray<"senderAccountId" | "profileId">
+> = {
+  CALL_INCOMING: ["senderAccountId"],
+  CALL_MISSED: ["senderAccountId"],
+  CALL_REVOKED: [],
+  HELP_REQUEST_CREATED: ["profileId"],
+  HELP_REQUEST_CLAIMED: ["profileId"],
+  HELP_REQUEST_UNCLAIMED: ["profileId"],
+  CHAT_MESSAGE_NEW: ["profileId"],
+  ACCESS_CHANGED: [],
+  SYNC_HINT: [],
+};
+
 const OPAQUE_ID_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /**
@@ -197,6 +212,16 @@ export function validateAndBuildPushPayload(
         };
       }
       data[optionalKey] = optionalVal;
+    }
+  }
+
+  for (const requiredField of REQUIRED_CONTEXT_FIELDS_BY_EVENT[eventType]) {
+    if (!data[requiredField]) {
+      return {
+        ok: false,
+        code: "INVALID_PAYLOAD",
+        reason: `${eventType} requires ${requiredField}.`,
+      };
     }
   }
 

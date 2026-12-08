@@ -109,6 +109,7 @@ object PushPayloadSanitizer {
         if (!isMatchingTitleKey(payload.type, payload.genericTitleKey)) {
             return Result.failure(ContractError.Forbidden("genericTitleKey does not match eventType"))
         }
+        validateRequiredContextFields(payload).getOrElse { return Result.failure(it) }
         return Result.success(payload)
     }
 
@@ -130,4 +131,34 @@ object PushPayloadSanitizer {
         PushEventType.ACCESS_CHANGED -> titleKey == PushGenericTitleKey.ACCESS_CHANGED
         PushEventType.SYNC_HINT -> titleKey == PushGenericTitleKey.SYNC_HINT
     }
+
+    private fun validateRequiredContextFields(payload: PushEventPayload): Result<Unit> =
+        when (payload.type) {
+            PushEventType.CALL_INCOMING,
+            PushEventType.CALL_MISSED,
+                -> if (payload.senderAccountId == null) {
+                Result.failure(
+                    ContractError.Forbidden("${payload.type.name} requires senderAccountId"),
+                )
+            } else {
+                Result.success(Unit)
+            }
+
+            PushEventType.HELP_REQUEST_CREATED,
+            PushEventType.HELP_REQUEST_CLAIMED,
+            PushEventType.HELP_REQUEST_UNCLAIMED,
+            PushEventType.CHAT_MESSAGE_NEW,
+                -> if (payload.profileId == null) {
+                Result.failure(
+                    ContractError.Forbidden("${payload.type.name} requires profileId"),
+                )
+            } else {
+                Result.success(Unit)
+            }
+
+            PushEventType.CALL_REVOKED,
+            PushEventType.ACCESS_CHANGED,
+            PushEventType.SYNC_HINT,
+                -> Result.success(Unit)
+        }
 }
