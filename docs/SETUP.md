@@ -31,6 +31,19 @@
    ./gradlew signingReport
    ```
 
+### Tải Debug APK từ GitHub Actions
+
+1. Mở [Android CI](https://github.com/tkien-ngdinh/Glueck/actions/workflows/android-ci.yml) và chọn lượt chạy thành công trên nhánh `main` ứng với commit cần thử. Có thể đối chiếu SHA ở đầu trang lượt chạy.
+2. Trong **Artifacts**, tải `glueck-debug-apk` rồi giải nén `app-debug.apk`. Artifact được xuất từ lượt chạy do push lên `main` và lưu trong 14 ngày. Tài khoản GitHub cần quyền đọc repo.
+3. Kết nối điện thoại Android, bật gỡ lỗi USB và chấp nhận thông báo cấp quyền trên máy. Chạy `adb devices` để xác nhận thiết bị ở trạng thái `device`, sau đó cài và mở Glueck.
+
+   ```bash
+   adb install -r app-debug.apk
+   ```
+
+   Nếu chữ ký xung đột với bản đã cài, dùng thiết bị test khác hoặc sao lưu dữ liệu và xác nhận trước khi gỡ bản cũ.
+4. Ghi URL lượt CI, SHA, tên thiết bị, API Android và kết quả cài/mở app trong bằng chứng QA.
+
 ## 3. Chạy Firebase Emulator Suite (`EMULATOR` mode)
 
 1. Đăng nhập Firebase CLI (nếu lần đầu): `firebase login`
