@@ -1,13 +1,19 @@
 package com.glueck.app.core.auth
 
 import com.glueck.app.core.contracts.ContractError
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Fake T01: test nhanh 5 vai trò ([CareRole]) và đổi `activeProfileId`. */
+/**
+ * Fake T01: test nhanh 5 vai trò ([CareRole]) và đổi `activeProfileId`.
+ *
+ * Mỗi lần chuyển phiên chạy trong [coroutineScope] riêng, bao cả cleanup lẫn cập nhật phiên, để
+ * handler biết thao tác đã kết thúc (xong, lỗi hoặc bị hủy) qua job của nó.
+ */
 @Singleton
 class FakeAuthRepository @Inject constructor(
     private val cleanupRegistry: SessionCleanupRegistry,
@@ -24,7 +30,7 @@ class FakeAuthRepository @Inject constructor(
 
     override val currentSession: StateFlow<UserSession> = _currentSession.asStateFlow()
 
-    override suspend fun signInDemo(role: CareRole): Result<UserSession> {
+    override suspend fun signInDemo(role: CareRole): Result<UserSession> = coroutineScope {
         val previous = _currentSession.value
         val newUid = "fake-${role.name.lowercase()}-001"
         if (previous.isSignedIn && previous.uid != newUid) {
@@ -39,7 +45,7 @@ class FakeAuthRepository @Inject constructor(
             defaultRole = role,
         )
         _currentSession.value = updated
-        return Result.success(updated)
+        Result.success(updated)
     }
 
     override suspend fun setActiveProfile(profileId: String): Result<Unit> {
@@ -49,13 +55,13 @@ class FakeAuthRepository @Inject constructor(
         return Result.success(Unit)
     }
 
-    override suspend fun signOut(): Result<Unit> {
+    override suspend fun signOut(): Result<Unit> = coroutineScope {
         try {
             cleanupRegistry.runAll(CleanupReason.SIGN_OUT)
         } finally {
             _currentSession.value = signedOut
         }
-        return Result.success(Unit)
+        Result.success(Unit)
     }
 
     private fun defaultProfileFor(role: CareRole) = "profile-self-001".takeIf { role == CareRole.OWNER }
