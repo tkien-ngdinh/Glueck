@@ -50,7 +50,16 @@ class FakeG3HealthReadApi internal constructor(
             recordedValue = "25",
             unit = "min",
         ),
+        HealthTimelineEntry(
+            source = SourceRef(SourceType.HEALTH_LOG, "health-log-sleep-01"),
+            occurredAtEpochMillis = fixtureTime - DAY_MILLIS,
+            recordedAtEpochMillis = fixtureTime - DAY_MILLIS + 300_000L,
+            label = "Giấc ngủ",
+            recordedValue = "7",
+            unit = "h",
+        ),
     )
+    private val demoTimelineUpdatedAt = demoTimeline.maxOf(HealthTimelineEntry::recordedAtEpochMillis)
 
     override suspend fun visitSummary(profileId: String, visitId: String): Result<VisitSummary> =
         read(profileId, CareScope.VISITS_REPORTS) {
@@ -70,13 +79,23 @@ class FakeG3HealthReadApi internal constructor(
             return@read Result.failure(ContractError.Conflict(message = "Reversed health timeline range"))
         }
 
-        val entries = if (profileId == DEMO_PROFILE_ID) {
+        val hasDemoTimeline = profileId == DEMO_PROFILE_ID
+        val entries = if (hasDemoTimeline) {
             demoTimeline.filter { it.occurredAtEpochMillis in fromInclusiveEpochMillis until untilExclusiveEpochMillis }
                 .sortedWith(compareByDescending(HealthTimelineEntry::occurredAtEpochMillis).thenBy { it.source.sourceId })
         } else {
             emptyList()
         }
-        Result.success(HealthTimelineSnapshot(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis, entries))
+        Result.success(
+            HealthTimelineSnapshot(
+                profileId = profileId,
+                fromInclusiveEpochMillis = fromInclusiveEpochMillis,
+                untilExclusiveEpochMillis = untilExclusiveEpochMillis,
+                entries = entries,
+                revision = if (hasDemoTimeline) 1L else null,
+                updatedAtEpochMillis = if (hasDemoTimeline) demoTimelineUpdatedAt else null,
+            ),
+        )
     }
 
     private suspend fun <T> read(

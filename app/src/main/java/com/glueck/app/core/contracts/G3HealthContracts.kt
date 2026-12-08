@@ -33,6 +33,10 @@ data class HealthTimelineSnapshot(
     val fromInclusiveEpochMillis: Long,
     val untilExclusiveEpochMillis: Long,
     val entries: List<HealthTimelineEntry>,
+    /** Revision of the profile's health timeline, independent of the requested date range. */
+    val revision: Long? = null,
+    /** UTC time of the last source update, or null if the source does not provide it. */
+    val updatedAtEpochMillis: Long? = null,
 )
 
 data class HealthTimelineEntry(

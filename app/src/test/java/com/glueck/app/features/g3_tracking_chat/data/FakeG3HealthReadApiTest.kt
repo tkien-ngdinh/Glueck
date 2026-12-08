@@ -12,6 +12,7 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import javax.inject.Provider
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -55,7 +56,7 @@ class FakeG3HealthReadApiTest {
         assertEquals("62", entry.recordedValue)
         assertEquals("kg", entry.unit)
         assertEquals(
-            listOf("health-log-walk-01", "health-log-weight-01"),
+            listOf("health-log-sleep-01", "health-log-walk-01", "health-log-weight-01"),
             api.healthTimeline(PROFILE, start, NOW).getOrThrow().entries.map { it.source.sourceId },
         )
         assertTrue(api.healthTimeline(PROFILE, NOW, NOW).getOrThrow().entries.isEmpty())
@@ -63,12 +64,67 @@ class FakeG3HealthReadApiTest {
     }
 
     @Test
+    fun timeline_breaksTimeTiesBySourceIdAndKeepsSnapshotMetadataAcrossRanges() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val tiedTimestamp = NOW - DAY
+
+        val snapshot = api.healthTimeline(PROFILE, tiedTimestamp, NOW).getOrThrow()
+        val emptySnapshot = api.healthTimeline(PROFILE, NOW, NOW).getOrThrow()
+
+        assertEquals(listOf(tiedTimestamp, tiedTimestamp), snapshot.entries.map { it.occurredAtEpochMillis })
+        assertEquals(
+            listOf("health-log-sleep-01", "health-log-walk-01"),
+            snapshot.entries.map { it.source.sourceId },
+        )
+        assertEquals(1L, snapshot.revision)
+        assertEquals(tiedTimestamp + 300_000L, snapshot.updatedAtEpochMillis)
+        assertEquals(snapshot.revision, emptySnapshot.revision)
+        assertEquals(snapshot.updatedAtEpochMillis, emptySnapshot.updatedAtEpochMillis)
+        assertTrue(emptySnapshot.entries.isEmpty())
+    }
+
+    @Test
+    fun timeline_returnsNoFixtureOrMetadataForAnotherAuthorizedProfile() = runTest {
+        val session = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val ownGrant = access.listVisibleProfiles(session.uid).getOrThrow().single { it.profileId == PROFILE }
+        val otherProfile = "other-profile"
+        access.upsertGrant(ownGrant.copy(grantId = "grant-other-profile", profileId = otherProfile))
+        auth.setActiveProfile(otherProfile).getOrThrow()
+
+        val snapshot = api.healthTimeline(otherProfile, NOW - 3 * DAY, NOW).getOrThrow()
+
+        assertEquals(otherProfile, snapshot.profileId)
+        assertTrue(snapshot.entries.isEmpty())
+        assertNull(snapshot.revision)
+        assertNull(snapshot.updatedAtEpochMillis)
+        assertTrue(api.visitSummary(otherProfile, "visit-01").exceptionOrNull() is ContractError.NotFound)
+    }
+
+    @Test
+    fun reads_preserveExpiredGrantErrorsBeforeValidatingVisitAndRange() = runTest {
+        val session = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val ownGrant = access.listVisibleProfiles(session.uid).getOrThrow().single { it.profileId == PROFILE }
+        api.visitSummary(PROFILE, "visit-01").getOrThrow()
+        api.healthTimeline(PROFILE, NOW - DAY, NOW).getOrThrow()
+
+        access.upsertGrant(ownGrant.copy(expiresAtEpochMillis = NOW))
+
+        assertTrue(api.visitSummary(PROFILE, "visit-01").exceptionOrNull() is ContractError.Expired)
+        assertTrue(api.healthTimeline(PROFILE, NOW - DAY, NOW).exceptionOrNull() is ContractError.Expired)
+        assertTrue(api.visitSummary(PROFILE, " ").exceptionOrNull() is ContractError.Expired)
+        assertTrue(api.healthTimeline(PROFILE, NOW, NOW - DAY).exceptionOrNull() is ContractError.Expired)
+    }
+
+    @Test
     fun reads_requireTheActiveProfileAndTheMatchingC02Scope() = runTest {
         assertTrue(api.visitSummary(PROFILE, "visit-01").exceptionOrNull() is ContractError.Unauthenticated)
         assertTrue(api.healthTimeline(PROFILE, NOW - DAY, NOW).exceptionOrNull() is ContractError.Unauthenticated)
+        assertTrue(api.healthTimeline(" ", NOW, NOW - DAY).exceptionOrNull() is ContractError.Unauthenticated)
 
         auth.signInDemo(CareRole.OWNER).getOrThrow()
         assertTrue(api.visitSummary("other-profile", "visit-01").exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(api.healthTimeline(" ", NOW - DAY, NOW).exceptionOrNull() is ContractError.Conflict)
+        assertTrue(api.healthTimeline("other-profile", NOW, NOW - DAY).exceptionOrNull() is ContractError.Forbidden)
 
         auth.signInDemo(CareRole.VIEW_ONLY).getOrThrow()
         auth.setActiveProfile(PROFILE).getOrThrow()
