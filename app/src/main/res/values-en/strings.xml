@@ -373,7 +373,7 @@
     <string name="g2_ocr_result">A sample medicine name was filled in. You can edit it before saving.</string>
     <string name="g2_dav_lookup">DAV catalog lookup</string>
     <string name="g2_dav_search">Medicine name or registration number</string>
-    <string name="g2_dav_sample_hint">Sample catalog. Try searching for Demo A.</string>
+    <string name="g2_dav_sample_hint">Sample catalog. Enter complete words, such as Demo A.</string>
     <string name="g2_dav_no_matches">No matches. You can enter the medicine manually.</string>
     <string name="g2_dav_missing">Missing from source</string>
     <string name="g2_dav_selected">DAV match selected</string>
@@ -407,7 +407,7 @@
     <string name="g2_confirm_intake">Confirm intake</string>
     <string name="g2_snooze">Snooze by 10 minutes</string>
     <string name="g2_lot_deducted">Stock deducted from the linked lot.</string>
-    <string name="g2_lot_pending">Stock deduction needs reconciliation.</string>
+    <string name="g2_lot_pending">Stock was not deducted. Check the lot expiry date and available quantity.</string>
     <string name="g2_lot">Lot %1$s</string>
     <string name="g2_stock_quantity">%1$s %2$s available</string>
     <string name="g2_tablet">tablets</string>
