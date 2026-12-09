@@ -27,14 +27,19 @@ internal fun MedicationTodayContent(
     onInventory: () -> Unit,
     now: Long? = null,
 ) {
-    val currentTime by produceState(initialValue = now ?: System.currentTimeMillis(), key1 = now) {
+    val currentTime by produceState(now ?: System.currentTimeMillis(), now, schedule.rows) {
         if (now != null) {
             value = now
-        } else {
-            while (true) {
-                value = System.currentTimeMillis()
-                delay(1_000)
-            }
+            return@produceState
+        }
+        while (true) {
+            val tick = System.currentTimeMillis()
+            value = tick
+            val nextDueAt = schedule.rows.asSequence()
+                .map { it.occurrence }
+                .filter { it.status != MedicationOccurrenceStatus.RECORDED && it.dueAtEpochMillis > tick }
+                .minOfOrNull { it.dueAtEpochMillis } ?: break
+            delay(nextDueAt - tick)
         }
     }
     G2Detail(stringResource(R.string.g2_fake_reminders))
