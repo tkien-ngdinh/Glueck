@@ -21,6 +21,7 @@ import com.glueck.app.core.contracts.RecordedMedicationIntake
 import com.glueck.app.core.contracts.ReminderOccurrence
 import com.glueck.app.core.contracts.ReminderScheduleSnapshot
 import java.math.BigDecimal
+import java.util.logging.Level
 import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,7 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal const val G2_TABLET_UNIT = "tablet"
+// Keep the existing CabinetStockQuery unit value for other consumers.
+internal const val G2_TABLET_UNIT = "viên"
 
 @Singleton
 class FakeG2MedicationReadApi internal constructor(
@@ -134,9 +136,12 @@ class FakeG2MedicationReadApi internal constructor(
                     val snapshot = ReminderScheduleSnapshot(key.first, key.second, occurrences.map { it.reminder() })
                     g2Result { scheduler.reconcile(snapshot).getOrThrow() }
                         .onSuccess { reconciledSchedules.add(key) }
-                        .onFailure {
-                            Logger.getLogger(FakeG2MedicationReadApi::class.java.name)
-                                .warning("FAKE reminder reconciliation failed; showing medication data without refreshed reminders")
+                        .onFailure { error ->
+                            Logger.getLogger(FakeG2MedicationReadApi::class.java.name).log(
+                                Level.WARNING,
+                                "FAKE reminder reconciliation failed; showing medication data without refreshed reminders",
+                                error,
+                            )
                         }
                 }
             }
