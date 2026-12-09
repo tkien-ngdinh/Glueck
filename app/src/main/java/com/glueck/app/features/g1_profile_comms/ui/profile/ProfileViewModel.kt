@@ -26,6 +26,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +88,8 @@ class ProfileViewModel @Inject constructor(
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
 
+    private var evidenceRead: Job? = null
+
     init {
         viewModelScope.launch {
             var shownFor: Pair<String, String?>? = null
@@ -97,7 +101,7 @@ class ProfileViewModel @Inject constructor(
                     // Drafts and open evidence must not follow another account or profile.
                     shownFor = session
                     _form.value = HistoryForm()
-                    _evidence.value = null
+                    closeEvidence()
                     _message.value = null
                     _state.value = UiState.Loading
                 }
@@ -140,16 +144,25 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    /** Access is checked again by C01 on every open. */
+    /**
+     * Access is checked again by C01 on every open. A given [revision] is the one a record was
+     * taken from, so no other revision may stand in for it; null means the current one.
+     */
     fun openEvidence(documentId: String, revision: Long? = null) {
-        viewModelScope.launch {
+        val openedFor = auth.currentSession.value.run { uid to activeProfileId }
+        evidenceRead?.cancel()
+        evidenceRead = viewModelScope.launch {
             val result = documents.revisions(documentId).mapCatching { all ->
-                val document = all.firstOrNull { it.revision == revision } ?: all.last()
+                val document = (if (revision == null) all.lastOrNull() else all.firstOrNull { it.revision == revision })
+                    ?: throw ContractError.NotFound()
                 val stream = documents.openContent(documentId, document.revision).getOrThrow()
                 val bytes = withContext(io) { stream.use { it.readBytes() } }
                 val text = String(bytes).takeIf { document.mimeType.startsWith("text/") }
                 EvidenceView(document, text)
             }
+            // mapCatching also swallows cancellation, and the session may have moved on while reading.
+            ensureActive()
+            if (auth.currentSession.value.run { uid to activeProfileId } != openedFor) return@launch
             result
                 .onSuccess { _evidence.value = it }
                 .onFailure { _message.value = errorMessageRes(it) }
@@ -157,6 +170,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun closeEvidence() {
+        evidenceRead?.cancel()
         _evidence.value = null
     }
 

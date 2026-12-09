@@ -6,6 +6,7 @@ import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.ui.UiState
@@ -25,6 +26,7 @@ import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackViewModel
 import com.glueck.app.features.g1_profile_comms.ui.privacy.PrivateSpaceViewModel
 import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileViewModel
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestDispatcher
@@ -91,9 +93,8 @@ abstract class G1ViewModelFixture {
         )
     }
 
-    protected fun profileViewModel(profileId: String? = null) = ProfileViewModel(
-        SavedStateHandle(mapOf("profileId" to profileId)), auth, store, store, store, dispatcher,
-    )
+    protected fun profileViewModel(profileId: String? = null, io: CoroutineDispatcher = dispatcher) =
+        ProfileViewModel(SavedStateHandle(mapOf("profileId" to profileId)), auth, store, store, store, io)
 
     protected fun callViewModel(callId: String = "call-01") = CallViewModel(
         SavedStateHandle(mapOf("callId" to callId)), auth, calls, contacts, simulator, activeCall,
@@ -105,9 +106,8 @@ abstract class G1ViewModelFixture {
         SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator,
     )
 
-    protected fun offlineViewModel(profileId: String? = null) = OfflinePackViewModel(
-        SavedStateHandle(mapOf("profileId" to profileId)), auth, store, packs, simulator,
-    )
+    protected fun offlineViewModel(profileId: String? = null, sources: DocumentRepository = store) =
+        OfflinePackViewModel(SavedStateHandle(mapOf("profileId" to profileId)), auth, sources, packs, simulator)
 
     protected inline fun <reified T> UiState<Any>.data(): T {
         assertTrue("Expected Success but was $this", this is UiState.Success)

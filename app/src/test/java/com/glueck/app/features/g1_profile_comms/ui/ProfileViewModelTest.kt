@@ -6,6 +6,7 @@ import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_DOCUMENT_ID
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
 import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileContent
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -94,5 +95,47 @@ class ProfileViewModelTest : G1ViewModelFixture() {
 
         signIn(CareRole.VIEW_ONLY)
         assertNull(viewModel.evidence.value)
+    }
+
+    @Test
+    fun aMissingRevisionIsNotReplacedByAnotherOne() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = profileViewModel()
+
+        viewModel.openEvidence(DEMO_DOCUMENT_ID, revision = 99)
+
+        assertNull(viewModel.evidence.value)
+        assertEquals(R.string.g1_error_not_found, viewModel.message.value)
+        viewModel.openEvidence(DEMO_DOCUMENT_ID, revision = 1)
+        assertEquals(1L, viewModel.evidence.value?.document?.revision)
+    }
+
+    @Test
+    fun evidenceStillBeingReadIsDroppedWhenTheProfileChanges() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        grantProfile("profile-other")
+        // The read of the content waits until the scheduler is run.
+        val viewModel = profileViewModel(io = StandardTestDispatcher(dispatcher.scheduler))
+        viewModel.openEvidence(DEMO_DOCUMENT_ID)
+        assertNull(viewModel.evidence.value)
+
+        auth.setActiveProfile("profile-other")
+        dispatcher.scheduler.runCurrent()
+
+        assertNull(viewModel.evidence.value)
+        assertNull(viewModel.message.value)
+    }
+
+    @Test
+    fun evidenceStillBeingReadIsDroppedWhenTheAccountChanges() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = profileViewModel(io = StandardTestDispatcher(dispatcher.scheduler))
+        viewModel.openEvidence(DEMO_DOCUMENT_ID)
+
+        signIn(CareRole.VIEW_ONLY)
+        dispatcher.scheduler.runCurrent()
+
+        assertNull(viewModel.evidence.value)
+        assertNull(viewModel.message.value)
     }
 }
