@@ -21,6 +21,7 @@ import com.glueck.app.core.contracts.RecordedMedicationIntake
 import com.glueck.app.core.contracts.ReminderOccurrence
 import com.glueck.app.core.contracts.ReminderScheduleSnapshot
 import java.math.BigDecimal
+import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,7 @@ class FakeG2MedicationReadApi internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : MedicationSummaryProvider, CabinetStockQuery {
     private val mutex = Mutex()
+    private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
     private val state = MutableStateFlow(fixtures)
     internal val changes = state.asStateFlow()
     private val fixtures get() = state.value
@@ -126,9 +128,15 @@ class FakeG2MedicationReadApi internal constructor(
         eligible.filter { it.status != MedicationOccurrenceStatus.RECORDED }
             .groupBy { it.scheduleId to it.scheduleVersion }
             .forEach { (key, occurrences) ->
-                scheduler.reconcile(ReminderScheduleSnapshot(
-                    key.first, key.second, occurrences.map { it.reminder() },
-                )).getOrThrow()
+                if (key !in reconciledSchedules) {
+                    val snapshot = ReminderScheduleSnapshot(key.first, key.second, occurrences.map { it.reminder() })
+                    g2Result { scheduler.reconcile(snapshot).getOrThrow() }
+                        .onSuccess { reconciledSchedules.add(key) }
+                        .onFailure {
+                            Logger.getLogger(FakeG2MedicationReadApi::class.java.name)
+                                .warning("FAKE reminder reconciliation failed; showing medication data without refreshed reminders")
+                        }
+                }
             }
         eligible.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
