@@ -7,10 +7,14 @@ import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
+import com.glueck.app.core.contracts.ReminderReconcileResult
+import com.glueck.app.core.contracts.ReminderScheduleSnapshot
 import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.data.DataSourceMode
@@ -73,6 +77,44 @@ class G2ViewModelTest {
 
     @After
     fun cleanUp() = Dispatchers.resetMain()
+
+    @Test
+    fun inventoryRequiresHouseholdReadGrantEvenWhenFixtureGrantsAccess() = runVmTest {
+        owner()
+        val noGrants = FakeAccessChecker(clock = { now }, seedDefaults = false)
+        val deniedAccess = G2Access(DataSourceMode.FAKE, auth, noGrants)
+        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, source).track()
+        runCurrent()
+
+        assertTrue(source.lots(DEMO_HOUSEHOLD_ID).isSuccess)
+        assertEquals(UiState.Error(R.string.g2_access_denied), viewModel.screen.value)
+    }
+
+    @Test
+    fun todayStaysReadableOnReminderFailureAndSkipsSuccessfulReconciliationOnReload() = runVmTest {
+        owner()
+        var attempts = 0
+        val flakyScheduler = object : LocalReminderScheduler by scheduler {
+            override suspend fun reconcile(snapshot: ReminderScheduleSnapshot): Result<ReminderReconcileResult> {
+                attempts++
+                if (attempts == 1) return Result.failure(ContractError.Forbidden())
+                return scheduler.reconcile(snapshot)
+            }
+        }
+        val viewModel = MedicationTodayViewModel(profileState, access, source, flakyScheduler).track()
+        runCurrent()
+        assertEquals(1, viewModel.screen.value.data().rows.size)
+        assertEquals(1, attempts)
+
+        viewModel.reload()
+        runCurrent()
+        assertEquals(1, viewModel.screen.value.data().rows.size)
+        assertEquals(2, attempts)
+
+        viewModel.reload()
+        runCurrent()
+        assertEquals(2, attempts)
+    }
 
     @Test
     fun confirmingSameOccurrenceFromTwoViewModelsUpdatesInventoryOnlyOnce() = runVmTest {
