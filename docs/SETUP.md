@@ -31,6 +31,19 @@
    ./gradlew signingReport
    ```
 
+### Build APK của một PR để review
+
+Android CI chỉ xuất APK artifact cho `main`, nên để cài đúng mã của một PR thì build từ nhánh của PR đó (cần `local.properties` như ở trên và [GitHub CLI](https://cli.github.com)):
+
+```bash
+gh pr checkout <số-PR>
+git rev-parse HEAD          # ghi SHA này vào bằng chứng review
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Nếu báo xung đột chữ ký với bản tải từ CI, xem ghi chú **Chữ ký debug** bên dưới.
+
 ### Tải Debug APK từ GitHub Actions
 
 1. Mở [Android CI](https://github.com/tkien-ngdinh/Glueck/actions/workflows/android-ci.yml) và chọn lượt chạy thành công trên nhánh `main` ứng với commit cần thử. Có thể đối chiếu SHA ở đầu trang lượt chạy.
@@ -75,7 +88,7 @@ Mở tab **Hồ sơ**, chọn vai trò **Chủ hồ sơ** để đăng nhập th
 |---|---|
 | S01 Hồ sơ và dòng thời gian | Xem tiền sử, mở tài liệu nguồn, khai thêm một mục |
 | S11 Cuộc gọi hai chiều | Chọn người gọi, dùng các nút "Chỉ có ở bản demo (FAKE)" để mô phỏng đầu bên kia |
-| S16 Không gian riêng tư | Mở khóa (xác thực mô phỏng), thêm ghi chú; thoát app rồi quay lại sẽ bị khóa |
+| S16 Không gian riêng tư | Mở khóa (xác thực mô phỏng), thêm ghi chú; mở Recent Apps thì ghi chú bị ẩn (màn này cũng chặn chụp ảnh); về Home rồi quay lại sẽ bị khóa |
 | S18 Tôi cần hỗ trợ | Nhận yêu cầu mẫu, hoặc gửi một yêu cầu mới |
 | S19 Hồ sơ mang theo | Tạo gói; dùng nút demo để giả lỗi tải rồi tải tiếp phần thiếu |
 
