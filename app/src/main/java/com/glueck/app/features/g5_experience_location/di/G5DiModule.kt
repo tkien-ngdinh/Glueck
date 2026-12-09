@@ -1,7 +1,11 @@
 package com.glueck.app.features.g5_experience_location.di
 
 import com.glueck.app.core.contracts.LocationShareContract
+import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.features.g5_experience_location.data.FakeLocationShareContract
+import com.glueck.app.features.g5_experience_location.data.FakeSyncEngine
+import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
+import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -15,6 +19,14 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class G5DiModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindSyncOutboxStore(impl: RoomSyncOutboxStore): SyncOutboxStore
+
+    @Binds
+    @Singleton
+    abstract fun bindSyncEngine(impl: FakeSyncEngine): SyncEngine
 
     @Binds
     @Singleton
