@@ -9,10 +9,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,14 +115,16 @@ private fun G3DemoGate(
     content: @Composable () -> Unit,
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
-    when {
-        !viewModel.isDemo -> G3Page(title, back) { G3Empty(stringResource(R.string.g3_source_unavailable)) }
-        !session.isSignedIn -> G3Page(title, back) {
-            G3Note(stringResource(R.string.g3_demo_prompt))
-            GlueckButton(stringResource(R.string.g3_open_demo), viewModel::openDemo)
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        when {
+            !viewModel.isDemo -> G3Page(title, back) { G3Empty(stringResource(R.string.g3_source_unavailable)) }
+            !session.isSignedIn -> G3Page(title, back) {
+                G3Note(stringResource(R.string.g3_demo_prompt))
+                GlueckButton(stringResource(R.string.g3_open_demo), viewModel::openDemo)
+            }
+            session.uid != G3_DEMO_OWNER || session.activeProfileId != G3_DEMO_PROFILE ->
+                G3Page(title, back) { G3Empty(stringResource(R.string.g3_demo_owner_required)) }
+            else -> content()
         }
-        session.uid != G3_DEMO_OWNER || session.activeProfileId != G3_DEMO_PROFILE ->
-            G3Page(title, back) { G3Empty(stringResource(R.string.g3_demo_owner_required)) }
-        else -> content()
     }
 }
