@@ -13,6 +13,7 @@ import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckStatusBadge
+import com.glueck.app.features.g2_medication.data.G2_TABLET_UNIT
 import com.glueck.app.features.g2_medication.data.StockLot
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
@@ -90,7 +91,7 @@ internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.
             G2Card {
                 G2Heading(lot.product.displayName)
                 G2Detail(stringResource(R.string.g2_lot, lot.lotId))
-                val unit = if (lot.unit == "viên") stringResource(R.string.g2_tablet) else lot.unit
+                val unit = if (lot.unit == G2_TABLET_UNIT) stringResource(R.string.g2_tablet) else lot.unit
                 G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), unit))
                 G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
                 when {
