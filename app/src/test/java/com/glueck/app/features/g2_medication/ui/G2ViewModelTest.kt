@@ -35,6 +35,7 @@ import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.ImportKind
 import com.glueck.app.features.g2_medication.data.SNOOZE_MILLIS
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
+import com.glueck.app.features.g2_medication.data.demoVaccinations
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
@@ -254,9 +255,10 @@ class G2ViewModelTest {
     @Test
     fun vaccinationCertificateLinksToRecordedDoseAndNotTheAppointment() = runVmTest {
         owner()
-        val viewModel = VaccinationLogViewModel(profileState, access, evidence).track()
+        val viewModel = VaccinationLogViewModel(profileState, access, evidence, G2Clock { now }).track()
         runCurrent()
         val before = viewModel.screen.value.data()
+        assertEquals(demoVaccinations(now), before.log)
         val recordId = before.log.records.single().id
         val appointmentId = before.log.planned.single().id
 
