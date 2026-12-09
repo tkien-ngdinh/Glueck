@@ -288,4 +288,131 @@ class FakeLocationShareContractTest {
         assertEquals(LocationShareStatus.REVOKED, visibleAfterRestore.single().status)
         assertNull(visibleAfterRestore.single().latestPoint)
     }
+
+    @Test
+    fun updatePoint_byNonOwnerWithoutGrantDoesNotRevokeOwnerSession() = runTest {
+        val session = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "device-A",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_30,
+                initialPoint = point(seq = 1L),
+            ),
+        ).getOrThrow()
+
+        // Intruder has no grant on profile-1 and tries to overwrite owner's session
+        accessChecker.revokedActors.add("intruder" to "profile-1")
+        val intruderResult = contract.updatePoint(session.shareId, "intruder", point(seq = 2L))
+        assertTrue(intruderResult.exceptionOrNull() is ContractError.Forbidden)
+
+        // Owner's session must remain ACTIVE with coordinates intact
+        val ownerVisible = contract.getVisibleSessions("owner-1", "profile-1").getOrThrow().single()
+        assertEquals(LocationShareStatus.ACTIVE, ownerVisible.status)
+        assertEquals(1L, ownerVisible.lastSequence)
+        assertTrue(ownerVisible.latestPoint != null)
+
+        val ownerNext = contract.updatePoint(session.shareId, "owner-1", point(seq = 2L))
+        assertTrue(ownerNext.isSuccess)
+    }
+
+    @Test
+    fun createSession_scopesRequestIdByActorAndProfileAndIgnoresBlankRequestId() = runTest {
+        val ownerSession = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "device-A",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_15,
+                initialPoint = point(seq = 1L),
+                requestId = "shared-req-id",
+            ),
+        ).getOrThrow()
+
+        // Different actor with same requestId must get a distinct session
+        val otherActorSession = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-2",
+                profileId = "profile-1",
+                deviceId = "device-B",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_15,
+                requestId = "shared-req-id",
+            ),
+        ).getOrThrow()
+        assertTrue(ownerSession.shareId != otherActorSession.shareId)
+
+        // Same actor on different profile with same requestId must get a distinct session
+        val otherProfileSession = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-2",
+                deviceId = "device-C",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_15,
+                requestId = "shared-req-id",
+            ),
+        ).getOrThrow()
+        assertTrue(ownerSession.shareId != otherProfileSession.shareId)
+
+        // Blank requestId is never deduplicated across calls
+        val blank1 = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-3",
+                profileId = "profile-3",
+                deviceId = "device-D",
+                mode = LocationShareMode.SNAPSHOT,
+                ttl = LocationShareTtl.MINUTES_15,
+                requestId = "   ",
+            ),
+        ).getOrThrow()
+        val blank2 = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-4",
+                profileId = "profile-4",
+                deviceId = "device-E",
+                mode = LocationShareMode.SNAPSHOT,
+                ttl = LocationShareTtl.MINUTES_15,
+                requestId = "",
+            ),
+        ).getOrThrow()
+        assertTrue(blank1.shareId != blank2.shareId)
+    }
+
+    @Test
+    fun snapshotMode_rejectsSecondPointAndInvalidCoordinates() = runTest {
+        val snapshot = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "device-A",
+                mode = LocationShareMode.SNAPSHOT,
+                ttl = LocationShareTtl.MINUTES_15,
+                initialPoint = point(seq = 1L),
+            ),
+        ).getOrThrow()
+
+        val secondPoint = contract.updatePoint(snapshot.shareId, "owner-1", point(seq = 2L))
+        assertTrue(secondPoint.exceptionOrNull() is ContractError.Conflict)
+
+        val invalidLat = contract.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "device-B",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_15,
+                initialPoint = LocationPoint(
+                    latitude = 95.0,
+                    longitude = 106.7,
+                    accuracyMeters = 5f,
+                    capturedAtEpochMillis = now,
+                    sequence = 1L,
+                ),
+            ),
+        )
+        assertTrue(invalidLat.exceptionOrNull() is IllegalArgumentException)
+    }
 }

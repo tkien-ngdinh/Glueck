@@ -109,8 +109,10 @@ data class LocationShareCardRef(
 2. **TTL & Giới hạn đồng thời:**
    - Chỉ hỗ trợ 3 mức TTL: **15 phút**, **30 phút**, **60 phút** (`LocationShareTtl`).
    - Tối đa **1 phiên phát (`ACTIVE`) / máy (`deviceId`)** và **3 phiên xem đồng thời** (`MAX_CONCURRENT_VIEWING_SESSIONS = 3`). Vượt ngưỡng trả `ContractError.Busy`.
-3. **Chống điểm đến muộn (Out-of-order GPS):**
+3. **Chống điểm đến muộn (Out-of-order GPS) & Chế độ `SNAPSHOT`:**
    - Trong `updatePoint`, nếu `point.sequence <= session.lastSequence` (điểm đến muộn hoặc trùng), **tuyệt đối không ghi đè** điểm mới hơn đã lưu.
+   - Với phiên `LocationShareMode.SNAPSHOT`, chỉ lưu tối đa 1 điểm duy nhất; nếu đã có `latestPoint` mà gọi `updatePoint` tiếp sẽ trả `ContractError.Conflict`.
+   - Tọa độ phải hợp lệ (`latitude in -90.0..90.0`, `longitude in -180.0..180.0`, `accuracyMeters >= 0`).
 4. **Ẩn tọa độ khi kết thúc:**
    - Khi phiên chuyển sang `EXPIRED` (`now >= expiresAtEpochMillis`), `STOPPED` (`stopSession`), hoặc `REVOKED`, `latestPoint` bắt buộc phải bằng `null`.
 5. **Idempotency (`requestId`):**
@@ -134,5 +136,6 @@ data class LocationShareCardRef(
 
 ## 5. Ký duyệt giữa Provider & Consumers
 - [x] Provider (`G5 · Diệp`) đã mở PR kèm unit test kiểm sequence đến muộn, hết hạn TTL và thu hồi quyền
+- [ ] Reviewer cố định (`@doquynh1` — vòng 1-1) duyệt PR #62
 - [ ] Reviewer (`@nguyenthanhhauyen` — `G1 · C18`) duyệt contract & tích hợp thẻ vị trí
 - [ ] Consumer (`@tkien-ngdinh` — `G3 · C25`) xác nhận đủ hàm hiển thị thẻ vị trí trong kênh chat

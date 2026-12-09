@@ -7,6 +7,7 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateLocationShareRequest
 import com.glueck.app.core.contracts.LocationPoint
 import com.glueck.app.core.contracts.LocationShareContract
+import com.glueck.app.core.contracts.LocationShareMode
 import com.glueck.app.core.contracts.LocationShareSession
 import com.glueck.app.core.contracts.LocationShareStatus
 import kotlinx.coroutines.sync.Mutex
@@ -42,10 +43,16 @@ class FakeLocationShareContract internal constructor(
         val viewerAccountIds: MutableSet<String>,
     )
 
+    private data class RequestKey(
+        val actorId: String,
+        val profileId: String,
+        val requestId: String,
+    )
+
     private val mutex = Mutex()
     private val idCounter = AtomicLong(0L)
     private val sessionsById = LinkedHashMap<String, StoredSession>()
-    private val shareIdByRequestId = HashMap<String, String>()
+    private val shareIdByRequestId = HashMap<RequestKey, String>()
 
     override suspend fun createSession(
         request: CreateLocationShareRequest,
@@ -66,8 +73,14 @@ class FakeLocationShareContract internal constructor(
             return Result.failure(ContractError.Forbidden("Device ID is required"))
         }
 
-        request.requestId?.let { reqId ->
-            shareIdByRequestId[reqId]?.let { existingId ->
+        request.initialPoint?.let { initial ->
+            validateCoordinates(initial)?.let { return Result.failure(it) }
+        }
+
+        val normalizedReqId = request.requestId?.trim()?.takeIf { it.isNotEmpty() }
+        val requestKey = normalizedReqId?.let { RequestKey(request.actorId, request.profileId, it) }
+        requestKey?.let { key ->
+            shareIdByRequestId[key]?.let { existingId ->
                 sessionsById[existingId]?.let { existing ->
                     val refreshed = refreshExpiration(existing.session, now)
                     sessionsById[existingId] = existing.copy(session = refreshed)
@@ -117,7 +130,7 @@ class FakeLocationShareContract internal constructor(
             viewerCount = initialViewers.size,
         )
         sessionsById[shareId] = StoredSession(session = session, viewerAccountIds = initialViewers)
-        request.requestId?.let { shareIdByRequestId[it] = shareId }
+        requestKey?.let { shareIdByRequestId[it] = shareId }
         return Result.success(session)
     }
 
@@ -126,10 +139,20 @@ class FakeLocationShareContract internal constructor(
         actorId: String,
         point: LocationPoint,
     ): Result<LocationShareSession> = mutex.withLock {
-        val now = clock()
+        if (actorId.isBlank()) {
+            return Result.failure(ContractError.Unauthenticated("Actor ID is required"))
+        }
+
         val stored = sessionsById[shareId]
             ?: return Result.failure(ContractError.NotFound("Location share session not found: $shareId"))
 
+        // Verify session ownership before checking/revoking owner's grant so a non-owner
+        // cannot accidentally mark the owner's active session as REVOKED.
+        if (stored.session.ownerAccountId != actorId) {
+            return Result.failure(ContractError.Forbidden("Only session owner can publish location points"))
+        }
+
+        val now = clock()
         val authResult = accessChecker.checkAccess(
             actorId = actorId,
             profileId = stored.session.profileId,
@@ -153,10 +176,6 @@ class FakeLocationShareContract internal constructor(
             return Result.failure(error)
         }
 
-        if (stored.session.ownerAccountId != actorId) {
-            return Result.failure(ContractError.Forbidden("Only session owner can publish location points"))
-        }
-
         val current = refreshExpiration(stored.session, now)
         if (current != stored.session) {
             sessionsById[shareId] = stored.copy(session = current)
@@ -176,6 +195,14 @@ class FakeLocationShareContract internal constructor(
             LocationShareStatus.ACTIVE -> Unit
         }
 
+        validateCoordinates(point)?.let { return Result.failure(it) }
+
+        if (current.mode == LocationShareMode.SNAPSHOT && current.latestPoint != null) {
+            return Result.failure(
+                ContractError.Conflict(message = "Snapshot session already has a captured location point"),
+            )
+        }
+
         // Guard against late/out-of-order GPS points: never overwrite a newer sequence.
         if (current.latestPoint != null && point.sequence <= current.lastSequence) {
             return Result.success(current)
@@ -193,10 +220,18 @@ class FakeLocationShareContract internal constructor(
         shareId: String,
         actorId: String,
     ): Result<Unit> = mutex.withLock {
-        val now = clock()
+        if (actorId.isBlank()) {
+            return Result.failure(ContractError.Unauthenticated("Actor ID is required"))
+        }
+
         val stored = sessionsById[shareId]
             ?: return Result.failure(ContractError.NotFound("Location share session not found: $shareId"))
 
+        if (stored.session.ownerAccountId != actorId) {
+            return Result.failure(ContractError.Forbidden("Only session owner can stop location sharing"))
+        }
+
+        val now = clock()
         val authResult = accessChecker.checkAccess(
             actorId = actorId,
             profileId = stored.session.profileId,
@@ -205,11 +240,19 @@ class FakeLocationShareContract internal constructor(
             serverNowEpochMillis = now,
         )
         if (authResult.isFailure) {
-            return Result.failure(authResult.exceptionOrNull() ?: ContractError.Forbidden())
-        }
-
-        if (stored.session.ownerAccountId != actorId) {
-            return Result.failure(ContractError.Forbidden("Only session owner can stop location sharing"))
+            val error = authResult.exceptionOrNull() ?: ContractError.Forbidden()
+            if (error is ContractError.Forbidden || error is ContractError.Expired) {
+                val revoked = stored.session.copy(
+                    status = if (error is ContractError.Expired) {
+                        LocationShareStatus.EXPIRED
+                    } else {
+                        LocationShareStatus.REVOKED
+                    },
+                    latestPoint = null,
+                )
+                sessionsById[shareId] = stored.copy(session = revoked)
+            }
+            return Result.failure(error)
         }
 
         val stopped = stored.session.copy(
@@ -232,6 +275,7 @@ class FakeLocationShareContract internal constructor(
         val evalNow = nowEpochMillis ?: clock()
         expireStaleSessions(evalNow)
 
+        val checkedProfiles = HashMap<String, Boolean>()
         if (profileId != null) {
             val authResult = accessChecker.checkAccess(
                 actorId = actorId,
@@ -243,10 +287,10 @@ class FakeLocationShareContract internal constructor(
             if (authResult.isFailure) {
                 return Result.failure(authResult.exceptionOrNull() ?: ContractError.Forbidden())
             }
+            checkedProfiles[profileId] = true
         }
 
         val visible = mutableListOf<LocationShareSession>()
-        val checkedProfiles = HashMap<String, Boolean>()
 
         for ((shareId, stored) in sessionsById) {
             val session = stored.session
@@ -286,6 +330,19 @@ class FakeLocationShareContract internal constructor(
         }
 
         return Result.success(visible)
+    }
+
+    private fun validateCoordinates(point: LocationPoint): IllegalArgumentException? {
+        val validLat = !point.latitude.isNaN() && point.latitude in -90.0..90.0
+        val validLng = !point.longitude.isNaN() && point.longitude in -180.0..180.0
+        val validAcc = !point.accuracyMeters.isNaN() && point.accuracyMeters >= 0f
+        return if (validLat && validLng && validAcc) {
+            null
+        } else {
+            IllegalArgumentException(
+                "Invalid GPS coordinates: lat=${point.latitude}, lng=${point.longitude}, accuracy=${point.accuracyMeters}",
+            )
+        }
     }
 
     private fun expireStaleSessions(nowEpochMillis: Long) {
