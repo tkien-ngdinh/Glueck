@@ -293,14 +293,21 @@ internal data class VaccinationScreenData(
     val mayAttach: Boolean = true,
 )
 
+internal class G2Clock(private val read: () -> Long) {
+    @Inject constructor() : this(System::currentTimeMillis)
+
+    fun now() = read()
+}
+
 @HiltViewModel
 internal class VaccinationLogViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val access: G2Access,
     private val evidence: G2Evidence,
+    clock: G2Clock = G2Clock(),
 ) : G2ScreenViewModel(access) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
-    private val sample = demoVaccinations(System.currentTimeMillis())
+    private val sample = demoVaccinations(clock.now())
     private val actionState = MutableStateFlow(G2ActionState())
     val action = actionState.asStateFlow()
     private var pending: PendingCertificate? = null
