@@ -373,7 +373,7 @@
     <string name="g2_ocr_result">Đã điền tên thuốc mẫu. Bạn có thể sửa trước khi lưu.</string>
     <string name="g2_dav_lookup">Tra cứu danh mục DAV</string>
     <string name="g2_dav_search">Tên thuốc hoặc số đăng ký</string>
-    <string name="g2_dav_sample_hint">Dữ liệu mô phỏng. Thử tìm Demo A.</string>
+    <string name="g2_dav_sample_hint">Dữ liệu mô phỏng. Nhập từ đầy đủ, ví dụ Demo A.</string>
     <string name="g2_dav_no_matches">Không thấy kết quả. Bạn có thể nhập tay.</string>
     <string name="g2_dav_missing">Nguồn không cung cấp</string>
     <string name="g2_dav_selected">Đã chọn thuốc từ DAV</string>
@@ -407,7 +407,7 @@
     <string name="g2_confirm_intake">Xác nhận đã uống</string>
     <string name="g2_snooze">Dời giờ nhắc 10 phút</string>
     <string name="g2_lot_deducted">Đã trừ số lượng ở lô liên kết.</string>
-    <string name="g2_lot_pending">Phần trừ tồn cần đối soát.</string>
+    <string name="g2_lot_pending">Chưa trừ tồn. Kiểm tra hạn dùng và số lượng còn lại của lô thuốc.</string>
     <string name="g2_lot">Lô %1$s</string>
     <string name="g2_stock_quantity">Còn %1$s %2$s</string>
     <string name="g2_tablet">viên</string>
