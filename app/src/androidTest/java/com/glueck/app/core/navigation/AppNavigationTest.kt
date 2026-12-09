@@ -3,14 +3,16 @@ package com.glueck.app.core.navigation
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.activity.compose.setContent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glueck.app.GlueckShell
+import com.glueck.app.MainActivity
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.designsystem.GlueckTheme
 import org.junit.Assert.assertEquals
@@ -24,14 +26,19 @@ import org.junit.runner.RunWith
 class AppNavigationTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    // G1 screens use Hilt ViewModels, so the content needs the Hilt activity.
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun setContent(content: @androidx.compose.runtime.Composable () -> Unit) {
+        composeRule.activityRule.scenario.onActivity { it.setContent { content() } }
+    }
 
     @Test
     fun bottomBar_switchesAcrossAllFivePackageTabs() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         lateinit var navController: NavHostController
 
-        composeRule.setContent {
+        setContent {
             val controller = rememberNavController()
             navController = controller
             GlueckTheme {
@@ -60,7 +67,7 @@ class AppNavigationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         lateinit var navController: NavHostController
 
-        composeRule.setContent {
+        setContent {
             val controller = rememberNavController()
             navController = controller
             GlueckTheme {

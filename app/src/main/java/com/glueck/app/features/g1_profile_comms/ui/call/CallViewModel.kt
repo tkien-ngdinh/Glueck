@@ -1,0 +1,212 @@
+package com.glueck.app.features.g1_profile_comms.ui.call
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.CallLauncher
+import com.glueck.app.core.contracts.CallMediaType
+import com.glueck.app.core.contracts.CallSessionSummary
+import com.glueck.app.core.contracts.CallStatus
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.CreateCallRequest
+import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.model.Contact
+import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
+import com.glueck.app.features.g1_profile_comms.model.G1Simulator
+import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface CallContent {
+    data class Picker(val contacts: List<Contact>) : CallContent
+
+    data class Session(
+        val call: CallSessionSummary,
+        val peerAccountId: String,
+        val incoming: Boolean,
+    ) : CallContent
+}
+
+/** Local media switches. No media exists in FAKE mode. */
+data class CallControls(
+    val micOn: Boolean = true,
+    val cameraOn: Boolean = true,
+    val speakerOn: Boolean = true,
+    val frontCamera: Boolean = true,
+)
+
+/** S11. An unknown route `callId` opens the contact picker. */
+@HiltViewModel
+class CallViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val auth: AuthRepository,
+    private val calls: CallLauncher,
+    private val contacts: ContactDirectory,
+    private val simulator: G1Simulator,
+    private val activeCall: ActiveCallHolder,
+) : ViewModel() {
+
+    private val callId = MutableStateFlow<String?>(savedState["callId"])
+    private val reload = MutableStateFlow(0)
+
+    private val _state = MutableStateFlow<UiState<CallContent>>(UiState.Loading)
+    val state: StateFlow<UiState<CallContent>> = _state.asStateFlow()
+
+    private val _controls = MutableStateFlow(CallControls())
+    val controls: StateFlow<CallControls> = _controls.asStateFlow()
+
+    private val _message = MutableStateFlow<Int?>(null)
+    val message: StateFlow<Int?> = _message.asStateFlow()
+
+    val canSimulate: Boolean = simulator.isAvailable
+
+    /** Reused while the same tap is retried, as C11 requires. */
+    private var pendingRequest: CreateCallRequest? = null
+
+    init {
+        viewModelScope.launch {
+            var account: String? = null
+            combine(
+                auth.currentSession.map { it.uid }.distinctUntilChanged(),
+                callId,
+                reload,
+            ) { uid, id, _ -> uid to id }.collectLatest { (uid, id) ->
+                if (account != uid) {
+                    account = uid
+                    pendingRequest = null
+                    _message.value = null
+                    _state.value = UiState.Loading
+                }
+                show(uid, id)
+            }
+        }
+    }
+
+    fun retry() = reload.update { it + 1 }
+
+    fun call(contact: Contact, mediaType: CallMediaType) = start(contact.accountId, mediaType)
+
+    fun callBack() {
+        val session = session() ?: return
+        start(session.peerAccountId, session.call.mediaType)
+    }
+
+    fun accept() = onCurrentCall { calls.acceptCall(it) }
+
+    fun end() = onCurrentCall { calls.endCall(it) }
+
+    fun backToContacts() {
+        activeCall.callId = null
+        _message.value = null
+        callId.value = null
+        retry()
+    }
+
+    fun toggleMic() = _controls.update { it.copy(micOn = !it.micOn) }
+    fun toggleCamera() = _controls.update { it.copy(cameraOn = !it.cameraOn) }
+    fun toggleSpeaker() = _controls.update { it.copy(speakerOn = !it.speakerOn) }
+    fun switchCamera() = _controls.update { it.copy(frontCamera = !it.frontCamera) }
+
+    // region Demo controls (FAKE only)
+
+    fun simulateIncoming() {
+        val picker = (_state.value as? UiState.Success)?.data as? CallContent.Picker ?: return
+        val caller = picker.contacts.firstOrNull() ?: return
+        viewModelScope.launch {
+            simulator.incomingCall(caller.accountId, CallMediaType.VIDEO)
+                .onSuccess { open(it) }
+                .onFailure { _message.value = errorMessageRes(it) }
+        }
+    }
+
+    fun simulateRemoteAccept() = onCurrentCall { simulator.remoteAccept(it) }
+    fun simulateConnected() = onCurrentCall { simulator.mediaConnected(it) }
+    fun simulateConnectionLost() = onCurrentCall { simulator.connectionLost(it) }
+    fun simulateRemoteEnd() = onCurrentCall { simulator.remoteEnd(it) }
+    fun simulateRingTimeout() = onCurrentCall { simulator.ringTimeout(it) }
+
+    // endregion
+
+    private fun session(): CallContent.Session? =
+        (_state.value as? UiState.Success)?.data as? CallContent.Session
+
+    private fun start(peerAccountId: String, mediaType: CallMediaType) {
+        val request = pendingRequest
+            ?.takeIf { it.calleeAccountId == peerAccountId && it.mediaType == mediaType }
+            ?: CreateCallRequest(UUID.randomUUID().toString(), peerAccountId, mediaType)
+        pendingRequest = request
+        _message.value = null
+        viewModelScope.launch {
+            calls.createCall(request)
+                .onSuccess {
+                    pendingRequest = null
+                    _controls.value = CallControls(cameraOn = mediaType == CallMediaType.VIDEO)
+                    open(it)
+                }
+                .onFailure { _message.value = errorMessageRes(it) }
+        }
+    }
+
+    private fun open(call: CallSessionSummary) {
+        activeCall.callId = call.callId
+        callId.value = call.callId
+    }
+
+    private fun onCurrentCall(action: suspend (String) -> Result<CallSessionSummary>) {
+        val id = session()?.call?.callId ?: return
+        _message.value = null
+        viewModelScope.launch {
+            action(id).onFailure { _message.value = errorMessageRes(it) }
+        }
+    }
+
+    private suspend fun show(uid: String, id: String?) {
+        if (uid.isBlank()) {
+            _state.value = UiState.Error(errorMessageRes(ContractError.Unauthenticated()))
+            return
+        }
+        if (id == null) {
+            showPicker()
+            return
+        }
+        var unknown = false
+        calls.observeCallState(id)
+            .catch { error ->
+                // C11 answers Forbidden for unknown IDs and for calls of other people alike.
+                if (error is ContractError.Forbidden) {
+                    unknown = true
+                } else {
+                    _state.value = UiState.Error(errorMessageRes(error))
+                }
+            }
+            .collect { call ->
+                activeCall.callId = call.callId.takeIf { call.status != CallStatus.ENDED }
+                val incoming = call.calleeAccountId == uid
+                val peer = if (incoming) call.callerAccountId else call.calleeAccountId
+                _state.value = UiState.Success(CallContent.Session(call, peer, incoming))
+            }
+        if (unknown) {
+            val running = activeCall.callId?.takeIf { it != id }
+            if (running != null) callId.value = running else showPicker()
+        }
+    }
+
+    private suspend fun showPicker() {
+        _state.value = contacts.callableContacts().fold(
+            onSuccess = { if (it.isEmpty()) UiState.Empty else UiState.Success(CallContent.Picker(it)) },
+            onFailure = { UiState.Error(errorMessageRes(it)) },
+        )
+    }
+}

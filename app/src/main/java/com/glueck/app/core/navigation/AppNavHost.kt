@@ -10,7 +10,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.glueck.app.core.ui.glueckScreenEnterTransition
 import com.glueck.app.core.ui.glueckScreenExitTransition
 import com.glueck.app.core.ui.rememberPrefersReducedMotion
-import com.glueck.app.features.g1_profile_comms.ui.G1ProfileCommsPlaceholderScreen
+import com.glueck.app.features.g1_profile_comms.ui.g1ProfileCommsGraph
 import com.glueck.app.features.g2_medication.ui.G2MedicationPlaceholderScreen
 import com.glueck.app.features.g3_tracking_chat.ui.G3TrackingChatPlaceholderScreen
 import com.glueck.app.features.g4_care_coordination.ui.G4CareCoordinationPlaceholderScreen
@@ -43,9 +43,7 @@ fun AppNavHost(
             composable(AppRoute.FamilyHome.route) {
                 G5ExperiencePlaceholderScreen()
             }
-            composable(AppRoute.ProfilesComms.route) {
-                G1ProfileCommsPlaceholderScreen()
-            }
+            g1ProfileCommsGraph(navController)
             composable(AppRoute.Medication.route) {
                 G2MedicationPlaceholderScreen()
             }
@@ -56,7 +54,7 @@ fun AppNavHost(
                 G4CareCoordinationPlaceholderScreen()
             }
 
-            GlueckScreen.allScreens.forEach { screen ->
+            GlueckScreen.allScreens.filter { it.packageOwner != GlueckPackage.G1 }.forEach { screen ->
                 composable(
                     route = screen.routePattern,
                     arguments = screen.navArguments,
