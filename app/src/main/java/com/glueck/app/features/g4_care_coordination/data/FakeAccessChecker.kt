@@ -816,6 +816,15 @@ class FakeAccessChecker internal constructor(
             revision = 1L,
             updatedAtEpochMillis = now,
         )
+
+        // S05 reads the demo household as the signed-in owner.
+        grantsById[GRANT_HOUSEHOLD_OWNER] = grantsById.getValue(GRANT_INVENTORY_ONLY).copy(
+            grantId = GRANT_HOUSEHOLD_OWNER,
+            granteeAccountId = ACTOR_OWNER,
+            role = CareRole.OWNER,
+            purpose = "Đọc kho thuốc hộ gia đình mẫu",
+            scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ)),
+        )
     }
 
     companion object {
@@ -836,6 +845,7 @@ class FakeAccessChecker internal constructor(
         const val GRANT_HELPER = "grant-helper-01"
         const val GRANT_VIEW_ONLY = "grant-viewer-01"
         const val GRANT_INVENTORY_ONLY = "grant-inventory-01"
+        private const val GRANT_HOUSEHOLD_OWNER = "grant-household-owner-01"
 
         private const val ONE_DAY_MILLIS = 86_400_000L
         private const val SEVEN_DAYS_MILLIS = 7L * ONE_DAY_MILLIS
