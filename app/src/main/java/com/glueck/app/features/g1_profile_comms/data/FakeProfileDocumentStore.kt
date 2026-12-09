@@ -628,28 +628,28 @@ class FakeProfileDocumentStore internal constructor(
         profiles[DEMO_PROFILE_ID] = Profile(
             profileId = DEMO_PROFILE_ID,
             householdId = "household-demo-001",
-            displayName = "Hồ sơ demo",
+            displayName = DemoSeed.PROFILE_NAME,
             birthYear = 1990,
             revision = 1,
             updatedByAccountId = DEMO_OWNER_ID,
             updatedAtEpochMillis = now,
         )
         val allergy = HealthHistoryDraft(
-            entryId = "history-demo-001",
+            entryId = DemoSeed.ALLERGY_ID,
             kind = HealthHistoryKind.ALLERGY,
-            text = "Penicillin (dữ liệu mẫu)",
+            text = DemoSeed.ALLERGY_TEXT,
             sourceKind = RecordSourceKind.USER_DECLARED,
         )
         histories[DEMO_PROFILE_ID to allergy.entryId] =
             mutableListOf(HealthHistoryEntry(DEMO_PROFILE_ID, allergy, 1, DEMO_OWNER_ID, now))
 
-        val bytes = "Glueck demo prescription".toByteArray()
+        val bytes = DemoSeed.PRESCRIPTION_BODY.toByteArray()
         val document = MedicalDocument(
             documentId = DEMO_DOCUMENT_ID,
             targetId = DEMO_PROFILE_ID,
             scope = CareScope.MEDICATION,
             type = DocumentType.PRESCRIPTION,
-            title = "Đơn thuốc mẫu",
+            title = DemoSeed.PRESCRIPTION_TITLE,
             mimeType = "text/plain",
             sizeBytes = bytes.size.toLong(),
             checksumSha256 = sha256(bytes),
@@ -663,7 +663,7 @@ class FakeProfileDocumentStore internal constructor(
         val source = SourceRef(SourceType.DOCUMENT, DEMO_DOCUMENT_ID)
         timelineItems[DEMO_PROFILE_ID to source] = TimelineItem(
             itemId = "tl:$DEMO_PROFILE_ID:${source.sourceType}:${source.sourceId}",
-            event = TimelineEvent(DEMO_PROFILE_ID, CareScope.MEDICATION, source, 1, now, "Lưu đơn thuốc mẫu"),
+            event = TimelineEvent(DEMO_PROFILE_ID, CareScope.MEDICATION, source, 1, now, DemoSeed.PRESCRIPTION_EVENT),
             publishedByAccountId = DEMO_OWNER_ID,
             createdByAccountId = DEMO_OWNER_ID,
         )
@@ -672,13 +672,13 @@ class FakeProfileDocumentStore internal constructor(
 
     /** A second document and a fact taken from it, so S01 and S19 have something to show. */
     private fun seedEvidence(now: Long) {
-        val bytes = "Glueck demo visit note: blood pressure follow-up".toByteArray()
+        val bytes = DemoSeed.VISIT_NOTE_BODY.toByteArray()
         val note = MedicalDocument(
             documentId = DEMO_VISIT_NOTE_ID,
             targetId = DEMO_PROFILE_ID,
             scope = CareScope.VISITS_REPORTS,
             type = DocumentType.VISIT_NOTE,
-            title = "Phiếu khám định kỳ mẫu",
+            title = DemoSeed.VISIT_NOTE_TITLE,
             mimeType = "text/plain",
             sizeBytes = bytes.size.toLong(),
             checksumSha256 = sha256(bytes),
@@ -690,9 +690,9 @@ class FakeProfileDocumentStore internal constructor(
         storedDocuments[DEMO_VISIT_NOTE_ID] = StoredDocument(mutableListOf(StoredRevision(note, bytes)))
 
         val condition = HealthHistoryDraft(
-            entryId = "history-demo-002",
+            entryId = DemoSeed.CONDITION_ID,
             kind = HealthHistoryKind.CONDITION,
-            text = "Theo dõi huyết áp (dữ liệu mẫu)",
+            text = DemoSeed.CONDITION_TEXT,
             sourceKind = RecordSourceKind.FROM_DOCUMENT,
             sourceDocument = DocumentRevisionRef(DEMO_VISIT_NOTE_ID, 1),
         )

@@ -29,6 +29,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.G1StateHost
 import com.glueck.app.features.g1_profile_comms.ui.common.Notice
 import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
+import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
 import kotlinx.coroutines.delay
 
@@ -136,7 +137,7 @@ private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, 
             )
             GlueckStatusBadge(stringResource(reasonRes(request.reason)), tone = GlueckBadgeTone.Neutral)
         }
-        if (request.note.isNotBlank()) BodyText(request.note)
+        if (request.note.isNotBlank()) BodyText(demoText(request.requestId, request.note))
         BodyText(
             stringResource(
                 R.string.g1_by_at,

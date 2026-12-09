@@ -28,6 +28,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.Notice
 import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
 import com.glueck.app.features.g1_profile_comms.ui.common.TextDialog
 import com.glueck.app.features.g1_profile_comms.ui.common.ToggleRow
+import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
 import com.glueck.app.features.g1_profile_comms.ui.profile.documentTypeRes
 
@@ -47,33 +48,46 @@ fun OfflinePackRoute(
         G1StateHost(state, viewModel::retry, R.string.g1_s19_empty) { content ->
             content.pack?.let { PackCard(it, viewModel) { confirmDelete = true } }
 
-            SectionTitle(if (content.pack == null) R.string.g1_s19_choose else R.string.g1_s19_choose_new)
-            content.documents.forEach { document ->
+            val sourcesError = content.sourcesError
+            if (sourcesError != null) {
                 CardColumn {
-                    ToggleRow(
-                        label = document.title,
-                        checked = document.documentId in selected,
-                        onCheckedChange = { viewModel.toggle(document.documentId) },
-                    )
-                    BodyText(
-                        stringResource(
-                            R.string.g1_s19_document_info,
-                            stringResource(documentTypeRes(document.type)),
-                            document.revision,
-                            document.sizeBytes,
-                        ),
-                        muted = true,
+                    BodyText(stringResource(R.string.g1_s19_sources_unavailable))
+                    BodyText(stringResource(sourcesError), muted = true)
+                    GlueckButton(
+                        text = stringResource(R.string.action_retry),
+                        onClick = viewModel::retry,
+                        variant = GlueckButtonVariant.Secondary,
                     )
                 }
+            } else {
+                SectionTitle(if (content.pack == null) R.string.g1_s19_choose else R.string.g1_s19_choose_new)
+                content.documents.forEach { document ->
+                    CardColumn {
+                        ToggleRow(
+                            label = demoText(document.documentId, document.title),
+                            checked = document.documentId in selected,
+                            onCheckedChange = { viewModel.toggle(document.documentId) },
+                        )
+                        BodyText(
+                            stringResource(
+                                R.string.g1_s19_document_info,
+                                stringResource(documentTypeRes(document.type)),
+                                document.revision,
+                                document.sizeBytes,
+                            ),
+                            muted = true,
+                        )
+                    }
+                }
+                val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
+                BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
+                BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
+                GlueckButton(
+                    text = stringResource(R.string.g1_s19_prepare),
+                    onClick = viewModel::createPack,
+                    enabled = selected.isNotEmpty() && content.pack?.status != PackStatus.DOWNLOADING,
+                )
             }
-            val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
-            BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
-            BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
-            GlueckButton(
-                text = stringResource(R.string.g1_s19_prepare),
-                onClick = viewModel::createPack,
-                enabled = selected.isNotEmpty() && content.pack?.status != PackStatus.DOWNLOADING,
-            )
 
             if (viewModel.canSimulate) {
                 DemoPanel {
@@ -89,9 +103,10 @@ fun OfflinePackRoute(
 
     opened?.let { view ->
         TextDialog(
-            title = view.item.title,
+            title = demoText(view.item.documentId, view.item.title),
             lines = listOf(
-                view.text ?: stringResource(R.string.g1_no_preview, view.item.mimeType),
+                view.text?.let { demoText(view.item.documentId, it) }
+                    ?: stringResource(R.string.g1_no_preview, view.item.mimeType),
                 stringResource(R.string.g1_s19_snapshot_note, view.item.revision),
                 stringResource(R.string.g1_checksum, view.item.checksumSha256.take(16)),
             ),
@@ -139,7 +154,7 @@ private fun PackCard(pack: OfflinePack, viewModel: OfflinePackViewModel, onDelet
             muted = true,
         )
         pack.items.forEach { item ->
-            BodyText(item.title)
+            BodyText(demoText(item.documentId, item.title))
             ActionRow {
                 GlueckStatusBadge(
                     text = stringResource(

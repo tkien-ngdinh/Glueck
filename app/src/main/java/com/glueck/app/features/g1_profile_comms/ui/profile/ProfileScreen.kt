@@ -27,6 +27,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.Notice
 import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
 import com.glueck.app.features.g1_profile_comms.ui.common.TextDialog
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
+import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
 
 @Composable
@@ -45,7 +46,7 @@ fun ProfileRoute(
             if (content.profiles.size > 1) {
                 ActionRow {
                     content.profiles.forEach {
-                        ChoiceChip(it.displayName, it.profileId == content.profile.profileId) {
+                        ChoiceChip(demoText(it.profileId, it.displayName), it.profileId == content.profile.profileId) {
                             viewModel.selectProfile(it.profileId)
                         }
                     }
@@ -54,7 +55,7 @@ fun ProfileRoute(
 
             CardColumn {
                 SectionTitle(R.string.g1_s01_basics)
-                BodyText(content.profile.displayName)
+                BodyText(demoText(content.profile.profileId, content.profile.displayName))
                 content.profile.birthYear?.let { BodyText(stringResource(R.string.g1_s01_birth_year, it)) }
                 BodyText(
                     stringResource(
@@ -99,7 +100,7 @@ fun ProfileRoute(
             if (content.documents.isEmpty()) BodyText(stringResource(R.string.g1_s01_documents_empty), muted = true)
             content.documents.forEach { document ->
                 CardColumn {
-                    BodyText(document.title)
+                    BodyText(demoText(document.documentId, document.title))
                     GlueckStatusBadge(stringResource(documentTypeRes(document.type)))
                     BodyText(
                         stringResource(
@@ -122,7 +123,8 @@ fun ProfileRoute(
             if (content.timeline.isEmpty()) BodyText(stringResource(R.string.g1_s01_timeline_empty), muted = true)
             content.timeline.forEach { item ->
                 CardColumn {
-                    BodyText(item.event.summary ?: item.event.source.sourceId)
+                    val sourceId = item.event.source.sourceId
+                    BodyText(item.event.summary?.let { demoText(sourceId, it) } ?: sourceId)
                     BodyText(
                         stringResource(
                             R.string.g1_by_at,
@@ -139,9 +141,10 @@ fun ProfileRoute(
 
     evidence?.let { view ->
         TextDialog(
-            title = view.document.title,
+            title = demoText(view.document.documentId, view.document.title),
             lines = listOf(
-                view.text ?: stringResource(R.string.g1_no_preview, view.document.mimeType),
+                view.text?.let { demoText(view.document.documentId, it) }
+                    ?: stringResource(R.string.g1_no_preview, view.document.mimeType),
                 stringResource(
                     R.string.g1_revision_by,
                     view.document.revision,
@@ -175,7 +178,7 @@ private fun HistoryCard(entry: HealthHistoryEntry, onOpenEvidence: (String) -> U
                 GlueckStatusBadge(stringResource(R.string.g1_s01_inactive), tone = GlueckBadgeTone.Warning)
             }
         }
-        BodyText(draft.text)
+        BodyText(demoText(draft.entryId, draft.text))
         BodyText(
             stringResource(
                 R.string.g1_revision_by,

@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.offline
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,6 +34,8 @@ data class OfflinePackContent(
     val profileId: String,
     val documents: List<MedicalDocument>,
     val pack: OfflinePack?,
+    /** Set when the sources cannot be listed: no new pack then, but the stored one still opens. */
+    @param:StringRes val sourcesError: Int? = null,
 )
 
 data class OfflineItemView(val item: PackItem, val text: String?)
@@ -164,19 +167,18 @@ class OfflinePackViewModel @Inject constructor(
             )
             return
         }
-        val sources = documents.documents(DocumentQuery(profileId)).getOrElse {
-            _state.value = UiState.Error(errorMessageRes(it))
-            return
-        }
+        val listed = documents.documents(DocumentQuery(profileId))
+        val sources = listed.getOrDefault(emptyList())
+        val sourcesError = listed.exceptionOrNull()?.let { errorMessageRes(it) }
         // A failed freshness check (offline) must not hide the pack.
         packs.checkFreshness(profileId)
         packs.observePack(profileId)
             .catch { _state.value = UiState.Error(errorMessageRes(it)) }
             .collect { pack ->
-                _state.value = if (sources.isEmpty() && pack == null) {
-                    UiState.Empty
-                } else {
-                    UiState.Success(OfflinePackContent(profileId, sources, pack))
+                _state.value = when {
+                    pack == null && sourcesError != null -> UiState.Error(sourcesError)
+                    pack == null && sources.isEmpty() -> UiState.Empty
+                    else -> UiState.Success(OfflinePackContent(profileId, sources, pack, sourcesError))
                 }
             }
     }

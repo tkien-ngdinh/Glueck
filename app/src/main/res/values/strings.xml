@@ -169,6 +169,15 @@
     <string name="g1_edit">Sửa</string>
     <string name="g1_delete">Xóa</string>
     <string name="g1_demo_panel">Chỉ có ở bản demo (FAKE)</string>
+    <string name="g1_demo_profile_name">Hồ sơ demo</string>
+    <string name="g1_demo_allergy">Penicillin (dữ liệu mẫu)</string>
+    <string name="g1_demo_condition">Theo dõi huyết áp (dữ liệu mẫu)</string>
+    <string name="g1_demo_prescription_title">Đơn thuốc mẫu</string>
+    <string name="g1_demo_prescription_body">Đơn thuốc mẫu của Glueck</string>
+    <string name="g1_demo_prescription_event">Lưu đơn thuốc mẫu</string>
+    <string name="g1_demo_visit_note_title">Phiếu khám định kỳ mẫu</string>
+    <string name="g1_demo_visit_note_body">Phiếu khám mẫu của Glueck: theo dõi huyết áp</string>
+    <string name="g1_demo_help_note">Lấy giúp đơn thuốc ở nhà thuốc đầu ngõ (dữ liệu mẫu)</string>
     <string name="g1_account_owner">Chủ hồ sơ</string>
     <string name="g1_account_care_recipient">Người được chăm sóc</string>
     <string name="g1_account_family_caregiver">Người thân chăm sóc</string>
@@ -329,6 +338,7 @@
     <string name="g1_s19_delete">Xóa bộ</string>
     <string name="g1_s19_delete_body">Các tệp đã tải của bộ này sẽ bị xóa khỏi máy.</string>
     <string name="g1_s19_snapshot_note">Bản chụp ngoại tuyến (bản %1$d), không phải dữ liệu trực tiếp.</string>
+    <string name="g1_s19_sources_unavailable">Chưa đọc được danh sách tài liệu nên chưa thể tạo bộ mới. Bộ đã tải vẫn mở được.</string>
     <string name="g1_s19_sim_fail">Giả lập lỗi tải tệp kế tiếp</string>
     <string name="g1_s19_will_fail">Tệp tải kế tiếp sẽ lỗi.</string>
 

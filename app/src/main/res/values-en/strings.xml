@@ -169,6 +169,15 @@
     <string name="g1_edit">Edit</string>
     <string name="g1_delete">Delete</string>
     <string name="g1_demo_panel">Demo build only (FAKE)</string>
+    <string name="g1_demo_profile_name">Demo profile</string>
+    <string name="g1_demo_allergy">Penicillin (sample data)</string>
+    <string name="g1_demo_condition">Blood pressure follow-up (sample data)</string>
+    <string name="g1_demo_prescription_title">Sample prescription</string>
+    <string name="g1_demo_prescription_body">Glueck demo prescription</string>
+    <string name="g1_demo_prescription_event">Sample prescription saved</string>
+    <string name="g1_demo_visit_note_title">Sample check-up note</string>
+    <string name="g1_demo_visit_note_body">Glueck demo visit note: blood pressure follow-up</string>
+    <string name="g1_demo_help_note">Please pick up the prescription at the pharmacy on the corner (sample data)</string>
     <string name="g1_account_owner">Owner</string>
     <string name="g1_account_care_recipient">Care recipient</string>
     <string name="g1_account_family_caregiver">Family caregiver</string>
@@ -329,6 +338,7 @@
     <string name="g1_s19_delete">Delete pack</string>
     <string name="g1_s19_delete_body">The downloaded files of this pack will be removed from the device.</string>
     <string name="g1_s19_snapshot_note">Offline snapshot (revision %1$d), not live data.</string>
+    <string name="g1_s19_sources_unavailable">The document list cannot be read, so a new pack cannot be made yet. The downloaded pack still opens.</string>
     <string name="g1_s19_sim_fail">Fail the next file</string>
     <string name="g1_s19_will_fail">The next download will fail.</string>
 

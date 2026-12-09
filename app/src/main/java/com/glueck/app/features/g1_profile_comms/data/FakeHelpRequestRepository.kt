@@ -156,7 +156,7 @@ class FakeHelpRequestRepository internal constructor(
                 requestId = DEMO_REQUEST_ID,
                 requesterAccountId = "fake-family_caregiver-001",
                 reason = HelpReason.PICK_UP_ITEMS,
-                note = "Lấy giúp đơn thuốc ở nhà thuốc đầu ngõ (dữ liệu mẫu)",
+                note = DemoSeed.HELP_NOTE,
                 recipientAccountIds = setOf("fake-owner-001"),
                 status = HelpStatus.WAITING,
                 claim = null,

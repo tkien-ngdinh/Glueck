@@ -2,7 +2,11 @@ package com.glueck.app.features.g1_profile_comms.ui
 
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.MedicalDocument
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_DOCUMENT_ID
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
@@ -97,6 +101,36 @@ class OfflinePackViewModelTest : G1ViewModelFixture() {
         assertEquals(UiState.Error(R.string.g1_s19_owner_only), viewModel.state.value)
         auth.setActiveProfile(DEMO_PROFILE_ID)
         assertEquals(PackStatus.READY, viewModel.content().pack?.status)
+    }
+
+    @Test
+    fun aVerifiedPackStillOpensWhenTheSourceListCannotBeRead() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        offlineViewModel().prepareBoth()
+        advance()
+        val unreachable = object : DocumentRepository by store {
+            override suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>> =
+                Result.failure(ContractError.Network("offline"))
+        }
+
+        val viewModel = offlineViewModel(sources = unreachable)
+
+        val pack = viewModel.content().pack!!
+        assertEquals(PackStatus.READY, pack.status)
+        assertEquals(R.string.g1_error_network, viewModel.content().sourcesError)
+        viewModel.open(pack.items.first { it.documentId == DEMO_DOCUMENT_ID })
+        assertEquals("Glueck demo prescription", viewModel.opened.value?.text)
+    }
+
+    @Test
+    fun withoutAPackAnUnreadableSourceListIsAnError() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val unreachable = object : DocumentRepository by store {
+            override suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>> =
+                Result.failure(ContractError.Network("offline"))
+        }
+
+        assertEquals(UiState.Error(R.string.g1_error_network), offlineViewModel(sources = unreachable).state.value)
     }
 
     @Test
