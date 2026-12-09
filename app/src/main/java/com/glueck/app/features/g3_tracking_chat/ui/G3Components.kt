@@ -1,0 +1,212 @@
+package com.glueck.app.features.g3_tracking_chat.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.ui.GlueckButton
+import com.glueck.app.core.ui.GlueckButtonVariant
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
+
+@Composable
+internal fun G3Page(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+    ) {
+        G3Header(title, onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = spacing.screenPadding, vertical = spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(spacing.xl),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun G3Header(title: String, onBack: (() -> Unit)? = null) {
+    val spacing = GlueckTheme.spacing
+    Row(
+        Modifier.fillMaxWidth().padding(
+            start = if (onBack == null) spacing.screenPadding else spacing.xs,
+            end = spacing.screenPadding,
+            top = spacing.sm,
+            bottom = spacing.sm,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        if (onBack != null) {
+            IconButton(onBack, Modifier.sizeIn(minWidth = spacing.minTouchTarget, minHeight = spacing.minTouchTarget)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.nav_back))
+            }
+        }
+        Text(
+            title,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+        )
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+internal fun G3Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        content()
+    }
+}
+
+@Composable
+internal fun G3Note(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun G3Empty(text: String, onRetry: (() -> Unit)? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
+        G3Note(text)
+        if (onRetry != null) {
+            GlueckButton(stringResource(R.string.action_retry), onRetry, variant = GlueckButtonVariant.Secondary)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> G3Choices(
+    items: List<T>,
+    selected: (T) -> Boolean,
+    label: @Composable (T) -> String,
+    onChoose: (T) -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        for (item in items) {
+            FilterChip(
+                selected = selected(item),
+                onClick = { onChoose(item) },
+                label = { Text(label(item)) },
+                modifier = Modifier.height(spacing.minTouchTarget),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun G3Date(time: Long, compact: Boolean = false): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val format = if (compact) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd")
+        SimpleDateFormat(pattern, locale)
+    } else {
+        DateFormat.getDateInstance(DateFormat.MEDIUM, locale)
+    }
+    return format.apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(time))
+}
+
+@Composable
+internal fun G3Time(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT, LocalConfiguration.current.locales[0])
+    .format(Date(time))
+
+@Composable
+internal fun G3Number(number: Number): String = NumberFormat.getNumberInstance(LocalConfiguration.current.locales[0])
+    .apply { maximumFractionDigits = 1 }
+    .format(number)
+
+@Composable
+internal fun G3Plot(points: List<Double>, xValues: List<Long>, description: String) {
+    if (points.isEmpty()) return
+    val ink = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val latest = MaterialTheme.colorScheme.surface
+    val min = points.min()
+    val max = points.max()
+    val pad = 0.15 * (max - min).coerceAtLeast(1.0)
+    val low = (min - pad).coerceAtLeast(0.0)
+    val high = max + pad
+    val middle = (high + low) / 2
+    val spacing = GlueckTheme.spacing
+    Row(
+        modifier = Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.height(120.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End,
+        ) {
+            for (tick in listOf(high, middle, low)) {
+                Text(
+                    G3Number(tick),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Canvas(Modifier.weight(1f).height(120.dp)) {
+            val inset = 8.dp.toPx()
+            val usableHeight = size.height - inset * 2
+            for (line in 0..2) {
+                val y = inset + usableHeight * line / 2
+                drawLine(grid, Offset(0f, y), Offset(size.width, y))
+            }
+            val xSpan = (xValues.last() - xValues.first()).coerceAtLeast(1)
+            val coordinates = points.mapIndexed { index, value ->
+                val progress = if (points.size == 1) 0.5f else (xValues[index] - xValues.first()).toFloat() / xSpan
+                val x = inset + (size.width - 2 * inset) * progress
+                val y = inset + usableHeight * ((high - value) / (high - low)).toFloat()
+                Offset(x, y)
+            }
+            coordinates.zipWithNext().forEach { (start, end) ->
+                drawLine(ink, start, end, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            }
+            coordinates.forEach { point -> drawCircle(ink, radius = 3.dp.toPx(), center = point) }
+            drawCircle(ink, radius = 5.dp.toPx(), center = coordinates.last())
+            drawCircle(latest, radius = 2.dp.toPx(), center = coordinates.last())
+        }
+    }
+}
