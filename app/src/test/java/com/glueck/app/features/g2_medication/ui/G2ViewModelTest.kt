@@ -7,12 +7,16 @@ import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
+import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.contracts.ReminderReconcileResult
 import com.glueck.app.core.contracts.ReminderScheduleSnapshot
 import com.glueck.app.core.contracts.SourceRef
@@ -80,7 +84,7 @@ class G2ViewModelTest {
     fun cleanUp() = Dispatchers.resetMain()
 
     @Test
-    fun inventoryRequiresHouseholdReadGrantEvenWhenFixtureGrantsAccess() = runVmTest {
+    fun inventoryTracksHouseholdReadGrantAndRevocation() = runVmTest {
         owner()
         val noGrants = FakeAccessChecker(clock = { now }, seedDefaults = false)
         val deniedAccess = G2Access(DataSourceMode.FAKE, auth, noGrants)
@@ -88,6 +92,14 @@ class G2ViewModelTest {
         runCurrent()
 
         assertTrue(source.lots(DEMO_HOUSEHOLD_ID).isSuccess)
+        assertEquals(UiState.Error(R.string.g2_access_denied), viewModel.screen.value)
+
+        val grant = grantInventoryRead(noGrants)
+        runCurrent()
+        assertEquals(2, viewModel.screen.value.data().size)
+
+        noGrants.revokeGrant(grant.grantId)
+        runCurrent()
         assertEquals(UiState.Error(R.string.g2_access_denied), viewModel.screen.value)
     }
 
@@ -120,6 +132,7 @@ class G2ViewModelTest {
     @Test
     fun confirmingSameOccurrenceFromTwoViewModelsUpdatesInventoryOnlyOnce() = runVmTest {
         owner()
+        grantInventoryRead(checker)
         val today = today().track()
         val anotherToday = today().track()
         val cabinet = HouseholdInventoryViewModel(stockState, access, source).track()
@@ -291,6 +304,28 @@ class G2ViewModelTest {
     }
 
     private suspend fun owner() = auth.signInDemo(CareRole.OWNER).getOrThrow()
+
+    private suspend fun grantInventoryRead(accessChecker: FakeAccessChecker): ProfileGrant {
+        val ownerUid = auth.currentSession.value.uid
+        val grant = ProfileGrant(
+            grantId = "g2-test-inventory-read",
+            profileId = DEMO_HOUSEHOLD_ID,
+            ownerAccountId = ownerUid,
+            granteeAccountId = ownerUid,
+            role = CareRole.OWNER,
+            purpose = "Exercise household inventory with a C02 read grant",
+            scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ)),
+            callPolicy = null,
+            status = GrantStatus.ACTIVE,
+            effectiveFromEpochMillis = now,
+            expiresAtEpochMillis = null,
+            revision = 1L,
+            updatedAtEpochMillis = now,
+        )
+        accessChecker.upsertGrant(grant)
+        return grant
+    }
+
     private fun runVmTest(test: suspend TestScope.() -> Unit) = runTest {
         try {
             test()
