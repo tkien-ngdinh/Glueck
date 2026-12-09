@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal const val G2_TABLET_UNIT = "tablet"
+
 @Singleton
 class FakeG2MedicationReadApi internal constructor(
     private val authRepository: AuthRepository,
@@ -346,7 +348,7 @@ internal fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
         status = MedicationOccurrenceStatus.SCHEDULED,
     )
     val firstLot = StockLot(
-        DEMO_LOT_ID, DEMO_STOCK_ID, product, BigDecimal(3), "viên", demoDay(now, 60).timeInMillis,
+        DEMO_LOT_ID, DEMO_STOCK_ID, product, BigDecimal(3), G2_TABLET_UNIT, demoDay(now, 60).timeInMillis,
     )
     val secondLot = firstLot.copy(
         lotId = "LOT-002", quantity = BigDecimal(5), expiresAtEpochMillis = demoDay(now, 181).timeInMillis,
