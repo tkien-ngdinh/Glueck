@@ -132,7 +132,7 @@ class G2ViewModelTest {
     @Test
     fun confirmingSameOccurrenceFromTwoViewModelsUpdatesInventoryOnlyOnce() = runVmTest {
         owner()
-        grantInventoryRead(checker)
+        // Use the same default C02 seed as a signed-in owner in the FAKE app.
         val today = today().track()
         val anotherToday = today().track()
         val cabinet = HouseholdInventoryViewModel(stockState, access, source).track()
@@ -154,7 +154,9 @@ class G2ViewModelTest {
         assertEquals(occurrence.occurrenceId, firstIntake.items.single().lastRecordedIntake?.occurrenceId)
         assertEquals(before - BigDecimal.ONE, cabinet.screen.value.data().single { it.lotId == DEMO_LOT_ID }.quantity)
         assertEquals(otherLotBefore, cabinet.screen.value.data().single { it.lotId != DEMO_LOT_ID }.quantity)
-        assertEquals(BigDecimal(7), source.stock(DEMO_HOUSEHOLD_ID).getOrThrow().items.single().availableQuantity)
+        val stock = source.stock(DEMO_HOUSEHOLD_ID).getOrThrow().items.single()
+        assertEquals("viên", stock.unit)
+        assertEquals(BigDecimal(7), stock.availableQuantity)
         assertEquals(MedicationOccurrenceStatus.RECORDED, today.screen.value.data().rows.single().occurrence.status)
         assertEquals(true, today.screen.value.data().rows.single().stockDeducted)
         assertTrue(scheduler.scheduledReminders.value.isEmpty())
