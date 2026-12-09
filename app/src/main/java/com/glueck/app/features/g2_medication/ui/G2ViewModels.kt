@@ -118,6 +118,7 @@ internal class MedicationImportViewModel @Inject constructor(
     private val draft = MutableStateFlow(ImportForm())
     val form = draft.asStateFlow()
     private var draftId = newId()
+    private var lastAttemptedDraftId: String? = null
     private var attachment: EvidenceInput? = null
     private var saveJob: Job? = null
 
@@ -171,6 +172,7 @@ internal class MedicationImportViewModel @Inject constructor(
         val product = form.product()
         if (form.saving || form.saved != null || product.displayName.isBlank()) return
         val id = draftId
+        lastAttemptedDraftId = id
         val input = attachment
         val uid = access.session.value.uid
         draft.value = form.copy(saving = true, errorRes = null)
@@ -203,7 +205,17 @@ internal class MedicationImportViewModel @Inject constructor(
 
     private fun edit(change: (ImportForm) -> ImportForm) {
         val current = draft.value
-        if (!current.saving && current.saved == null) draft.value = change(current).copy(errorRes = null)
+        if (current.saving || current.saved != null) return
+        val updated = change(current)
+        if (draftId == lastAttemptedDraftId && (
+                updated.product() != current.product() || updated.selected != current.selected ||
+                    updated.simulatedOcr != current.simulatedOcr
+                )
+        ) {
+            // Retrying the same data keeps its ID. An edited payload is a new request.
+            draftId = newId()
+        }
+        draft.value = updated.copy(errorRes = null)
     }
 }
 
