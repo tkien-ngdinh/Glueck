@@ -256,7 +256,7 @@ internal class HouseholdInventoryViewModel @Inject constructor(
 ) : G2ScreenViewModel(access) {
     private val householdId = savedState.get<String>("householdId").orEmpty()
     val screen: StateFlow<UiState<List<StockLot>>> = load(source.changes.map { Unit }) {
-        access.requireFake()
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
         source.lots(householdId).getOrThrow().takeIf { it.isNotEmpty() }
     }
 }
@@ -268,8 +268,10 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
 ) : G2ScreenViewModel(access) {
     private val changeSetId = savedState.get<String>("changeSetId").orEmpty()
     val screen = load {
-        access.require(DEMO_PROFILE_ID, CareScope.MEDICATION, CareAction.READ)
-        demoChangeSet().takeIf { it.id == changeSetId }
+        val profileId = access.session.value.activeProfileId.orEmpty()
+        access.require(profileId, CareScope.MEDICATION, CareAction.READ)
+        // The FAKE change set belongs to the demo profile.
+        if (profileId == DEMO_PROFILE_ID) demoChangeSet().takeIf { it.id == changeSetId } else null
     }
 }
 
