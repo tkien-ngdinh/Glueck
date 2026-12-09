@@ -2,7 +2,9 @@ package com.glueck.app.features.g2_medication.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.glueck.app.R
@@ -13,6 +15,7 @@ import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.features.g2_medication.data.StockLot
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun MedicationTodayContent(
@@ -21,8 +24,18 @@ internal fun MedicationTodayContent(
     onConfirm: (MedicationOccurrence) -> Unit,
     onSnooze: (MedicationOccurrence) -> Unit,
     onInventory: () -> Unit,
-    now: Long = System.currentTimeMillis(),
+    now: Long? = null,
 ) {
+    val currentTime by produceState(initialValue = now ?: System.currentTimeMillis(), key1 = now) {
+        if (now != null) {
+            value = now
+        } else {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
     G2Detail(stringResource(R.string.g2_fake_reminders))
     action.errorRes?.let { G2Feedback(it, error = true) }
     schedule.rows.forEach { row ->
@@ -33,14 +46,14 @@ internal fun MedicationTodayContent(
                 val status = when {
                     recorded -> R.string.g2_status_recorded
                     intake.status == MedicationOccurrenceStatus.SNOOZED -> R.string.g2_status_snoozed
-                    intake.dueAtEpochMillis <= now -> R.string.g2_status_unconfirmed
+                    intake.dueAtEpochMillis <= currentTime -> R.string.g2_status_unconfirmed
                     else -> R.string.g2_status_scheduled
                 }
                 GlueckStatusBadge(
                     stringResource(status),
                     tone = when {
                         recorded -> GlueckBadgeTone.Success
-                        intake.dueAtEpochMillis <= now -> GlueckBadgeTone.Warning
+                        intake.dueAtEpochMillis <= currentTime -> GlueckBadgeTone.Warning
                         else -> GlueckBadgeTone.Info
                     },
                 )
