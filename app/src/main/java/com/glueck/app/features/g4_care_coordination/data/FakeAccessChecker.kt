@@ -598,6 +598,41 @@ class FakeAccessChecker internal constructor(
     }
 
     /**
+     * Lists all grants (including expired/revoked/pending) associated with [profileId],
+     * with their effective [GrantStatus] evaluated at [serverNowEpochMillis].
+     */
+    suspend fun listGrantsForProfile(
+        profileId: String,
+        serverNowEpochMillis: Long? = null,
+    ): List<ProfileGrant> {
+        val now = serverNowEpochMillis ?: clock()
+        return mutex.withLock {
+            grantsById.values
+                .filter { it.profileId == profileId }
+                .map { grant -> grant.copy(status = resolveEffectiveStatus(grant, now)) }
+        }
+    }
+
+    /**
+     * Lists all standalone or grant-linked [CallPolicy] pairs involving [accountId].
+     */
+    suspend fun listCallPoliciesForActor(
+        accountId: String,
+    ): List<Triple<String, String, CallPolicy>> = mutex.withLock {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<Triple<String, String, CallPolicy>>()
+        for ((pair, policy) in callPoliciesByPair) {
+            if (pair.first == accountId) {
+                val key = "${pair.first}->${pair.second}:${policy.policyId}"
+                if (seen.add(key)) {
+                    result.add(Triple(pair.first, pair.second, policy))
+                }
+            }
+        }
+        result
+    }
+
+    /**
      * Revokes all grants and call policies tied to a closed C10 support engagement.
      *
      * @param engagementId Closed engagement ID.

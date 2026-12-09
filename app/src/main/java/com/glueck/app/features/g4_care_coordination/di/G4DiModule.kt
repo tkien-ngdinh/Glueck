@@ -7,46 +7,44 @@ import com.glueck.app.core.contracts.PushEventRouter
 import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.FakeCareTasksHandoffRepository
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.FakeSharedAssetRepository
+import com.glueck.app.features.g4_care_coordination.data.FakeShiftReplacementRepository
+import com.glueck.app.features.g4_care_coordination.data.FakeSupportEngagementRepository
+import com.glueck.app.features.g4_care_coordination.data.UnavailableAccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.UnavailableCareTasksHandoffRepository
+import com.glueck.app.features.g4_care_coordination.data.UnavailableSharedAssetRepository
+import com.glueck.app.features.g4_care_coordination.data.UnavailableShiftReplacementRepository
+import com.glueck.app.features.g4_care_coordination.data.UnavailableSupportEngagementRepository
+import com.glueck.app.features.g4_care_coordination.model.AccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.model.CareTasksHandoffRepository
+import com.glueck.app.features.g4_care_coordination.model.SharedAssetRepository
+import com.glueck.app.features.g4_care_coordination.model.ShiftReplacementRepository
+import com.glueck.app.features.g4_care_coordination.model.SupportEngagementRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import javax.inject.Provider
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Hilt DI bindings for package G4 (Care Coordination, Access Control & Push Routing).
- *
- * Week 1 binds [AccessChecker] to [FakeAccessChecker] and provides [PushEventRouter]
- * fail-closed by [DataSourceMode] so G1–G5 can develop in parallel without leaking fake data.
  */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class G4DiModule {
 
-    /**
-     * Binds [AccessChecker] to [FakeAccessChecker] as a singleton across the application.
-     *
-     * @param impl Fake in-memory implementation of [AccessChecker].
-     * @return Bound [AccessChecker] interface.
-     */
     @Binds
     @Singleton
     abstract fun bindAccessChecker(impl: FakeAccessChecker): AccessChecker
 
     companion object {
-        /**
-         * Provides [PushEventRouter] according to [mode]; fails closed in non-FAKE modes
-         * until real FCM integration lands in Week 2 (GĐ2a).
-         *
-         * @param mode Application-wide [DataSourceMode].
-         * @param fake Lazy provider for [FakePushEventRouter] so it is not created in real modes.
-         * @return Bound [PushEventRouter] implementation.
-         */
         @Provides
         @Singleton
         fun providePushEventRouter(
@@ -55,6 +53,56 @@ abstract class G4DiModule {
         ): PushEventRouter = when (mode) {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailablePushEventRouter
+        }
+
+        @Provides
+        @Singleton
+        fun provideAccessManagementRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeAccessManagementRepository>,
+        ): AccessManagementRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableAccessManagementRepository
+        }
+
+        @Provides
+        @Singleton
+        fun provideCareTasksHandoffRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeCareTasksHandoffRepository>,
+        ): CareTasksHandoffRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableCareTasksHandoffRepository
+        }
+
+        @Provides
+        @Singleton
+        fun provideSupportEngagementRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeSupportEngagementRepository>,
+        ): SupportEngagementRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableSupportEngagementRepository
+        }
+
+        @Provides
+        @Singleton
+        fun provideSharedAssetRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeSharedAssetRepository>,
+        ): SharedAssetRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableSharedAssetRepository
+        }
+
+        @Provides
+        @Singleton
+        fun provideShiftReplacementRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeShiftReplacementRepository>,
+        ): ShiftReplacementRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableShiftReplacementRepository
         }
     }
 }
