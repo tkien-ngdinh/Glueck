@@ -3,6 +3,8 @@ package com.glueck.app.core.navigation
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glueck.app.GlueckShell
 import com.glueck.app.MainActivity
+import com.glueck.app.R
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.designsystem.GlueckTheme
 import org.junit.Assert.assertEquals
@@ -52,10 +55,11 @@ class AppNavigationTest {
 
         AppRoute.topLevelRoutes.forEach { tab ->
             val label = context.getString(tab.labelRes)
-            composeRule.onNodeWithText(label).assertIsDisplayed()
-            composeRule.onNodeWithText(label).performClick()
+            val tabNode = composeRule.onNode(hasText(label) and hasClickAction())
+            tabNode.assertIsDisplayed()
+            tabNode.performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(label).assertIsSelected()
+            tabNode.assertIsSelected()
             composeRule.runOnIdle {
                 assertEquals(tab.route, navController.currentDestination?.route)
             }
@@ -97,6 +101,10 @@ class AppNavigationTest {
 
             val expectedTitle = context.getString(screen.titleRes)
             composeRule.onNodeWithText(expectedTitle).assertIsDisplayed()
+            if (screen.packageOwner == GlueckPackage.G2) {
+                val placeholderHint = context.getString(R.string.nav_placeholder_week2_hint, screen.screenId.name)
+                composeRule.onNodeWithText(placeholderHint).assertDoesNotExist()
+            }
             composeRule.runOnIdle {
                 assertEquals(screen.routePattern, navController.currentDestination?.route)
                 assertTrue(navController.popBackStackSafe())
