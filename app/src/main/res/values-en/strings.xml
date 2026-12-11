@@ -436,4 +436,106 @@
     <string name="g2_no_certificate">No certificate attached.</string>
     <string name="g2_certificate">Certificate · %1$s</string>
     <string name="g2_attach_certificate">Attach certificate</string>
+
+    <!-- G5 Experience, Assistant & Location (S12, S13, S14, S15, S24) -->
+    <string name="g5_error_signed_out">Please select a demo role to view family care data.</string>
+    <string name="g5_error_forbidden">Your current account does not have permission for this action.</string>
+    <string name="g5_error_expired">This sharing session or access grant has expired.</string>
+    <string name="g5_error_busy">An active location sharing session is already running on this device. Stop it first.</string>
+    <string name="g5_error_not_found">Matching information was not found.</string>
+    <string name="g5_simulated_subtitle">Demo mode (Sample data)</string>
+    <string name="g5_role_owner">Owner</string>
+    <string name="g5_role_care_recipient">Care recipient</string>
+    <string name="g5_role_family_caregiver">Family caregiver</string>
+    <string name="g5_role_external_helper">External helper</string>
+    <string name="g5_role_view_only">View only</string>
+
+    <!-- S13 Family Home Queue, Widget Preview & SyncConflictDialog Demo -->
+    <string name="g5_s13_session_title">Demo session</string>
+    <string name="g5_s13_signed_in_as">Viewing as: %1$s</string>
+    <string name="g5_s13_signed_out">Signed out. Pick a role below to explore:</string>
+    <string name="g5_s13_sign_out">Sign out</string>
+    <string name="g5_s13_easy_mode_label">Large text mode (Easy Mode)</string>
+    <string name="g5_s13_easy_mode_desc">Enlarges typography and enforces 56dp minimum touch targets</string>
+    <string name="g5_s13_widget_title">Home Widget Preview</string>
+    <string name="g5_s13_widget_next_med">Next dose: %1$s (%2$s)</string>
+    <string name="g5_s13_widget_sync_ok">All data synced</string>
+    <string name="g5_s13_widget_sync_pending">%1$d items pending sync</string>
+    <string name="g5_s13_widget_conflict_alert">%1$d sync conflict requires review</string>
+    <string name="g5_s13_widget_open_ice">Open Emergency Card</string>
+    <string name="g5_s13_queue_title">Family queue (%1$d)</string>
+    <string name="g5_s13_queue_empty">No urgent family items right now.</string>
+    <string name="g5_s13_conflict_section">Offline sync conflict test</string>
+    <string name="g5_s13_trigger_conflict">Simulate sync conflict</string>
+    <string name="g5_s13_open_conflict_dialog">Resolve sync conflict</string>
+    <string name="g5_s13_conflict_resolved">Sync conflict resolved.</string>
+    <string name="g5_s13_shortcuts_title">Experience &amp; family location</string>
+
+    <!-- S12 Emergency Card (ICE) -->
+    <string name="g5_s12_empty">No emergency card data available for this profile.</string>
+    <string name="g5_s12_not_medical_emergency">Important notice: This card provides quick background info only and does not replace emergency medical care. In an emergency, call 115 immediately.</string>
+    <string name="g5_s12_call_115">Call Emergency 115</string>
+    <string name="g5_s12_call_115_triggered">Emergency dialer 115 opened (simulated).</string>
+    <string name="g5_s12_stale_warning">Stale data warning (last updated %1$s). Recent medication or vital updates may not be synced yet.</string>
+    <string name="g5_s12_source_fresh">Recently synced (%1$s)</string>
+    <string name="g5_s12_toggle_stale">Simulate stale data source</string>
+    <string name="g5_s12_blood_type">Blood type: %1$s</string>
+    <string name="g5_s12_allergies">Known allergies</string>
+    <string name="g5_s12_conditions">Ongoing conditions</string>
+    <string name="g5_s12_medications">Current medications</string>
+    <string name="g5_s12_latest_vitals">Latest vitals</string>
+    <string name="g5_s12_contacts">Emergency contacts</string>
+
+    <!-- S14 Vietnamese Assistant with Confirmation Card -->
+    <string name="g5_s14_intro">Vietnamese care assistant helps look up medications, vitals, and propose actions. Every action requires your confirmation before running.</string>
+    <string name="g5_s14_quick_prompts">Quick prompts</string>
+    <string name="g5_s14_prompt_meds">What medications are due today?</string>
+    <string name="g5_s14_prompt_vitals">Log a new blood pressure reading</string>
+    <string name="g5_s14_prompt_cabinet">Check family medicine cabinet</string>
+    <string name="g5_s14_prompt_ice">Open emergency card info</string>
+    <string name="g5_s14_input_label">Ask the assistant in Vietnamese</string>
+    <string name="g5_s14_send">Send</string>
+    <string name="g5_s14_confirm_action">Confirm action</string>
+    <string name="g5_s14_cancel_action">Cancel</string>
+    <string name="g5_s14_status_awaiting">Awaiting your confirmation</string>
+    <string name="g5_s14_status_confirmed">Confirmed and executed</string>
+    <string name="g5_s14_status_cancelled">Cancelled, no changes made</string>
+
+    <!-- S15 Trusted Reading -->
+    <string name="g5_s15_empty">No trusted articles found for this topic.</string>
+    <string name="g5_s15_topic_all">All</string>
+    <string name="g5_s15_topic_elderly">Elderly care</string>
+    <string name="g5_s15_topic_meds">Medication safety</string>
+    <string name="g5_s15_topic_chronic">Chronic care</string>
+    <string name="g5_s15_topic_fall">Fall prevention</string>
+    <string name="g5_s15_verified_source">Verified source: %1$s</string>
+    <string name="g5_s15_verified_by">Reviewed by: %1$s</string>
+    <string name="g5_s15_meta">%1$s - Ref %2$s - %3$d min read</string>
+    <string name="g5_s15_read_more">Read full article</string>
+    <string name="g5_s15_collapse">Show less</string>
+
+    <!-- S24 Time-Bounded Location Sharing -->
+    <string name="g5_s24_empty">No active location sharing sessions.</string>
+    <string name="g5_s24_privacy_notice">Location is shared only for your chosen duration (15, 30, or 60 minutes) and hidden immediately when you tap Stop.</string>
+    <string name="g5_s24_mode_label">Sharing mode</string>
+    <string name="g5_s24_mode_live">Live updates</string>
+    <string name="g5_s24_mode_snapshot">Single snapshot</string>
+    <string name="g5_s24_ttl_label">Auto-stop duration</string>
+    <string name="g5_s24_ttl_15">15 min</string>
+    <string name="g5_s24_ttl_30">30 min</string>
+    <string name="g5_s24_ttl_60">60 min</string>
+    <string name="g5_s24_start">Start location sharing</string>
+    <string name="g5_s24_stop_now">Stop sharing now</string>
+    <string name="g5_s24_update_point">Simulate point update</string>
+    <string name="g5_s24_map_preview">Live map preview</string>
+    <string name="g5_s24_coords">Coordinates: %1$.4f, %2$.4f (accuracy %3$dm)</string>
+    <string name="g5_s24_coords_hidden">Coordinates are completely hidden</string>
+    <string name="g5_s24_expires_at">Auto-stops at: %1$s</string>
+    <string name="g5_s24_status_active">Active</string>
+    <string name="g5_s24_status_stopped">Stopped</string>
+    <string name="g5_s24_status_expired">Expired</string>
+    <string name="g5_s24_status_revoked">Revoked</string>
+    <string name="g5_s24_started_ok">Time-bounded location sharing started.</string>
+    <string name="g5_s24_stopped_ok">Location sharing stopped and coordinates hidden.</string>
+    <string name="g5_s24_sessions_title">Sharing sessions (%1$d)</string>
 </resources>

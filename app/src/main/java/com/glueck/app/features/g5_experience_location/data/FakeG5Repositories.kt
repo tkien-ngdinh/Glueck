@@ -1,0 +1,461 @@
+package com.glueck.app.features.g5_experience_location.data
+
+import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.CabinetStockQuery
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.LocationShareContract
+import com.glueck.app.core.contracts.LocationShareStatus
+import com.glueck.app.core.contracts.MedicationSummaryProvider
+import com.glueck.app.core.contracts.SyncAdapter
+import com.glueck.app.core.contracts.SyncOperation
+import com.glueck.app.core.contracts.SyncResult
+import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
+import com.glueck.app.features.g5_experience_location.model.AssistantMessage
+import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
+import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
+import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
+import com.glueck.app.features.g5_experience_location.model.EmergencyContact
+import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
+import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
+import com.glueck.app.features.g5_experience_location.model.FamilyQueueItem
+import com.glueck.app.features.g5_experience_location.model.QueueCategory
+import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.TrustedArticle
+import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
+import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val ONE_HOUR_MILLIS = 3_600_000L
+private const val TWENTY_FOUR_HOURS_MILLIS = 24L * ONE_HOUR_MILLIS
+private const val SEVEN_DAYS_MILLIS = 7L * TWENTY_FOUR_HOURS_MILLIS
+
+@Singleton
+class FakeEmergencyCardRepository internal constructor(
+    private val accessChecker: AccessChecker,
+    private val medicationProvider: MedicationSummaryProvider,
+    private val healthTimelineQuery: HealthTimelineQuery,
+    private val clock: () -> Long,
+) : EmergencyCardRepository {
+
+    @Inject
+    constructor(
+        accessChecker: AccessChecker,
+        medicationProvider: MedicationSummaryProvider,
+        healthTimelineQuery: HealthTimelineQuery,
+    ) : this(
+        accessChecker = accessChecker,
+        medicationProvider = medicationProvider,
+        healthTimelineQuery = healthTimelineQuery,
+        clock = { System.currentTimeMillis() },
+    )
+
+    override suspend fun loadEmergencyCard(
+        actorId: String,
+        profileId: String,
+        simulateStale: Boolean,
+    ): Result<EmergencyCardSnapshot> {
+        val access = accessChecker.checkAccess(
+            actorId = actorId,
+            profileId = profileId,
+            scope = CareScope.EMERGENCY_CARD,
+            action = CareAction.READ,
+        )
+        if (access.isFailure) return Result.failure(access.exceptionOrNull()!!)
+
+        val now = clock()
+        val medsResult = medicationProvider.currentMedications(profileId).getOrNull()
+        val timelineResult = healthTimelineQuery.healthTimeline(
+            profileId = profileId,
+            fromInclusiveEpochMillis = now - SEVEN_DAYS_MILLIS,
+            untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
+        ).getOrNull()
+
+        val activeMeds = medsResult?.items.orEmpty().map { med ->
+            val strength = med.product.strengthText?.let { " $it" }.orEmpty()
+            val dose = med.doseText?.let { " - $it" }.orEmpty()
+            "${med.product.displayName}$strength$dose"
+        }.ifEmpty {
+            listOf("Metformin 500mg - 1 viên sau ăn sáng", "Amlodipine 5mg - 1 viên buổi tối")
+        }
+
+        val latestEntry = timelineResult?.entries?.firstOrNull()
+        val latestVitals = latestEntry?.let { entry ->
+            val unit = entry.unit?.let { " $it" }.orEmpty()
+            "${entry.label}: ${entry.recordedValue}$unit"
+        } ?: "Huyết áp: 128/78 mmHg"
+
+        val baseUpdated = listOfNotNull(
+            medsResult?.updatedAtEpochMillis,
+            timelineResult?.updatedAtEpochMillis,
+        ).minOrNull() ?: (now - 2 * ONE_HOUR_MILLIS)
+
+        val effectiveUpdatedAt = if (simulateStale) {
+            now - 36 * ONE_HOUR_MILLIS
+        } else {
+            baseUpdated
+        }
+        val isStale = simulateStale || (now - effectiveUpdatedAt > TWENTY_FOUR_HOURS_MILLIS)
+
+        return Result.success(
+            EmergencyCardSnapshot(
+                profileId = profileId,
+                displayName = "Ông Nguyễn Văn An (1952)",
+                bloodType = "O+",
+                allergies = listOf("Penicillin", "Hải sản có vỏ"),
+                conditions = listOf("Tăng huyết áp", "Đái tháo đường type 2"),
+                activeMedications = activeMeds,
+                latestVitalsSummary = latestVitals,
+                contacts = listOf(
+                    EmergencyContact("Chị Minh (Con gái)", "Người giám hộ chính", "0903 112 233"),
+                    EmergencyContact("Anh Hùng (Con trai)", "Hỗ trợ gần nhà", "0918 445 566"),
+                ),
+                sourceUpdatedAtEpochMillis = effectiveUpdatedAt,
+                isStaleSource = isStale,
+            ),
+        )
+    }
+}
+
+@Singleton
+class FakeFamilyHomeRepository internal constructor(
+    private val medicationProvider: MedicationSummaryProvider,
+    private val healthTimelineQuery: HealthTimelineQuery,
+    private val locationShareContract: LocationShareContract,
+    private val clock: () -> Long,
+) : FamilyHomeRepository {
+
+    @Inject
+    constructor(
+        medicationProvider: MedicationSummaryProvider,
+        healthTimelineQuery: HealthTimelineQuery,
+        locationShareContract: LocationShareContract,
+    ) : this(
+        medicationProvider = medicationProvider,
+        healthTimelineQuery = healthTimelineQuery,
+        locationShareContract = locationShareContract,
+        clock = { System.currentTimeMillis() },
+    )
+
+    override suspend fun loadHomeSnapshot(
+        actorId: String,
+        profileId: String,
+        pendingSyncCount: Int,
+        conflictCount: Int,
+    ): Result<FamilyHomeSnapshot> {
+        if (actorId.isBlank()) return Result.failure(ContractError.Unauthenticated())
+
+        val now = clock()
+        val upcoming = medicationProvider.openIntakes(
+            profileId = profileId,
+            fromInclusiveEpochMillis = now - 4 * ONE_HOUR_MILLIS,
+            untilExclusiveEpochMillis = now + 12 * ONE_HOUR_MILLIS,
+        ).getOrNull()
+
+        val timeline = healthTimelineQuery.healthTimeline(
+            profileId = profileId,
+            fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
+            untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
+        ).getOrNull()
+
+        val visibleLocations = locationShareContract.getVisibleSessions(
+            actorId = actorId,
+            profileId = profileId,
+            nowEpochMillis = now,
+        ).getOrNull().orEmpty().count { it.status == LocationShareStatus.ACTIVE }
+
+        val queue = mutableListOf<FamilyQueueItem>()
+
+        if (conflictCount > 0) {
+            queue.add(
+                FamilyQueueItem(
+                    id = "queue-sync-conflict",
+                    title = "Cần xử lý $conflictCount xung đột đồng bộ",
+                    subtitle = "Chạm để đối chiếu bản trên máy và máy chủ",
+                    category = QueueCategory.SYNC,
+                    urgent = true,
+                    targetScreen = ScreenId.S13,
+                ),
+            )
+        }
+
+        val nextMed = upcoming?.items?.firstOrNull()
+        if (nextMed != null) {
+            queue.add(
+                FamilyQueueItem(
+                    id = "queue-med-${nextMed.occurrenceId}",
+                    title = "${nextMed.product.displayName} ${nextMed.product.strengthText.orEmpty()}".trim(),
+                    subtitle = nextMed.doseText ?: "Liều thuốc sắp tới cần xác nhận",
+                    category = QueueCategory.MEDICATION,
+                    urgent = true,
+                    targetScreen = ScreenId.S14,
+                ),
+            )
+        } else {
+            queue.add(
+                FamilyQueueItem(
+                    id = "queue-med-default",
+                    title = "Kiểm tra lịch uống thuốc buổi tối",
+                    subtitle = "Nhắc người thân xác nhận liều 19:00",
+                    category = QueueCategory.MEDICATION,
+                    urgent = false,
+                    targetScreen = ScreenId.S14,
+                ),
+            )
+        }
+
+        val latestVital = timeline?.entries?.firstOrNull()
+        if (latestVital != null) {
+            val unit = latestVital.unit?.let { " $it" }.orEmpty()
+            queue.add(
+                FamilyQueueItem(
+                    id = "queue-health-${latestVital.source.sourceId}",
+                    title = "${latestVital.label}: ${latestVital.recordedValue}$unit",
+                    subtitle = "Chỉ số sức khỏe ghi nhận gần nhất",
+                    category = QueueCategory.HEALTH,
+                    urgent = false,
+                    targetScreen = ScreenId.S12,
+                ),
+            )
+        }
+
+        if (visibleLocations > 0) {
+            queue.add(
+                FamilyQueueItem(
+                    id = "queue-location-active",
+                    title = "Đang chia sẻ vị trí ($visibleLocations phiên)",
+                    subtitle = "Có giới hạn thời gian - có thể dừng ngay",
+                    category = QueueCategory.LOCATION,
+                    urgent = false,
+                    targetScreen = ScreenId.S24,
+                ),
+            )
+        }
+
+        val widget = WidgetPreviewData(
+            profileName = "Ông Nguyễn Văn An",
+            nextMedicationTitle = nextMed?.product?.displayName ?: "Metformin 500mg",
+            nextMedicationTime = "19:00",
+            pendingSyncCount = pendingSyncCount,
+            conflictCount = conflictCount,
+            activeLocationShareCount = visibleLocations,
+        )
+
+        return Result.success(
+            FamilyHomeSnapshot(
+                profileId = profileId,
+                profileName = "Ông Nguyễn Văn An",
+                queue = queue,
+                widget = widget,
+            ),
+        )
+    }
+}
+
+@Singleton
+class FakeVietnameseAssistantRepository internal constructor(
+    private val medicationProvider: MedicationSummaryProvider,
+    private val cabinetStockQuery: CabinetStockQuery,
+    private val clock: () -> Long,
+) : VietnameseAssistantRepository {
+
+    @Inject
+    constructor(
+        medicationProvider: MedicationSummaryProvider,
+        cabinetStockQuery: CabinetStockQuery,
+    ) : this(
+        medicationProvider = medicationProvider,
+        cabinetStockQuery = cabinetStockQuery,
+        clock = { System.currentTimeMillis() },
+    )
+
+    private val seq = AtomicLong(0L)
+
+    override suspend fun ask(
+        actorId: String,
+        profileId: String,
+        query: String,
+    ): Result<AssistantMessage> {
+        if (actorId.isBlank()) return Result.failure(ContractError.Unauthenticated())
+        val normalized = query.trim().lowercase()
+        val now = clock()
+        val actionNum = seq.incrementAndGet()
+
+        val pendingAction = when {
+            normalized.contains("tủ thuốc") || normalized.contains("kho") || normalized.contains("tồn") -> {
+                val stock = cabinetStockQuery.stock("household-01").getOrNull()
+                val lowCount = stock?.items?.count { it.alert.name == "LOW" || it.alert.name == "OUT_OF_STOCK" } ?: 1
+                AssistantPendingAction(
+                    actionId = "act-$actionNum",
+                    kind = AssistantActionKind.CHECK_CABINET_STOCK,
+                    title = "Xác nhận kiểm tra tủ thuốc gia đình",
+                    summary = "Hiện có $lowCount mục sắp hết hoặc cần bổ sung trong tủ thuốc chung.",
+                    detail = "Mở danh sách kiểm tra tồn kho thuốc và ghi nhận mục cần mua thêm?",
+                    targetScreen = ScreenId.S05,
+                )
+            }
+            normalized.contains("huyết áp") || normalized.contains("chỉ số") || normalized.contains("đo") -> {
+                AssistantPendingAction(
+                    actionId = "act-$actionNum",
+                    kind = AssistantActionKind.LOG_VITAL_NOTE,
+                    title = "Xác nhận ghi chỉ số huyết áp",
+                    summary = "Chuẩn bị lưu chỉ số tham khảo: 126/78 mmHg vào nhật ký sức khỏe.",
+                    detail = "Dữ liệu chỉ được lưu khi bạn bấm Xác nhận bên dưới.",
+                    targetScreen = ScreenId.S07,
+                )
+            }
+            normalized.contains("khẩn cấp") || normalized.contains("cấp cứu") || normalized.contains("ice") -> {
+                AssistantPendingAction(
+                    actionId = "act-$actionNum",
+                    kind = AssistantActionKind.OPEN_EMERGENCY_CARD,
+                    title = "Xác nhận mở Thẻ khẩn cấp",
+                    summary = "Mở nhanh thông tin nhóm máu, dị ứng và liên hệ khẩn cấp của hồ sơ.",
+                    detail = "Lưu ý: Thẻ khẩn cấp chỉ hỗ trợ tra cứu nhanh, không thay thế gọi 115.",
+                    targetScreen = ScreenId.S12,
+                )
+            }
+            else -> {
+                val meds = medicationProvider.currentMedications(profileId).getOrNull()?.items.orEmpty()
+                val medName = meds.firstOrNull()?.product?.displayName ?: "Metformin 500mg"
+                AssistantPendingAction(
+                    actionId = "act-$actionNum",
+                    kind = AssistantActionKind.CREATE_MEDICATION_REMINDER,
+                    title = "Xác nhận đặt nhắc uống thuốc",
+                    summary = "Đề xuất tạo nhắc lịch 19:00 cho $medName.",
+                    detail = "Trợ lý không tự ý thay đổi lịch thuốc nếu chưa có xác nhận từ bạn.",
+                    targetScreen = ScreenId.S04,
+                )
+            }
+        }
+
+        val replyText = when (pendingAction.kind) {
+            AssistantActionKind.CHECK_CABINET_STOCK ->
+                "Tôi đã tra cứu thông tin tủ thuốc gia đình. Vui lòng xem thẻ xác nhận bên dưới trước khi thực hiện."
+            AssistantActionKind.LOG_VITAL_NOTE ->
+                "Tôi đã chuẩn bị bản ghi chỉ số huyết áp cho hồ sơ. Hãy kiểm tra và xác nhận trước khi lưu."
+            AssistantActionKind.OPEN_EMERGENCY_CARD ->
+                "Bạn có thể mở ngay Thẻ khẩn cấp bằng thẻ xác nhận bên dưới."
+            AssistantActionKind.CREATE_MEDICATION_REMINDER ->
+                "Tôi đã tóm tắt thuốc đang dùng và chuẩn bị đề xuất nhắc uống lúc 19:00. Vui lòng xác nhận để áp dụng."
+        }
+
+        return Result.success(
+            AssistantMessage(
+                messageId = "msg-bot-$actionNum",
+                isFromUser = false,
+                text = replyText,
+                timestampEpochMillis = now,
+                pendingAction = pendingAction,
+                actionConfirmed = null,
+            ),
+        )
+    }
+
+    override suspend fun confirmAction(
+        actorId: String,
+        profileId: String,
+        action: AssistantPendingAction,
+    ): Result<String> {
+        if (actorId.isBlank()) return Result.failure(ContractError.Unauthenticated())
+        return Result.success("Đã thực hiện: ${action.title}")
+    }
+}
+
+@Singleton
+class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingRepository {
+
+    private val articles = listOf(
+        TrustedArticle(
+            articleId = "art-01",
+            title = "Theo dõi huyết áp tại nhà đúng cách cho người cao tuổi",
+            summary = "Hướng dẫn tư thế đo, thời điểm đo chuẩn và cách ghi nhận kết quả giúp bác sĩ đánh giá chính xác.",
+            body = "Đo huyết áp vào cùng khung giờ sáng và tối mỗi ngày, nghỉ ngơi ít nhất 5 phút trước khi đo. " +
+                "Đặt vòng bít ngang tim, không uống cà phê hoặc hút thuốc trước đo 30 phút. " +
+                "Ghi lại cả chỉ số tâm thu, tâm trương và nhịp tim kèm bối cảnh đo để người thân và bác sĩ theo dõi xu hướng.",
+            topic = ReadingTopic.CHRONIC_CARE,
+            sourceOrganization = "Hội Tim mạch học Việt Nam & Bộ Y tế",
+            verifiedBy = "BS. CKII Trần Minh Quân",
+            publishedDateLabel = "11/2026",
+            referenceCode = "BYT-THH-2026-01",
+            readMinutes = 4,
+        ),
+        TrustedArticle(
+            articleId = "art-02",
+            title = "Nguyên tắc 5 đúng khi nhắc người thân uống thuốc mỗi ngày",
+            summary = "Đúng người, đúng thuốc, đúng liều, đúng đường dùng và đúng giờ để giảm sai sót khi nhiều người cùng chăm sóc.",
+            body = "Khi nhiều thành viên cùng hỗ trợ chăm sóc một người lớn tuổi, việc ghi nhận ngay sau khi uống thuốc giúp tránh uống trùng liều. " +
+                "Luôn kiểm tra tên thuốc, hàm lượng trên vỉ/lọ và đối chiếu đơn thuốc hiện hành trước khi xác nhận.",
+            topic = ReadingTopic.MEDICATION_SAFETY,
+            sourceOrganization = "Cục Quản lý Dược - Bộ Y tế",
+            verifiedBy = "DS. CKI Nguyễn Thu Hà",
+            publishedDateLabel = "10/2026",
+            referenceCode = "QLD-AT-2026-08",
+            readMinutes = 3,
+        ),
+        TrustedArticle(
+            articleId = "art-03",
+            title = "Phòng ngừa té ngã trong sinh hoạt gia đình cho người lớn tuổi",
+            summary = "Cải thiện ánh sáng hành lang, lắp tay vịn nhà tắm và sắp xếp vật dụng trong tầm với an toàn.",
+            body = "Phần lớn tai nạn té ngã ở người cao tuổi xảy ra trong phòng tắm và lối đi thiếu sáng ban đêm. " +
+                "Sử dụng thảm chống trượt, đèn cảm biến ban đêm và giày dép có đế bám tốt giúp giảm đáng kể nguy cơ chấn thương.",
+            topic = ReadingTopic.FALL_PREVENTION,
+            sourceOrganization = "Tổ chức Y tế Thế giới (WHO)",
+            verifiedBy = "WHO Ageing & Health Guide",
+            publishedDateLabel = "09/2026",
+            referenceCode = "WHO-FALL-2026-03",
+            readMinutes = 5,
+        ),
+        TrustedArticle(
+            articleId = "art-04",
+            title = "Dấu hiệu cảnh báo cần liên hệ y tế ngay ở người bệnh mạn tính",
+            summary = "Nhận biết sớm các dấu hiệu bất thường như khó thở, đau tức ngực, lú lẫn đột ngột hoặc tụt đường huyết.",
+            body = "Gia đình cần chuẩn bị sẵn Thẻ khẩn cấp ghi rõ dị ứng thuốc, bệnh nền và số điện thoại người giám hộ. " +
+                "Khi xuất hiện đau ngực, yếu liệt nửa người, khó thở hoặc ngất, cần gọi cấp cứu 115 ngay lập tức.",
+            topic = ReadingTopic.ELDERLY_CARE,
+            sourceOrganization = "Bộ Y tế Việt Nam",
+            verifiedBy = "Hội đồng Chuyên môn Cấp cứu",
+            publishedDateLabel = "11/2026",
+            referenceCode = "BYT-CC-2026-12",
+            readMinutes = 4,
+        ),
+    )
+
+    override suspend fun listArticles(topic: ReadingTopic): Result<List<TrustedArticle>> {
+        val filtered = if (topic == ReadingTopic.ALL) {
+            articles
+        } else {
+            articles.filter { it.topic == topic }
+        }
+        return Result.success(filtered)
+    }
+}
+
+/**
+ * Demo [SyncAdapter] registered in FAKE mode so S13 can demonstrate [SyncConflictDialog] end-to-end.
+ */
+object DemoConflictSyncAdapter : SyncAdapter {
+    override val entityType: String = "emergency_card"
+    private val conflictedOperationIds = mutableSetOf<String>()
+
+    override suspend fun push(operation: SyncOperation): SyncResult {
+        if (operation.operationId !in conflictedOperationIds) {
+            conflictedOperationIds.add(operation.operationId)
+            return SyncResult.Conflict(
+                base = "Nhóm máu O+, Dị ứng Penicillin",
+                local = operation.payloadJson,
+                server = "Nhóm máu O+, Dị ứng Penicillin, Liên hệ 0903 112 233",
+                serverRevision = operation.baseRevision + 1L,
+            )
+        }
+        return SyncResult.Accepted(
+            newRevision = operation.baseRevision + 1L,
+            syncedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+}

@@ -436,4 +436,106 @@
     <string name="g2_no_certificate">Chưa có chứng từ.</string>
     <string name="g2_certificate">Chứng từ · %1$s</string>
     <string name="g2_attach_certificate">Đính kèm chứng từ</string>
+
+    <!-- G5 Experience, Assistant & Location (S12, S13, S14, S15, S24) -->
+    <string name="g5_error_signed_out">Vui lòng chọn một vai trò đăng nhập thử để xem thông tin gia đình.</string>
+    <string name="g5_error_forbidden">Tài khoản hiện tại không có quyền xem hoặc thực hiện thao tác này.</string>
+    <string name="g5_error_expired">Phiên chia sẻ hoặc quyền truy cập đã hết hạn.</string>
+    <string name="g5_error_busy">Đang có phiên chia sẻ vị trí hoạt động trên thiết bị này. Hãy dừng phiên hiện tại trước.</string>
+    <string name="g5_error_not_found">Không tìm thấy thông tin phù hợp.</string>
+    <string name="g5_simulated_subtitle">Chế độ thử nghiệm (Dữ liệu mẫu)</string>
+    <string name="g5_role_owner">Chủ hồ sơ</string>
+    <string name="g5_role_care_recipient">Người được chăm sóc</string>
+    <string name="g5_role_family_caregiver">Người thân hỗ trợ</string>
+    <string name="g5_role_external_helper">Người hỗ trợ ngoài</string>
+    <string name="g5_role_view_only">Chỉ xem</string>
+
+    <!-- S13 Family Home Queue, Widget Preview & SyncConflictDialog Demo -->
+    <string name="g5_s13_session_title">Phiên đăng nhập thử</string>
+    <string name="g5_s13_signed_in_as">Đang xem với vai trò: %1$s</string>
+    <string name="g5_s13_signed_out">Chưa đăng nhập. Chọn một vai trò bên dưới để trải nghiệm:</string>
+    <string name="g5_s13_sign_out">Đăng xuất</string>
+    <string name="g5_s13_easy_mode_label">Chế độ chữ lớn (Easy Mode)</string>
+    <string name="g5_s13_easy_mode_desc">Tăng cỡ chữ và vùng chạm tối thiểu 56dp cho người lớn tuổi</string>
+    <string name="g5_s13_widget_title">Bản xem trước Tiện ích màn hình chính</string>
+    <string name="g5_s13_widget_next_med">Liều thuốc kế tiếp: %1$s (%2$s)</string>
+    <string name="g5_s13_widget_sync_ok">Đồng bộ dữ liệu ổn định</string>
+    <string name="g5_s13_widget_sync_pending">%1$d mục đang chờ đồng bộ</string>
+    <string name="g5_s13_widget_conflict_alert">Có %1$d xung đột đồng bộ cần xử lý</string>
+    <string name="g5_s13_widget_open_ice">Mở nhanh Thẻ khẩn cấp</string>
+    <string name="g5_s13_queue_title">Hàng đợi gia đình (%1$d)</string>
+    <string name="g5_s13_queue_empty">Hiện chưa có việc cần chú ý trong gia đình.</string>
+    <string name="g5_s13_conflict_section">Kiểm thử đồng bộ ngoại tuyến</string>
+    <string name="g5_s13_trigger_conflict">Mô phỏng xung đột đồng bộ</string>
+    <string name="g5_s13_open_conflict_dialog">Mở hộp thoại xử lý xung đột</string>
+    <string name="g5_s13_conflict_resolved">Đã xử lý xung đột đồng bộ.</string>
+    <string name="g5_s13_shortcuts_title">Trải nghiệm &amp; vị trí gia đình</string>
+
+    <!-- S12 Emergency Card (ICE) -->
+    <string name="g5_s12_empty">Chưa có thông tin thẻ khẩn cấp cho hồ sơ này.</string>
+    <string name="g5_s12_not_medical_emergency">Lưu ý quan trọng: Thẻ này chỉ hỗ trợ tra cứu nhanh thông tin nền, không thay thế cấp cứu y tế. Khi có tình huống nguy kịch, hãy gọi ngay 115.</string>
+    <string name="g5_s12_call_115">Gọi cấp cứu 115</string>
+    <string name="g5_s12_call_115_triggered">Đã mở trình gọi khẩn cấp 115 (mô phỏng).</string>
+    <string name="g5_s12_stale_warning">Cảnh báo nguồn dữ liệu cũ (cập nhật lúc %1$s). Thông tin thuốc hoặc chỉ số mới nhất có thể chưa được đồng bộ.</string>
+    <string name="g5_s12_source_fresh">Dữ liệu đồng bộ gần đây (%1$s)</string>
+    <string name="g5_s12_toggle_stale">Mô phỏng nguồn dữ liệu cũ</string>
+    <string name="g5_s12_blood_type">Nhóm máu: %1$s</string>
+    <string name="g5_s12_allergies">Dị ứng đã biết</string>
+    <string name="g5_s12_conditions">Bệnh nền đang theo dõi</string>
+    <string name="g5_s12_medications">Thuốc đang sử dụng</string>
+    <string name="g5_s12_latest_vitals">Chỉ số gần nhất</string>
+    <string name="g5_s12_contacts">Người liên hệ khẩn cấp</string>
+
+    <!-- S14 Vietnamese Assistant with Confirmation Card -->
+    <string name="g5_s14_intro">Trợ lý tiếng Việt hỗ trợ tra cứu thuốc, chỉ số và gợi ý thao tác. Mọi hành động đều cần bạn xác nhận trước khi thực hiện.</string>
+    <string name="g5_s14_quick_prompts">Câu hỏi gợi ý nhanh</string>
+    <string name="g5_s14_prompt_meds">Hôm nay cần uống thuốc gì?</string>
+    <string name="g5_s14_prompt_vitals">Ghi nhận huyết áp mới</string>
+    <string name="g5_s14_prompt_cabinet">Kiểm tra tủ thuốc gia đình</string>
+    <string name="g5_s14_prompt_ice">Mở thông tin khẩn cấp</string>
+    <string name="g5_s14_input_label">Nhập câu hỏi tiếng Việt cho trợ lý</string>
+    <string name="g5_s14_send">Gửi</string>
+    <string name="g5_s14_confirm_action">Xác nhận thực hiện</string>
+    <string name="g5_s14_cancel_action">Hủy bỏ</string>
+    <string name="g5_s14_status_awaiting">Đang chờ bạn xác nhận</string>
+    <string name="g5_s14_status_confirmed">Đã xác nhận và thực hiện</string>
+    <string name="g5_s14_status_cancelled">Đã hủy, không thay đổi dữ liệu</string>
+
+    <!-- S15 Trusted Reading -->
+    <string name="g5_s15_empty">Chưa có bài đọc phù hợp trong chủ đề này.</string>
+    <string name="g5_s15_topic_all">Tất cả</string>
+    <string name="g5_s15_topic_elderly">Chăm sóc người cao tuổi</string>
+    <string name="g5_s15_topic_meds">An toàn dùng thuốc</string>
+    <string name="g5_s15_topic_chronic">Bệnh mạn tính</string>
+    <string name="g5_s15_topic_fall">Phòng ngừa té ngã</string>
+    <string name="g5_s15_verified_source">Nguồn xác thực: %1$s</string>
+    <string name="g5_s15_verified_by">Thẩm định: %1$s</string>
+    <string name="g5_s15_meta">%1$s - Mã %2$s - %3$d phút đọc</string>
+    <string name="g5_s15_read_more">Đọc chi tiết</string>
+    <string name="g5_s15_collapse">Thu gọn</string>
+
+    <!-- S24 Time-Bounded Location Sharing -->
+    <string name="g5_s24_empty">Chưa có phiên chia sẻ vị trí nào đang hoạt động.</string>
+    <string name="g5_s24_privacy_notice">Vị trí chỉ chia sẻ theo thời hạn bạn chọn (15, 30 hoặc 60 phút) và bị ẩn ngay khi bạn bấm Dừng.</string>
+    <string name="g5_s24_mode_label">Chế độ chia sẻ</string>
+    <string name="g5_s24_mode_live">Theo dõi trực tiếp</string>
+    <string name="g5_s24_mode_snapshot">Chụp vị trí một lần</string>
+    <string name="g5_s24_ttl_label">Thời hạn tự động tắt</string>
+    <string name="g5_s24_ttl_15">15 phút</string>
+    <string name="g5_s24_ttl_30">30 phút</string>
+    <string name="g5_s24_ttl_60">60 phút</string>
+    <string name="g5_s24_start">Bắt đầu chia sẻ vị trí</string>
+    <string name="g5_s24_stop_now">Dừng chia sẻ ngay</string>
+    <string name="g5_s24_update_point">Cập nhật vị trí mẫu</string>
+    <string name="g5_s24_map_preview">Bản đồ mô phỏng trực tiếp</string>
+    <string name="g5_s24_coords">Tọa độ: %1$.4f, %2$.4f (sai số %3$dm)</string>
+    <string name="g5_s24_coords_hidden">Tọa độ đã được ẩn hoàn toàn</string>
+    <string name="g5_s24_expires_at">Tự động tắt lúc: %1$s</string>
+    <string name="g5_s24_status_active">Đang chia sẻ</string>
+    <string name="g5_s24_status_stopped">Đã dừng</string>
+    <string name="g5_s24_status_expired">Đã hết hạn</string>
+    <string name="g5_s24_status_revoked">Đã thu hồi</string>
+    <string name="g5_s24_started_ok">Đã bật chia sẻ vị trí có giới hạn thời gian.</string>
+    <string name="g5_s24_stopped_ok">Đã dừng chia sẻ vị trí và ẩn tọa độ.</string>
+    <string name="g5_s24_sessions_title">Lịch sử &amp; phiên chia sẻ (%1$d)</string>
 </resources>
