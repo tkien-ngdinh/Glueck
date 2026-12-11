@@ -13,7 +13,7 @@ import com.glueck.app.core.ui.rememberPrefersReducedMotion
 import com.glueck.app.features.g1_profile_comms.ui.g1ProfileCommsGraph
 import com.glueck.app.features.g2_medication.ui.g2MedicationGraph
 import com.glueck.app.features.g3_tracking_chat.ui.G3TrackingChatPlaceholderScreen
-import com.glueck.app.features.g4_care_coordination.ui.G4CareCoordinationPlaceholderScreen
+import com.glueck.app.features.g4_care_coordination.ui.g4CareCoordinationGraph
 import com.glueck.app.features.g5_experience_location.ui.G5ExperiencePlaceholderScreen
 
 @Composable
@@ -48,14 +48,15 @@ fun AppNavHost(
             composable(AppRoute.HealthTracking.route) {
                 G3TrackingChatPlaceholderScreen()
             }
-            composable(AppRoute.CareCoordination.route) {
-                G4CareCoordinationPlaceholderScreen()
-            }
+
+            g4CareCoordinationGraph(navController)
 
             GlueckScreen.allScreens.filterNot {
-                it.packageOwner == GlueckPackage.G1 || it.packageOwner == GlueckPackage.G2
+                it.packageOwner == GlueckPackage.G1 ||
+                        it.packageOwner == GlueckPackage.G2 ||
+                        it.packageOwner == GlueckPackage.G4
             }.forEach { screen ->
-                composable(
+            composable(
                     route = screen.routePattern,
                     arguments = screen.navArguments,
                 ) { entry ->

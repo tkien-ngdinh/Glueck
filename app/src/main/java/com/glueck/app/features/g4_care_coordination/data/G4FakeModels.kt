@@ -1,0 +1,119 @@
+package com.glueck.app.features.g4_care_coordination.data
+
+/**
+ * Immutable domain models for Week-1 FAKE screens in package G4:
+ * S09 (Care Tasks & Append-Only Handoffs), S10 (Support Engagements & Shifts),
+ * S22 (Shared Care Assets & Mock QR Custody), and S23 (Shift Replacement).
+ */
+
+// --- S09: Care Tasks & Append-Only Handoff ---
+
+enum class CareTaskStatus { PENDING, CLAIMED, IN_PROGRESS, DONE }
+
+data class CareTaskItem(
+    val taskId: String,
+    val profileId: String,
+    val title: String,
+    val assigneeName: String,
+    val scheduledTimeLabel: String,
+    val sourceLabel: String,
+    val status: CareTaskStatus,
+)
+
+enum class HandoffStatus { DRAFT, SENT, ACKNOWLEDGED }
+
+data class HandoffAddendum(
+    val addendumId: String,
+    val authorName: String,
+    val note: String,
+    val createdAtLabel: String,
+)
+
+data class CareHandoffItem(
+    val handoffId: String,
+    val profileId: String,
+    val authorName: String,
+    val summary: String,
+    val sourceReference: String,
+    val status: HandoffStatus,
+    val acknowledgedBy: String? = null,
+    val addendums: List<HandoffAddendum> = emptyList(),
+)
+
+// --- S10: Support Engagement & Shifts ---
+
+enum class EngagementStatus { PROPOSED, AGREED, ACTIVE, CLOSED }
+
+enum class ShiftStatus { OPEN, CLAIMED, CANCELED }
+
+data class SupportEngagementItem(
+    val engagementId: String,
+    val helperName: String,
+    val scopeSummary: String,
+    val periodLabel: String,
+    val proposalRevision: Long,
+    val status: EngagementStatus,
+)
+
+data class SupportShiftItem(
+    val shiftId: String,
+    val engagementId: String,
+    val dayLabel: String,
+    val startHour: Int,
+    val endHour: Int,
+    val assignedHelperName: String?,
+    val status: ShiftStatus,
+) {
+    /** Formats the time window including overnight indicator when endHour <= startHour. */
+    fun timeWindowLabel(): String =
+        "%02d:00 - %02d:00".format(startHour, endHour)
+}
+
+// --- S22: Shared Care Assets ---
+
+enum class CareAssetStatus { AVAILABLE, RESERVED, IN_USE, NEEDS_CHECK, OUT_OF_SERVICE }
+
+data class AssetReservationSlot(
+    val reservationId: String,
+    val borrowerName: String,
+    val startHour: Int,
+    val endHour: Int,
+) {
+    fun windowLabel(): String = "%02d:00 - %02d:00".format(startHour, endHour)
+}
+
+data class CareAssetItem(
+    val assetId: String,
+    val householdId: String,
+    val name: String,
+    val qrCode: String,
+    val currentHolderName: String?,
+    val status: CareAssetStatus,
+    val conditionNote: String,
+    val reservations: List<AssetReservationSlot> = emptyList(),
+)
+
+// --- S23: Shift Replacement ---
+
+enum class ReplacementStatus { OPEN, OFFER_RECEIVED, REPLACED, UNFILLED, CANCELED }
+
+data class ReplacementCandidate(
+    val candidateId: String,
+    val displayName: String,
+    val hasOverlapConflict: Boolean,
+    val offered: Boolean = false,
+)
+
+data class ShiftReplacementItem(
+    val requestId: String,
+    val shiftId: String,
+    val shiftTimeLabel: String,
+    val originalHelperName: String,
+    val reason: String,
+    val scopePreview: String,
+    val pendingTasksCount: Int,
+    val revision: Long,
+    val status: ReplacementStatus,
+    val candidates: List<ReplacementCandidate>,
+    val confirmedReplacementName: String? = null,
+)
