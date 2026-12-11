@@ -1,12 +1,15 @@
 package com.glueck.app.features.g2_medication.data
 
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.CabinetStockItem
 import com.glueck.app.core.contracts.CabinetStockQuery
 import com.glueck.app.core.contracts.CabinetStockSnapshot
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DavMedicationSource
+import com.glueck.app.core.contracts.LocalReminderScheduler
+import com.glueck.app.core.contracts.MedicationIntakeSource
 import com.glueck.app.core.contracts.MedicationOccurrence
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.contracts.MedicationProduct
@@ -14,16 +17,34 @@ import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.MedicationUseSource
 import com.glueck.app.core.contracts.MedicationUseSourceKind
+import com.glueck.app.core.contracts.RecordedMedicationIntake
+import com.glueck.app.core.contracts.ReminderOccurrence
+import com.glueck.app.core.contracts.ReminderScheduleSnapshot
 import java.math.BigDecimal
+import java.util.logging.Level
+import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+// Keep the existing CabinetStockQuery unit value for other consumers.
+internal const val G2_TABLET_UNIT = "viên"
 
 @Singleton
 class FakeG2MedicationReadApi internal constructor(
     private val authRepository: AuthRepository,
-    private val fixtures: FakeG2MedicationFixtures,
+    fixtures: FakeG2MedicationFixtures,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : MedicationSummaryProvider, CabinetStockQuery {
+    private val mutex = Mutex()
+    private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
+    private val state = MutableStateFlow(fixtures)
+    internal val changes = state.asStateFlow()
+    private val fixtures get() = state.value
+
     @Inject
     constructor(authRepository: AuthRepository) : this(
         authRepository,
@@ -90,6 +111,106 @@ class FakeG2MedicationReadApi internal constructor(
             cabinet.copy(items = cabinet.items.sortedBy { it.stockId })
         }
 
+    internal fun lots(householdId: String): Result<List<StockLot>> =
+        read(householdId, fixtures.stockGrants, activeProfileRequired = false) {
+            fixtures.lots[householdId].orEmpty().sortedBy(StockLot::expiresAtEpochMillis)
+        }
+
+    internal suspend fun today(profileId: String, scheduler: LocalReminderScheduler): List<DayIntake> = mutex.withLock {
+        val (now, profile) = read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
+            it to fixtures.profiles[profileId]
+        }.getOrThrow()
+        if (profile == null) return@withLock emptyList()
+        val start = demoDay(now).timeInMillis
+        val end = demoDay(now, 1).timeInMillis
+        val medications = profile.activeMedications.associateBy(ActiveMedication::medicationId)
+        val eligible = profile.occurrences.filter {
+            it.medicationId in medications && it.status != MedicationOccurrenceStatus.CANCELED &&
+                (it.status == MedicationOccurrenceStatus.RECORDED ||
+                    profile.currentScheduleVersions[it.scheduleId] == it.scheduleVersion)
+        }
+        eligible.filter { it.status != MedicationOccurrenceStatus.RECORDED }
+            .groupBy { it.scheduleId to it.scheduleVersion }
+            .forEach { (key, occurrences) ->
+                if (key !in reconciledSchedules) {
+                    val snapshot = ReminderScheduleSnapshot(key.first, key.second, occurrences.map { it.reminder() })
+                    g2Result { scheduler.reconcile(snapshot).getOrThrow() }
+                        .onSuccess { reconciledSchedules.add(key) }
+                        .onFailure { error ->
+                            Logger.getLogger(FakeG2MedicationReadApi::class.java.name).log(
+                                Level.WARNING,
+                                "FAKE reminder reconciliation failed; showing medication data without refreshed reminders",
+                                error,
+                            )
+                        }
+                }
+            }
+        eligible.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
+            .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
+            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId]) }
+    }
+
+    internal suspend fun confirm(
+        profileId: String,
+        occurrenceId: String,
+        expectedVersion: Long,
+        scheduler: LocalReminderScheduler,
+    ) = mutex.withLock {
+        val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
+        if (occurrence.status == MedicationOccurrenceStatus.RECORDED) return@withLock
+        val now = clock()
+        val source = if (authRepository.currentSession.value.defaultRole == CareRole.OWNER) {
+            MedicationIntakeSource.SELF_REPORTED
+        } else {
+            MedicationIntakeSource.CAREGIVER_REPORTED
+        }
+        val intake = RecordedMedicationIntake(occurrenceId, now, null, source)
+        val updatedProfile = profile.updateOccurrence(occurrence.copy(status = MedicationOccurrenceStatus.RECORDED), now)
+            .copy(activeMedications = profile.activeMedications.map {
+                if (it.medicationId == occurrence.medicationId) it.copy(lastRecordedIntake = intake) else it
+            })
+        val snapshot = fixtures
+        val withDeduction = snapshot.deductStock(occurrenceId, now)
+        scheduler.cancel(occurrence.scheduleId, expectedVersion, occurrenceId).getOrThrow()
+        state.value = (withDeduction ?: snapshot).copy(
+            profiles = snapshot.profiles + (profileId to updatedProfile),
+            recordedMovements = snapshot.recordedMovements + (occurrenceId to (withDeduction != null)),
+        )
+    }
+
+    internal suspend fun snooze(
+        profileId: String,
+        occurrenceId: String,
+        expectedVersion: Long,
+        scheduler: LocalReminderScheduler,
+    ) = mutex.withLock {
+        val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
+        if (occurrence.status == MedicationOccurrenceStatus.RECORDED) throw ContractError.Conflict()
+        val now = clock()
+        val updated = occurrence.copy(
+            dueAtEpochMillis = maxOf(now, occurrence.dueAtEpochMillis) + SNOOZE_MILLIS,
+            status = MedicationOccurrenceStatus.SNOOZED,
+        )
+        scheduler.update(occurrence.scheduleId, expectedVersion, updated.reminder()).getOrThrow()
+        state.value = fixtures.copy(profiles = fixtures.profiles + (profileId to profile.updateOccurrence(updated, now)))
+    }
+
+    private fun findOccurrence(
+        profileId: String,
+        occurrenceId: String,
+        expectedVersion: Long,
+    ): Pair<FakeG2MedicationProfile, FakeG2MedicationOccurrence> =
+        read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
+            val profile = fixtures.profiles[profileId] ?: throw ContractError.NotFound()
+            val occurrence = profile.occurrences.firstOrNull { it.occurrenceId == occurrenceId }
+                ?: throw ContractError.NotFound()
+            if (occurrence.scheduleVersion != expectedVersion || occurrence.status == MedicationOccurrenceStatus.CANCELED ||
+                (occurrence.status != MedicationOccurrenceStatus.RECORDED &&
+                    profile.currentScheduleVersions[occurrence.scheduleId] != expectedVersion)
+            ) throw ContractError.Conflict()
+            profile to occurrence
+        }.getOrThrow()
+
     private fun <T> read(
         targetId: String,
         grants: Map<Pair<String, String>, FakeG2ReadGrant>,
@@ -125,7 +246,35 @@ internal data class FakeG2MedicationFixtures(
     val stockGrants: Map<Pair<String, String>, FakeG2ReadGrant> = emptyMap(),
     val profiles: Map<String, FakeG2MedicationProfile> = emptyMap(),
     val cabinets: Map<String, CabinetStockSnapshot> = emptyMap(),
-)
+    val lots: Map<String, List<StockLot>> = emptyMap(),
+    val allocations: Map<String, StockAllocation> = emptyMap(),
+    val recordedMovements: Map<String, Boolean> = emptyMap(),
+) {
+    fun deductStock(occurrenceId: String, now: Long): FakeG2MedicationFixtures? {
+        val allocation = allocations[occurrenceId] ?: return null
+        val household = allocation.householdId
+        val cabinet = cabinets[household] ?: return null
+        val lotsForHousehold = lots[household].orEmpty()
+        val lot = lotsForHousehold.firstOrNull { it.lotId == allocation.lotId } ?: return null
+        val stock = cabinet.items.firstOrNull { it.stockId == lot.stockId } ?: return null
+        val available = stock.availableQuantity ?: return null
+        val quantity = allocation.quantity
+        if (lot.expiresAtEpochMillis <= now || quantity.signum() <= 0 || lot.unit != stock.unit ||
+            lot.quantity < quantity || available < quantity
+        ) return null
+        return copy(
+            lots = lots + (household to lotsForHousehold.map {
+                if (it.lotId == lot.lotId) lot.copy(quantity = lot.quantity - quantity) else it
+            }),
+            cabinets = cabinets + (household to cabinet.copy(
+                updatedAtEpochMillis = now,
+                items = cabinet.items.map {
+                    if (it.stockId == stock.stockId) stock.copy(availableQuantity = available - quantity) else it
+                },
+            )),
+        )
+    }
+}
 
 internal data class FakeG2ReadGrant(val expiresAtEpochMillis: Long? = null, val revoked: Boolean = false)
 
@@ -135,7 +284,13 @@ internal data class FakeG2MedicationProfile(
     val activeMedications: List<ActiveMedication>,
     val currentScheduleVersions: Map<String, Long> = emptyMap(),
     val occurrences: List<FakeG2MedicationOccurrence> = emptyList(),
-)
+) {
+    fun updateOccurrence(updated: FakeG2MedicationOccurrence, now: Long) = copy(
+        revision = revision + 1,
+        updatedAtEpochMillis = now,
+        occurrences = occurrences.map { if (it.occurrenceId == updated.occurrenceId) updated else it },
+    )
+}
 
 internal data class FakeG2MedicationOccurrence(
     val occurrenceId: String,
@@ -147,6 +302,10 @@ internal data class FakeG2MedicationOccurrence(
     val scheduleZoneId: String,
     val status: MedicationOccurrenceStatus,
 ) {
+    fun reminder() = ReminderOccurrence(
+        occurrenceId, dueAtEpochMillis, dueAtEpochMillis + 3_600_000L, medicationId,
+    )
+
     fun toContract(medication: ActiveMedication) = MedicationOccurrence(
         occurrenceId = occurrenceId,
         scheduleId = scheduleId,
@@ -170,23 +329,11 @@ internal fun DavCatalogDrug.toMedicationProduct() = MedicationProduct(
     activeIngredientText = activeIngredientText,
 )
 
-private fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
+internal fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
     val owner = "fake-owner-001"
-    val profileId = "profile-self-001"
-    val householdId = "household-demo-001"
-    val product = DavCatalogDrug(
-        sourceId = 1L,
-        medicineName = "Thuốc mô phỏng",
-        normalizedName = "thuoc mo phong",
-        registrationNumber = "DEMO",
-        activeIngredientText = null,
-        strengthText = null,
-        dosageForm = null,
-        manufacturerName = null,
-        sourceUrl = "https://example.invalid/dav/demo",
-        retrievedAtUtc = "2026-11-27T00:00:00Z",
-        rank = null,
-    ).toMedicationProduct()
+    val profileId = DEMO_PROFILE_ID
+    val householdId = DEMO_HOUSEHOLD_ID
+    val product = DavCatalogSample.entries.first().toMedicationProduct()
     val medication = ActiveMedication(
         medicationId = "medication-demo-001",
         product = product,
@@ -194,7 +341,7 @@ private fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
         source = MedicationUseSource(MedicationUseSourceKind.USER_DECLARED, "declaration-demo-001", now),
         lastRecordedIntake = null,
     )
-    val due = now + 3_600_000L
+    val due = minOf(now + 3_600_000L, demoDay(now, 1).timeInMillis - 1)
     val occurrence = FakeG2MedicationOccurrence(
         occurrenceId = "occurrence-demo-001",
         scheduleId = "schedule-demo-001",
@@ -202,8 +349,14 @@ private fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
         medicationId = medication.medicationId,
         scheduledAtEpochMillis = due,
         dueAtEpochMillis = due,
-        scheduleZoneId = "Asia/Ho_Chi_Minh",
+        scheduleZoneId = SCHEDULE_ZONE,
         status = MedicationOccurrenceStatus.SCHEDULED,
+    )
+    val firstLot = StockLot(
+        DEMO_LOT_ID, DEMO_STOCK_ID, product, BigDecimal(3), G2_TABLET_UNIT, demoDay(now, 60).timeInMillis,
+    )
+    val secondLot = firstLot.copy(
+        lotId = "LOT-002", quantity = BigDecimal(5), expiresAtEpochMillis = demoDay(now, 181).timeInMillis,
     )
     return FakeG2MedicationFixtures(
         medicationGrants = mapOf(
@@ -227,8 +380,10 @@ private fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
             householdId to CabinetStockSnapshot(
                 householdId = householdId,
                 updatedAtEpochMillis = now,
-                items = listOf(CabinetStockItem("stock-demo-001", product, BigDecimal.ONE, "viên", BigDecimal.ONE)),
+                items = listOf(CabinetStockItem(DEMO_STOCK_ID, product, BigDecimal(8), firstLot.unit, BigDecimal(8))),
             ),
         ),
+        lots = mapOf(householdId to listOf(firstLot, secondLot)),
+        allocations = mapOf(occurrence.occurrenceId to StockAllocation(householdId, firstLot.lotId, BigDecimal.ONE)),
     )
 }
