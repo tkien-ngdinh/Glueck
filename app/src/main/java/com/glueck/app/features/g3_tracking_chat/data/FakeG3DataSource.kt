@@ -56,6 +56,10 @@ internal sealed interface ChatItem {
         val sampleText: Int? = null,
     ) : ChatItem
 
+    data class Call(val callId: String, override val at: Long) : ChatItem {
+        override val clientMessageId: String = "call:$callId"
+    }
+
     data class Location(
         override val clientMessageId: String,
         override val at: Long,

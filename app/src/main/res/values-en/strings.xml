@@ -533,4 +533,11 @@
     <string name="g3_location_unavailable">This location has expired or is no longer available</string>
     <string name="g3_goal_summary">%1$d of %2$d logged days met the goal</string>
     <string name="g3_who_demo_percentile">Sample WHO 2006 percentile is %1$d</string>
+    <string name="g3_invalid_goal">Enter a whole number from 1 to %1$s steps per day</string>
+    <string name="g3_call_card">Call</string>
+    <string name="g3_voice_call_card">Voice call</string>
+    <string name="g3_video_call_card">Video call</string>
+    <string name="g3_call_duration">Duration %1$d:%2$02d</string>
+    <string name="g3_call_rejected">Call declined</string>
+    <string name="g3_call_failed">Call failed</string>
 </resources>

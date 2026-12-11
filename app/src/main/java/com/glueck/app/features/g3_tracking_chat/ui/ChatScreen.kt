@@ -51,6 +51,7 @@ import com.glueck.app.core.contracts.LocationShareCardRef
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
+import com.glueck.app.core.ui.GlueckCard
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiStateHost
 import com.glueck.app.features.g3_tracking_chat.data.ChatItem
@@ -78,7 +79,9 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
     val messages = allMessages[channelId].orEmpty()
     val days = remember(messages) { messages.groupBy { it.at / DAY_MILLIS } }
     val listState = rememberLazyListState()
-    val channelCall = call?.takeIf { it.context?.channelId == channelId }
+    val permissionFlow = remember(vm, channelId) { vm.callPermissions(channelId) }
+    val permissions by permissionFlow.collectAsStateWithLifecycle(initialValue = null)
+    val canStartCall = !working && (call == null || call?.status == CallStatus.ENDED)
     val target = Modifier.sizeIn(minWidth = spacing.minTouchTarget, minHeight = spacing.minTouchTarget)
     LaunchedEffect(channelId, messages.size) {
         if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex + days.size)
@@ -96,15 +99,21 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
                     Text(stringResource(R.string.g3_chat_contact), style = MaterialTheme.typography.titleMedium)
                     G3Note(stringResource(R.string.g3_demo_chat))
                 }
-                val activeCall = channelCall?.status?.let { it != CallStatus.ENDED } == true
-                IconButton({ vm.startCall(channelId, CallMediaType.AUDIO) }, target, enabled = !working && !activeCall) {
+                IconButton(
+                    { vm.startCall(channelId, CallMediaType.AUDIO) },
+                    target,
+                    enabled = canStartCall && permissions?.allowedAudio == true,
+                ) {
                     Icon(Icons.Rounded.Phone, stringResource(R.string.g3_voice_call))
                 }
-                IconButton({ vm.startCall(channelId, CallMediaType.VIDEO) }, target, enabled = !working && !activeCall) {
+                IconButton(
+                    { vm.startCall(channelId, CallMediaType.VIDEO) },
+                    target,
+                    enabled = canStartCall && permissions?.allowedVideo == true,
+                ) {
                     Icon(Icons.Rounded.Videocam, stringResource(R.string.g3_video_call))
                 }
             }
-            channelCall?.let { CallStatusRow(it, working, onEnd = { vm.endCall(channelId) }) }
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -123,6 +132,7 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
                 items(messages, key = { it.clientMessageId }) { message ->
                     when (message) {
                         is ChatItem.Text -> TextMessage(message)
+                        is ChatItem.Call -> CallMessage(message, vm, working) { vm.endCall(channelId, message.callId) }
                         is ChatItem.Location -> LocationMessage(message) {
                             vm.checkLocation(channelId, message.share)
                             openedShare = message.share
@@ -178,9 +188,12 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
     }
     openedShare?.let { share ->
         val state by vm.shareState.collectAsStateWithLifecycle()
-        LaunchedEffect(share.shareId) {
-            delay((share.expiresAtEpochMillis - System.currentTimeMillis()).coerceAtLeast(0))
-            vm.checkLocation(channelId, share)
+        LaunchedEffect(channelId, share.shareId) {
+            val remaining = share.expiresAtEpochMillis - System.currentTimeMillis()
+            if (remaining > 0) {
+                delay(remaining)
+                vm.checkLocation(channelId, share)
+            }
         }
         AlertDialog(
             onDismissRequest = { openedShare = null },
@@ -198,6 +211,29 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
 }
 
 @Composable
+private fun CallMessage(message: ChatItem.Call, vm: ChatViewModel, working: Boolean, onEnd: () -> Unit) {
+    val callFlow = remember(vm, message.callId) { vm.observeCall(message.callId) }
+    val call by callFlow.collectAsStateWithLifecycle(initialValue = null)
+    val summary = call
+    val label = when (summary?.mediaType) {
+        CallMediaType.AUDIO -> R.string.g3_voice_call_card
+        CallMediaType.VIDEO -> R.string.g3_video_call_card
+        null -> R.string.g3_call_card
+    }
+    GlueckCard {
+        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+        if (summary != null) {
+            CallStatusRow(summary, working, onEnd)
+            val seconds = summary.durationMillis / 1_000
+            if (seconds > 0) {
+                G3Note(stringResource(R.string.g3_call_duration, seconds / 60, seconds % 60))
+            }
+        }
+        G3Note(G3Time(message.at))
+    }
+}
+
+@Composable
 private fun CallStatusRow(call: CallSessionSummary, working: Boolean, onEnd: () -> Unit) {
     val status = when (call.status) {
         CallStatus.CREATED, CallStatus.RINGING -> R.string.g3_call_ringing
@@ -207,6 +243,8 @@ private fun CallStatusRow(call: CallSessionSummary, working: Boolean, onEnd: () 
             CallEndReason.BUSY -> R.string.g3_busy
             CallEndReason.PERMISSION_REVOKED -> R.string.g3_permission
             CallEndReason.MISSED -> R.string.g3_call_missed
+            CallEndReason.REJECTED -> R.string.g3_call_rejected
+            CallEndReason.FAILED -> R.string.g3_call_failed
             else -> R.string.g3_call_ended
         }
     }

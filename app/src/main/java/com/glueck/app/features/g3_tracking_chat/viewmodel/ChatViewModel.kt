@@ -4,11 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CallContextRef
+import com.glueck.app.core.contracts.CallDecision
 import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallSessionSummary
-import com.glueck.app.core.contracts.CallStatus
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.contracts.CreateLocationShareRequest
 import com.glueck.app.core.contracts.LocationShareCardRef
@@ -25,16 +26,24 @@ import com.glueck.app.features.g3_tracking_chat.data.G3_DEMO_PROFILE
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val data: FakeG3DataSource,
     private val auth: AuthRepository,
+    private val access: AccessChecker,
     private val calls: CallLauncher,
     private val locations: LocationShareContract,
 ) : ViewModel() {
@@ -51,6 +60,32 @@ class ChatViewModel @Inject constructor(
     private var callObserver: Job? = null
     private var shareCheck: Job? = null
 
+    init {
+        // The fake conversation outlives a destination ViewModel.
+        messages.value.values.flatten().filterIsInstance<ChatItem.Call>()
+            .maxByOrNull { it.at }?.let { observeLatestCall(it.callId) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun callPermissions(channelId: String): Flow<CallDecision?> =
+        auth.currentSession.flatMapLatest { session ->
+            if (!canUseChannel(channelId)) return@flatMapLatest flowOf(null)
+            access.observeAccessChanged(session.uid)
+                .map { Unit }
+                .onStart { emit(Unit) }
+                .mapLatest {
+                    access.canCall(session.uid, G3_DEMO_CAREGIVER, callContext(channelId)).getOrNull()
+                }
+                .onStart { emit(null) }
+        }
+
+    internal fun observeCall(callId: String): Flow<CallSessionSummary?> =
+        calls.observeCallState(callId).map<CallSessionSummary, CallSessionSummary?> { it }
+            .catch { emit(null) }
+
+    private fun callContext(channelId: String) =
+        CallContextRef(channelId = channelId, profileId = G3_DEMO_PROFILE)
+
     private fun canUseChannel(channelId: String): Boolean {
         val session = auth.currentSession.value
         return session.isSignedIn && session.uid == G3_DEMO_OWNER &&
@@ -65,30 +100,37 @@ class ChatViewModel @Inject constructor(
         )
     }
 
-    internal fun startCall(channelId: String, media: CallMediaType) = perform(channelId) {
+    internal fun startCall(
+        channelId: String,
+        media: CallMediaType,
+        requestId: String = UUID.randomUUID().toString(),
+    ) = perform(channelId) {
         val request = CreateCallRequest(
-            requestId = UUID.randomUUID().toString(),
+            requestId = requestId,
             calleeAccountId = G3_DEMO_CAREGIVER,
             mediaType = media,
-            context = CallContextRef(channelId = channelId, profileId = G3_DEMO_PROFILE),
+            context = callContext(channelId),
         )
         calls.createCall(request).onSuccess { summary ->
-            _call.value = summary
-            callObserver?.cancel()
-            if (summary.status != CallStatus.ENDED) {
-                callObserver = viewModelScope.launch {
-                    calls.observeCallState(summary.callId)
-                        .catch { _error.value = g3ErrorMessage(it) }
-                        .collect { _call.value = it }
-                }
+            if (canUseChannel(channelId)) {
+                data.append(channelId, ChatItem.Call(summary.callId, summary.createdAtEpochMillis))
+                _call.value = summary
+                observeLatestCall(summary.callId)
             }
         }.onFailure { _error.value = g3ErrorMessage(it) }
     }
 
-    internal fun endCall(channelId: String) = perform(channelId) {
-        val id = _call.value?.takeIf { it.context?.channelId == channelId }?.callId
-        if (id != null) {
-            calls.endCall(id)
+    private fun observeLatestCall(callId: String) {
+        callObserver?.cancel()
+        callObserver = viewModelScope.launch {
+            observeCall(callId).collect { _call.value = it }
+        }
+    }
+
+    internal fun endCall(channelId: String, callId: String) = perform(channelId) {
+        val inChannel = messages.value[channelId].orEmpty().any { it is ChatItem.Call && it.callId == callId }
+        if (inChannel) {
+            calls.endCall(callId)
                 .onSuccess { _call.value = it }
                 .onFailure { _error.value = g3ErrorMessage(it) }
         }

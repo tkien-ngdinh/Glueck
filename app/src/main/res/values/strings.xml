@@ -533,4 +533,11 @@
     <string name="g3_location_unavailable">Vị trí đã hết hạn hoặc bạn không còn quyền xem</string>
     <string name="g3_goal_summary">%1$d trong %2$d ngày có dữ liệu đạt mục tiêu</string>
     <string name="g3_who_demo_percentile">Bách phân vị mẫu theo WHO 2006 là %1$d</string>
+    <string name="g3_invalid_goal">Nhập số nguyên từ 1 đến %1$s bước mỗi ngày</string>
+    <string name="g3_call_card">Cuộc gọi</string>
+    <string name="g3_voice_call_card">Cuộc gọi thoại</string>
+    <string name="g3_video_call_card">Cuộc gọi video</string>
+    <string name="g3_call_duration">Thời lượng %1$d:%2$02d</string>
+    <string name="g3_call_rejected">Cuộc gọi bị từ chối</string>
+    <string name="g3_call_failed">Cuộc gọi bị lỗi</string>
 </resources>

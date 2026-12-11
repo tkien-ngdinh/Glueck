@@ -227,6 +227,9 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
                     G3Note(stringResource(R.string.g3_goal_preview_note, G3Date(state.nextWeek * DAY_MILLIS)))
                     GlueckTextField(
                         target, { target = it }, stringResource(R.string.g3_goal_target),
+                        errorMessage = if (target.isNotEmpty() && valid == null) {
+                            stringResource(R.string.g3_invalid_goal, G3Number(100_000))
+                        } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     valid?.let { Text(stringResource(R.string.g3_goal_value, G3Number(it)), style = MaterialTheme.typography.titleMedium) }

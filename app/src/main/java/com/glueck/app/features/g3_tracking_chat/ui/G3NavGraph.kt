@@ -25,6 +25,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.glueck.app.R
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckPackage
@@ -37,6 +38,7 @@ import com.glueck.app.features.g3_tracking_chat.data.G3_CHILD_PROFILE
 import com.glueck.app.features.g3_tracking_chat.data.G3_DEMO_OWNER
 import com.glueck.app.features.g3_tracking_chat.data.G3_DEMO_PROFILE
 import com.glueck.app.features.g3_tracking_chat.viewmodel.G3SessionViewModel
+import com.glueck.app.features.g3_tracking_chat.viewmodel.VisitViewModel
 
 private data class G3Destination(val screen: ScreenId, val title: Int, val detail: Int, val arg: String)
 
@@ -51,7 +53,7 @@ private val destinations = listOf(
 fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
     val back: () -> Unit = { navController.popBackStackSafe() }
     composable(AppRoute.HealthTracking.route) {
-        G3DemoGate(stringResource(R.string.g3_home)) {
+        G3DemoGate(stringResource(R.string.g3_home), requiresOwner = false) {
             G3Page(stringResource(R.string.g3_home)) {
                 G3Note(stringResource(R.string.g3_demo_data))
                 Column {
@@ -86,9 +88,17 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
         composable(screen.routePattern, arguments = screen.navArguments) { entry ->
             val arg = screen.argName?.let { entry.arguments?.getString(it) }.orEmpty()
             val title = stringResource(destination.title)
-            G3DemoGate(title, back) {
+            G3DemoGate(title, back, requiresOwner = screen.screenId != ScreenId.S06) { session ->
                 when (screen.screenId) {
-                    ScreenId.S06 -> VisitRoute(arg, back)
+                    ScreenId.S06 -> {
+                        val profileId = session.activeProfileId
+                        if (profileId == null) {
+                            G3Page(title, back) { G3Empty(stringResource(R.string.g3_permission)) }
+                        } else {
+                            val visit: VisitViewModel = hiltViewModel(key = "visit-${session.uid}-$profileId")
+                            VisitRoute(profileId, arg, back, visit)
+                        }
+                    }
                     ScreenId.S07 -> ProfileDemoRoute(arg, destination, back) { HealthJournalRoute(back) }
                     ScreenId.S08 -> ProfileDemoRoute(arg, destination, back) { MaternalChildRoute(back) }
                     ScreenId.S20 -> ProfileDemoRoute(arg, destination, back) { GoalsRoute(back) }
@@ -111,8 +121,9 @@ private fun ProfileDemoRoute(arg: String, destination: G3Destination, back: () -
 private fun G3DemoGate(
     title: String,
     back: (() -> Unit)? = null,
+    requiresOwner: Boolean = true,
     viewModel: G3SessionViewModel = hiltViewModel(),
-    content: @Composable () -> Unit,
+    content: @Composable (UserSession) -> Unit,
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
@@ -122,9 +133,9 @@ private fun G3DemoGate(
                 G3Note(stringResource(R.string.g3_demo_prompt))
                 GlueckButton(stringResource(R.string.g3_open_demo), viewModel::openDemo)
             }
-            session.uid != G3_DEMO_OWNER || session.activeProfileId != G3_DEMO_PROFILE ->
+            requiresOwner && (session.uid != G3_DEMO_OWNER || session.activeProfileId != G3_DEMO_PROFILE) ->
                 G3Page(title, back) { G3Empty(stringResource(R.string.g3_demo_owner_required)) }
-            else -> content()
+            else -> content(session)
         }
     }
 }
