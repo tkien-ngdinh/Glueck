@@ -220,6 +220,7 @@ private fun ActiveLocationHeroCard(
             GlueckButton(
                 text = stringResource(R.string.g5_s24_update_point),
                 onClick = onUpdatePoint,
+                enabled = !busy,
                 variant = GlueckButtonVariant.Secondary,
                 leadingIcon = Icons.Rounded.MyLocation,
                 modifier = Modifier.fillMaxWidth(),

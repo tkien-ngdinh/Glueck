@@ -113,6 +113,7 @@ fun AssistantScreen(
                         G5ChoiceChip(
                             label = prompt,
                             selected = false,
+                            enabled = !sending,
                             onClick = { onSendQuery(prompt) },
                         )
                     }

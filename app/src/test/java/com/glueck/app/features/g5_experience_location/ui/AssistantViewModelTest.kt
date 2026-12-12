@@ -1,9 +1,15 @@
 package com.glueck.app.features.g5_experience_location.ui
 
+import androidx.lifecycle.SavedStateHandle
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
+import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
+import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.ui.assistant.AssistantViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -46,5 +52,73 @@ class AssistantViewModelTest : G5ViewModelFixture() {
         val afterCancel = vm.state.value.data<List<AssistantMessage>>().last()
         assertEquals(false, afterCancel.actionConfirmed)
         assertNull(vm.lastFeedback.value)
+    }
+
+    @Test
+    fun englishPromptsMatchExpectedActionKinds() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = assistantViewModel()
+
+        vm.sendQuery("Log a new blood pressure reading")
+        assertEquals(
+            AssistantActionKind.LOG_VITAL_NOTE,
+            vm.state.value.data<List<AssistantMessage>>().last().pendingAction?.kind,
+        )
+
+        vm.sendQuery("Check family medicine cabinet")
+        assertEquals(
+            AssistantActionKind.CHECK_CABINET_STOCK,
+            vm.state.value.data<List<AssistantMessage>>().last().pendingAction?.kind,
+        )
+
+        vm.sendQuery("Open emergency card info")
+        assertEquals(
+            AssistantActionKind.OPEN_EMERGENCY_CARD,
+            vm.state.value.data<List<AssistantMessage>>().last().pendingAction?.kind,
+        )
+    }
+
+    @Test
+    fun confirmActionPreservesMessagesSentWhileConfirmationIsInFlight() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val confirmGate = CompletableDeferred<Unit>()
+        var confirmCalls = 0
+        val gatedRepo = object : VietnameseAssistantRepository {
+            override suspend fun ask(actorId: String, profileId: String, query: String) =
+                assistantRepo.ask(actorId, profileId, query)
+
+            override suspend fun confirmAction(
+                actorId: String,
+                profileId: String,
+                action: AssistantPendingAction,
+            ): Result<String> {
+                confirmCalls++
+                confirmGate.await()
+                return Result.success("Confirmed ${action.actionId}")
+            }
+        }
+        val vm = AssistantViewModel(
+            savedState = SavedStateHandle(mapOf("profileId" to "profile-self-001")),
+            auth = auth,
+            repository = gatedRepo,
+        )
+
+        vm.sendQuery("Hôm nay cần uống thuốc gì?")
+        val firstBotId = vm.state.value.data<List<AssistantMessage>>().last().messageId
+
+        // Start confirming first action and trigger a duplicate confirm while in flight
+        vm.confirmAction(firstBotId)
+        vm.confirmAction(firstBotId)
+        assertEquals(1, confirmCalls)
+
+        // User sends a second query before the first confirmation completes
+        vm.sendQuery("Open emergency card info")
+        assertEquals(4, vm.state.value.data<List<AssistantMessage>>().size)
+
+        // Complete first confirmation: all 4 messages must remain intact
+        confirmGate.complete(Unit)
+        val finalMessages = vm.state.value.data<List<AssistantMessage>>()
+        assertEquals(4, finalMessages.size)
+        assertEquals(true, finalMessages.first { it.messageId == firstBotId }.actionConfirmed)
     }
 }

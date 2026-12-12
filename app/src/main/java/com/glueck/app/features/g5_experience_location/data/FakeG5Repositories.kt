@@ -67,7 +67,7 @@ class FakeEmergencyCardRepository internal constructor(
             scope = CareScope.EMERGENCY_CARD,
             action = CareAction.READ,
         )
-        if (access.isFailure) return Result.failure(access.exceptionOrNull()!!)
+        if (access.isFailure) return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
 
         val now = clock()
         val medsResult = medicationProvider.currentMedications(profileId).getOrNull()
@@ -288,7 +288,11 @@ class FakeVietnameseAssistantRepository internal constructor(
         val actionNum = seq.incrementAndGet()
 
         val pendingAction = when {
-            normalized.contains("tủ thuốc") || normalized.contains("kho") || normalized.contains("tồn") -> {
+            normalized.contains("tủ thuốc") ||
+                normalized.contains("kho") ||
+                normalized.contains("tồn") ||
+                normalized.contains("cabinet") ||
+                normalized.contains("stock") -> {
                 val stock = cabinetStockQuery.stock("household-01").getOrNull()
                 val lowCount = stock?.items?.count { it.alert.name == "LOW" || it.alert.name == "OUT_OF_STOCK" } ?: 1
                 AssistantPendingAction(
@@ -300,7 +304,11 @@ class FakeVietnameseAssistantRepository internal constructor(
                     targetScreen = ScreenId.S05,
                 )
             }
-            normalized.contains("huyết áp") || normalized.contains("chỉ số") || normalized.contains("đo") -> {
+            normalized.contains("huyết áp") ||
+                normalized.contains("chỉ số") ||
+                normalized.contains("đo") ||
+                normalized.contains("blood pressure") ||
+                normalized.contains("vital") -> {
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.LOG_VITAL_NOTE,
@@ -310,7 +318,11 @@ class FakeVietnameseAssistantRepository internal constructor(
                     targetScreen = ScreenId.S07,
                 )
             }
-            normalized.contains("khẩn cấp") || normalized.contains("cấp cứu") || normalized.contains("ice") -> {
+            normalized.contains("khẩn cấp") ||
+                normalized.contains("cấp cứu") ||
+                normalized.contains("ice") ||
+                normalized.contains("emergency") ||
+                normalized.contains("115") -> {
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.OPEN_EMERGENCY_CARD,

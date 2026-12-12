@@ -79,6 +79,7 @@ class LocationSharingViewModel @Inject constructor(
     }
 
     fun startSharing() {
+        if (_busy.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) {
             _isErrorMessage.value = true
@@ -119,8 +120,10 @@ class LocationSharingViewModel @Inject constructor(
     }
 
     fun simulatePointUpdate(shareId: String) {
+        if (_busy.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn) return
+        _busy.value = true
         viewModelScope.launch {
             val nextSeq = seq.incrementAndGet()
             locationShareContract.updatePoint(
@@ -140,10 +143,12 @@ class LocationSharingViewModel @Inject constructor(
                 _isErrorMessage.value = true
                 _message.value = g5ErrorMessageRes(err)
             }
+            _busy.value = false
         }
     }
 
     fun stopSharing(shareId: String) {
+        if (_busy.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn) return
         _busy.value = true

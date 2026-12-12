@@ -45,10 +45,15 @@ abstract class G5DiModule {
         @Provides
         @Singleton
         fun provideSyncEngine(
+            mode: DataSourceMode,
             store: SyncOutboxStore,
         ): SyncEngine = FakeSyncEngine(
             store = store,
-            adapters = mapOf(DemoConflictSyncAdapter.entityType to DemoConflictSyncAdapter),
+            adapters = if (mode == DataSourceMode.FAKE) {
+                mapOf(DemoConflictSyncAdapter.entityType to DemoConflictSyncAdapter)
+            } else {
+                emptyMap()
+            },
         )
 
         @Provides

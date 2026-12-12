@@ -236,10 +236,12 @@ fun G5ChoiceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     FilterChip(
         selected = selected,
         onClick = onClick,
+        enabled = enabled,
         label = { Text(label, style = MaterialTheme.typography.labelLarge) },
         leadingIcon = if (selected) {
             {

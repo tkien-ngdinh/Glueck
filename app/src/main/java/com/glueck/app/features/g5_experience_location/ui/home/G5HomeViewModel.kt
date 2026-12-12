@@ -10,6 +10,7 @@ import com.glueck.app.core.contracts.SyncConflictItem
 import com.glueck.app.core.contracts.SyncConflictResolution
 import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.contracts.SyncOperation
+import com.glueck.app.core.contracts.SyncOutboxStatus
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
@@ -76,7 +77,10 @@ class G5HomeViewModel @Inject constructor(
                             syncEngine.observeConflictsForAccount(uid),
                             reload,
                         ) { outbox, conflictsList, _ ->
-                            Triple(true, uid, activeProfile) to (outbox.size to conflictsList)
+                            val activePendingCount = outbox.count {
+                                it.status == SyncOutboxStatus.PENDING || it.status == SyncOutboxStatus.IN_FLIGHT
+                            }
+                            Triple(true, uid, activeProfile) to (activePendingCount to conflictsList)
                         }
                     }
                 }

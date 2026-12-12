@@ -55,4 +55,21 @@ class LocationSharingViewModelTest : G5ViewModelFixture() {
         assertEquals(LocationShareStatus.EXPIRED, expired.status)
         assertNull(expired.latestPoint)
     }
+
+    @Test
+    fun simulatePointUpdateAdvancesSequenceForLiveSession() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = locationViewModel()
+        vm.selectMode(LocationShareMode.LIVE)
+        vm.selectTtl(LocationShareTtl.MINUTES_60)
+        vm.startSharing()
+
+        val initial = vm.state.value.data<List<LocationShareSession>>().first()
+        val initialSeq = initial.lastSequence
+
+        vm.simulatePointUpdate(initial.shareId)
+        val updated = vm.state.value.data<List<LocationShareSession>>().first()
+        assertEquals(initialSeq + 1L, updated.lastSequence)
+        assertNotNull(updated.latestPoint)
+    }
 }

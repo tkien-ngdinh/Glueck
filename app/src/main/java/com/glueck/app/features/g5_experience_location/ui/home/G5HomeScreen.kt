@@ -166,7 +166,7 @@ fun G5HomeScreen(
             )
             G5ActionRow {
                 CareRole.entries.forEach { role ->
-                    G4RoleChip(
+                    G5RoleChip(
                         role = role,
                         selected = session.isSignedIn && session.defaultRole == role,
                         onClick = { onSignIn(role) },
@@ -308,7 +308,7 @@ fun G5HomeScreen(
 }
 
 @Composable
-private fun G4RoleChip(
+private fun G5RoleChip(
     role: CareRole,
     selected: Boolean,
     onClick: () -> Unit,

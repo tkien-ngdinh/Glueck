@@ -29,6 +29,7 @@ class AssistantViewModel @Inject constructor(
 
     private val requestedProfileId: String? = savedState["profileId"]
     private val msgSeq = AtomicLong(0L)
+    private val inFlightConfirmIds = mutableSetOf<String>()
 
     private val _state = MutableStateFlow<UiState<List<AssistantMessage>>>(UiState.Loading)
     val state: StateFlow<UiState<List<AssistantMessage>>> = _state.asStateFlow()
@@ -74,6 +75,7 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun sendQuery(customQuery: String = _inputText.value) {
+        if (_sending.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) {
             _errorRes.value = R.string.g5_error_signed_out
@@ -118,19 +120,24 @@ class AssistantViewModel @Inject constructor(
         val list = (_state.value as? UiState.Success)?.data.orEmpty()
         val target = list.firstOrNull { it.messageId == messageId } ?: return
         val action = target.pendingAction ?: return
-        if (target.actionConfirmed != null) return
+        if (target.actionConfirmed != null || !inFlightConfirmIds.add(messageId)) return
 
         val profileId = resolveProfileId(session.activeProfileId)
         viewModelScope.launch {
-            repository.confirmAction(session.uid, profileId, action)
-                .onSuccess { resultText ->
-                    _lastFeedback.value = resultText
-                    val updated = list.map { msg ->
-                        if (msg.messageId == messageId) msg.copy(actionConfirmed = true) else msg
+            try {
+                repository.confirmAction(session.uid, profileId, action)
+                    .onSuccess { resultText ->
+                        _lastFeedback.value = resultText
+                        val latestList = (_state.value as? UiState.Success)?.data.orEmpty()
+                        val updated = latestList.map { msg ->
+                            if (msg.messageId == messageId) msg.copy(actionConfirmed = true) else msg
+                        }
+                        _state.value = UiState.Success(updated)
                     }
-                    _state.value = UiState.Success(updated)
-                }
-                .onFailure { _errorRes.value = g5ErrorMessageRes(it) }
+                    .onFailure { _errorRes.value = g5ErrorMessageRes(it) }
+            } finally {
+                inFlightConfirmIds.remove(messageId)
+            }
         }
     }
 
