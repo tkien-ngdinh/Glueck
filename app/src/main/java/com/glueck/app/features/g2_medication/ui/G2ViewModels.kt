@@ -18,6 +18,7 @@ import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
 import com.glueck.app.features.g2_medication.data.DavCatalogDrug
+import com.glueck.app.features.g2_medication.data.DavCatalogRepository
 import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.DayIntake
 import com.glueck.app.features.g2_medication.data.EvidenceInput
@@ -37,6 +38,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +82,8 @@ internal fun Throwable.g2ErrorRes(): Int = when (this) {
     else -> R.string.state_error_generic
 }
 
+internal const val DAV_SEARCH_DEBOUNCE_MILLIS = 200L
+
 internal data class ImportForm(
     val kind: ImportKind = ImportKind.PRESCRIPTION,
     val name: String = "",
@@ -86,7 +91,8 @@ internal data class ImportForm(
     val form: String = "",
     val ingredient: String = "",
     val query: String = "",
-    val results: List<DavCatalogDrug> = emptyList(),
+    val catalog: UiState<Unit> = UiState.Loading,
+    val lookup: UiState<List<DavCatalogDrug>>? = null,
     val selected: DavCatalogDrug? = null,
     val simulatedOcr: Boolean = false,
     val attachmentTitle: String? = null,
@@ -104,12 +110,23 @@ internal data class ImportForm(
 }
 
 @HiltViewModel
-internal class MedicationImportViewModel @Inject constructor(
+internal class MedicationImportViewModel(
     savedState: SavedStateHandle,
     private val access: G2Access,
     private val source: FakeG2DataSource,
     private val evidence: G2Evidence,
+    private val prepareDav: suspend () -> Unit,
+    private val searchDav: suspend (String) -> List<DavCatalogDrug>,
 ) : G2ScreenViewModel(access) {
+    @Inject
+    constructor(
+        savedState: SavedStateHandle,
+        access: G2Access,
+        source: FakeG2DataSource,
+        evidence: G2Evidence,
+        catalog: DavCatalogRepository,
+    ) : this(savedState, access, source, evidence, catalog::prepare, catalog::searchTopFive)
+
     private val profileId = savedState.get<String>("profileId").orEmpty()
     val screen = load {
         access.require(profileId, CareScope.MEDICATION, CareAction.READ)
@@ -121,8 +138,13 @@ internal class MedicationImportViewModel @Inject constructor(
     private var lastAttemptedDraftId: String? = null
     private var attachment: EvidenceInput? = null
     private var saveJob: Job? = null
+    private var preparationJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            screen.collect { if (it is UiState.Success && draft.value.catalog == UiState.Loading) prepareCatalog() }
+        }
         viewModelScope.launch {
             val initial = access.session.value.let { it.uid to it.activeProfileId }
             var previous = initial
@@ -145,14 +167,51 @@ internal class MedicationImportViewModel @Inject constructor(
     fun setStrength(value: String) = edit { it.copy(strength = value) }
     fun setForm(value: String) = edit { it.copy(form = value) }
     fun setIngredient(value: String) = edit { it.copy(ingredient = value) }
-    fun search(value: String) = edit { it.copy(query = value, results = source.search(value)) }
-    fun select(drug: DavCatalogDrug) = edit { it.copy(selected = drug) }
+    private fun prepareCatalog() {
+        if (preparationJob?.isActive == true || draft.value.catalog is UiState.Success) return
+        draft.update { it.copy(catalog = UiState.Loading) }
+        preparationJob = viewModelScope.launch {
+            val result = g2Result { prepareDav() }
+            draft.update {
+                it.copy(catalog = if (result.isSuccess) UiState.Success(Unit) else UiState.Error(R.string.g2_dav_source_error))
+            }
+        }
+    }
+
+    fun search(value: String) {
+        val current = draft.value
+        if (current.saving || current.saved != null || current.catalog !is UiState.Success) return
+        searchJob?.cancel()
+        edit { it.copy(query = value, lookup = if (value.isBlank()) null else UiState.Loading, selected = null) }
+        if (value.isBlank()) return
+        searchJob = viewModelScope.launch {
+            delay(DAV_SEARCH_DEBOUNCE_MILLIS)
+            val lookup = g2Result { searchDav(value) }.fold(
+                onSuccess = { if (it.isEmpty()) UiState.Empty else UiState.Success(it) },
+                onFailure = { UiState.Error(R.string.g2_dav_source_error) },
+            )
+            ensureActive()
+            draft.update { if (it.query == value) it.copy(lookup = lookup) else it }
+        }
+    }
+
+    fun retryDav() {
+        val current = draft.value
+        if (current.catalog is UiState.Error) prepareCatalog() else search(current.query)
+    }
+
+    fun select(drug: DavCatalogDrug) = edit {
+        if (drug in (it.lookup as? UiState.Success)?.data.orEmpty()) it.copy(selected = drug) else it
+    }
+
     fun clearMatch() = edit { it.copy(selected = null) }
+
     fun simulateOcr() = edit {
-        val name = DavCatalogSample.entries.first().medicineName
+        searchJob?.cancel()
         it.copy(
-            name = name, strength = "", form = "", ingredient = "", selected = null,
-            simulatedOcr = true, query = name, results = source.search(name),
+            name = DavCatalogSample.entries.first().medicineName,
+            strength = "", form = "", ingredient = "", selected = null,
+            simulatedOcr = true, query = "", lookup = null,
         )
     }
     fun pickAttachment(input: EvidenceInput?) = edit {
@@ -164,7 +223,8 @@ internal class MedicationImportViewModel @Inject constructor(
     fun reset() {
         attachment = null
         draftId = newId()
-        draft.value = ImportForm()
+        searchJob?.cancel()
+        draft.value = ImportForm(catalog = draft.value.catalog)
     }
 
     fun save() {
@@ -232,6 +292,7 @@ internal class MedicationTodayViewModel @Inject constructor(
     private val profileId = savedState.get<String>("profileId").orEmpty()
     private val actionState = MutableStateFlow(G2ActionState())
     val action = actionState.asStateFlow()
+    val registrations = scheduler.scheduledReminders
     val screen = load(source.changes.map { Unit }) {
         access.require(profileId, CareScope.MEDICATION, CareAction.READ)
         val rows = source.today(profileId, scheduler)

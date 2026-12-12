@@ -30,6 +30,8 @@ import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
 import com.glueck.app.features.g2_medication.data.DEMO_LOT_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
+import com.glueck.app.features.g2_medication.data.DavCatalogDrug
+import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.FakeG2DataSource
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
@@ -42,12 +44,16 @@ import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
 import com.glueck.app.features.g2_medication.data.demoVaccinations
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import java.math.BigDecimal
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -193,7 +199,9 @@ class G2ViewModelTest {
         viewModel.setIngredient("Manual ingredient")
         viewModel.setForm("Manual form")
         viewModel.search("DÉMO A")
-        viewModel.select(viewModel.form.value.results.single())
+        advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+        runCurrent()
+        viewModel.select(viewModel.form.value.lookup!!.data().single())
         viewModel.save()
         runCurrent()
 
@@ -204,6 +212,95 @@ class G2ViewModelTest {
         assertNull(requireNotNull(saved.davMatch).manufacturerName)
         assertEquals(1L, saved.product.dav?.sourceId)
         assertEquals("https://example.invalid/dav/demo/1", saved.product.dav?.sourceUrl)
+    }
+
+    @Test
+    fun latestDavQueryWinsEvenIfAnOlderIoCallFinishesLast() = runVmTest {
+        owner()
+        val older = CompletableDeferred<List<DavCatalogDrug>>()
+        val newerRow = DavCatalogSample.entries.last()
+        val called = mutableListOf<String>()
+        val viewModel = importer(search = { query ->
+            called += query
+            if (query == "slow") withContext(NonCancellable) { older.await() } else listOf(newerRow)
+        }).track()
+        runCurrent()
+
+        try {
+            viewModel.search("discard")
+            viewModel.search("slow")
+            assertEquals(UiState.Loading, viewModel.form.value.lookup)
+            advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+            runCurrent()
+            assertEquals(listOf("slow"), called)
+            viewModel.search("new")
+            advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+            runCurrent()
+            assertEquals(UiState.Success(listOf(newerRow)), viewModel.form.value.lookup)
+            older.complete(listOf(DavCatalogSample.entries.first()))
+            runCurrent()
+            assertEquals("new", viewModel.form.value.query)
+            assertEquals(UiState.Success(listOf(newerRow)), viewModel.form.value.lookup)
+            viewModel.search("")
+            assertNull(viewModel.form.value.lookup)
+        } finally {
+            older.complete(emptyList())
+        }
+    }
+
+    @Test
+    fun davSourceErrorsSupportRetryAndDoNotBecomeEmptyOrSampleResults() = runVmTest {
+        owner()
+        var prepareFails = true
+        var searchFails = true
+        val viewModel = importer(
+            prepare = { if (prepareFails) error("checksum mismatch") },
+            search = { if (searchFails) error("catalog read failed") else emptyList() },
+        ).track()
+        runCurrent()
+        assertEquals(UiState.Error(R.string.g2_dav_source_error), viewModel.form.value.catalog)
+        assertNull(viewModel.form.value.lookup)
+        viewModel.search("cefixime")
+        assertEquals("", viewModel.form.value.query)
+        prepareFails = false
+        viewModel.retryDav()
+        runCurrent()
+        assertEquals(UiState.Success(Unit), viewModel.form.value.catalog)
+        viewModel.search("cefixime")
+        advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+        runCurrent()
+        assertEquals(UiState.Error(R.string.g2_dav_source_error), viewModel.form.value.lookup)
+        searchFails = false
+        viewModel.retryDav()
+        advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+        runCurrent()
+        assertEquals(UiState.Empty, viewModel.form.value.lookup)
+    }
+
+    @Test
+    fun davMappingKeepsEmptyFieldsAndOriginalProvenance() = runVmTest {
+        owner()
+        val row = DavCatalogSample.entries.first().copy(
+            sourceId = 65588L, medicineName = "Cephalothin 2000 mg", activeIngredientText = "",
+            strengthText = "2000mg", dosageForm = "", manufacturerName = "Zeiss Pharma Limited",
+        )
+        val viewModel = importer(search = { listOf(row) }).track()
+        runCurrent()
+        viewModel.search("cephalothin")
+        advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+        runCurrent()
+        viewModel.select(row)
+        viewModel.save()
+        runCurrent()
+        val saved = requireNotNull(viewModel.form.value.saved)
+        assertEquals(row, saved.davMatch)
+        assertEquals(row.medicineName, saved.product.displayName)
+        assertEquals("", saved.product.activeIngredientText)
+        assertEquals("", saved.product.dosageForm)
+        assertEquals(row.strengthText, saved.product.strengthText)
+        assertEquals(row.sourceId, saved.product.dav?.sourceId)
+        assertEquals(row.sourceUrl, saved.product.dav?.sourceUrl)
+        assertEquals(row.retrievedAtUtc, saved.product.dav?.retrievedAtUtc)
     }
 
     @Test
@@ -218,6 +315,8 @@ class G2ViewModelTest {
 
         viewModel.setKind(ImportKind.RECEIPT)
         viewModel.simulateOcr()
+        assertEquals("", viewModel.form.value.query)
+        assertNull(viewModel.form.value.lookup)
         viewModel.setName("Reviewed receipt item")
         viewModel.save()
         runCurrent()
@@ -338,7 +437,10 @@ class G2ViewModelTest {
     }
 
     private fun today() = MedicationTodayViewModel(profileState, access, source, scheduler)
-    private fun importer() = MedicationImportViewModel(profileState, access, FakeG2DataSource(), evidence)
+    private fun importer(
+        prepare: suspend () -> Unit = {},
+        search: suspend (String) -> List<DavCatalogDrug> = { FakeG2DataSource().search(it) },
+    ) = MedicationImportViewModel(profileState, access, FakeG2DataSource(), evidence, prepare, search)
     private fun sampleEvidence() = EvidenceInput("demo.jpg", "image/jpeg", DocumentContentSource {
         byteArrayOf(1, 2, 3).inputStream()
     })

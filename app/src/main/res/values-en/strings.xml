@@ -372,8 +372,8 @@
     <string name="g2_simulate_ocr">Try simulated OCR</string>
     <string name="g2_ocr_result">A sample medicine name was filled in. You can edit it before saving.</string>
     <string name="g2_dav_lookup">DAV catalog lookup</string>
-    <string name="g2_dav_search">Medicine name or registration number</string>
-    <string name="g2_dav_sample_hint">Sample catalog. Enter complete words, such as Demo A.</string>
+    <string name="g2_dav_search">Name, ingredient, strength, form or manufacturer</string>
+    <string name="g2_dav_source_error">The DAV catalog could not be loaded. Check the catalog and SHA-256 files, then retry or enter the medicine manually.</string>
     <string name="g2_dav_no_matches">No matches. You can enter the medicine manually.</string>
     <string name="g2_dav_missing">Missing from source</string>
     <string name="g2_dav_selected">DAV match selected</string>
@@ -397,7 +397,7 @@
     <string name="g2_receipt_saved">Receipt draft saved for stock reconciliation.</string>
     <string name="g2_prescription_saved">Prescription draft saved.</string>
     <string name="g2_new_entry">New entry</string>
-    <string name="g2_fake_reminders">Reminders are simulated.</string>
+    <string name="local_reminder_title">Reminder</string>
     <string name="g2_status_recorded">Intake recorded</string>
     <string name="g2_status_snoozed">Reminder snoozed</string>
     <string name="g2_status_unconfirmed">Awaiting confirmation</string>
@@ -436,6 +436,11 @@
     <string name="g2_no_certificate">No certificate attached.</string>
     <string name="g2_certificate">Certificate · %1$s</string>
     <string name="g2_attach_certificate">Attach certificate</string>
+    <string name="g2_reminder_notifications_off">Reminder notifications are off.</string>
+    <string name="g2_reminder_enable_notifications">Enable notifications</string>
+    <string name="g2_reminder_inexact">Reminders may arrive late.</string>
+    <string name="g2_reminder_enable_exact">Allow exact reminders</string>
+    <string name="g2_reminder_opened">Dose opened from a reminder</string>
 
     <!-- G3 tracking and family chat -->
     <string name="g3_home">Health &amp; care</string>

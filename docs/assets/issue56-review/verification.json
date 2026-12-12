@@ -1,0 +1,109 @@
+{
+  "baselineBeforeReview": "046d52f97bdbfcbc1fc4e3ddb72bf1088211cef6",
+  "device": "emulator-5580",
+  "api": 37,
+  "fingerprint": "google/sdk_gphone16k_x86_64/emu64xa16k:17/CP41.260831.015/16516427:user/dev-keys",
+  "apks": {
+    "app/build/outputs/apk/debug/app-debug.apk": "9c09b88f60bb6b59b133f123df6fb3b1d4dc1b20348910bd83ce4e6f3328b306",
+    "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk": "b95789448b33491f88bf5780d04f7ef20c90d90a5935a278870b2b7a7bf4cb36"
+  },
+  "jvm": {
+    "tests": 240,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lintErrors": 0,
+  "lintWarnings": 39,
+  "androidTestInvocations": 32,
+  "skipped": 0,
+  "pythonTests": 4,
+  "originalEvidenceFiles": 33,
+  "originalEvidenceBytes": 1735503,
+  "changedSource": [
+    {
+      "path": "app/src/androidTest/java/com/glueck/app/core/notification/AlarmAcceptanceTest.kt",
+      "sha256": "9b4b8817344790b52fddd1b34b2c15586dfdc81958c31045c4225a44bb13cf41"
+    },
+    {
+      "path": "app/src/androidTest/java/com/glueck/app/core/notification/ReminderReceiverTest.kt",
+      "sha256": "24f5a4f93925a99f20f089c25e6f56ca32bcb6d9f9245ebec622f948d9cc5191"
+    },
+    {
+      "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/DavCatalogInstrumentedTest.kt",
+      "sha256": "f8d665197a942fc9597721022a8d11e21643e41e1506433dcc8c287e91557b41"
+    },
+    {
+      "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/G2ReminderOwnerTest.kt",
+      "sha256": "35f4471d89c1ab1be651c1638e8f82fcf92bdfff6e9b8cbb520a16fd4dbbbab6"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/GlueckApplication.kt",
+      "sha256": "656f43133fadb9b48f876a02b606d890bf95e4f8194fc37d6cb290da9d0b9bdc"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/MainActivity.kt",
+      "sha256": "55843ff8d461d722cdfdda18ca5d3ba0092f51aa6da1dbeacf3ed429eddfd1bd"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/core/notification/AndroidReminderAlarms.kt",
+      "sha256": "d460a3293356af05458dfe2459fffc383ad11ce4b3a3ef961482b4f94df5eb23"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/core/notification/ReminderNotifications.kt",
+      "sha256": "30c21b0cd2186edcb001125e3c5dd3109dd703242e11af31dab5762e57997ac7"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReceiver.kt",
+      "sha256": "9166144c5fc131e0fdd3313a91ed47bad63a2cd6f58879aae10b5819991aaf2b"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderScheduler.kt",
+      "sha256": "87c6cfce4a62f7c1e5000fe655d7d328a76976f2e2d789136306e5abe5c01e62"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavCatalogDao.kt",
+      "sha256": "0f6e31918d5c10fb03762e8df1d5d474857d45abe80d81a32d98971bbce9b15e"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderOwner.kt",
+      "sha256": "1081a7e9d86131293618df633c2b99f7f3612d2fd05fe5954dd4dd232b5de661"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderSessions.kt",
+      "sha256": "0b4c1e366e69a06cee394f4c7ffb24fc7a164c6449c5e08917bc8e5c4fcb7dc6"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2SessionScope.kt",
+      "sha256": "9d7562c09f37e63b6eec8c4b6e6ea59a944d4cb93d0a374f38f0c5d68aaaec98"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/LocalReminderStore.kt",
+      "sha256": "679d47d2d8067e51ee4fd986c14f9f3a9a70c9b0c98742dd0cf6fa830cd5653c"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/ReminderScheduleRules.kt",
+      "sha256": "e94d34b4a16f210032453cd8d24f17190e1197c95648a4e28a88b25980093b58"
+    },
+    {
+      "path": "app/src/main/java/com/glueck/app/features/g2_medication/di/G2DiModule.kt",
+      "sha256": "306caf08d170197f4d89198291aabd8cae2b3c3f2d8a5901d4ffecb4caef0c5e"
+    },
+    {
+      "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderSchedulerTest.kt",
+      "sha256": "8fd92041742982a0d9a6d312527dbb3116f79f273e170779d6b119ea6a86d99e"
+    },
+    {
+      "path": "app/src/test/java/com/glueck/app/features/g2_medication/ui/G2ViewModelTest.kt",
+      "sha256": "e9962ff53399887ba1ccd3de4e3e18a126c52b2baff3d1a56f627c423b512190"
+    },
+    {
+      "path": "app/src/test/python/test_provision_dav_catalog.py",
+      "sha256": "6896db130811187c969e98f8749076c6fc8748c894069b605dc7444eda386cb5"
+    },
+    {
+      "path": "scripts/provision_dav_catalog.py",
+      "sha256": "61f9ce4d6da4e930c309ae7049af9e5bf188c1d659825c2f14b26d7eb5270b96"
+    }
+  ]
+}

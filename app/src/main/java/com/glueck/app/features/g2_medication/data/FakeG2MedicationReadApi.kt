@@ -129,6 +129,9 @@ class FakeG2MedicationReadApi internal constructor(
                 (it.status == MedicationOccurrenceStatus.RECORDED ||
                     profile.currentScheduleVersions[it.scheduleId] == it.scheduleVersion)
         }
+        if (scheduler is AndroidLocalReminderScheduler) {
+            return@withLock todayWithLocalReminders(profileId, scheduler, eligible, medications, start, end)
+        }
         eligible.filter { it.status != MedicationOccurrenceStatus.RECORDED }
             .groupBy { it.scheduleId to it.scheduleVersion }
             .forEach { (key, occurrences) ->
@@ -146,6 +149,44 @@ class FakeG2MedicationReadApi internal constructor(
                 }
             }
         eligible.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
+            .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
+            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId]) }
+    }
+
+    private suspend fun todayWithLocalReminders(
+        profileId: String,
+        scheduler: AndroidLocalReminderScheduler,
+        eligible: List<FakeG2MedicationOccurrence>,
+        medications: Map<String, ActiveMedication>,
+        start: Long,
+        end: Long,
+    ): List<DayIntake> {
+        val recorded = eligible.filter { it.status == MedicationOccurrenceStatus.RECORDED }
+        val pending = eligible.filterNot { it.status == MedicationOccurrenceStatus.RECORDED }
+        val rows = recorded + pending.groupBy { it.scheduleId to it.scheduleVersion }.flatMap { (key, occurrences) ->
+            val (baseId, version) = key
+            val scope = scheduler.scope(profileId, baseId) ?: return@flatMap emptyList()
+            val persisted = scheduler.snapshot(scope.scheduleId).getOrElse { return@flatMap occurrences }
+            if (persisted == null) {
+                // The initial demo schedule is registered only on an authorized S04 visit.
+                val desired = occurrences.map { it.reminder().copy(occurrenceId = scope.occurrence(it.occurrenceId)) }
+                scheduler.reconcile(ReminderScheduleSnapshot(scope.scheduleId, version, desired))
+                occurrences
+            } else {
+                val desired = persisted.reminders.associateBy { it.occurrenceId }
+                occurrences.mapNotNull { item ->
+                    val stored = desired[scope.occurrence(item.occurrenceId)] ?: return@mapNotNull null
+                    item.copy(
+                        scheduleVersion = persisted.scheduleVersion,
+                        scheduledAtEpochMillis = if (item.status == MedicationOccurrenceStatus.SCHEDULED) {
+                            stored.triggerAtEpochMillis
+                        } else item.scheduledAtEpochMillis,
+                        dueAtEpochMillis = stored.triggerAtEpochMillis,
+                    )
+                }
+            }
+        }
+        return rows.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
             .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId]) }
     }
@@ -171,7 +212,8 @@ class FakeG2MedicationReadApi internal constructor(
             })
         val snapshot = fixtures
         val withDeduction = snapshot.deductStock(occurrenceId, now)
-        scheduler.cancel(occurrence.scheduleId, expectedVersion, occurrenceId).getOrThrow()
+        val scope = localScope(profileId, occurrence, expectedVersion, scheduler)?.first
+        scheduler.cancel(scope?.scheduleId ?: occurrence.scheduleId, expectedVersion, scope?.occurrence(occurrenceId) ?: occurrenceId).getOrThrow()
         state.value = (withDeduction ?: snapshot).copy(
             profiles = snapshot.profiles + (profileId to updatedProfile),
             recordedMovements = snapshot.recordedMovements + (occurrenceId to (withDeduction != null)),
@@ -187,12 +229,30 @@ class FakeG2MedicationReadApi internal constructor(
         val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
         if (occurrence.status == MedicationOccurrenceStatus.RECORDED) throw ContractError.Conflict()
         val now = clock()
+        val local = localScope(profileId, occurrence, expectedVersion, scheduler)
         val updated = occurrence.copy(
-            dueAtEpochMillis = maxOf(now, occurrence.dueAtEpochMillis) + SNOOZE_MILLIS,
+            dueAtEpochMillis = maxOf(now, local?.second?.triggerAtEpochMillis ?: occurrence.dueAtEpochMillis) + SNOOZE_MILLIS,
             status = MedicationOccurrenceStatus.SNOOZED,
         )
-        scheduler.update(occurrence.scheduleId, expectedVersion, updated.reminder()).getOrThrow()
+        val scope = local?.first
+        val reminder = updated.reminder().copy(occurrenceId = scope?.occurrence(occurrenceId) ?: occurrenceId)
+        scheduler.update(scope?.scheduleId ?: occurrence.scheduleId, expectedVersion, reminder).getOrThrow()
         state.value = fixtures.copy(profiles = fixtures.profiles + (profileId to profile.updateOccurrence(updated, now)))
+    }
+
+    private suspend fun localScope(
+        profileId: String,
+        occurrence: FakeG2MedicationOccurrence,
+        version: Long,
+        scheduler: LocalReminderScheduler,
+    ): Pair<S04ReminderScope, ReminderOccurrence>? {
+        if (scheduler !is AndroidLocalReminderScheduler) return null
+        val scope = scheduler.scope(profileId, occurrence.scheduleId) ?: throw ContractError.Forbidden()
+        val snapshot = scheduler.snapshot(scope.scheduleId).getOrThrow()
+        if (snapshot?.scheduleVersion != version) throw ContractError.Conflict()
+        val match = snapshot.reminders.find { it.occurrenceId == scope.occurrence(occurrence.occurrenceId) }
+            ?: throw ContractError.Conflict()
+        return scope to match
     }
 
     private fun findOccurrence(

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
@@ -20,6 +21,7 @@ import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.DavCatalogDrug
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.ImportKind
@@ -31,6 +33,7 @@ internal data class ImportActions(
     val strength: (String) -> Unit = {},
     val form: (String) -> Unit = {},
     val search: (String) -> Unit = {},
+    val retryDav: () -> Unit = {},
     val select: (DavCatalogDrug) -> Unit = {},
     val clearMatch: () -> Unit = {},
     val ocr: () -> Unit = {},
@@ -69,19 +72,33 @@ internal fun MedicationImportContent(form: ImportForm, actions: ImportActions) {
             value = form.query,
             onValueChange = actions.search,
             label = stringResource(R.string.g2_dav_search),
-            supportingText = stringResource(R.string.g2_dav_sample_hint),
-            enabled = editable,
+            modifier = Modifier.testTag("s03-dav-input"),
+            enabled = editable && form.catalog is UiState.Success,
         )
-        if (form.query.isNotBlank() && form.results.isEmpty()) G2Feedback(R.string.g2_dav_no_matches)
         if (selected == null) {
-            form.results.forEach { drug ->
-                DavDetails(drug)
-                GlueckButton(
-                    stringResource(R.string.g2_select_dav, drug.medicineName),
-                    onClick = { actions.select(drug) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = editable,
-                )
+            when (val state = if (form.catalog is UiState.Success) form.lookup else form.catalog) {
+                UiState.Loading -> G2Feedback(R.string.state_loading)
+                UiState.Empty -> Column(Modifier.testTag("s03-dav-empty")) {
+                    G2Feedback(R.string.g2_dav_no_matches)
+                }
+                is UiState.Error -> {
+                    G2Feedback(R.string.g2_dav_source_error, error = true)
+                    G2SecondaryButton(R.string.action_retry, actions.retryDav, enabled = editable)
+                }
+                else -> Unit
+            }
+            (form.lookup as? UiState.Success)?.data?.let { results ->
+                Column(Modifier.testTag("s03-dav-results"), verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
+                    results.forEach { drug ->
+                        DavDetails(drug)
+                        GlueckButton(
+                            stringResource(R.string.g2_select_dav, drug.medicineName),
+                            onClick = { actions.select(drug) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = editable,
+                        )
+                    }
+                }
             }
         } else {
             GlueckStatusBadge(stringResource(R.string.g2_dav_selected), tone = GlueckBadgeTone.Success)

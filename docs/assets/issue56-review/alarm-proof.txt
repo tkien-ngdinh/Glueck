@@ -1,0 +1,94 @@
+### doze-events.txt
+--------- beginning of main
+12-12 14:00:05.135 I/AlarmAcceptance( 8430): A1/A2 real AlarmManager duplicate/update/cancel/version/independent schedule assertions passed
+12-12 14:01:43.135 I/AlarmAcceptance( 9792): PREPARED phase=review-doze triggerEpochMs=1797058948087 timing=EXACT isSimulated=false
+12-12 14:02:35.861 I/AlarmAcceptance(10490): OBSERVED phase=review-doze expectedEpochMs=1797058948087 receivedEpochMs=1797058949066 delayMs=979 count=1
+
+### doze-IDLE-before.txt
+IDLE
+
+### doze-IDLE-after.txt
+IDLE
+
+### reboot-before.txt
+5271d734-f190-4fc8-8b92-6ac110e630c4
+
+### reboot-after.txt
+edaa4f3b-fb6d-4500-ac5b-687ca6ab8e1c
+
+### reboot-events.txt
+--------- beginning of main
+12-12 14:05:26.943 I/AlarmAcceptance( 4577): OBSERVED phase=review-reboot expectedEpochMs=1797059114717 receivedEpochMs=1797059114993 delayMs=276 count=1
+
+### normal-events.txt
+--------- beginning of main
+12-12 14:05:26.943 I/AlarmAcceptance( 4577): OBSERVED phase=review-reboot expectedEpochMs=1797059114717 receivedEpochMs=1797059114993 delayMs=276 count=1
+12-12 14:06:17.448 I/AlarmAcceptance( 5264): PREPARED phase=review-normal-kill triggerEpochMs=1797059222397 timing=EXACT isSimulated=false
+12-12 14:07:12.391 I/AlarmAcceptance( 5917): OBSERVED phase=review-normal-kill expectedEpochMs=1797059222397 receivedEpochMs=1797059223360 delayMs=963 count=1
+
+### normal-kill-proof.json
+{
+  "after": "",
+  "before": "5326",
+  "forceStop": false
+}
+
+### recovery-events.txt
+--------- beginning of main
+12-12 14:05:26.943 I/AlarmAcceptance( 4577): OBSERVED phase=review-reboot expectedEpochMs=1797059114717 receivedEpochMs=1797059114993 delayMs=276 count=1
+12-12 14:06:17.448 I/AlarmAcceptance( 5264): PREPARED phase=review-normal-kill triggerEpochMs=1797059222397 timing=EXACT isSimulated=false
+12-12 14:07:12.391 I/AlarmAcceptance( 5917): OBSERVED phase=review-normal-kill expectedEpochMs=1797059222397 receivedEpochMs=1797059223360 delayMs=963 count=1
+12-12 14:07:15.425 I/AlarmAcceptance( 5977): A8 stale-version broadcast after process restart produced no notification
+12-12 14:07:21.350 I/AlarmAcceptance( 6069): POST_ACK_FAILED pending=1 posted=1 delivered=0; kill process then open app to replay
+12-12 14:07:54.843 I/AlarmAcceptance( 6467): POST_ACK_FAILED pending=1 posted=1 delivered=0; kill process then open app to replay
+12-12 14:08:05.682 I/AlarmAcceptance( 6647): OBSERVED phase=interrupted-post-recovery expectedEpochMs=1797059274694 receivedEpochMs=1797059278896 delayMs=4202 count=1
+
+### recovery-kill-proof.json
+{
+  "pidBefore": "",
+  "forceStop": false,
+  "noActivityResumedBeforeKill": true
+}
+
+### notification-permission-events.txt
+--------- beginning of main
+12-12 14:05:26.943 I/AlarmAcceptance( 4577): OBSERVED phase=review-reboot expectedEpochMs=1797059114717 receivedEpochMs=1797059114993 delayMs=276 count=1
+12-12 14:06:17.448 I/AlarmAcceptance( 5264): PREPARED phase=review-normal-kill triggerEpochMs=1797059222397 timing=EXACT isSimulated=false
+12-12 14:07:12.391 I/AlarmAcceptance( 5917): OBSERVED phase=review-normal-kill expectedEpochMs=1797059222397 receivedEpochMs=1797059223360 delayMs=963 count=1
+12-12 14:07:15.425 I/AlarmAcceptance( 5977): A8 stale-version broadcast after process restart produced no notification
+12-12 14:07:21.350 I/AlarmAcceptance( 6069): POST_ACK_FAILED pending=1 posted=1 delivered=0; kill process then open app to replay
+12-12 14:07:54.843 I/AlarmAcceptance( 6467): POST_ACK_FAILED pending=1 posted=1 delivered=0; kill process then open app to replay
+12-12 14:08:05.682 I/AlarmAcceptance( 6647): OBSERVED phase=interrupted-post-recovery expectedEpochMs=1797059274694 receivedEpochMs=1797059278896 delayMs=4202 count=1
+12-12 14:08:35.723 I/AlarmAcceptance( 6965): PREPARED phase=review-permission triggerEpochMs=1797059915663 timing=EXACT isSimulated=false
+12-12 14:09:55.656 I/AlarmAcceptance( 8115): PREPARED phase=review-notification-denied triggerEpochMs=1797059425605 timing=EXACT isSimulated=false
+12-12 14:10:34.536 I/AlarmAcceptance( 8526): OBSERVED permission-denied phase=review-notification-denied notifications=0 receiverProcessed=true
+12-12 14:10:42.819 I/AlarmAcceptance( 8688): OBSERVED permission-denied phase=review-notification-denied notifications=0 receiverProcessed=true
+
+### logout-account-result.txt
+Future alarm removed after logout/account switch and not restored on new process open
+
+### cleanup-idle.txt
+ACTIVE
+
+### shutdown.txt
+OK: killing emulator, bye bye
+
+OK
+
+### permission-inexact-alarms.txt (selected live alarm)
+RTC_WAKEUP #8: Alarm{93bcd66 type 0 origWhen 1797059915663 whenElapsed 944197 com.glueck.app}
+      tag=*walarm*:com.glueck.app.action.LOCAL_REMINDER
+      type=RTC_WAKEUP origWhen=2026-12-12 14:18:35.663 window=+7m26s944ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+9m43s258ms app_standby=-12s668ms device_idle=-- battery_saver=-12s668ms
+      whenElapsed=+9m43s258ms maxWhenElapsed=+17m10s202ms
+      operation=PendingIntent{2a759f2: PendingIntentRecord{1d53843 com.glueck.app broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=-1, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=1, android:broadcast.flags=8}]
+
+### permission-granted-without-app-resume-alarms.txt (selected live alarm)
+RTC_WAKEUP #8: Alarm{f310b0 type 0 origWhen 1797059915663 whenElapsed 944197 com.glueck.app}
+      tag=*walarm*:com.glueck.app.action.LOCAL_REMINDER
+      type=RTC_WAKEUP origWhen=2026-12-12 14:18:35.663 window=0 exactAllowReason=permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+9m41s69ms app_standby=-2s45ms device_idle=-- battery_saver=-2s45ms
+      whenElapsed=+9m41s69ms maxWhenElapsed=+9m41s69ms
+      operation=PendingIntent{eb3eb29: PendingIntentRecord{1d53843 com.glueck.app broadcastIntent}}
+      idle-options=Bundle[{android.pendingIntent.backgroundActivityAllowed=2, android:broadcast.temporaryAppAllowlistReasonCode=302, android:broadcast.temporaryAppAllowlistDuration=10000, android:broadcast.temporaryAppAllowlistReason=, android:broadcast.temporaryAppAllowlistType=0, android:broadcast.flags=8}]

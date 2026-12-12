@@ -70,6 +70,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     strength = viewModel::setStrength,
                     form = viewModel::setForm,
                     search = viewModel::search,
+                    retryDav = viewModel::retryDav,
                     select = viewModel::select,
                     clearMatch = viewModel::clearMatch,
                     ocr = viewModel::simulateOcr,
@@ -80,18 +81,26 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
             }
         }
     }
-    composable(today.routePattern, today.navArguments) {
+    composable(today.routePattern, today.navArguments) { entry ->
+        val focusedOccurrence by entry.savedStateHandle.getStateFlow<String?>("reminderOccurrence", null).collectAsStateWithLifecycle()
         val viewModel = hiltViewModel<MedicationTodayViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
+        val registrations by viewModel.registrations.collectAsStateWithLifecycle()
         G2Page(today.titleRes, back) {
             G2Content(screen, R.string.g2_empty_intakes, viewModel::reload) { schedule ->
+                S04ReminderPermissions(inexact = registrations.any { reminder ->
+                    reminder.timing == com.glueck.app.core.contracts.ReminderTiming.INEXACT && schedule.rows.any { row ->
+                        reminder.reminder.occurrenceId == reminder.scheduleId + "/" + row.occurrence.occurrenceId
+                    }
+                })
                 MedicationTodayContent(
                     schedule,
                     action,
                     onConfirm = { viewModel.confirm(it.occurrenceId, it.scheduleVersion) },
                     onSnooze = { viewModel.snooze(it.occurrenceId, it.scheduleVersion) },
                     onInventory = openInventory,
+                    focusedOccurrence = focusedOccurrence,
                 )
             }
         }

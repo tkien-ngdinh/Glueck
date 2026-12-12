@@ -1,7 +1,6 @@
 package com.glueck.app.features.g2_medication.data
 
 import android.os.Build
-import android.os.SystemClock
 import android.util.Log
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,8 +15,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.util.Locale
-import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 
 @RunWith(AndroidJUnit4::class)
 class DavCatalogInstrumentedTest {
@@ -55,32 +59,86 @@ class DavCatalogInstrumentedTest {
     }
 
     @Test
-    fun topFiveLatencyOnRealSnapshot() {
-        val failures = mutableListOf<String>()
-        for (query in knownQueries.keys + listOf("thuoc a", "200mg")) {
-            val dao = G2DiModule.provideDavCatalogDao(context)
-            val firstLookup = measureSearch(dao, query)
-            repeat(WARMUP_COUNT) { dao.search(query) }
-            val samples = DoubleArray(SAMPLE_COUNT) { measureSearch(dao, query) }.sorted()
-            val median = (samples[(SAMPLE_COUNT - 1) / 2] + samples[SAMPLE_COUNT / 2]) / 2
-            val p95 = samples[ceil(SAMPLE_COUNT * 0.95).toInt() - 1]
-            val result = String.format(
-                Locale.US,
-                "query=%s warmup=%d runs=%d firstDaoMs=%.3f medianMs=%.3f p95Ms=%.3f maxMs=%.3f",
-                query, WARMUP_COUNT, SAMPLE_COUNT, firstLookup, median, p95, samples.last(),
-            )
-            Log.i(TAG, result)
-            if (p95 >= LIMIT_MS) failures += result
+    fun sourceFailuresAndIoDispatch() = runBlocking {
+        val catalog = File(context.filesDir, "dav_catalog.sqlite")
+        val sidecar = File(context.filesDir, "dav_catalog.sqlite.sha256")
+        val invalid = File.createTempFile("dav-invalid", ".sha256", context.cacheDir)
+        try {
+            invalid.writeText("0".repeat(64))
+            val missing = DavCatalogDao(File(context.cacheDir, "missing-" + invalid.name), sidecar)
+            assertTrue(assertThrows(IllegalArgumentException::class.java) { missing.prepare() }.message!!.contains("missing"))
+            val bad = DavCatalogDao(catalog, invalid)
+            assertTrue(assertThrows(IllegalArgumentException::class.java) { bad.search("cephalothin") }.message!!.contains("mismatch"))
+        } finally {
+            invalid.delete()
         }
-        assertTrue("Expected p95 < $LIMIT_MS ms. ${failures.joinToString()}", failures.isEmpty())
+
+        val repository = DavCatalogRepository(G2DiModule.provideDavCatalogDao(context))
+        withContext(Dispatchers.Main) {
+            val preparation = async(start = CoroutineStart.UNDISPATCHED) { repository.prepare() }
+            assertFalse("Verification must suspend the main-thread caller", preparation.isCompleted)
+            preparation.await()
+            val lookup = async(start = CoroutineStart.UNDISPATCHED) { repository.searchTopFive("cephalothin 2000mg") }
+            assertFalse("Lookup must suspend the main-thread caller", lookup.isCompleted)
+            assertEquals(65588L, lookup.await().first().sourceId)
+        }
     }
 
-    private fun measureSearch(dao: DavCatalogDao, query: String): Double {
-        val started = SystemClock.elapsedRealtimeNanos()
-        val results = dao.search(query)
-        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-        assertTrue(query, results.size in 1..5)
-        return elapsedMs
+    @Test fun guardedCatalogSupportsSpacesAndRejectsConcurrentProvisioning() = runBlocking<Unit> {
+        withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "DAV có khoảng trắng " + System.nanoTime()).apply { mkdirs() }
+            try {
+                val db = File(folder, "catalog source.sqlite")
+                val sha = File(folder, "catalog source.sqlite.sha256")
+                File(context.filesDir, "dav_catalog.sqlite").copyTo(db)
+                File(context.filesDir, "dav_catalog.sqlite.sha256").copyTo(sha)
+                val dao = DavCatalogDao(db, sha)
+                assertEquals(23235L, dao.search("cefixime 200mg").first().sourceId)
+                val guard = File(folder, ".dav_provisioning")
+                assertTrue(guard.mkdir())
+                assertThrows(IllegalStateException::class.java) { dao.prepare() }
+                assertThrows(IllegalStateException::class.java) { dao.search("cefixime") }
+                assertTrue(guard.delete())
+                assertEquals(23235L, dao.search("cefixime 200mg").first().sourceId)
+            } finally { folder.deleteRecursively() }
+        }
+    }
+
+    @Test
+    fun topFiveLatencyOnRealSnapshot() = runBlocking {
+        val failures = mutableListOf<String>()
+        for ((query, hasRows) in DAV_BENCH_QUERIES) {
+            val prep = mutableListOf<Double>()
+            val first = mutableListOf<Double>()
+            val unprepared = mutableListOf<Double>()
+            repeat(COLD_COUNT) {
+                val fresh = G2DiModule.provideDavCatalogDao(context)
+                prep += measureDavMillis { fresh.prepare() }
+                first += measureDavMillis { checkRows(query, fresh.search(query), hasRows) }
+                val cold = G2DiModule.provideDavCatalogDao(context)
+                unprepared += measureDavMillis { checkRows(query, cold.search(query), hasRows) }
+            }
+            val dao = G2DiModule.provideDavCatalogDao(context)
+            val repository = DavCatalogRepository(dao)
+            repository.prepare()
+            repeat(WARMUP_COUNT) {
+                dao.search(query)
+                repository.searchTopFive(query)
+            }
+            val warmDao = List(SAMPLE_COUNT) { measureDavMillis { checkRows(query, dao.search(query), hasRows) } }
+            val warmRepository = List(SAMPLE_COUNT) {
+                measureDavMillis { checkRows(query, repository.searchTopFive(query), hasRows) }
+            }
+            Log.i(TAG, "query='${query.ifEmpty { "<empty>" }}' coldRuns=$COLD_COUNT warmup=$WARMUP_COUNT runs=$SAMPLE_COUNT " +
+                "prep=${davStats(prep)} firstPrepared=${davStats(first)} firstUnprepared=${davStats(unprepared)} " +
+                "dao=${davStats(warmDao)} repo=${davStats(warmRepository)}")
+            if (listOf(first, warmDao, warmRepository).any { davP95(it) >= LIMIT_MS }) failures += query
+        }
+        assertTrue("Expected prepared first, warm DAO and warm repository p95 < $LIMIT_MS ms: $failures", failures.isEmpty())
+    }
+
+    private fun checkRows(query: String, results: List<DavCatalogDrug>, hasRows: Boolean) {
+        assertTrue(query, if (hasRows) results.size in 1..5 else results.isEmpty())
     }
 
     private fun scalar(sql: String): String {
@@ -97,8 +155,9 @@ class DavCatalogInstrumentedTest {
         const val TAG = "DavCatalogTest"
         const val INPUT_SHA256 = "714c589d5f332cf7fefef9a3cdc95798d6191a87ab709d19db1da774a0e17e19"
         const val SQLITE_OPEN_READONLY = 0x00000001
-        const val WARMUP_COUNT = 30
-        const val SAMPLE_COUNT = 100
+        const val COLD_COUNT = 10
+        const val WARMUP_COUNT = 20
+        const val SAMPLE_COUNT = 60
         const val LIMIT_MS = 50.0
         val knownQueries = linkedMapOf(
             "cephalothin 2000mg" to 65588L,

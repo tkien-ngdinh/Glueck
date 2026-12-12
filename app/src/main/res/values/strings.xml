@@ -372,8 +372,8 @@
     <string name="g2_simulate_ocr">Thử OCR mô phỏng</string>
     <string name="g2_ocr_result">Đã điền tên thuốc mẫu. Bạn có thể sửa trước khi lưu.</string>
     <string name="g2_dav_lookup">Tra cứu danh mục DAV</string>
-    <string name="g2_dav_search">Tên thuốc hoặc số đăng ký</string>
-    <string name="g2_dav_sample_hint">Dữ liệu mô phỏng. Nhập từ đầy đủ, ví dụ Demo A.</string>
+    <string name="g2_dav_search">Tên, hoạt chất, hàm lượng, dạng hoặc nhà sản xuất</string>
+    <string name="g2_dav_source_error">Không mở được nguồn DAV. Kiểm tra tệp danh mục và mã SHA-256, rồi thử lại hoặc nhập tay.</string>
     <string name="g2_dav_no_matches">Không thấy kết quả. Bạn có thể nhập tay.</string>
     <string name="g2_dav_missing">Nguồn không cung cấp</string>
     <string name="g2_dav_selected">Đã chọn thuốc từ DAV</string>
@@ -397,7 +397,7 @@
     <string name="g2_receipt_saved">Đã lưu nháp hóa đơn để đối soát kho.</string>
     <string name="g2_prescription_saved">Đã lưu bản nháp đơn thuốc.</string>
     <string name="g2_new_entry">Nhập mục mới</string>
-    <string name="g2_fake_reminders">Lịch nhắc đang chạy mô phỏng.</string>
+    <string name="local_reminder_title">Nhắc lịch</string>
     <string name="g2_status_recorded">Đã xác nhận uống</string>
     <string name="g2_status_snoozed">Đã dời giờ nhắc</string>
     <string name="g2_status_unconfirmed">Chưa xác nhận</string>
@@ -436,6 +436,11 @@
     <string name="g2_no_certificate">Chưa có chứng từ.</string>
     <string name="g2_certificate">Chứng từ · %1$s</string>
     <string name="g2_attach_certificate">Đính kèm chứng từ</string>
+    <string name="g2_reminder_notifications_off">Thông báo nhắc lịch đang tắt.</string>
+    <string name="g2_reminder_enable_notifications">Bật thông báo</string>
+    <string name="g2_reminder_inexact">Nhắc lịch có thể đến muộn.</string>
+    <string name="g2_reminder_enable_exact">Cho phép nhắc đúng giờ</string>
+    <string name="g2_reminder_opened">Lần dùng thuốc từ thông báo nhắc</string>
 
     <!-- G3 tracking and family chat -->
     <string name="g3_home">Theo dõi &amp; chăm sóc</string>
