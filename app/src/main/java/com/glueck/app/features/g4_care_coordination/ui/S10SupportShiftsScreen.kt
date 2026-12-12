@@ -89,7 +89,16 @@ fun S10SupportShiftsContent(
 
         G4FeedbackBanner(state.feedback)
 
-        state.engagement?.let { eng ->
+        val eng = state.engagement
+        if (eng == null) {
+            GlueckCard {
+                Text(
+                    text = stringResource(R.string.g4_common_not_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
             val tone = when (eng.status) {
                 EngagementStatus.PROPOSED -> GlueckBadgeTone.Warning
                 EngagementStatus.AGREED, EngagementStatus.ACTIVE -> GlueckBadgeTone.Success
@@ -108,7 +117,7 @@ fun S10SupportShiftsContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        GlueckStatusBadge(text = eng.status.name, tone = tone)
+                        GlueckStatusBadge(text = engagementStatusLabel(eng.status), tone = tone)
                     }
                     Text(
                         text = stringResource(R.string.g4_s10_proposal_rev, eng.proposalRevision, eng.periodLabel),
@@ -182,7 +191,7 @@ fun S10SupportShiftsContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        GlueckStatusBadge(text = shift.status.name, tone = tone)
+                        GlueckStatusBadge(text = shiftStatusLabel(shift.status), tone = tone)
                     }
                     Text(
                         text = if (shift.assignedHelperName != null) {
@@ -211,22 +220,30 @@ fun S10SupportShiftsContent(
 
 private fun previewS10State(): S10UiState = S10UiState(
     engagement = SupportEngagementItem(
-        engagementId = "eng-01",
-        helperName = "Cô Mai (Hỗ trợ ngoài gia đình)",
+        engagementId = "engagement-01",
+        helperName = "Cô Mai",
         scopeSummary = "MEDICATION (READ, CONFIRM_INTAKE) · CARE_TASKS_HANDOFF",
         periodLabel = "08/12 - 15/12/2026",
         proposalRevision = 2L,
         status = EngagementStatus.PROPOSED,
     ),
     shifts = listOf(
-        SupportShiftItem("s-1", "eng-01", "Thứ 2 (08/12)", 14, 18, "Cô Mai", ShiftStatus.CLAIMED),
-        SupportShiftItem("s-2", "eng-01", "Thứ 2 (08/12)", 16, 20, null, ShiftStatus.OPEN),
+        SupportShiftItem("s-1", "engagement-01", "2026-12-08", 14, 18, "Cô Mai", ShiftStatus.CLAIMED),
+        SupportShiftItem("s-2", "engagement-01", "2026-12-08", 16, 20, null, ShiftStatus.OPEN),
     ),
 )
 
-@Preview(name = "S10 Light Normal", showBackground = true)
+@Preview(name = "S10 Light VI", showBackground = true)
 @Composable
 private fun PreviewS10Light() {
+    GlueckTheme(darkTheme = false, easyMode = false) {
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+    }
+}
+
+@Preview(name = "S10 Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewS10LightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) {
         S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
     }

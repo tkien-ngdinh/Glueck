@@ -85,7 +85,16 @@ fun S23ShiftReplacementContent(
 
         G4FeedbackBanner(state.feedback)
 
-        state.replacement?.let { req ->
+        val req = state.replacement
+        if (req == null) {
+            GlueckCard {
+                Text(
+                    text = stringResource(R.string.g4_common_not_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
             val tone = when (req.status) {
                 ReplacementStatus.OPEN -> GlueckBadgeTone.Warning
                 ReplacementStatus.OFFER_RECEIVED -> GlueckBadgeTone.Info
@@ -106,7 +115,7 @@ fun S23ShiftReplacementContent(
                             modifier = Modifier.weight(1f),
                         )
                         GlueckStatusBadge(
-                            text = req.status.name,
+                            text = replacementStatusLabel(req.status),
                             tone = tone,
                             icon = Icons.Rounded.SwapHoriz,
                         )
@@ -225,23 +234,31 @@ private fun previewS23State(): S23UiState = S23UiState(
     replacement = ShiftReplacementItem(
         requestId = "shift-req-01",
         shiftId = "shift-01",
-        shiftTimeLabel = "Thứ 2 (08/12) · 14:00 - 18:00",
+        shiftTimeLabel = "2026-12-08 · 14:00 - 18:00",
         originalHelperName = "Cô Mai",
-        reason = "Bận đột xuất việc gia đình",
-        scopePreview = "Chuyển quyền MEDICATION + CARE_TASKS trong ca",
+        reason = "Family emergency",
+        scopePreview = "MEDICATION + CARE_TASKS_HANDOFF (14:00 - 18:00)",
         pendingTasksCount = 2,
         revision = 1L,
         status = ReplacementStatus.OFFER_RECEIVED,
         candidates = listOf(
-            ReplacementCandidate("c-1", "Chị Hoa (Đã mời)", hasOverlapConflict = false, offered = true),
-            ReplacementCandidate("c-2", "Anh Tuấn (Đã mời)", hasOverlapConflict = true),
+            ReplacementCandidate("c-1", "Chị Hoa", hasOverlapConflict = false, offered = true),
+            ReplacementCandidate("c-2", "Anh Tuấn", hasOverlapConflict = true),
         ),
     ),
 )
 
-@Preview(name = "S23 Light Normal", showBackground = true)
+@Preview(name = "S23 Light VI", showBackground = true)
 @Composable
 private fun PreviewS23Light() {
+    GlueckTheme(darkTheme = false, easyMode = false) {
+        S23ShiftReplacementContent(previewS23State(), {}, {}, { _, _ -> }, {}, {})
+    }
+}
+
+@Preview(name = "S23 Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewS23LightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) {
         S23ShiftReplacementContent(previewS23State(), {}, {}, { _, _ -> }, {}, {})
     }

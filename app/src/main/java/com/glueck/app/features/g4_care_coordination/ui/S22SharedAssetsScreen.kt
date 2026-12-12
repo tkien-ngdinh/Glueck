@@ -162,7 +162,7 @@ fun S22SharedAssetsContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        GlueckStatusBadge(text = asset.status.name, tone = tone)
+                        GlueckStatusBadge(text = careAssetStatusLabel(asset.status), tone = tone)
                     }
                     Text(
                         text = "QR: ${asset.qrCode} · ${asset.conditionNote}",
@@ -218,20 +218,28 @@ private fun previewS22State(): S22UiState = S22UiState(
     assets = listOf(
         CareAssetItem(
             assetId = "a-1",
-            householdId = "h-1",
-            name = "Máy đo huyết áp Omron",
+            householdId = "household-demo-001",
+            name = "Omron HEM-7120",
             qrCode = "GLUECK-ASSET-BP01",
             currentHolderName = "Phòng Ông Nội",
             status = CareAssetStatus.AVAILABLE,
-            conditionNote = "Pin đầy",
+            conditionNote = "OK · Battery 100%",
             reservations = listOf(AssetReservationSlot("r-1", "Chị Lan", 8, 10)),
         ),
     ),
 )
 
-@Preview(name = "S22 Light Normal", showBackground = true)
+@Preview(name = "S22 Light VI", showBackground = true)
 @Composable
 private fun PreviewS22Light() {
+    GlueckTheme(darkTheme = false, easyMode = false) {
+        S22SharedAssetsContent(previewS22State(), {}, {}, {}, {}, {}, {}, { _, _, _ -> })
+    }
+}
+
+@Preview(name = "S22 Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewS22LightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) {
         S22SharedAssetsContent(previewS22State(), {}, {}, {}, {}, {}, {}, { _, _, _ -> })
     }

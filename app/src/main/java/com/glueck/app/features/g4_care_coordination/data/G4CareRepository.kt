@@ -71,6 +71,7 @@ interface G4CareRepository {
 
 /**
  * Thread-safe in-memory fake implementation of [G4CareRepository] for DataSourceMode.FAKE.
+ * Strictly honors exact IDs (never falls back to another profile/household/record).
  */
 @Singleton
 class FakeG4CareRepository @Inject constructor() : G4CareRepository {
@@ -86,16 +87,10 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     private val replacementsFlow = MutableStateFlow(seedReplacements())
 
     override fun observeTasks(profileId: String): Flow<List<CareTaskItem>> =
-        tasksFlow.map { list ->
-            val matched = list.filter { it.profileId == profileId }
-            matched.ifEmpty { list }
-        }
+        tasksFlow.map { list -> list.filter { it.profileId == profileId } }
 
     override fun observeHandoffs(profileId: String): Flow<List<CareHandoffItem>> =
-        handoffsFlow.map { list ->
-            val matched = list.filter { it.profileId == profileId }
-            matched.ifEmpty { list }
-        }
+        handoffsFlow.map { list -> list.filter { it.profileId == profileId } }
 
     override suspend fun advanceTaskStatus(taskId: String, actorName: String): Result<CareTaskItem> =
         mutex.withLock {
@@ -124,8 +119,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         sourceReference: String,
     ): Result<CareHandoffItem> = mutex.withLock {
         val trimmedSummary = summary.trim()
-        if (trimmedSummary.isEmpty()) {
-            return@withLock Result.failure(ContractError.Forbidden("Handoff summary must not be blank"))
+        if (profileId.isBlank() || trimmedSummary.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Profile ID and handoff summary must not be blank"))
         }
         val item = CareHandoffItem(
             handoffId = "handoff-${idCounter.incrementAndGet()}",
@@ -182,15 +177,10 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     }
 
     override fun observeEngagement(engagementId: String): Flow<SupportEngagementItem?> =
-        engagementsFlow.map { list ->
-            list.firstOrNull { it.engagementId == engagementId } ?: list.firstOrNull()
-        }
+        engagementsFlow.map { list -> list.firstOrNull { it.engagementId == engagementId } }
 
     override fun observeShifts(engagementId: String): Flow<List<SupportShiftItem>> =
-        shiftsFlow.map { list ->
-            val matched = list.filter { it.engagementId == engagementId }
-            matched.ifEmpty { list }
-        }
+        shiftsFlow.map { list -> list.filter { it.engagementId == engagementId } }
 
     override suspend fun acceptEngagementProposal(
         engagementId: String,
@@ -198,8 +188,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     ): Result<SupportEngagementItem> = mutex.withLock {
         val current = engagementsFlow.value
         val existing = current.firstOrNull { it.engagementId == engagementId }
-            ?: current.firstOrNull()
-            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
         if (existing.status == EngagementStatus.CLOSED) {
             return@withLock Result.failure(ContractError.Forbidden("Engagement is already closed"))
         }
@@ -229,8 +218,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         }
         val current = engagementsFlow.value
         val existing = current.firstOrNull { it.engagementId == engagementId }
-            ?: current.firstOrNull()
-            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
         if (existing.status == EngagementStatus.CLOSED) {
             return@withLock Result.failure(ContractError.Forbidden("Cannot propose on closed engagement"))
         }
@@ -247,14 +235,12 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         mutex.withLock {
             val current = engagementsFlow.value
             val existing = current.firstOrNull { it.engagementId == engagementId }
-                ?: current.firstOrNull()
-                ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found"))
+                ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
             val updated = existing.copy(
                 status = EngagementStatus.CLOSED,
                 proposalRevision = existing.proposalRevision + 1L,
             )
             engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
-            // Closing an engagement cancels all remaining shifts tied to it.
             shiftsFlow.value = shiftsFlow.value.map { shift ->
                 if (shift.engagementId == existing.engagementId) {
                     shift.copy(status = ShiftStatus.CANCELED)
@@ -273,18 +259,17 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             if (target.status != ShiftStatus.OPEN) {
                 return@withLock Result.failure(ContractError.Conflict(message = "Shift is not open"))
             }
-            // Check interval overlap against already claimed shifts for the same helper on the same day.
             val hasOverlap = current.any { other ->
                 other.shiftId != target.shiftId &&
-                        other.status == ShiftStatus.CLAIMED &&
-                        other.assignedHelperName == helperName &&
-                        other.dayLabel == target.dayLabel &&
-                        intervalsOverlap(
-                            other.startHour,
-                            normalizeEndHour(other.startHour, other.endHour),
-                            target.startHour,
-                            normalizeEndHour(target.startHour, target.endHour),
-                        )
+                    other.status == ShiftStatus.CLAIMED &&
+                    other.assignedHelperName == helperName &&
+                    other.dayLabel == target.dayLabel &&
+                    intervalsOverlap(
+                        other.startHour,
+                        normalizeEndHour(other.startHour, other.endHour),
+                        target.startHour,
+                        normalizeEndHour(target.startHour, target.endHour),
+                    )
             }
             if (hasOverlap) {
                 return@withLock Result.failure(
@@ -300,10 +285,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         }
 
     override fun observeAssets(householdId: String): Flow<List<CareAssetItem>> =
-        assetsFlow.map { list ->
-            val matched = list.filter { it.householdId == householdId }
-            matched.ifEmpty { list }
-        }
+        assetsFlow.map { list -> list.filter { it.householdId == householdId } }
 
     override suspend fun reserveAsset(
         assetId: String,
@@ -350,14 +332,32 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         borrowerName: String,
     ): Result<CareAssetItem> = mutex.withLock {
         val trimmed = qrCode.trim()
+        val trimmedBorrower = borrowerName.trim()
+        if (trimmedBorrower.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Borrower name must not be blank"))
+        }
         val current = assetsFlow.value
         val existing = current.firstOrNull { it.qrCode.equals(trimmed, ignoreCase = true) }
             ?: return@withLock Result.failure(ContractError.NotFound("Unknown QR code: $trimmed"))
-        if (existing.status == CareAssetStatus.OUT_OF_SERVICE) {
-            return@withLock Result.failure(ContractError.Busy("Asset is out of service"))
+
+        if (existing.status == CareAssetStatus.OUT_OF_SERVICE ||
+            existing.status == CareAssetStatus.NEEDS_CHECK
+        ) {
+            return@withLock Result.failure(
+                ContractError.Busy("Asset cannot be checked in while ${existing.status}"),
+            )
         }
+        if (existing.status == CareAssetStatus.IN_USE) {
+            if (existing.currentHolderName.equals(trimmedBorrower, ignoreCase = true)) {
+                return@withLock Result.success(existing)
+            }
+            return@withLock Result.failure(
+                ContractError.Conflict(message = "Asset is already held by ${existing.currentHolderName}"),
+            )
+        }
+
         val updated = existing.copy(
-            currentHolderName = borrowerName,
+            currentHolderName = trimmedBorrower,
             status = CareAssetStatus.IN_USE,
         )
         assetsFlow.value = current.map { if (it.assetId == existing.assetId) updated else it }
@@ -389,9 +389,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     }
 
     override fun observeReplacement(requestId: String): Flow<ShiftReplacementItem?> =
-        replacementsFlow.map { list ->
-            list.firstOrNull { it.requestId == requestId } ?: list.firstOrNull()
-        }
+        replacementsFlow.map { list -> list.firstOrNull { it.requestId == requestId } }
 
     override suspend fun recordCandidateOffer(
         requestId: String,
@@ -399,17 +397,15 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     ): Result<ShiftReplacementItem> = mutex.withLock {
         val current = replacementsFlow.value
         val existing = current.firstOrNull { it.requestId == requestId }
-            ?: current.firstOrNull()
-            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
         if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
             return@withLock Result.failure(ContractError.Forbidden("Replacement request is already finalized"))
         }
         val candidate = existing.candidates.firstOrNull { it.candidateId == candidateId }
-            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found: $candidateId"))
         if (candidate.hasOverlapConflict) {
             return@withLock Result.failure(ContractError.Conflict(message = "Candidate has a shift overlap"))
         }
-        // Recording an offer never automatically reassigns the shift until family confirms revision.
         val updated = existing.copy(
             status = ReplacementStatus.OFFER_RECEIVED,
             candidates = existing.candidates.map {
@@ -427,8 +423,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     ): Result<ShiftReplacementItem> = mutex.withLock {
         val current = replacementsFlow.value
         val existing = current.firstOrNull { it.requestId == requestId }
-            ?: current.firstOrNull()
-            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
         if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
             return@withLock Result.failure(ContractError.Forbidden("Replacement already finalized"))
         }
@@ -441,7 +436,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             )
         }
         val candidate = existing.candidates.firstOrNull { it.candidateId == candidateId }
-            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found"))
+            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found: $candidateId"))
         if (!candidate.offered) {
             return@withLock Result.failure(ContractError.Forbidden("Candidate must accept offer before commit"))
         }
@@ -461,8 +456,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         mutex.withLock {
             val current = replacementsFlow.value
             val existing = current.firstOrNull { it.requestId == requestId }
-                ?: current.firstOrNull()
-                ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found"))
+                ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
             if (existing.status == ReplacementStatus.REPLACED) {
                 return@withLock Result.failure(ContractError.Forbidden("Already replaced"))
             }
@@ -478,8 +472,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         mutex.withLock {
             val current = replacementsFlow.value
             val existing = current.firstOrNull { it.requestId == requestId }
-                ?: current.firstOrNull()
-                ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found"))
+                ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
             if (existing.status == ReplacementStatus.REPLACED) {
                 return@withLock Result.failure(ContractError.Forbidden("Already replaced"))
             }
@@ -502,27 +495,27 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             taskId = "task-01",
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             title = "Chuẩn bị hồ sơ & đo huyết áp buổi sáng",
-            assigneeName = "Chị Lan (Gia đình)",
+            assigneeName = "Chị Lan",
             scheduledTimeLabel = "08:00",
-            sourceLabel = "C09 · Kế hoạch ngày",
+            sourceLabel = "C09",
             status = CareTaskStatus.CLAIMED,
         ),
         CareTaskItem(
             taskId = "task-02",
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             title = "Gọi hỏi thăm sau bữa trưa (tham chiếu C11)",
-            assigneeName = "Chưa có người nhận",
+            assigneeName = "—",
             scheduledTimeLabel = "13:00",
-            sourceLabel = "C09 · Liên hệ từ xa",
+            sourceLabel = "C09",
             status = CareTaskStatus.PENDING,
         ),
         CareTaskItem(
             taskId = "task-03",
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             title = "Đối chiếu sổ thuốc buổi tối (không tự ghi uống)",
-            assigneeName = "Cô Mai (Hỗ trợ ca)",
+            assigneeName = "Cô Mai",
             scheduledTimeLabel = "20:00",
-            sourceLabel = "C10 · Đợt hỗ trợ #01",
+            sourceLabel = "C10 #01",
             status = CareTaskStatus.IN_PROGRESS,
         ),
     )
@@ -531,14 +524,14 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         CareHandoffItem(
             handoffId = "handoff-01",
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
-            authorName = "Chị Lan (Gia đình)",
+            authorName = "Chị Lan",
             summary = "Đã đo huyết áp sáng (126/80 mmHg), thuốc sáng đã tham chiếu bản ghi C04 hợp lệ.",
             sourceReference = "C07 #v12 · C04 #occ-01",
             status = HandoffStatus.SENT,
             addendums = listOf(
                 HandoffAddendum(
                     addendumId = "add-01",
-                    authorName = "Chị Lan (Gia đình)",
+                    authorName = "Chị Lan",
                     note = "Bổ sung: Ông ăn hết bát cháo sáng, tinh thần tỉnh táo.",
                     createdAtLabel = "09:15",
                 ),
@@ -549,9 +542,9 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     private fun seedEngagements(): List<SupportEngagementItem> = listOf(
         SupportEngagementItem(
             engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
-            helperName = "Cô Mai (Người hỗ trợ ngoài gia đình)",
+            helperName = "Cô Mai",
             scopeSummary = "MEDICATION (READ, CONFIRM_INTAKE) · CARE_TASKS_HANDOFF (READ, WRITE)",
-            periodLabel = "08/12 - 15/12/2026 (7 ngày)",
+            periodLabel = "08/12 - 15/12/2026",
             proposalRevision = 2L,
             status = EngagementStatus.PROPOSED,
         ),
@@ -561,7 +554,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         SupportShiftItem(
             shiftId = "shift-01",
             engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
-            dayLabel = "Thứ 2 (08/12)",
+            dayLabel = "2026-12-08",
             startHour = 14,
             endHour = 18,
             assignedHelperName = "Cô Mai",
@@ -570,7 +563,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         SupportShiftItem(
             shiftId = "shift-02",
             engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
-            dayLabel = "Thứ 2 (08/12)",
+            dayLabel = "2026-12-08",
             startHour = 16,
             endHour = 20,
             assignedHelperName = null,
@@ -579,7 +572,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         SupportShiftItem(
             shiftId = "shift-03",
             engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
-            dayLabel = "Thứ 3 (09/12)",
+            dayLabel = "2026-12-09",
             startHour = 8,
             endHour = 12,
             assignedHelperName = null,
@@ -591,11 +584,11 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         CareAssetItem(
             assetId = "asset-01",
             householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
-            name = "Máy đo huyết áp Omron HEM-7120",
+            name = "Omron HEM-7120",
             qrCode = "GLUECK-ASSET-BP01",
             currentHolderName = "Phòng Ông Nội",
             status = CareAssetStatus.AVAILABLE,
-            conditionNote = "Pin đầy, vòng bít sạch",
+            conditionNote = "OK · Battery 100%",
             reservations = listOf(
                 AssetReservationSlot("res-01", "Chị Lan", 8, 10),
             ),
@@ -603,20 +596,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         CareAssetItem(
             assetId = "asset-02",
             householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
-            name = "Xe lăn gấp gọn khung nhôm",
+            name = "Wheelchair Aluminum",
             qrCode = "GLUECK-ASSET-WC02",
             currentHolderName = "Anh Minh",
             status = CareAssetStatus.IN_USE,
-            conditionNote = "Phanh hoạt động bình thường",
+            conditionNote = "Brakes OK",
         ),
         CareAssetItem(
             assetId = "asset-03",
             householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
-            name = "Nhiệt kế hồng ngoại đo trán",
+            name = "IR Thermometer",
             qrCode = "GLUECK-ASSET-TH03",
             currentHolderName = null,
             status = CareAssetStatus.NEEDS_CHECK,
-            conditionNote = "Cần thay pin AAA trước khi mượn",
+            conditionNote = "AAA battery low",
         ),
     )
 
@@ -624,16 +617,16 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         ShiftReplacementItem(
             requestId = "shift-req-01",
             shiftId = "shift-01",
-            shiftTimeLabel = "Thứ 2 (08/12) · 14:00 - 18:00",
+            shiftTimeLabel = "2026-12-08 · 14:00 - 18:00",
             originalHelperName = "Cô Mai",
-            reason = "Bận đột xuất việc gia đình",
-            scopePreview = "Chỉ chuyển quyền MEDICATION + CARE_TASKS trong khung 14:00 - 18:00 (không mở lịch sử cũ)",
+            reason = "Family emergency",
+            scopePreview = "MEDICATION + CARE_TASKS_HANDOFF (14:00 - 18:00)",
             pendingTasksCount = 2,
             revision = 1L,
             status = ReplacementStatus.OPEN,
             candidates = listOf(
-                ReplacementCandidate("cand-01", "Chị Hoa (Đã mời)", hasOverlapConflict = false),
-                ReplacementCandidate("cand-02", "Anh Tuấn (Đã mời)", hasOverlapConflict = true),
+                ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false),
+                ReplacementCandidate("cand-02", "Anh Tuấn", hasOverlapConflict = true),
             ),
         ),
     )

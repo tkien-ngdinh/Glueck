@@ -49,7 +49,7 @@ import com.glueck.app.core.ui.GlueckTextField
 
 /**
  * S02 Profile Sharing & RBAC Management screen (C02).
- * Explicitly separates health scopes, C05 inventory scopes, and independent CallPolicy toggles.
+ * Explicitly separates health scopes, household-scoped C05 inventory grants, and independent CallPolicy toggles.
  */
 @Composable
 fun S02AccessSharingScreen(
@@ -63,6 +63,7 @@ fun S02AccessSharingScreen(
         onNavigateBack = onNavigateBack,
         onInviteeChanged = viewModel::onInviteeChanged,
         onPurposeChanged = viewModel::onPurposeChanged,
+        onHouseholdIdChanged = viewModel::onHouseholdIdChanged,
         onRoleSelected = viewModel::onRoleSelected,
         onTtlSelected = viewModel::onTtlDaysSelected,
         onToggleHealthRead = viewModel::onToggleHealthRead,
@@ -84,6 +85,7 @@ fun S02AccessSharingContent(
     onNavigateBack: () -> Unit,
     onInviteeChanged: (String) -> Unit,
     onPurposeChanged: (String) -> Unit,
+    onHouseholdIdChanged: (String) -> Unit,
     onRoleSelected: (CareRole) -> Unit,
     onTtlSelected: (Int) -> Unit,
     onToggleHealthRead: (Boolean) -> Unit,
@@ -159,7 +161,7 @@ fun S02AccessSharingContent(
                         FilterChip(
                             selected = state.selectedRole == role,
                             onClick = { onRoleSelected(role) },
-                            label = { Text(role.name) },
+                            label = { Text(careRoleLabel(role)) },
                             modifier = Modifier.heightIn(min = spacing.minTouchTarget),
                         )
                     }
@@ -218,6 +220,12 @@ fun S02AccessSharingContent(
                     checked = state.includeInventoryScope,
                     onCheckedChange = onToggleInventory,
                 )
+                GlueckTextField(
+                    value = state.householdId,
+                    onValueChange = onHouseholdIdChanged,
+                    label = stringResource(R.string.g4_s02_household_label),
+                    placeholder = stringResource(R.string.g4_s02_household_placeholder),
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -241,7 +249,7 @@ fun S02AccessSharingContent(
             }
         }
 
-        // Active & historical grants list
+        // Active & historical grants list (both profile and household inventory grants)
         Text(
             text = stringResource(R.string.g4_s02_grants_list_title, state.grants.size),
             style = MaterialTheme.typography.titleMedium,
@@ -311,17 +319,23 @@ private fun GrantItemCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${grant.granteeAccountId} (${grant.role.name})",
+                    text = "${grant.granteeAccountId} (${careRoleLabel(grant.role)})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 GlueckStatusBadge(
-                    text = grant.status.name,
+                    text = grantStatusLabel(grant.status),
                     tone = statusTone,
                     icon = Icons.Rounded.Security,
                 )
             }
+
+            Text(
+                text = stringResource(R.string.g4_s02_target_label, grant.profileId),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
 
             Text(
                 text = grant.purpose,
@@ -345,7 +359,7 @@ private fun GrantItemCard(
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     grant.scopes.keys.forEach { scope ->
-                        GlueckStatusBadge(text = scope.name, tone = GlueckBadgeTone.Neutral)
+                        GlueckStatusBadge(text = careScopeLabel(scope), tone = GlueckBadgeTone.Neutral)
                     }
                 }
             }
@@ -358,7 +372,7 @@ private fun GrantItemCard(
                     val revocableScope = grant.scopes.keys.firstOrNull()
                     if (revocableScope != null) {
                         GlueckButton(
-                            text = stringResource(R.string.g4_s02_btn_revoke_scope, revocableScope.name),
+                            text = stringResource(R.string.g4_s02_btn_revoke_scope, careScopeLabel(revocableScope)),
                             onClick = { onRevokeScope(revocableScope) },
                             variant = GlueckButtonVariant.Secondary,
                         )
@@ -383,6 +397,7 @@ private fun GrantItemCard(
 
 private fun previewS02State(): S02UiState = S02UiState(
     profileId = "profile-self-001",
+    householdId = "household-demo-001",
     grants = listOf(
         ProfileGrant(
             grantId = "g-1",
@@ -390,7 +405,7 @@ private fun previewS02State(): S02UiState = S02UiState(
             ownerAccountId = "fake-owner-001",
             granteeAccountId = "fake-family_caregiver-001",
             role = CareRole.FAMILY_CAREGIVER,
-            purpose = "Hỗ trợ nhắc thuốc và bàn giao",
+            purpose = "Medication reminders & handoff",
             scopes = mapOf(
                 CareScope.MEDICATION to setOf(CareAction.READ, CareAction.CONFIRM_INTAKE),
                 CareScope.EMERGENCY_CARD to setOf(CareAction.READ),
@@ -404,26 +419,41 @@ private fun previewS02State(): S02UiState = S02UiState(
     ),
 )
 
-@Preview(name = "S02 Light Normal", showBackground = true)
 @Composable
-private fun PreviewS02Light() {
-    GlueckTheme(darkTheme = false, easyMode = false) {
-        S02AccessSharingContent(previewS02State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
+private fun PreviewS02Host(darkTheme: Boolean, easyMode: Boolean) {
+    GlueckTheme(darkTheme = darkTheme, easyMode = easyMode) {
+        S02AccessSharingContent(
+            state = previewS02State(),
+            onNavigateBack = {},
+            onInviteeChanged = {},
+            onPurposeChanged = {},
+            onHouseholdIdChanged = {},
+            onRoleSelected = {},
+            onTtlSelected = {},
+            onToggleHealthRead = {},
+            onToggleMedConfirm = {},
+            onToggleInventory = {},
+            onToggleCallPolicy = {},
+            onCreateGrant = {},
+            onRevokeScope = { _, _ -> },
+            onRevokeCallPolicy = {},
+            onRevokeAll = {},
+        )
     }
 }
+
+@Preview(name = "S02 Light VI", showBackground = true)
+@Composable
+private fun PreviewS02Light() = PreviewS02Host(darkTheme = false, easyMode = false)
+
+@Preview(name = "S02 Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewS02LightEn() = PreviewS02Host(darkTheme = false, easyMode = false)
 
 @Preview(name = "S02 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun PreviewS02Dark() {
-    GlueckTheme(darkTheme = true, easyMode = false) {
-        S02AccessSharingContent(previewS02State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
-    }
-}
+private fun PreviewS02Dark() = PreviewS02Host(darkTheme = true, easyMode = false)
 
 @Preview(name = "S02 Light EasyMode", showBackground = true)
 @Composable
-private fun PreviewS02Easy() {
-    GlueckTheme(darkTheme = false, easyMode = true) {
-        S02AccessSharingContent(previewS02State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
-    }
-}
+private fun PreviewS02Easy() = PreviewS02Host(darkTheme = false, easyMode = true)

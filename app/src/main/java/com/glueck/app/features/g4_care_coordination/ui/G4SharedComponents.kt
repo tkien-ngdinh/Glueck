@@ -31,6 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import com.glueck.app.R
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.DisclaimerBanner
@@ -40,6 +43,115 @@ import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckCard
 import com.glueck.app.core.ui.GlueckGradientBackground
 import com.glueck.app.core.ui.GlueckStatusBadge
+import com.glueck.app.features.g4_care_coordination.data.CareAssetStatus
+import com.glueck.app.features.g4_care_coordination.data.CareTaskStatus
+import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
+import com.glueck.app.features.g4_care_coordination.data.HandoffStatus
+import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
+import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
+
+// --- Localized VI/EN Enum Labels ---
+
+@Composable
+fun careRoleLabel(role: CareRole): String = stringResource(
+    when (role) {
+        CareRole.OWNER -> R.string.g4_role_owner
+        CareRole.CARE_RECIPIENT -> R.string.g4_role_care_recipient
+        CareRole.FAMILY_CAREGIVER -> R.string.g4_role_family_caregiver
+        CareRole.EXTERNAL_HELPER -> R.string.g4_role_external_helper
+        CareRole.VIEW_ONLY -> R.string.g4_role_view_only
+    },
+)
+
+@Composable
+fun grantStatusLabel(status: GrantStatus): String = stringResource(
+    when (status) {
+        GrantStatus.ACTIVE -> R.string.g4_grant_status_active
+        GrantStatus.PENDING_EFFECTIVE -> R.string.g4_grant_status_pending
+        GrantStatus.EXPIRED -> R.string.g4_grant_status_expired
+        GrantStatus.REVOKED -> R.string.g4_grant_status_revoked
+    },
+)
+
+@Composable
+fun careScopeLabel(scope: CareScope): String = stringResource(
+    when (scope) {
+        CareScope.PROFILE_CORE -> R.string.g4_scope_profile_core
+        CareScope.MEDICATION -> R.string.g4_scope_medication
+        CareScope.HOUSEHOLD_INVENTORY -> R.string.g4_scope_household_inventory
+        CareScope.VISITS_REPORTS -> R.string.g4_scope_visits_reports
+        CareScope.HEALTH_TRACKING -> R.string.g4_scope_health_tracking
+        CareScope.MATERNAL_CHILD -> R.string.g4_scope_maternal_child
+        CareScope.VACCINATION -> R.string.g4_scope_vaccination
+        CareScope.CARE_TASKS_HANDOFF -> R.string.g4_scope_care_tasks_handoff
+        CareScope.SUPPORT_SHIFTS -> R.string.g4_scope_support_shifts
+        CareScope.EMERGENCY_CARD -> R.string.g4_scope_emergency_card
+        CareScope.SHARED_ASSETS -> R.string.g4_scope_shared_assets
+        CareScope.LOCATION_SHARING -> R.string.g4_scope_location_sharing
+        CareScope.CARE_CHAT -> R.string.g4_scope_care_chat
+        CareScope.ACCESS_MANAGEMENT -> R.string.g4_scope_access_management
+    },
+)
+
+@Composable
+fun careTaskStatusLabel(status: CareTaskStatus): String = stringResource(
+    when (status) {
+        CareTaskStatus.PENDING -> R.string.g4_task_status_pending
+        CareTaskStatus.CLAIMED -> R.string.g4_task_status_claimed
+        CareTaskStatus.IN_PROGRESS -> R.string.g4_task_status_in_progress
+        CareTaskStatus.DONE -> R.string.g4_task_status_done
+    },
+)
+
+@Composable
+fun handoffStatusLabel(status: HandoffStatus): String = stringResource(
+    when (status) {
+        HandoffStatus.DRAFT -> R.string.g4_handoff_status_draft
+        HandoffStatus.SENT -> R.string.g4_handoff_status_sent
+        HandoffStatus.ACKNOWLEDGED -> R.string.g4_handoff_status_acknowledged
+    },
+)
+
+@Composable
+fun engagementStatusLabel(status: EngagementStatus): String = stringResource(
+    when (status) {
+        EngagementStatus.PROPOSED -> R.string.g4_engagement_status_proposed
+        EngagementStatus.AGREED -> R.string.g4_engagement_status_agreed
+        EngagementStatus.ACTIVE -> R.string.g4_engagement_status_active
+        EngagementStatus.CLOSED -> R.string.g4_engagement_status_closed
+    },
+)
+
+@Composable
+fun shiftStatusLabel(status: ShiftStatus): String = stringResource(
+    when (status) {
+        ShiftStatus.OPEN -> R.string.g4_shift_status_open
+        ShiftStatus.CLAIMED -> R.string.g4_shift_status_claimed
+        ShiftStatus.CANCELED -> R.string.g4_shift_status_canceled
+    },
+)
+
+@Composable
+fun careAssetStatusLabel(status: CareAssetStatus): String = stringResource(
+    when (status) {
+        CareAssetStatus.AVAILABLE -> R.string.g4_asset_status_available
+        CareAssetStatus.RESERVED -> R.string.g4_asset_status_reserved
+        CareAssetStatus.IN_USE -> R.string.g4_asset_status_in_use
+        CareAssetStatus.NEEDS_CHECK -> R.string.g4_asset_status_needs_check
+        CareAssetStatus.OUT_OF_SERVICE -> R.string.g4_asset_status_out_of_service
+    },
+)
+
+@Composable
+fun replacementStatusLabel(status: ReplacementStatus): String = stringResource(
+    when (status) {
+        ReplacementStatus.OPEN -> R.string.g4_replacement_status_open
+        ReplacementStatus.OFFER_RECEIVED -> R.string.g4_replacement_status_offer_received
+        ReplacementStatus.REPLACED -> R.string.g4_replacement_status_replaced
+        ReplacementStatus.UNFILLED -> R.string.g4_replacement_status_unfilled
+        ReplacementStatus.CANCELED -> R.string.g4_replacement_status_canceled
+    },
+)
 
 /**
  * Shared top header for G4 detail screens with accessible back touch target and FAKE data badge.
@@ -219,9 +331,15 @@ private fun G4HubEntryCard(
     }
 }
 
-@Preview(name = "G4 Hub Light", showBackground = true)
+@Preview(name = "G4 Hub Light VI", showBackground = true)
 @Composable
 private fun PreviewG4HubLight() {
+    GlueckTheme(darkTheme = false, easyMode = false) { G4CareHubScreen(onOpenScreen = {}) }
+}
+
+@Preview(name = "G4 Hub Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewG4HubLightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) { G4CareHubScreen(onOpenScreen = {}) }
 }
 

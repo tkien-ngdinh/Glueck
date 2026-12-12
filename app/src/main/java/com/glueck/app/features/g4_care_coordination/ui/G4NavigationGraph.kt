@@ -7,14 +7,21 @@ import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.navigateToScreen
 import com.glueck.app.core.navigation.popBackStackSafe
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 
 /**
  * Registers the G4 root hub and all 5 Week-1 FAKE screens (S02, S09, S10, S22, S23) in [AppNavHost].
+ * Maps seeded demo route IDs explicitly at the Hub navigation boundary so repositories never alias unknown IDs.
  */
 fun NavGraphBuilder.g4CareCoordinationGraph(navController: NavHostController) {
     composable(AppRoute.CareCoordination.route) {
         G4CareHubScreen(
-            onOpenScreen = { screen -> navController.navigateToScreen(screen) },
+            onOpenScreen = { screen ->
+                navController.navigateToScreen(
+                    screen = screen,
+                    argValue = demoRouteArgFor(screen),
+                )
+            },
         )
     }
 
@@ -52,4 +59,14 @@ fun NavGraphBuilder.g4CareCoordinationGraph(navController: NavHostController) {
     ) {
         S23ShiftReplacementScreen(onNavigateBack = { navController.popBackStackSafe() })
     }
+}
+
+private fun demoRouteArgFor(screen: GlueckScreen): String? = when (screen) {
+    GlueckScreen.S02AccessSharing,
+    GlueckScreen.S09CareTasksHandoff,
+    -> FakeAccessChecker.DEFAULT_PROFILE_ID
+    GlueckScreen.S10SupportShifts -> FakeAccessChecker.DEFAULT_ENGAGEMENT_ID
+    GlueckScreen.S22SharedAssets -> FakeAccessChecker.DEFAULT_HOUSEHOLD_ID
+    GlueckScreen.S23ShiftReplacement -> "shift-req-01"
+    else -> screen.defaultSampleArg
 }

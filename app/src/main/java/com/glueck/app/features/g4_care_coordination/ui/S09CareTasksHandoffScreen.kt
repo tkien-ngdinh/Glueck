@@ -120,7 +120,7 @@ fun S09CareTasksHandoffContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        GlueckStatusBadge(text = task.status.name, tone = tone)
+                        GlueckStatusBadge(text = careTaskStatusLabel(task.status), tone = tone)
                     }
                     Text(
                         text = stringResource(
@@ -193,7 +193,7 @@ fun S09CareTasksHandoffContent(
                             modifier = Modifier.weight(1f),
                         )
                         GlueckStatusBadge(
-                            text = handoff.status.name,
+                            text = handoffStatusLabel(handoff.status),
                             tone = if (handoff.status == HandoffStatus.ACKNOWLEDGED) {
                                 GlueckBadgeTone.Success
                             } else {
@@ -262,24 +262,32 @@ fun S09CareTasksHandoffContent(
 
 private fun previewS09State(): S09UiState = S09UiState(
     tasks = listOf(
-        CareTaskItem("t-1", "p-1", "Đo huyết áp sáng", "Chị Lan", "08:00", "C09", CareTaskStatus.CLAIMED),
+        CareTaskItem("t-1", "p-1", "Morning BP check", "Chị Lan", "08:00", "C09", CareTaskStatus.CLAIMED),
     ),
     handoffs = listOf(
         CareHandoffItem(
             handoffId = "h-1",
             profileId = "p-1",
             authorName = "Chị Lan",
-            summary = "Huyết áp 126/80 mmHg, đã đối chiếu bản ghi thuốc sáng.",
+            summary = "BP 126/80 mmHg, morning medication verified via C04.",
             sourceReference = "C07 · C04",
             status = HandoffStatus.SENT,
-            addendums = listOf(HandoffAddendum("a-1", "Chị Lan", "Bổ sung: Ăn sáng đầy đủ.", "09:15")),
+            addendums = listOf(HandoffAddendum("a-1", "Chị Lan", "Breakfast finished.", "09:15")),
         ),
     ),
 )
 
-@Preview(name = "S09 Light Normal", showBackground = true)
+@Preview(name = "S09 Light VI", showBackground = true)
 @Composable
 private fun PreviewS09Light() {
+    GlueckTheme(darkTheme = false, easyMode = false) {
+        S09CareTasksHandoffContent(previewS09State(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+    }
+}
+
+@Preview(name = "S09 Light EN", locale = "en", showBackground = true)
+@Composable
+private fun PreviewS09LightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) {
         S09CareTasksHandoffContent(previewS09State(), {}, {}, {}, {}, {}, { _, _ -> }, {})
     }
