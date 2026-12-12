@@ -26,7 +26,7 @@ Get-FileHash -Algorithm SHA256 $catalog
 
 `python -B scripts/build_dav_catalog.py --help` documents optional snapshot overrides for **test fixtures**; production defaults require the exact 55,030-row source SHA above. The builder streams JSONL, writes to a temporary DB in the output directory, uses DELETE journaling, commits and closes the connection, hashes the stable file, atomically replaces the output, then writes the checksum sidecar. On input failure, the published output is untouched. For this build the output SHA-256 is `2f68deece7b910b95f970b9a19276e5bf56c0cf0b146bb1c5a1667f52226890c` (35,139,584 bytes). Rebuilds should be checked against the sidecar; different SQLite engine builds may produce different bytes, so inspect schema/data and record the resulting hash rather than assuming cross-engine byte identity.
 
-The debug app reads the external pair from `filesDir/dav_catalog.sqlite` and `filesDir/dav_catalog.sqlite.sha256`. The DAO verifies the SHA-256 and schema/FTS versions on first use. The DAO opens the catalog read-only with AndroidX `BundledSQLiteDriver` from `androidx.sqlite:sqlite-bundled:2.5.2`. This dependency supplies its own SQLite engine, separate from the app's Room `glueck.db` and Android's platform SQLite.
+The debug app reads the external pair from `filesDir/dav_catalog.sqlite` and `filesDir/dav_catalog.sqlite.sha256`. S03 prepares the catalog on IO and enables lookup after SHA-256 and schema/FTS verification. Other DAO callers verify on first use. Replace the read-only catalog only while the app is stopped. The DAO opens the catalog read-only with AndroidX `BundledSQLiteDriver` from `androidx.sqlite:sqlite-bundled:2.5.2`. This dependency supplies its own SQLite engine, separate from the app's Room `glueck.db` and Android's platform SQLite.
 
 The `app/build.gradle.kts` change adds that runtime dependency. The final review configuration uses the same build toolchain as `main`, AGP 9.4.1 and KSP 2.2.10-2.0.2. [AndroidX SQLite release notes](https://developer.android.com/jetpack/androidx/releases/sqlite)
 
@@ -41,10 +41,12 @@ adb -s $serial install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s $serial install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 python -B scripts/provision_dav_catalog.py --serial $serial $catalog
 adb -s $serial shell am instrument -w -e davSnapshot true -e class com.glueck.app.features.g2_medication.data.DavCatalogInstrumentedTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
-adb -s $serial logcat -d -s DavCatalogTest:I
+adb -s $serial shell am instrument -w -e davSnapshot true -e class com.glueck.app.features.g2_medication.ui.DavS03InstrumentedTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial shell am instrument -w -e davRetry true -e class com.glueck.app.features.g2_medication.ui.DavS03RetryInstrumentedTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial logcat -d -s DavCatalogTest:I DavS03Test:I '*:S'
 ```
 
-Pass `--adb <path-to-adb>` to the provisioner if needed. It verifies the SHA-256 on the host, stops the debug app, transfers both files into its private files directory via `run-as` and verifies the transferred DB before moving the pair into place. Run instrumentation after provisioning finishes. The two opt-in cases must report `OK (2 tests)` and log the engine and five query timings. The first case checks the actual DAO from `G2DiModule`, source-ID lookup, the known top hits, the two 55,030-row counts, and FTS5 availability. Without `-e davSnapshot true` the cases are skipped. The catalog and sidecar stay outside both APKs. Production distribution and updates are outside Issue #31.
+Pass `--adb <path-to-adb>` to the provisioner if needed. It verifies the SHA-256 on the host, stops the debug app, transfers both files into its private files directory via `run-as` and verifies the transferred DB before moving the pair into place. Run instrumentation after provisioning finishes. For #56, use API 37 and require `OK (3 tests)` for `DavCatalogInstrumentedTest` and `OK (1 test)` for `DavS03InstrumentedTest`. The DAO suite checks the two 55,030-row counts, known top hits, source-ID lookup, missing/corrupt source handling and IO dispatch. Its timing output separates verification, a fresh DAO's first lookup with and without prior verification, and warm DAO/repository lookups. The S03 test measures text entry through rendered results, including the debounce, and selects a real candidate. Without `-e davSnapshot true` these cases are skipped. Run the separate `davRetry` test in its own instrumentation process on a test device. It temporarily withholds the provisioned DB, checks the in-app source error and manual entry, restores the DB, and requires a real S03 result after Retry. Require `OK (1 test)`. The catalog and sidecar stay outside both APKs. Production distribution and updates are outside Issue #31.
 
 ## Verification and limits
 
@@ -87,5 +89,16 @@ The API 37 test measured each query after 30 warm-ups, with 100 timed calls per 
 | `200mg` | 40.442 | 7.144 | 8.519 | 19.527 |
 
 All five API 37 warm p95 measurements passed the 50 ms threshold. The first DAO call exceeded 50 ms for two queries.
+
+
+### Issue #56 integration and acceptance
+
+S03 injects `DavCatalogRepository`, prepares the external pair on `Dispatchers.IO` before enabling lookup, and uses `searchTopFive` with 200 ms debounce and latest-query-wins cancellation. Source failures show Error/Retry while manual entry remains available. Original source IDs, nulls, empty strings and provenance are retained. Catalog selection and receipt drafts do not create doses or schedules.
+
+The query ranks and limits FTS candidates before materializing original fields. Read-only connections use `immutable=1` and a 64 MiB mmap limit. SHA-256 remains mandatory before first use. Replace the immutable pair with the app stopped.
+
+The reviewer-facing [Issue #56 acceptance report](../qa/issue56_acceptance.md) records the step-8 run on **emulator-5580, API 37, Glueck56Acceptance**, with committed, selected demo evidence. Its highest p95 values are **36.015 ms warm DAO**, **85.474 ms first lookup including checksum**, and **681.668 ms UI including debounce**. Prepared/warm query p95 is below 50 ms. Cold including verification and UI do not meet 50 ms. The reviewer must confirm which measurement the acceptance threshold covers.
+
+Earlier development logs/measurements on **Medium_Phone/emulator-5554** are a separate run, retained locally, and are not evidence for the step-8 figures. The historical Issue #31 section above is also not #56 acceptance. GitHub Actions was **NOT RUN at local acceptance**; use the PR Checks at its current head SHA for subsequent CI results. No full performance PASS is claimed.
 
 The source metadata says DAV data includes original registrations and may omit later corrections or withdrawals. A catalog match is a suggestion for human review, not proof of current authorization or medication instructions. OCR, UI and #37 are outside this schema.

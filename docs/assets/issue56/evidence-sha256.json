@@ -1,0 +1,130 @@
+[
+  {
+    "path": "A1-A2-guarded.txt",
+    "sha256": "b5081e282fd82f391eb2167cdf3d58a84d46608646ff393ca8015f6f68c6d083"
+  },
+  {
+    "path": "A1-timed.txt",
+    "sha256": "53be8dac89ede9d940d216b8692ac61eec356134972e10ee2db2f0fbf764c572"
+  },
+  {
+    "path": "A3-normal-process-death.mp4",
+    "sha256": "c94c697ee415b46cf03056ecfb80d9c5c10045229810905041ea65b04a626556"
+  },
+  {
+    "path": "A3-notification-final.png",
+    "sha256": "40f74f22126f6ff8f6b208e211cf90069c7d20543d60395655bd38576f4617f8"
+  },
+  {
+    "path": "A3-observed-final.txt",
+    "sha256": "9f395d15d334fa8d9d90171c5810a50d9f0fd27e1579aa2a8d0ecf2113081ac6"
+  },
+  {
+    "path": "A5-observed.txt",
+    "sha256": "cae035b87d79a802da6d6e42faf625e3b694fc2964303b73a1c2d146b71784fb"
+  },
+  {
+    "path": "A6-observed.txt",
+    "sha256": "ff7fa3fa582c9bdda7e0cf7d4c75fc698909b2f7633ba199c77161a12a71b830"
+  },
+  {
+    "path": "A7-notification-final.png",
+    "sha256": "d85146e357de1c9e35a3622d6d132550e27bbc40a1462c4c38951263a8d0dd00"
+  },
+  {
+    "path": "A7-observed-final.txt",
+    "sha256": "3fb8d12d0b93dc3f87b62d627c0e6b8b3d3cbfec1d1de1c941e2854da971ed44"
+  },
+  {
+    "path": "A8-account-result.txt",
+    "sha256": "a3294457ba499b5b93fdebdd2146f05176e05346ab182ea9336ae121ecd2da4f"
+  },
+  {
+    "path": "A8-stale.txt",
+    "sha256": "a86bc9244119fcfe3948e9d4dd6f489c2a3db1381157ef69f774d97535c76195"
+  },
+  {
+    "path": "accepted-tests.json",
+    "sha256": "f2df2fb5b04319fbdc3cff919ccfa8c44e6395821828bdb7bf6858a11ba6b183"
+  },
+  {
+    "path": "alarm-proof.txt",
+    "sha256": "00e219a9473be245d1e674eb5651f1fcbe47c68039455287bbe5e18ffb9ab6d6"
+  },
+  {
+    "path": "build.txt",
+    "sha256": "7924ea8d1a504eb8c6d28e5715a780281d3f515702db90753fe43a988991e280"
+  },
+  {
+    "path": "DAV-api37.txt",
+    "sha256": "f0ee7a4dc5e41b75db851269d4d822ea3f1a644239fc236d5314d6c1b856d074"
+  },
+  {
+    "path": "DAV-runner.txt",
+    "sha256": "dbfb7430d906efbaf5b657d958a75740c7363c97833e8bb595ea9b23b135846e"
+  },
+  {
+    "path": "local-checks.json",
+    "sha256": "cbf9c37fb7c6be28efc66b591ec5c9179da57a42b1667b5e50cae4a5e2caca5c"
+  },
+  {
+    "path": "navigation-identity.txt",
+    "sha256": "a94f85a2366bd757c95c8cf40df99c015a6f48ee53b4e530acbec9a461ded723"
+  },
+  {
+    "path": "receiver-denied.txt",
+    "sha256": "5dd56bd06eb6e41207ce30dfe4e08c0280fef99bd8a2297d1683914f5b4625fc"
+  },
+  {
+    "path": "receiver-granted.txt",
+    "sha256": "04c2d37e2347d5a24e3a26e0479a97ff9523196617d2587e0dc1de24fb0907a7"
+  },
+  {
+    "path": "S03-api37.txt",
+    "sha256": "4c91b16381b733b1e7aa72186c3ee89e067ecebaeed5ad2e6cc7993cb89b6886"
+  },
+  {
+    "path": "S03-bill-no-schedule.png",
+    "sha256": "4f27fa34fccd0cb63acc3d9c3ae8cbd037d3ee9638519755644102ed01a0036e"
+  },
+  {
+    "path": "S03-bill-reminder-store.txt",
+    "sha256": "25314ce47549122507212c0fbd0f0a9651d0aceca8b0256a3641f4decb6c43d1"
+  },
+  {
+    "path": "S03-rapid-query.png",
+    "sha256": "bf8cc567d3f63b6462fa2e95179f26445977b787afe9d3307b44a6ce5a3d1b31"
+  },
+  {
+    "path": "S03-Retry-runner.txt",
+    "sha256": "c8cd840cfe50da5cb446e5592075e5d1a9037d53495a2fa9d1edbfb19049e42c"
+  },
+  {
+    "path": "S03-runner.txt",
+    "sha256": "96df5234be9caa00ac1133e74d14d53a501e18120b134fd4d8d283452417e54c"
+  },
+  {
+    "path": "S04-vi-darktrue-easytrue.png",
+    "sha256": "f9468b4da86060506deaaff42d5a0a27cc76b1ee2cb3d76e09989a7872781acf"
+  },
+  {
+    "path": "S05-single-deduction.png",
+    "sha256": "3647c438419e4a22ea838cb03e561e01fc4c60a63749c0ca2f599d7b5820ef82"
+  },
+  {
+    "path": "snapshot-null-mapping.txt",
+    "sha256": "604b2b61d2a26ba509491023b4f091a4dbdda2a045f3612460ca162c855fd9fa"
+  },
+  {
+    "path": "source-apk-verification.json",
+    "sha256": "a31631fc51f735af7e49fdc4a83ae71fd4b14588942023cba1328fb295b8ce73"
+  },
+  {
+    "path": "source-manifest.json",
+    "sha256": "4c4e6746dced5701300dd3c62eb689ee9af9621cf55aa9542b0232ddbb506ae7"
+  },
+  {
+    "path": "unit-rerun.txt",
+    "sha256": "af479b6909df3545762099f3981248f81bf183acd653513f1c0ac4ac19b84a6d"
+  }
+]

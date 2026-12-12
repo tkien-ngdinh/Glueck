@@ -15,6 +15,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.core.navigation.navigateToScreen
+import com.glueck.app.core.navigation.navigateToTopLevelRoute
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,9 +53,22 @@ fun GlueckApp(
     languageManager: LanguageManager,
     easyModeManager: EasyModeManager,
     modifier: Modifier = Modifier,
+    reminderTarget: StateFlow<Pair<String, String>?>? = null,
+    onReminderOpened: () -> Unit = {},
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
     val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
+
+    val navController = rememberNavController()
+    val target = reminderTarget?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(target) {
+        val (profileId, occurrenceId) = target ?: return@LaunchedEffect
+        navController.navigateToTopLevelRoute(AppRoute.Medication)
+        if (profileId.isNotBlank() && navController.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), profileId)) {
+            navController.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", occurrenceId)
+        }
+        onReminderOpened()
+    }
 
     GlueckTheme(easyMode = easyMode) {
         GlueckShell(
@@ -58,6 +77,7 @@ fun GlueckApp(
             easyMode = easyMode,
             onToggleEasyMode = easyModeManager::setEasyMode,
             modifier = modifier,
+            navController = navController,
         )
     }
 }

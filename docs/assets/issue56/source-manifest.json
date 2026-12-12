@@ -1,0 +1,177 @@
+[
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/AlarmAcceptanceTest.kt",
+    "sha256": "d957502a34d96dbfb49d087547aeb4d72055a84b0a31090859eb54b194f87c96",
+    "gitContentSha256": "d957502a34d96dbfb49d087547aeb4d72055a84b0a31090859eb54b194f87c96"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/ReminderPendingIntentTest.kt",
+    "sha256": "1fc3fc517b57da373ff7f7e85a9a61e22795189c809a23ab97f01f7f9f29c637",
+    "gitContentSha256": "b102c55c30fc17187553f2c6691308909411035d56cb9f4340f703f5e3dc21c1"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/ReminderReceiverTest.kt",
+    "sha256": "cd72515c2fffdab7aa947114e58ebf6ed815f5da62368ca595c5839cc0e192dc",
+    "gitContentSha256": "cd72515c2fffdab7aa947114e58ebf6ed815f5da62368ca595c5839cc0e192dc"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/DavBenchmark.kt",
+    "sha256": "c0fd3cf23f1e43c47999bc1278ca96c64937f7c8a25326698e6ff145c2d52b87",
+    "gitContentSha256": "c0fd3cf23f1e43c47999bc1278ca96c64937f7c8a25326698e6ff145c2d52b87"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/DavCatalogInstrumentedTest.kt",
+    "sha256": "d973b3f20b673daad5d19ea39ceed2feb44e677570ba9750527f381f4429052a",
+    "gitContentSha256": "d973b3f20b673daad5d19ea39ceed2feb44e677570ba9750527f381f4429052a"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/DavS03InstrumentedTest.kt",
+    "sha256": "b19d466434d45471b1c1cc4dfe2ee303783dda1a8cf3f9c2a09d21b3e73bf876",
+    "gitContentSha256": "b19d466434d45471b1c1cc4dfe2ee303783dda1a8cf3f9c2a09d21b3e73bf876"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/DavS03RetryInstrumentedTest.kt",
+    "sha256": "3660b4b013b3993653c5cddf363d37521f8b3d564ce6c9462354c9f79a6fba30",
+    "gitContentSha256": "3660b4b013b3993653c5cddf363d37521f8b3d564ce6c9462354c9f79a6fba30"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/G2AcceptanceScreensTest.kt",
+    "sha256": "d555de71f554e545e60fa95ef8f464994864c6e69aa83d5ca6ead696e5884e52",
+    "gitContentSha256": "d555de71f554e545e60fa95ef8f464994864c6e69aa83d5ca6ead696e5884e52"
+  },
+  {
+    "path": "app/src/main/AndroidManifest.xml",
+    "sha256": "0d4f22a59fe33da42f3c88f3dec980b538e3930b67b55ddd80e5105e7c4c0857",
+    "gitContentSha256": "0d4f22a59fe33da42f3c88f3dec980b538e3930b67b55ddd80e5105e7c4c0857"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/GlueckApp.kt",
+    "sha256": "c6bfdb944c78094a4b9b6d58b58f7f85e97e325bb0983a9578ca29751b2eb4c2",
+    "gitContentSha256": "c6bfdb944c78094a4b9b6d58b58f7f85e97e325bb0983a9578ca29751b2eb4c2"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/GlueckApplication.kt",
+    "sha256": "01a6e633ab68a3a8bf3da3551389f13ddbc2e913ea5c33de765bf484e5f8ce30",
+    "gitContentSha256": "01a6e633ab68a3a8bf3da3551389f13ddbc2e913ea5c33de765bf484e5f8ce30"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/MainActivity.kt",
+    "sha256": "b0fc455634c75755f58d3da5c7c6728b21a2f5d4c5e7157541fe7f74950d70e7",
+    "gitContentSha256": "b0fc455634c75755f58d3da5c7c6728b21a2f5d4c5e7157541fe7f74950d70e7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/AndroidReminderAlarms.kt",
+    "sha256": "120e88f52454944ca51db19c0562b89a3a18b29278918bfe287f7fa8d0a9200e",
+    "gitContentSha256": "120e88f52454944ca51db19c0562b89a3a18b29278918bfe287f7fa8d0a9200e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReceiver.kt",
+    "sha256": "95c9639b005d21abada52d57d92a0e42859f590fcdf0600dd4883e262b60d52f",
+    "gitContentSha256": "95c9639b005d21abada52d57d92a0e42859f590fcdf0600dd4883e262b60d52f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReconcileDispatcher.kt",
+    "sha256": "6f06346e342507be75bca4ae22ae59781d3e49927c9f28ea5c071564cfb2e75c",
+    "gitContentSha256": "6f06346e342507be75bca4ae22ae59781d3e49927c9f28ea5c071564cfb2e75c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/TimeChangeReceiver.kt",
+    "sha256": "2685b3d6b16cb7105af507774590ef05c46c41b875c1311b42a26548a2dcdea1",
+    "gitContentSha256": "2685b3d6b16cb7105af507774590ef05c46c41b875c1311b42a26548a2dcdea1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderScheduler.kt",
+    "sha256": "a11e2aa5eb94fc397f7342a08159359243edf15edad0542b054554df7e05a100",
+    "gitContentSha256": "a11e2aa5eb94fc397f7342a08159359243edf15edad0542b054554df7e05a100"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavCatalogDao.kt",
+    "sha256": "f264eb61b65ad708b496b2a599f338f15ce4272ed09f0b646f2002530f161424",
+    "gitContentSha256": "f264eb61b65ad708b496b2a599f338f15ce4272ed09f0b646f2002530f161424"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavCatalogRepository.kt",
+    "sha256": "19caac1e3f14d3674ad56b947650c774e325c08449980168f420906e4351f2c0",
+    "gitContentSha256": "19caac1e3f14d3674ad56b947650c774e325c08449980168f420906e4351f2c0"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FakeG2MedicationReadApi.kt",
+    "sha256": "eee79d26eb379a9cf57792df5369c115ec0b6f304cda621c3a21d89390b37c52",
+    "gitContentSha256": "eee79d26eb379a9cf57792df5369c115ec0b6f304cda621c3a21d89390b37c52"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FakeLocalReminderScheduler.kt",
+    "sha256": "6c700ea85bb219ffdf52268fed5e1b2f8949ec40dbc3a3740d91019e98543017",
+    "gitContentSha256": "76e398e6117c6ca191a50b04b2c7ac8d62f5e3284d6280e3eeefd212f351216c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderOwner.kt",
+    "sha256": "b05ee94678c9dfd086bbf01a58936344d485daf4a063d6e5d1456b0ee88b020b",
+    "gitContentSha256": "b05ee94678c9dfd086bbf01a58936344d485daf4a063d6e5d1456b0ee88b020b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderSessions.kt",
+    "sha256": "2aad524309ddb4c782551eefce20c0d62aff7bae43ef5906448dfc889bd594dd",
+    "gitContentSha256": "2aad524309ddb4c782551eefce20c0d62aff7bae43ef5906448dfc889bd594dd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/LocalReminderStore.kt",
+    "sha256": "552162522ab7327977857c819fd6fad3f2eff6ad8ea2042462fa1d5db95490e5",
+    "gitContentSha256": "552162522ab7327977857c819fd6fad3f2eff6ad8ea2042462fa1d5db95490e5"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/ReminderScheduleRules.kt",
+    "sha256": "28bf36ab107719b5c670d43d600fde55527efc661f05bd0ecf5d844533785ae2",
+    "gitContentSha256": "28bf36ab107719b5c670d43d600fde55527efc661f05bd0ecf5d844533785ae2"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/di/G2DiModule.kt",
+    "sha256": "974a289d6e6bcaa14d44c0e0a68bf4ce75e970564dab3ff2d43541c672673a42",
+    "gitContentSha256": "974a289d6e6bcaa14d44c0e0a68bf4ce75e970564dab3ff2d43541c672673a42"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt",
+    "sha256": "eb356c103a00241c44ee04ed2e4cceb51deced0e633f8413c474110e11e3341b",
+    "gitContentSha256": "eb356c103a00241c44ee04ed2e4cceb51deced0e633f8413c474110e11e3341b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2ViewModels.kt",
+    "sha256": "35dd75abdd96042f3ee975c0487eeb8f2eebe6bb65fb65d0a8f7f544fbf3e169",
+    "gitContentSha256": "35dd75abdd96042f3ee975c0487eeb8f2eebe6bb65fb65d0a8f7f544fbf3e169"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationImportScreen.kt",
+    "sha256": "d505d0143fddbbdaee185781c0f4dcf69d6f49530a024488b69139ecaa12e717",
+    "gitContentSha256": "d505d0143fddbbdaee185781c0f4dcf69d6f49530a024488b69139ecaa12e717"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationScheduleScreens.kt",
+    "sha256": "7f71a523504baf2b462786adb969f1fec99d7a4c309950efb702039a565f85fb",
+    "gitContentSha256": "7f71a523504baf2b462786adb969f1fec99d7a4c309950efb702039a565f85fb"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/S04ReminderPermissions.kt",
+    "sha256": "1dff4ce50a53b3ba7afa5fef989459cea3442ef3a1a1c5b49813dca898864998",
+    "gitContentSha256": "1dff4ce50a53b3ba7afa5fef989459cea3442ef3a1a1c5b49813dca898864998"
+  },
+  {
+    "path": "app/src/main/res/values-en/strings.xml",
+    "sha256": "f87e505f7d24524c50afe8eb49b8b73e9e52c8de6285da837c98e04ec196d04c",
+    "gitContentSha256": "f87e505f7d24524c50afe8eb49b8b73e9e52c8de6285da837c98e04ec196d04c"
+  },
+  {
+    "path": "app/src/main/res/values/strings.xml",
+    "sha256": "bf706bea2378be46849675a58a3761f476d5c72902b711c57c081d102bce91fc",
+    "gitContentSha256": "bf706bea2378be46849675a58a3761f476d5c72902b711c57c081d102bce91fc"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderSchedulerTest.kt",
+    "sha256": "3b1732b4ecedd71e7f75124bc677c264638ff8a09c0d59601601a13a864bbbbf",
+    "gitContentSha256": "3b1732b4ecedd71e7f75124bc677c264638ff8a09c0d59601601a13a864bbbbf"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/ui/G2ViewModelTest.kt",
+    "sha256": "3dc977260f8d3104f55b9b483e84c975ce3a6508a1d7f5e7dc10a36ea7651d77",
+    "gitContentSha256": "3dc977260f8d3104f55b9b483e84c975ce3a6508a1d7f5e7dc10a36ea7651d77"
+  }
+]
