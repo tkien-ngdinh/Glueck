@@ -95,6 +95,6 @@ internal inline fun <T> reminderResult(block: () -> T): Result<T> = try {
     throw cancelled
 } catch (error: ContractError) {
     Result.failure(error)
-} catch (_: Exception) {
-    Result.failure(ContractError.Retryable("Local reminder operation failed"))
+} catch (error: Exception) {
+    Result.failure(ContractError.Retryable("Local reminder operation failed").also { it.initCause(error) })
 }

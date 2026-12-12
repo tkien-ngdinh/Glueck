@@ -1,0 +1,10 @@
+--------- beginning of main
+12-12 14:12:47.632 I/DavS03Test(10312): S03 open to enabled field: p95:1535.916,max:1535.916 (one screen entry)
+12-12 14:12:58.264 I/DavS03Test(10312): query='cephalothin' debounceMs=200 warmup=3 runs=12 ui=p95:462.726,max:462.726
+12-12 14:13:07.673 I/DavS03Test(10312): query='amoxicillin' debounceMs=200 warmup=3 runs=12 ui=p95:428.844,max:428.844
+12-12 14:13:16.704 I/DavS03Test(10312): query='200mg' debounceMs=200 warmup=3 runs=12 ui=p95:433.162,max:433.162
+12-12 14:13:26.078 I/DavS03Test(10312): query='viên nén' debounceMs=200 warmup=3 runs=12 ui=p95:433.935,max:433.935
+12-12 14:13:34.789 I/DavS03Test(10312): query='traphaco' debounceMs=200 warmup=3 runs=12 ui=p95:399.927,max:399.927
+12-12 14:13:43.539 I/DavS03Test(10312): query='thuoc a' debounceMs=200 warmup=3 runs=12 ui=p95:417.581,max:417.581
+12-12 14:13:51.624 I/DavS03Test(10312): query='zzzxxyyqq' debounceMs=200 warmup=3 runs=12 ui=p95:366.890,max:366.890
+12-12 14:13:59.511 I/DavS03Test(10312): query='<empty>' debounceMs=200 warmup=3 runs=12 ui=p95:205.625,max:205.625

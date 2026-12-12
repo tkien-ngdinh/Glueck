@@ -21,24 +21,45 @@ internal class G2ReminderSessions @Inject constructor(
     private val owner: G2ReminderOwner,
     private val scheduler: AndroidLocalReminderScheduler,
     private val access: G2Access,
+    @param:G2SessionScope private val scope: CoroutineScope,
 ) {
     val session = auth.currentSession
 
+    private var observer: kotlinx.coroutines.Job? = null
+    private var unregister: (() -> Unit)? = null
+
+    @Synchronized
     fun start() {
-        registry.register("s04-local-reminders") {
-            withContext(Dispatchers.IO) { owner.revoke() }
-            scheduler.revokeDisallowed()
+        if (observer?.isActive == true) return
+        unregister = registry.register("s04-local-reminders") {
+            try {
+                withContext(Dispatchers.IO) { owner.revoke() }
+                scheduler.revokeDisallowed()
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                com.glueck.app.core.notification.logReminderFailure(error)
+                throw error
+            }
         }
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        observer = scope.launch {
             session.collect { current ->
                 g2Result {
                     if (current.isSignedIn) {
                         owner.revokeIfDifferent(current)
-                        scheduler.revokeDisallowed()
                     }
-                }
+                    owner.retryRevocation()
+                    scheduler.revokeDisallowed()
+                }.onFailure { com.glueck.app.core.notification.logReminderFailure(it) }
             }
         }
+    }
+
+    @Synchronized
+    fun stop() {
+        observer?.cancel()
+        observer = null
+        unregister?.invoke()
+        unregister = null
     }
 
     suspend fun target(alarm: ReminderAlarm): Pair<String, String>? = g2Result {

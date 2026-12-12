@@ -84,6 +84,26 @@ class DavCatalogInstrumentedTest {
         }
     }
 
+    @Test fun guardedCatalogSupportsSpacesAndRejectsConcurrentProvisioning() = runBlocking<Unit> {
+        withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "DAV có khoảng trắng " + System.nanoTime()).apply { mkdirs() }
+            try {
+                val db = File(folder, "catalog source.sqlite")
+                val sha = File(folder, "catalog source.sqlite.sha256")
+                File(context.filesDir, "dav_catalog.sqlite").copyTo(db)
+                File(context.filesDir, "dav_catalog.sqlite.sha256").copyTo(sha)
+                val dao = DavCatalogDao(db, sha)
+                assertEquals(23235L, dao.search("cefixime 200mg").first().sourceId)
+                val guard = File(folder, ".dav_provisioning")
+                assertTrue(guard.mkdir())
+                assertThrows(IllegalStateException::class.java) { dao.prepare() }
+                assertThrows(IllegalStateException::class.java) { dao.search("cefixime") }
+                assertTrue(guard.delete())
+                assertEquals(23235L, dao.search("cefixime 200mg").first().sourceId)
+            } finally { folder.deleteRecursively() }
+        }
+    }
+
     @Test
     fun topFiveLatencyOnRealSnapshot() = runBlocking {
         val failures = mutableListOf<String>()

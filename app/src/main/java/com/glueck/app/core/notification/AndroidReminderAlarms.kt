@@ -24,7 +24,7 @@ internal interface ReminderAlarmBackend {
 }
 
 internal interface ReminderDelivery {
-    suspend fun deliver(alarm: ReminderAlarm, notify: () -> Unit): Result<Unit>
+    suspend fun deliver(alarm: ReminderAlarm, notify: suspend () -> Boolean): Result<Unit>
 }
 
 internal class AndroidReminderAlarms @Inject constructor(

@@ -69,6 +69,13 @@ object G2DiModule {
 internal object G2ReminderDiModule {
     @Provides
     @Singleton
+    @com.glueck.app.features.g2_medication.data.G2SessionScope
+    fun provideSessionScope(): kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+    )
+
+    @Provides
+    @Singleton
     fun provideLocalReminderStore(@ApplicationContext context: Context): LocalReminderStore =
         LocalReminderStore(File(context.noBackupFilesDir, "t02a_reminders")) { staged, target ->
             Os.rename(staged.path, target.path)
@@ -80,7 +87,8 @@ internal object G2ReminderDiModule {
         store: LocalReminderStore,
         alarms: AndroidReminderAlarms,
         owner: G2ReminderOwner,
-    ): AndroidLocalReminderScheduler = AndroidLocalReminderScheduler(store, alarms, owner = owner)
+        notifications: com.glueck.app.core.notification.ReminderNotifications,
+    ): AndroidLocalReminderScheduler = AndroidLocalReminderScheduler(store, alarms, owner = owner, post = notifications::post)
 
     @Provides
     fun provideLocalReminderScheduler(scheduler: AndroidLocalReminderScheduler): LocalReminderScheduler = scheduler

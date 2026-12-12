@@ -1,0 +1,127 @@
+[
+  {
+    "file": "channel-blocked.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "DAV-runner.txt",
+    "tests": 4,
+    "skipped": 0
+  },
+  {
+    "file": "doze-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "doze-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "duplicate-version.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "exact-capability-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "logout-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "navigation-identity.txt",
+    "tests": 4,
+    "skipped": 0
+  },
+  {
+    "file": "normal-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "normal-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "notification-denied-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "notification-denied-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "notification-regrant-no-catchup.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "owner-session-final.txt",
+    "tests": 2,
+    "skipped": 0
+  },
+  {
+    "file": "post-ack-failure-final.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "post-ack-recovered.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "reboot-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "reboot-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "receiver-denied.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "receiver-granted.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "S03-Retry-runner.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "S03-runner.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "screens-en-light.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "screens-vi-dark-easy.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "file": "stale-version.txt",
+    "tests": 1,
+    "skipped": 0
+  }
+]

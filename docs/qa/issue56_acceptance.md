@@ -1,5 +1,7 @@
 # Nghiệm thu Issue #56 — AlarmManager và DAV thật
 
+> Snapshot trước review tại commit046d52f. Source đã thay đổi sau review; kết quả chạy lại và trạng thái xử lý góp ý ở [báo cáo sửa review](issue56_review.md). Số liệu dưới đây giữ nguyên để đối chiếu lịch sử.
+
 Bản này đủ bằng chứng để gửi review kỹ thuật. Chưa kết luận PASS toàn bộ hiệu năng hoặc hoàn tất issue. Reviewer duy nhất: **@nguyenthanhhauyen**.
 
 ## Bản được kiểm tra và phạm vi

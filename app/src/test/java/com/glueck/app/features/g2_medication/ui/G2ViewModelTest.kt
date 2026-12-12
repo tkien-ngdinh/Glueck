@@ -315,6 +315,8 @@ class G2ViewModelTest {
 
         viewModel.setKind(ImportKind.RECEIPT)
         viewModel.simulateOcr()
+        assertEquals("", viewModel.form.value.query)
+        assertNull(viewModel.form.value.lookup)
         viewModel.setName("Reviewed receipt item")
         viewModel.save()
         runCurrent()

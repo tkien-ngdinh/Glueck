@@ -150,7 +150,7 @@ class AndroidLocalReminderSchedulerTest {
 
         val reopened = open(file, rig.alarms, clock = { first.triggerAtEpochMillis })
         var deliveries = 0
-        reopened.scheduler.deliver(queued) { deliveries++ }.getOrThrow()
+        reopened.scheduler.deliver(queued) { deliveries++; true }.getOrThrow()
         assertEquals(0, deliveries)
         assertEquals(listOf(snapshot(2L)), reopened.store.currentSchedules().getOrThrow())
         rig.alarms.failCancelling = null
@@ -214,15 +214,15 @@ class AndroidLocalReminderSchedulerTest {
         val current = rig.alarms.active.getValue(SCHEDULE to first.occurrenceId)
         var deliveries = 0
         now = first.triggerAtEpochMillis
-        rig.scheduler.deliver(old) { deliveries++ }.getOrThrow()
-        rig.scheduler.deliver(current) { deliveries++ }.getOrThrow()
+        rig.scheduler.deliver(old) { deliveries++; true }.getOrThrow()
+        rig.scheduler.deliver(current) { deliveries++; true }.getOrThrow()
         assertEquals(0, deliveries)
         now = updated.triggerAtEpochMillis
-        rig.scheduler.deliver(current) { deliveries++ }.getOrThrow()
+        rig.scheduler.deliver(current) { deliveries++; true }.getOrThrow()
         assertEquals(1, deliveries)
         assertTrue(rig.scheduler.scheduledReminders.value.isEmpty())
         now = updated.expiresAtEpochMillis
-        rig.scheduler.deliver(current) { deliveries++ }.getOrThrow()
+        rig.scheduler.deliver(current) { deliveries++; true }.getOrThrow()
         assertEquals(1, deliveries)
     }
 
@@ -238,10 +238,10 @@ class AndroidLocalReminderSchedulerTest {
         val current = rig.alarms.active.getValue(SCHEDULE to first.occurrenceId)
         now = first.triggerAtEpochMillis
         var deliveries = 0
-        rig.scheduler.deliver(stale) { deliveries++ }.getOrThrow()
-        rig.scheduler.deliver(current) { deliveries++ }.getOrThrow()
+        rig.scheduler.deliver(stale) { deliveries++; true }.getOrThrow()
+        rig.scheduler.deliver(current) { deliveries++; true }.getOrThrow()
         val reopened = open(file, clock = { now })
-        reopened.scheduler.deliver(current) { deliveries++ }.getOrThrow()
+        reopened.scheduler.deliver(current) { deliveries++; true }.getOrThrow()
         assertEquals(1, deliveries)
         assertTrue(reopened.scheduler.isOpenable(current))
         assertFalse(reopened.scheduler.isOpenable(stale))
@@ -264,17 +264,154 @@ class AndroidLocalReminderSchedulerTest {
         assertEquals(ReminderTiming.EXACT, fresh.scheduler.scheduledReminders.value.single().timing)
     }
 
+
+    @Test fun deliveryFailureBeforeJournalNeverPostsAndKeepsCause() = runTest {
+        val file = temporary.root.resolve("delivery")
+        val first = reminder("a")
+        open(file).scheduler.schedule(SCHEDULE, 1, first).getOrThrow()
+        val failing = open(file, clock = { 2_000L }, beforeReplace = { throw IOException("private path") })
+        var calls = 0
+        val result = failing.scheduler.deliver(ReminderAlarm(SCHEDULE, "a", 2_000, 1)) { calls++; true }
+        assertEquals(0, calls)
+        assertTrue(result.exceptionOrNull()?.cause is IOException)
+        assertTrue(open(file).store.access { it.getValue(SCHEDULE).deliveryPending.isEmpty() }.getOrThrow())
+    }
+
+    @Test fun notifyFailureRecoversOnlyJournalledAttemptWithFreshInstances() = runTest {
+        val file = temporary.root.resolve("delivery")
+        val first = reminder("a")
+        open(file).scheduler.schedule(SCHEDULE, 1, first).getOrThrow()
+        val due = open(file, clock = { 2_000L })
+        val alarm = ReminderAlarm(SCHEDULE, "a", 2_000, 1)
+        assertTrue(due.scheduler.deliver(alarm) { throw IOException("notify failed") }.isFailure)
+        assertTrue(due.store.access { it.getValue(SCHEDULE).delivered.isEmpty() }.getOrThrow())
+        var calls = 0
+        val recovered = open(file, clock = { 2_500L }, post = { calls++; true })
+        boot(recovered).getOrThrow()
+        recovered.scheduler.deliver(alarm) { calls++; true }.getOrThrow()
+        assertEquals(1, calls)
+        assertEquals(setOf("a"), recovered.store.access { it.getValue(SCHEDULE).delivered }.getOrThrow())
+    }
+
+    @Test fun failedPostAcknowledgementRetriesSameIdentityWithoutMultipleNotifications() = runTest {
+        val file = temporary.root.resolve("delivery")
+        open(file).scheduler.schedule(SCHEDULE, 1, reminder("a")).getOrThrow()
+        var writes = 0
+        val activeNotifications = mutableSetOf<Pair<String, String>>()
+        val due = open(file, clock = { 2_000L }, beforeReplace = { if (++writes == 2) throw IOException("ack") })
+        val alarm = ReminderAlarm(SCHEDULE, "a", 2_000, 1)
+        assertTrue(due.scheduler.deliver(alarm) { activeNotifications.add(alarm.scheduleId to alarm.occurrenceId); true }.isFailure)
+        assertTrue(due.store.access { it.getValue(SCHEDULE).delivered.isEmpty() }.getOrThrow())
+        val reopened = open(file, clock = { 2_100L }, post = { activeNotifications.add(it.scheduleId to it.occurrenceId); true })
+        boot(reopened).getOrThrow()
+        assertEquals(1, activeNotifications.size)
+        assertTrue(reopened.store.access { it.getValue(SCHEDULE).deliveryPending.isEmpty() }.getOrThrow())
+    }
+
+    @Test fun timeoutsBeforeAndAfterNotifyRemainRecoverable() = runTest {
+        for (postFirst in listOf(false, true)) {
+            val file = temporary.root.resolve("timeout$postFirst")
+            open(file).scheduler.schedule(SCHEDULE, 1, reminder("a")).getOrThrow()
+            val due = open(file, clock = { 2_000L })
+            var calls = 0
+            val result = kotlinx.coroutines.withTimeoutOrNull(100) {
+                due.scheduler.deliver(ReminderAlarm(SCHEDULE, "a", 2_000, 1)) {
+                    if (postFirst) calls++
+                    kotlinx.coroutines.delay(200)
+                    true
+                }
+            }
+            assertEquals(null, result)
+            assertTrue(due.store.access { it.getValue(SCHEDULE).delivered.isEmpty() }.getOrThrow())
+            assertEquals(setOf("a"), due.store.access { it.getValue(SCHEDULE).deliveryPending }.getOrThrow())
+            val fresh = open(file, clock = { 2_200L }, post = { calls++; true })
+            boot(fresh).getOrThrow()
+            assertEquals(if (postFirst) 2 else 1, calls)
+        }
+    }
+
+    @Test fun lateBootAndDeniedNotificationDoNotBecomeCatchUpOrIntake() = runTest {
+        val file = temporary.root.resolve("missed")
+        open(file).scheduler.schedule(SCHEDULE, 1, reminder("a")).getOrThrow()
+        var calls = 0
+        val late = open(file, clock = { 2_500L }, post = { calls++; true })
+        boot(late).getOrThrow() // Past, still within expiration, no delivery intent.
+        assertEquals(0, calls)
+        val alarm = ReminderAlarm(SCHEDULE, "a", 2_000, 1)
+        late.scheduler.deliver(alarm) { false }.getOrThrow()
+        val state = late.store.access { it.getValue(SCHEDULE) }.getOrThrow()
+        assertEquals(setOf("a"), state.processed)
+        assertTrue(state.delivered.isEmpty())
+        boot(late).getOrThrow()
+        late.scheduler.deliver(alarm) { calls++; true }.getOrThrow()
+        assertEquals(0, calls) // Granting notifications does not replay a blocked, processed occurrence.
+    }
+
+    @Test fun expiredPendingDeliveryIsNeverPosted() = runTest {
+        val file = temporary.root.resolve("expired")
+        open(file).scheduler.schedule(SCHEDULE, 1, reminder("a")).getOrThrow()
+        open(file, clock = { 2_000L }).scheduler.deliver(ReminderAlarm(SCHEDULE, "a", 2_000, 1)) {
+            throw IOException("interrupted")
+        }
+        var calls = 0
+        boot(open(file, clock = { 5_000L }, post = { calls++; true })).getOrThrow()
+        assertEquals(0, calls)
+    }
+
+    @Test fun failedRevocationIsVisibleBlocksDeliveryAndRetriesWithoutAffectingOtherDomains() = runTest {
+        val file = temporary.root.resolve("revoke")
+        var allow = true
+        val policy = object : ReminderOwnership {
+            override fun owns(scheduleId: String) = scheduleId == SCHEDULE
+            override fun allows(scheduleId: String) = allow
+        }
+        val rig = open(file, owner = policy)
+        rig.scheduler.schedule(SCHEDULE, 1, reminder("a")).getOrThrow()
+        rig.scheduler.schedule(OTHER, 1, reminder("other")).getOrThrow()
+        allow = false
+        val failing = open(file, rig.alarms, clock = { 2_000L }, owner = policy, beforeReplace = { throw IOException("disk") })
+        var failed = false
+        try { failing.scheduler.revokeDisallowed() } catch (_: ContractError.Retryable) { failed = true }
+        assertTrue(failed)
+        var notifications = 0
+        failing.scheduler.deliver(ReminderAlarm(SCHEDULE, "a", 2_000, 1)) { notifications++; true }.getOrThrow()
+        assertEquals(0, notifications)
+        val fresh = open(file, rig.alarms, owner = policy)
+        fresh.scheduler.revokeDisallowed()
+        assertTrue(fresh.scheduler.snapshot(SCHEDULE).getOrThrow()!!.reminders.isEmpty())
+        assertEquals(setOf(OTHER to "other"), rig.alarms.active.keys)
+    }
+
+    @Test fun legacyProcessedFlagIsNotMigratedAsProofOfNotificationPost() = runTest {
+        val file = temporary.root.resolve("legacy")
+        java.io.DataOutputStream(file.outputStream()).use { out ->
+            fun id(value: String) { out.writeInt(value.length); out.writeChars(value) }
+            out.writeInt(0x54303202)
+            out.writeInt(1)
+            id(SCHEDULE); out.writeLong(1); out.writeInt(1)
+            id("a"); out.writeLong(2_000); out.writeLong(5_000); id("source")
+            out.writeInt(0)
+            out.writeInt(1); id("a")
+        }
+        val stored = open(file).store.access { it.getValue(SCHEDULE) }.getOrThrow()
+        assertEquals(setOf("a"), stored.processed)
+        assertTrue(stored.delivered.isEmpty())
+        assertTrue(stored.deliveryPending.isEmpty())
+    }
+
     private fun TestScope.open(
         file: File,
         alarms: RecordingAlarms = RecordingAlarms(),
         clock: () -> Long = { 1_000L },
         beforeReplace: () -> Unit = {},
+        owner: ReminderOwnership? = null,
+        post: (suspend (ReminderAlarm) -> Boolean)? = null,
     ): Rig {
         val store = LocalReminderStore(file, StandardTestDispatcher(testScheduler)) { staged, target ->
             beforeReplace()
             Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         }
-        return Rig(store, alarms, AndroidLocalReminderScheduler(store, alarms, clock))
+        return Rig(store, alarms, AndroidLocalReminderScheduler(store, alarms, clock, owner, post))
     }
 
     private suspend fun boot(rig: Rig): Result<Unit> =

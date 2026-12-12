@@ -26,6 +26,32 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
 class ReminderReceiverTest {
+    @Test fun channelBlockedDoesNotAcknowledgePosted() = runBlocking<Unit> {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("channelBlocked") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.getSystemService(NotificationManager::class.java)!!
+        val store = G2ReminderDiModule.provideLocalReminderStore(context)
+        val id = "channel-test/" + UUID.randomUUID()
+        val now = System.currentTimeMillis()
+        manager.deleteNotificationChannel(REMINDER_CHANNEL)
+        manager.createNotificationChannel(android.app.NotificationChannel(REMINDER_CHANNEL, "Reminder", NotificationManager.IMPORTANCE_NONE))
+        try {
+            val snapshot = ReminderScheduleSnapshot(id, 1, listOf(ReminderOccurrence(id, now - 100, now + 60_000, "demo")))
+            store.access { store.write(it + (id to StoredReminderSchedule(snapshot))) }.getOrThrow()
+            val alarm = ReminderAlarm(id, id, now - 100, 1)
+            context.sendBroadcast(reminderIntent(context, id, id).withReminderExtras(alarm))
+            withTimeout(8_000) {
+                while (!store.access { id in it[id]?.processed.orEmpty() }.getOrThrow()) delay(50)
+            }
+            assertTrue(store.access { it.getValue(id).delivered.isEmpty() }.getOrThrow())
+            assertTrue(manager.activeNotifications.none { it.tag == reminderIntent(context, id, id).dataString })
+        } finally {
+            store.access { store.write(it - id) }.getOrThrow()
+            manager.deleteNotificationChannel(REMINDER_CHANNEL)
+            ReminderNotifications(context).createChannel()
+        }
+    }
+
     @Test
     fun manifestReceiverChecksActionVersionAndNotificationPermission() = runBlocking {
         val expected = InstrumentationRegistry.getArguments().getString("reminderPermission")
@@ -43,6 +69,7 @@ class ReminderReceiverTest {
             store.write(schedules + (id to StoredReminderSchedule(ReminderScheduleSnapshot(id, 2L, listOf(occurrence)))))
         }.getOrThrow()
         suspend fun delivered() = store.access { id in it[id]?.delivered.orEmpty() }.getOrThrow()
+        suspend fun processed() = store.access { id in it[id]?.processed.orEmpty() }.getOrThrow()
         val current = ReminderAlarm(id, id, occurrence.triggerAtEpochMillis, 2L)
         val intent = reminderIntent(context, id, id).withReminderExtras(current)
         val tag = checkNotNull(intent.dataString)
@@ -57,8 +84,9 @@ class ReminderReceiverTest {
 
             context.sendBroadcast(intent)
             withTimeout(8_000L) {
-                while (!delivered() || (granted && notifyCount() != 1)) delay(50L)
+                while (!processed() || (granted && notifyCount() != 1)) delay(50L)
             }
+            assertEquals(granted, delivered())
             assertEquals(if (granted) 1 else 0, notifyCount())
             if (granted) {
                 val notification = manager.activeNotifications.single { it.tag == tag }.notification

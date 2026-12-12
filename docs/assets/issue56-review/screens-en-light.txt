@@ -1,0 +1,23 @@
+INSTRUMENTATION_STATUS: class=com.glueck.app.features.g2_medication.ui.G2AcceptanceScreensTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+com.glueck.app.features.g2_medication.ui.G2AcceptanceScreensTest:
+INSTRUMENTATION_STATUS: test=fiveScreensWithConfiguredLanguageThemeAndEasyMode
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.glueck.app.features.g2_medication.ui.G2AcceptanceScreensTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=fiveScreensWithConfiguredLanguageThemeAndEasyMode
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 8.637
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1

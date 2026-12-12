@@ -108,8 +108,9 @@ class AlarmAcceptanceTest {
         val matches = context.getSystemService(NotificationManager::class.java)!!.activeNotifications.filter { it.tag == tag }
         assertEquals(if (expected) 1 else 0, matches.size)
         val stored = store.access { it.getValue(id) }.getOrThrow()
-        assertTrue("The OS receiver must have processed the occurrence", occurrence in stored.delivered)
+        assertTrue("The OS receiver must have processed the occurrence", occurrence in stored.processed)
         assertFalse(stored.snapshot.reminders.any { it.occurrenceId.endsWith("/acceptance-cancelled") })
+        assertEquals(expected, occurrence in stored.delivered)
         if (expected) {
             val notification = matches.single()
             assertEquals(REMINDER_CHANNEL, notification.notification.channelId)
@@ -178,6 +179,42 @@ class AlarmAcceptanceTest {
                 scheduler.reconcile(it.copy(scheduleVersion = it.scheduleVersion + 1L, reminders = emptyList())).getOrThrow()
             }
         }
+    }
+
+    @Test fun prepareInterruptedDelivery() = runBlocking<Unit> {
+        val snapshot = store.currentSchedules().getOrThrow().single {
+            it.scheduleId.startsWith("g2/s04/") && it.reminders.isNotEmpty()
+        }
+        snapshot.reminders.forEach {
+            operation(snapshot.scheduleId, it.occurrenceId)?.let { pi ->
+                context.getSystemService(android.app.AlarmManager::class.java)!!.cancel(pi)
+                pi.cancel()
+            }
+        }
+        val due = System.currentTimeMillis() - 100L
+        val item = snapshot.reminders.first().copy(triggerAtEpochMillis = due, expiresAtEpochMillis = due + 900_000L)
+        val desired = snapshot.copy(scheduleVersion = snapshot.scheduleVersion + 1L, reminders = listOf(item))
+        store.access { schedules -> store.write(schedules + (snapshot.scheduleId to
+            com.glueck.app.features.g2_medication.data.StoredReminderSchedule(desired))) }.getOrThrow()
+        var writes = 0
+        val failingStore = com.glueck.app.features.g2_medication.data.LocalReminderStore(
+            context.noBackupFilesDir.resolve("t02a_reminders"),
+        ) { staged, target ->
+            if (++writes == 2) throw java.io.IOException("injected post acknowledgement failure")
+            android.system.Os.rename(staged.path, target.path)
+        }
+        val notifications = ReminderNotifications(context)
+        notifications.createChannel()
+        val alarm = ReminderAlarm(desired.scheduleId, item.occurrenceId, due, desired.scheduleVersion)
+        val result = AndroidLocalReminderScheduler(failingStore, AndroidReminderAlarms(context, AndroidExactAlarmPermission(context)))
+            .deliver(alarm) { notifications.post(alarm) }
+        assertTrue(result.isFailure)
+        val persisted = store.access { it.getValue(desired.scheduleId) }.getOrThrow()
+        assertTrue(persisted.delivered.isEmpty())
+        assertEquals(setOf(item.occurrenceId), persisted.deliveryPending)
+        assertTrue(record.edit().putString("schedule", desired.scheduleId).putString("occurrence", item.occurrenceId)
+            .putLong("version", desired.scheduleVersion).putLong("trigger", due).putString("phase", "interrupted-post-recovery").commit())
+        Log.i(TAG, "POST_ACK_FAILED pending=1 posted=1 delivered=0; kill process then open app to replay")
     }
 
     private fun operation(scheduleId: String, occurrenceId: String): PendingIntent? = PendingIntent.getBroadcast(

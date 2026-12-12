@@ -20,6 +20,8 @@ internal data class StoredReminderSchedule(
     val snapshot: ReminderScheduleSnapshot,
     val pendingCancellations: Set<String> = emptySet(),
     val delivered: Set<String> = emptySet(),
+    val deliveryPending: Set<String> = emptySet(),
+    val processed: Set<String> = delivered,
 )
 
 /** One process-scoped instance serializes source reads, durable writes, and alarm changes. */
@@ -43,7 +45,7 @@ internal class LocalReminderStore(
             val output = DataOutputStream(BufferedOutputStream(stream))
             output.writeInt(FORMAT)
             output.writeInt(schedules.size)
-            for ((snapshot, pendingCancellations, delivered) in schedules.values) {
+            for ((snapshot, pendingCancellations, delivered, deliveryPending, processed) in schedules.values) {
                 output.writeId(snapshot.scheduleId)
                 output.writeLong(snapshot.scheduleVersion)
                 output.writeInt(snapshot.reminders.size)
@@ -57,6 +59,10 @@ internal class LocalReminderStore(
                 pendingCancellations.forEach { output.writeId(it) }
                 output.writeInt(delivered.size)
                 delivered.forEach { output.writeId(it) }
+                output.writeInt(deliveryPending.size)
+                deliveryPending.forEach { output.writeId(it) }
+                output.writeInt(processed.size)
+                processed.forEach { output.writeId(it) }
             }
             output.flush()
             stream.fd.sync()
@@ -69,7 +75,7 @@ internal class LocalReminderStore(
         if (!file.exists() && file.parentFile?.list()?.contains(file.name) == false) return emptyMap()
         return DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
             val format = input.readInt()
-            checkFormat(format == FORMAT || format == LEGACY_FORMAT)
+            checkFormat(format in LEGACY_FORMAT..FORMAT)
             val schedules = linkedMapOf<String, StoredReminderSchedule>()
             val desiredIds = mutableSetOf<String>()
             repeat(input.readCount()) {
@@ -87,10 +93,22 @@ internal class LocalReminderStore(
                 repeat(cancelCount) { checkFormat(pending.add(input.readId())) }
                 checkFormat(reminders.none { it.occurrenceId in pending })
                 val delivered = mutableSetOf<String>()
-                if (format == FORMAT) repeat(input.readCount()) { checkFormat(delivered.add(input.readId())) }
+                if (format >= POSTED_FORMAT) repeat(input.readCount()) { checkFormat(delivered.add(input.readId())) }
                 checkFormat(delivered.all { id -> reminders.any { it.occurrenceId == id } })
+                val deliveryPending = mutableSetOf<String>()
+                val processed = delivered.toMutableSet()
+                // v2 used delivered for blocked notifications too; migrate as processed, not post proof.
+                if (format < FORMAT) delivered.clear()
+                if (format == FORMAT) {
+                    repeat(input.readCount()) { checkFormat(deliveryPending.add(input.readId())) }
+                    processed.clear()
+                    repeat(input.readCount()) { checkFormat(processed.add(input.readId())) }
+                }
+                val ids = reminders.map { it.occurrenceId }.toSet()
+                checkFormat(ids.containsAll(deliveryPending + processed) && processed.containsAll(delivered))
+                checkFormat(deliveryPending.intersect(processed).isEmpty())
                 schedules[scheduleId] = StoredReminderSchedule(
-                    ReminderScheduleSnapshot(scheduleId, version, reminders), pending, delivered,
+                    ReminderScheduleSnapshot(scheduleId, version, reminders), pending, delivered, deliveryPending, processed,
                 )
             }
             checkFormat(input.read() == -1)
@@ -120,6 +138,7 @@ internal class LocalReminderStore(
 
     private companion object {
         const val LEGACY_FORMAT = 0x54303201
-        const val FORMAT = 0x54303202
+        const val POSTED_FORMAT = 0x54303202
+        const val FORMAT = 0x54303203
     }
 }

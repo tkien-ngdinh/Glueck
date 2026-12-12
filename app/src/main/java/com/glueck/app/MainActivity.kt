@@ -44,7 +44,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         restoreJob?.cancel()
         restoreJob = lifecycleScope.launch {
-            withTimeoutOrNull(8_000L) { reminderReconcile.reconcileLocal() }
+            val result = withTimeoutOrNull(8_000L) { reminderReconcile.reconcileLocal() }
+            if (result == null) com.glueck.app.core.notification.logReminderFailure(null)
+            else result.onFailure { com.glueck.app.core.notification.logReminderFailure(it) }
         }
     }
 

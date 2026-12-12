@@ -25,6 +25,8 @@ class DavCatalogDao(
     private val catalogFile: File,
     private val checksumFile: File,
 ) {
+    private val provisioning = File(catalogFile.parentFile, ".dav_provisioning")
+    private fun requireStableSnapshot() = check(!provisioning.exists()) { "DAV provisioning in progress" }
     private val driver = BundledSQLiteDriver()
     @Volatile private var verified = false
 
@@ -64,6 +66,7 @@ class DavCatalogDao(
 
     /** Verify the external pair before enabling lookup. Successful verification is process-local. */
     fun prepare() {
+        requireStableSnapshot()
         if (verified) return
         synchronized(this) {
             if (verified) return

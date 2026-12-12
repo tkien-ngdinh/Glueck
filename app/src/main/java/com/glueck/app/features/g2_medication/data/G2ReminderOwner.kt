@@ -26,19 +26,28 @@ internal data class S04ReminderScope(val scheduleId: String, val profileId: Stri
     }
 }
 
+internal interface ReminderOwnership {
+    fun owns(scheduleId: String): Boolean
+    fun allows(scheduleId: String): Boolean
+    fun claim(profileId: String, baseScheduleId: String): S04ReminderScope = throw ContractError.Forbidden()
+}
+
 /** A persisted enrollment survives process death. Explicit logout invalidates its generation. */
 @Singleton
 internal class G2ReminderOwner @Inject constructor(
     @ApplicationContext context: Context,
     private val auth: AuthRepository,
-) {
+) : ReminderOwnership {
     private val enrollment = context.getSharedPreferences("s04_reminder_owner", Context.MODE_PRIVATE)
+    // Reference guard blocks re-enrollment while cleanup precedes an auth transition.
+    // Durable generation deletion, not this process-local reference, protects the next process.
     private var revokedSession: UserSession? = null
+    private var revocationPending = false
 
     @Synchronized
-    fun claim(profileId: String, baseScheduleId: String): S04ReminderScope {
+    override fun claim(profileId: String, baseScheduleId: String): S04ReminderScope {
         val session = auth.currentSession.value
-        if (!session.isSignedIn || session === revokedSession || session.activeProfileId != profileId) {
+        if (revocationPending || !session.isSignedIn || session === revokedSession || session.activeProfileId != profileId) {
             throw ContractError.Forbidden()
         }
         val existing = enrollment.getString(GENERATION, null)
@@ -52,29 +61,39 @@ internal class G2ReminderOwner @Inject constructor(
         return S04ReminderScope("g2/s04/$token/$profileId/$baseScheduleId", profileId)
     }
 
+    override fun owns(scheduleId: String) = scheduleId.startsWith("g2/") || scheduleId == "schedule-demo-001"
+
     @Synchronized
-    fun allows(scheduleId: String): Boolean {
-        // The pre-integration demo schedule has no account enrollment.
-        if (scheduleId == "schedule-demo-001") return false
-        if (!scheduleId.startsWith("g2/s04/")) return true
+    override fun allows(scheduleId: String): Boolean {
+        if (S04ReminderScope.parse(scheduleId) == null) return false
         val token = enrollment.getString(GENERATION, null) ?: return false
         val current = auth.currentSession.value
-        return current !== revokedSession && scheduleId.startsWith("g2/s04/$token/") &&
+        return !revocationPending && current !== revokedSession && scheduleId.startsWith("g2/s04/$token/") &&
             (!current.isSignedIn || current.uid == enrollment.getString(OWNER, null))
     }
 
     @Synchronized
     fun revoke() {
         revokedSession = auth.currentSession.value
-        commitEnrollment(null, null)
+        revocationPending = true
+        retryRevocation()
     }
 
     @Synchronized
     fun revokeIfDifferent(session: UserSession): Boolean {
         val owner = enrollment.getString(OWNER, null) ?: return false
         if (!session.isSignedIn || session.uid == owner || session !== auth.currentSession.value) return false
-        commitEnrollment(null, null)
+        revocationPending = true
+        retryRevocation()
         return true
+    }
+
+    @Synchronized
+    fun retryRevocation() {
+        if (revocationPending) {
+            commitEnrollment(null, null)
+            revocationPending = false
+        }
     }
 
     @SuppressLint("UseKtx") // The synchronous commit result controls whether enrollment may change.
