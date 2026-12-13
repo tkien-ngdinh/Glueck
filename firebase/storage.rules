@@ -24,21 +24,77 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/households/$(householdId)).data.ownerAccountId == currentUid();
     }
 
+    function isValidProfileScope(scope) {
+      return scope in [
+        'PROFILE_CORE',
+        'MEDICATION',
+        'VISITS_REPORTS',
+        'HEALTH_TRACKING',
+        'MATERNAL_CHILD',
+        'VACCINATION',
+        'CARE_TASKS_HANDOFF',
+        'SUPPORT_SHIFTS',
+        'EMERGENCY_CARD',
+        'LOCATION_SHARING',
+        'CARE_CHAT',
+        'ACCESS_MANAGEMENT'
+      ];
+    }
+
+    function isValidHouseholdScope(scope) {
+      return scope in ['HOUSEHOLD_INVENTORY', 'SHARED_ASSETS'];
+    }
+
     function isGrantValidNow(grant) {
       return grant.status == 'ACTIVE'
         && grant.effectiveFrom <= request.time
-        && (grant.expiresAt == null || request.time < grant.expiresAt);
+        && (!('expiresAt' in grant) || grant.expiresAt == null || request.time < grant.expiresAt);
     }
 
-    function hasScopeAction(targetId, scope, action) {
-      return isSignedIn()
-        && firestore.exists(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid()))
-        && isGrantValidNow(
-             firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data
-           )
-        && scope in firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data.scopes
-        && action in firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data.scopes[scope];
-    }
+    function isValidGrantForAction(grant, expectedType, expectedTargetId, expectedOwnerId, scope, action) {
+        return grant.targetType == expectedType
+          && grant.profileId == expectedTargetId
+          && grant.ownerAccountId == expectedOwnerId
+          && grant.granteeAccountId == currentUid()
+          && isGrantValidNow(grant)
+          && grant.scopes is map
+          && scope in grant.scopes
+          && action in grant.scopes[scope];
+      }
+
+      function hasProfileScopeAction(profileId, scope, action) {
+        let targetPath = /databases/(default)/documents/profiles/$(profileId);
+        let grantPath = /databases/(default)/documents/profile_grants/$('PROFILE__' + profileId + '__' + currentUid());
+        return isSignedIn()
+          && isValidProfileScope(scope)
+          && firestore.exists(targetPath)
+          && firestore.exists(grantPath)
+          && isValidGrantForAction(
+            firestore.get(grantPath).data,
+            'PROFILE',
+            profileId,
+            firestore.get(targetPath).data.ownerAccountId,
+            scope,
+            action
+          );
+      }
+
+      function hasHouseholdScopeAction(householdId, scope, action) {
+        let targetPath = /databases/(default)/documents/households/$(householdId);
+        let grantPath = /databases/(default)/documents/profile_grants/$('HOUSEHOLD__' + householdId + '__' + currentUid());
+        return isSignedIn()
+          && isValidHouseholdScope(scope)
+          && firestore.exists(targetPath)
+          && firestore.exists(grantPath)
+          && isValidGrantForAction(
+            firestore.get(grantPath).data,
+            'HOUSEHOLD',
+            householdId,
+            firestore.get(targetPath).data.ownerAccountId,
+            scope,
+            action
+          );
+      }
 
     function isAllowedDocumentFile() {
       return request.resource != null
@@ -59,9 +115,9 @@ service firebase.storage {
     // G1 (#55): Profile medical documents & attachments
     match /profiles/{profileId}/documents/{fileName} {
       allow read: if isProfileOwner(profileId)
-        || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+        || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ');
       allow create, update: if (isProfileOwner(profileId)
-          || hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
+          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
         && isAllowedDocumentFile();
       allow delete: if isProfileOwner(profileId);
     }
@@ -69,9 +125,9 @@ service firebase.storage {
     // G2: Prescription scans & vaccination certificates
     match /profiles/{profileId}/prescriptions/{fileName} {
       allow read: if isProfileOwner(profileId)
-        || hasScopeAction(profileId, 'MEDICATION', 'READ');
+        || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
       allow create, update: if (isProfileOwner(profileId)
-          || hasScopeAction(profileId, 'MEDICATION', 'WRITE'))
+          || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE'))
         && isAllowedDocumentFile();
       allow delete: if isProfileOwner(profileId);
     }
@@ -79,18 +135,18 @@ service firebase.storage {
     // G3 (#58): Visit summaries & chat attachments
     match /profiles/{profileId}/visits/{fileName} {
       allow read: if isProfileOwner(profileId)
-        || hasScopeAction(profileId, 'VISITS_REPORTS', 'READ');
+        || hasProfileScopeAction(profileId, 'VISITS_REPORTS', 'READ');
       allow create, update: if (isProfileOwner(profileId)
-          || hasScopeAction(profileId, 'VISITS_REPORTS', 'WRITE'))
+          || hasProfileScopeAction(profileId, 'VISITS_REPORTS', 'WRITE'))
         && isAllowedDocumentFile();
       allow delete: if isProfileOwner(profileId);
     }
 
     match /profiles/{profileId}/chat/{channelId}/{fileName} {
       allow read: if isProfileOwner(profileId)
-        || hasScopeAction(profileId, 'CARE_CHAT', 'READ');
+        || hasProfileScopeAction(profileId, 'CARE_CHAT', 'READ');
       allow create, update: if (isProfileOwner(profileId)
-          || hasScopeAction(profileId, 'CARE_CHAT', 'WRITE'))
+          || hasProfileScopeAction(profileId, 'CARE_CHAT', 'WRITE'))
         && isAllowedDocumentFile();
       allow delete: if false;
     }
@@ -98,9 +154,9 @@ service firebase.storage {
     // G4: Shared care asset custody photos (household-scoped, decoupled from medical profiles)
     match /households/{householdId}/assets/{fileName} {
       allow read: if isHouseholdOwner(householdId)
-        || hasScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+        || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ');
       allow create, update: if (isHouseholdOwner(householdId)
-          || hasScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
         && isAllowedImageFile();
       allow delete: if isHouseholdOwner(householdId);
     }

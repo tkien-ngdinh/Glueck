@@ -1,7 +1,5 @@
 package com.glueck.app.features.g4_care_coordination.data
 
-import android.content.Context
-import com.glueck.app.BuildConfig
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChangeReason
 import com.glueck.app.core.contracts.AccessChangedEvent
@@ -15,32 +13,58 @@ import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
-import com.glueck.app.core.data.DataSourceMode
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Target namespace separating medical profile grants from household grants.
+ */
+enum class GrantTargetType(val prefix: String) {
+    PROFILE("PROFILE"),
+    HOUSEHOLD("HOUSEHOLD"),
+    ;
+
+    companion object {
+        val HOUSEHOLD_SCOPES: Set<CareScope> = setOf(
+            CareScope.HOUSEHOLD_INVENTORY,
+            CareScope.SHARED_ASSETS,
+        )
+
+        fun forScope(scope: CareScope): GrantTargetType =
+            if (scope in HOUSEHOLD_SCOPES) HOUSEHOLD else PROFILE
+
+        fun fromRaw(raw: String?): GrantTargetType? =
+            entries.firstOrNull { it.name == raw }
+
+        fun buildGrantDocId(
+            targetType: GrantTargetType,
+            targetId: String,
+            granteeAccountId: String,
+        ): String = "${targetType.prefix}__${targetId}__${granteeAccountId}"
+    }
+}
 
 /**
  * Firestore-backed representation of a `/call_policies/{policyId}` document.
@@ -58,7 +82,12 @@ data class CallPolicyRecord(
  * allowing [FirestoreAccessChecker] to run both on real Firebase/Emulator and in deterministic JVM tests.
  */
 interface AccessGrantRemoteSource {
-    suspend fun getGrant(profileId: String, granteeAccountId: String): Result<ProfileGrant?>
+    suspend fun getGrant(
+        targetType: GrantTargetType,
+        profileId: String,
+        granteeAccountId: String,
+    ): Result<ProfileGrant?>
+
     suspend fun listActiveGrants(granteeAccountId: String): Result<List<ProfileGrant>>
     suspend fun findCallPolicies(callerAccountId: String, calleeAccountId: String): Result<List<CallPolicyRecord>>
     fun observeGrantsForActor(actorId: String): Flow<List<ProfileGrant>>
@@ -69,26 +98,18 @@ interface AccessGrantRemoteSource {
  * Production & Emulator [AccessChecker] backed by Cloud Firestore (C02).
  *
  * Security invariants:
- * - Actor identity is checked by UID (and optional [authenticatedUidProvider] fail-closed check).
- * - TTL windows are evaluated against server UTC epoch millis (`serverNowEpochMillis` or server-aligned clock).
- * - [CallPolicy] queries `/call_policies` strictly independently from `/profile_grants` health/medication/inventory scopes.
- * - [observeAccessChanged] broadcasts both real-time revocation/scope mutations and automatic per-subscriber TTL expiration.
+ * - Grant IDs and scopes are strictly namespaced by [GrantTargetType] (`PROFILE__` vs `HOUSEHOLD__`).
+ * - Authenticated Firebase UID is verified fail-closed both before and after every suspending call.
+ * - TTL windows are evaluated against verified server UTC epoch millis (fail-closed if unavailable).
+ * - Snapshot listener errors and session sign-out/switch immediately revoke access and tear down listeners.
+ * - Renewed [CallPolicy] documents with the same policyId re-arm TTL expiry tracking.
  */
 @Singleton
-class FirestoreAccessChecker internal constructor(
+class FirestoreAccessChecker @Inject constructor(
     private val remoteSource: AccessGrantRemoteSource,
-    private val serverClock: () -> Long,
-    private val authenticatedUidProvider: () -> String?,
+    private val serverTimeProvider: ServerTimeProvider,
+    private val sessionProvider: AuthenticatedSessionProvider,
 ) : AccessChecker {
-
-    @Inject
-    constructor(
-        remoteSource: AccessGrantRemoteSource,
-    ) : this(
-        remoteSource = remoteSource,
-        serverClock = { System.currentTimeMillis() },
-        authenticatedUidProvider = { null },
-    )
 
     private val eventSeq = AtomicLong(0L)
 
@@ -100,25 +121,35 @@ class FirestoreAccessChecker internal constructor(
         engagementId: String?,
         serverNowEpochMillis: Long?,
     ): Result<AccessDecision> {
-        validateActorUid(actorId)?.let { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
         if (profileId.isBlank()) {
             return Result.failure(ContractError.Forbidden("Blank target profile/household ID"))
         }
 
-        val grant = remoteSource.getGrant(profileId, actorId).getOrElse { err ->
-            return Result.failure(err)
-        } ?: return Result.failure(
-            ContractError.Forbidden("No grant found for actor=$actorId on target=$profileId"),
-        )
+        val targetType = GrantTargetType.forScope(scope)
+        val expectedGrantId = GrantTargetType.buildGrantDocId(targetType, profileId, actorId)
 
-        if (grant.granteeAccountId != actorId || grant.profileId != profileId) {
-            return Result.failure(ContractError.Forbidden("Grant identity mismatch"))
+        val grant = remoteSource.getGrant(targetType, profileId, actorId).getOrElse { err ->
+            return Result.failure(err)
+        }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
+
+        if (grant == null) {
+            return Result.failure(
+                ContractError.Forbidden("No grant found for actor=$actorId on target=$profileId"),
+            )
+        }
+        if (grant.grantId != expectedGrantId || grant.granteeAccountId != actorId || grant.profileId != profileId) {
+            return Result.failure(ContractError.Forbidden("Grant identity or namespace mismatch"))
         }
         if (engagementId != null && grant.engagementId != engagementId) {
             return Result.failure(ContractError.Forbidden("Grant engagement mismatch"))
         }
 
-        val now = serverNowEpochMillis ?: serverClock()
+        val now = resolveVerifiedServerNow(actorId, serverNowEpochMillis)
+            .getOrElse { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
+
         return when (resolveEffectiveStatus(grant, now)) {
             GrantStatus.EXPIRED -> Result.failure(
                 ContractError.Expired("Grant ${grant.grantId} has expired"),
@@ -158,16 +189,25 @@ class FirestoreAccessChecker internal constructor(
         requiredScope: CareScope?,
         serverNowEpochMillis: Long?,
     ): Result<List<ProfileGrant>> {
-        validateActorUid(actorId)?.let { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
 
-        val now = serverNowEpochMillis ?: serverClock()
         val grants = remoteSource.listActiveGrants(actorId).getOrElse { err ->
             return Result.failure(err)
         }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
+
+        val now = resolveVerifiedServerNow(actorId, serverNowEpochMillis)
+            .getOrElse { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
+
+        val expectedTargetType = requiredScope?.let { GrantTargetType.forScope(it) }
         val active = grants.filter { grant ->
+            val matchesNamespace = expectedTargetType == null ||
+                    grant.grantId == GrantTargetType.buildGrantDocId(expectedTargetType, grant.profileId, actorId)
             grant.granteeAccountId == actorId &&
-                resolveEffectiveStatus(grant, now) == GrantStatus.ACTIVE &&
-                (requiredScope == null || grant.scopes.containsKey(requiredScope))
+                    matchesNamespace &&
+                    resolveEffectiveStatus(grant, now) == GrantStatus.ACTIVE &&
+                    (requiredScope == null || grant.scopes.containsKey(requiredScope))
         }
         return Result.success(active)
     }
@@ -178,7 +218,7 @@ class FirestoreAccessChecker internal constructor(
         context: CallContextRef?,
         serverNowEpochMillis: Long?,
     ): Result<CallDecision> {
-        validateActorUid(callerAccountId)?.let { return Result.failure(it) }
+        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
         if (calleeAccountId.isBlank() || callerAccountId == calleeAccountId) {
             return Result.failure(ContractError.Forbidden("Invalid callee account"))
         }
@@ -186,9 +226,13 @@ class FirestoreAccessChecker internal constructor(
         val policies = remoteSource.findCallPolicies(callerAccountId, calleeAccountId).getOrElse { err ->
             return Result.failure(err)
         }
+        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
+
         val filtered = policies.filter { record ->
             (context?.profileId == null || record.profileId == context.profileId) &&
-                (context?.engagementId == null || record.policy.engagementId == null || record.policy.engagementId == context.engagementId)
+                    (context?.engagementId == null ||
+                            record.policy.engagementId == null ||
+                            record.policy.engagementId == context.engagementId)
         }
         if (filtered.isEmpty()) {
             return Result.failure(
@@ -196,7 +240,10 @@ class FirestoreAccessChecker internal constructor(
             )
         }
 
-        val now = serverNowEpochMillis ?: serverClock()
+        val now = resolveVerifiedServerNow(callerAccountId, serverNowEpochMillis)
+            .getOrElse { return Result.failure(it) }
+        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
+
         var sawExpired = false
         for (record in filtered) {
             val policy = record.policy
@@ -229,134 +276,315 @@ class FirestoreAccessChecker internal constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> {
-        if (actorId.isBlank()) return emptyFlow()
+    override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> = channelFlow {
+        validateSessionActor(actorId)?.let { error ->
+            close(error)
+            return@channelFlow
+        }
 
-        return flow {
-            val latestGrants = MutableStateFlow<List<ProfileGrant>>(emptyList())
-            val latestPolicies = MutableStateFlow<List<CallPolicyRecord>>(emptyList())
-            val localEmittedExpiryKeys = mutableSetOf<String>()
+        val latestGrants = MutableStateFlow<List<ProfileGrant>>(emptyList())
+        val latestPolicies = MutableStateFlow<List<CallPolicyRecord>>(emptyList())
+        val localEmittedExpiryKeys = mutableSetOf<String>()
+        val expiryMutex = Mutex()
+        val terminationMutex = Mutex()
+        var terminated = false
+        var lastVerifiedServerNowMs: Long? = null
 
-            val grantDiffFlow = flow {
-                var initialized = false
-                var previousById = emptyMap<String, ProfileGrant>()
-                remoteSource.observeGrantsForActor(actorId)
-                    .onEach { latestGrants.value = it }
-                    .collect { currentList ->
-                        val currentById = currentList.associateBy { it.grantId }
-                        if (!initialized) {
-                            initialized = true
-                            previousById = currentById
-                            return@collect
-                        }
-                        val now = serverClock()
-                        for ((grantId, current) in currentById) {
-                            val prev = previousById[grantId]
-                            val event = diffGrantTransition(actorId, prev, current, now)
-                            if (event != null) emit(event)
-                        }
-                        for ((grantId, prev) in previousById) {
-                            if (grantId !in currentById && prev.status != GrantStatus.REVOKED) {
-                                emit(
-                                    AccessChangedEvent(
-                                        eventId = nextEventId(),
-                                        actorId = actorId,
-                                        profileId = prev.profileId,
-                                        grantId = prev.grantId,
-                                        reason = AccessChangeReason.FULL_GRANT_REVOKED,
-                                        revokedScopes = prev.scopes.keys,
-                                        callPolicyRevoked = prev.callPolicy != null,
-                                        occurredAtEpochMillis = now,
-                                        revision = prev.revision + 1L,
-                                    ),
-                                )
-                            }
-                        }
-                        previousById = currentById
-                    }
+        suspend fun requireServerNow(): Long {
+            val verified = serverTimeProvider.currentServerTimeMillis(actorId)
+                ?: throw ContractError.Network("Unable to verify server time for TTL enforcement")
+            lastVerifiedServerNowMs = verified
+            return verified
+        }
+
+        val initialServerNow = try {
+            requireServerNow()
+        } catch (error: ContractError) {
+            close(error)
+            return@channelFlow
+        }
+        validateSessionActor(actorId)?.let { error ->
+            close(error)
+            return@channelFlow
+        }
+
+        var grantJob: Job? = null
+        var policyJob: Job? = null
+        var expiryJob: Job? = null
+        var authJob: Job? = null
+
+        suspend fun terminateFlow(
+            error: ContractError,
+            emitRevocation: Boolean,
+            callerJob: Job?,
+        ) {
+            val firstToTerminate = terminationMutex.withLock {
+                if (terminated) false else {
+                    terminated = true
+                    true
+                }
             }
+            if (!firstToTerminate) return
 
-            val policyDiffFlow = flow {
-                var initialized = false
-                var previousById = emptyMap<String, CallPolicyRecord>()
-                remoteSource.observeCallPoliciesForActor(actorId)
-                    .onEach { latestPolicies.value = it }
-                    .collect { currentList ->
-                        val currentById = currentList.associateBy { it.policy.policyId }
-                        if (!initialized) {
-                            initialized = true
-                            previousById = currentById
-                            return@collect
-                        }
-                        val now = serverClock()
-                        for ((policyId, current) in currentById) {
-                            val prev = previousById[policyId]
-                            if (prev != null && !prev.policy.isRevoked && current.policy.isRevoked) {
-                                emit(
-                                    AccessChangedEvent(
-                                        eventId = nextEventId(),
-                                        actorId = actorId,
-                                        profileId = current.profileId,
-                                        grantId = policyId,
-                                        reason = AccessChangeReason.CALL_POLICY_REVOKED,
-                                        callPolicyRevoked = true,
-                                        occurredAtEpochMillis = now,
-                                        revision = 1L,
-                                    ),
-                                )
-                            }
-                        }
-                        for ((policyId, prev) in previousById) {
-                            if (policyId !in currentById && !prev.policy.isRevoked) {
-                                emit(
-                                    AccessChangedEvent(
-                                        eventId = nextEventId(),
-                                        actorId = actorId,
-                                        profileId = prev.profileId,
-                                        grantId = policyId,
-                                        reason = AccessChangeReason.CALL_POLICY_REVOKED,
-                                        callPolicyRevoked = true,
-                                        occurredAtEpochMillis = now,
-                                        revision = 1L,
-                                    ),
-                                )
-                            }
-                        }
-                        previousById = currentById
+            if (callerJob !== grantJob) grantJob?.cancel()
+            if (callerJob !== policyJob) policyJob?.cancel()
+            if (callerJob !== expiryJob) expiryJob?.cancel()
+            if (callerJob !== authJob) authJob?.cancel()
+
+            if (emitRevocation) {
+                val eventNow = lastVerifiedServerNowMs ?: initialServerNow
+                val activeGrants = latestGrants.value.filter { it.status != GrantStatus.REVOKED }
+                if (activeGrants.isNotEmpty()) {
+                    for (grant in activeGrants) {
+                        trySend(
+                            AccessChangedEvent(
+                                eventId = nextEventId(),
+                                actorId = actorId,
+                                profileId = grant.profileId,
+                                grantId = grant.grantId,
+                                reason = AccessChangeReason.FULL_GRANT_REVOKED,
+                                revokedScopes = grant.scopes.keys,
+                                callPolicyRevoked = true,
+                                occurredAtEpochMillis = eventNow,
+                                revision = grant.revision + 1L,
+                            ),
+                        )
                     }
+                } else {
+                    trySend(
+                        AccessChangedEvent(
+                            eventId = nextEventId(),
+                            actorId = actorId,
+                            profileId = "",
+                            grantId = "",
+                            reason = AccessChangeReason.FULL_GRANT_REVOKED,
+                            revokedScopes = emptySet(),
+                            callPolicyRevoked = true,
+                            occurredAtEpochMillis = eventNow,
+                            revision = 1L,
+                        ),
+                    )
+                }
             }
+            close(error)
+        }
 
-            val expiryFlow = combine(latestGrants, latestPolicies) { grants, policies ->
-                grants to policies
-            }.flatMapLatest { (grants, policies) ->
-                flow {
+        authJob = launch(start = CoroutineStart.LAZY) {
+            try {
+                sessionProvider.observeCurrentUid().collect { uid ->
+                    if (uid.isNullOrBlank()) {
+                        terminateFlow(
+                            error = ContractError.Unauthenticated("Authenticated session ended"),
+                            emitRevocation = true,
+                            callerJob = coroutineContext[Job],
+                        )
+                    } else if (uid != actorId) {
+                        terminateFlow(
+                            error = ContractError.Forbidden("Authenticated session switched from $actorId to $uid"),
+                            emitRevocation = true,
+                            callerJob = coroutineContext[Job],
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                val mapped = error as? ContractError
+                    ?: ContractError.Unauthenticated(error.message ?: "Auth state listener failed")
+                terminateFlow(
+                    error = mapped,
+                    emitRevocation = true,
+                    callerJob = coroutineContext[Job],
+                )
+            }
+        }
+
+        grantJob = launch(start = CoroutineStart.LAZY) {
+            var initialized = false
+            var previousById = emptyMap<String, ProfileGrant>()
+            try {
+                remoteSource.observeGrantsForActor(actorId).collect { currentList ->
+                    validateSessionActor(actorId)?.let { throw it }
+                    val now = requireServerNow()
+                    expiryMutex.withLock {
+                        pruneStaleGrantExpiryKeys(currentList, now, localEmittedExpiryKeys)
+                    }
+                    latestGrants.value = currentList
+
+                    val currentById = currentList.associateBy { it.grantId }
+                    if (!initialized) {
+                        initialized = true
+                        previousById = currentById
+                        return@collect
+                    }
+                    for ((grantId, current) in currentById) {
+                        val prev = previousById[grantId]
+                        val event = diffGrantTransition(actorId, prev, current, now)
+                        if (event != null) send(event)
+                    }
+                    for ((grantId, prev) in previousById) {
+                        if (grantId !in currentById && prev.status != GrantStatus.REVOKED) {
+                            send(
+                                AccessChangedEvent(
+                                    eventId = nextEventId(),
+                                    actorId = actorId,
+                                    profileId = prev.profileId,
+                                    grantId = prev.grantId,
+                                    reason = AccessChangeReason.FULL_GRANT_REVOKED,
+                                    revokedScopes = prev.scopes.keys,
+                                    callPolicyRevoked = prev.callPolicy != null,
+                                    occurredAtEpochMillis = now,
+                                    revision = prev.revision + 1L,
+                                ),
+                            )
+                        }
+                    }
+                    previousById = currentById
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                val mapped = error as? ContractError
+                    ?: ContractError.Network(error.message ?: "Grant listener terminated")
+                val shouldRevoke = mapped is ContractError.Forbidden || mapped is ContractError.Unauthenticated
+                terminateFlow(mapped, emitRevocation = shouldRevoke, callerJob = coroutineContext[Job])
+            }
+        }
+
+        policyJob = launch(start = CoroutineStart.LAZY) {
+            var initialized = false
+            var previousById = emptyMap<String, CallPolicyRecord>()
+            try {
+                remoteSource.observeCallPoliciesForActor(actorId).collect { currentList ->
+                    validateSessionActor(actorId)?.let { throw it }
+                    val now = requireServerNow()
+                    expiryMutex.withLock {
+                        pruneStalePolicyExpiryKeys(currentList, now, localEmittedExpiryKeys)
+                    }
+                    latestPolicies.value = currentList
+
+                    val currentById = currentList.associateBy { it.policy.policyId }
+                    if (!initialized) {
+                        initialized = true
+                        previousById = currentById
+                        return@collect
+                    }
+                    for ((policyId, current) in currentById) {
+                        val prev = previousById[policyId]
+                        if (prev != null && !prev.policy.isRevoked && current.policy.isRevoked) {
+                            send(
+                                AccessChangedEvent(
+                                    eventId = nextEventId(),
+                                    actorId = actorId,
+                                    profileId = current.profileId,
+                                    grantId = policyId,
+                                    reason = AccessChangeReason.CALL_POLICY_REVOKED,
+                                    callPolicyRevoked = true,
+                                    occurredAtEpochMillis = now,
+                                    revision = 1L,
+                                ),
+                            )
+                        }
+                    }
+                    for ((policyId, prev) in previousById) {
+                        if (policyId !in currentById && !prev.policy.isRevoked) {
+                            send(
+                                AccessChangedEvent(
+                                    eventId = nextEventId(),
+                                    actorId = actorId,
+                                    profileId = prev.profileId,
+                                    grantId = policyId,
+                                    reason = AccessChangeReason.CALL_POLICY_REVOKED,
+                                    callPolicyRevoked = true,
+                                    occurredAtEpochMillis = now,
+                                    revision = 1L,
+                                ),
+                            )
+                        }
+                    }
+                    previousById = currentById
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                val mapped = error as? ContractError
+                    ?: ContractError.Network(error.message ?: "CallPolicy listener terminated")
+                val shouldRevoke = mapped is ContractError.Forbidden || mapped is ContractError.Unauthenticated
+                terminateFlow(mapped, emitRevocation = shouldRevoke, callerJob = coroutineContext[Job])
+            }
+        }
+
+        expiryJob = launch(start = CoroutineStart.LAZY) {
+            try {
+                combine(latestGrants, latestPolicies) { grants, policies ->
+                    grants to policies
+                }.collectLatest { (grants, policies) ->
                     while (true) {
-                        val nextDelay = computeNextExpiryDelay(grants, policies, localEmittedExpiryKeys) ?: break
+                        val now = requireServerNow()
+                        validateSessionActor(actorId)?.let { throw it }
+                        val nextDelay = expiryMutex.withLock {
+                            computeNextExpiryDelay(grants, policies, now, localEmittedExpiryKeys)
+                        } ?: break
                         if (nextDelay > 0L) {
                             delay(nextDelay)
                         }
-                        val now = serverClock()
-                        val expired = collectExpiredEvents(actorId, grants, policies, now, localEmittedExpiryKeys)
+                        val afterDelayNow = requireServerNow()
+                        validateSessionActor(actorId)?.let { throw it }
+                        val expired = expiryMutex.withLock {
+                            collectExpiredEvents(actorId, grants, policies, afterDelayNow, localEmittedExpiryKeys)
+                        }
                         for (event in expired) {
-                            emit(event)
+                            send(event)
                         }
                     }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                val mapped = error as? ContractError
+                    ?: ContractError.Network(error.message ?: "Expiry tracking terminated")
+                val shouldRevoke = mapped is ContractError.Forbidden || mapped is ContractError.Unauthenticated
+                terminateFlow(mapped, emitRevocation = shouldRevoke, callerJob = coroutineContext[Job])
             }
+        }
 
-            emitAll(merge(grantDiffFlow, policyDiffFlow, expiryFlow))
+        authJob.start()
+        grantJob.start()
+        policyJob.start()
+        expiryJob.start()
+
+        awaitClose {
+            authJob.cancel()
+            grantJob.cancel()
+            policyJob.cancel()
+            expiryJob.cancel()
         }
     }
 
-    private fun validateActorUid(actorId: String): ContractError? {
+    private fun validateSessionActor(actorId: String): ContractError? {
         if (actorId.isBlank()) {
             return ContractError.Unauthenticated("Actor must be authenticated")
         }
-        val sessionUid = authenticatedUidProvider()
-        if (sessionUid != null && sessionUid != actorId) {
-            return ContractError.Forbidden("Actor UID does not match authenticated session")
+        val currentUid = sessionProvider.currentUid()
+        if (currentUid.isNullOrBlank()) {
+            return ContractError.Unauthenticated("No active authenticated session")
+        }
+        if (currentUid != actorId) {
+            return ContractError.Forbidden("Actor UID ($actorId) does not match authenticated session")
         }
         return null
+    }
+
+    private suspend fun resolveVerifiedServerNow(
+        actorId: String,
+        serverNowEpochMillis: Long?,
+    ): Result<Long> {
+        val verifiedNow = serverNowEpochMillis
+            ?: serverTimeProvider.currentServerTimeMillis(actorId)
+            ?: return Result.failure(
+                ContractError.Network("Unable to verify server time for TTL enforcement"),
+            )
+        return Result.success(verifiedNow)
     }
 
     private fun resolveEffectiveStatus(grant: ProfileGrant, serverNow: Long): GrantStatus =
@@ -367,7 +595,7 @@ class FirestoreAccessChecker internal constructor(
                 GrantStatus.EXPIRED
 
             serverNow < grant.effectiveFromEpochMillis ||
-                grant.status == GrantStatus.PENDING_EFFECTIVE -> GrantStatus.PENDING_EFFECTIVE
+                    grant.status == GrantStatus.PENDING_EFFECTIVE -> GrantStatus.PENDING_EFFECTIVE
 
             else -> GrantStatus.ACTIVE
         }
@@ -452,24 +680,64 @@ class FirestoreAccessChecker internal constructor(
         return null
     }
 
+    private fun buildGrantExpiryKey(grant: ProfileGrant): String {
+        val expiresAt = grant.expiresAtEpochMillis ?: 0L
+        return "grant:${grant.grantId}:${grant.revision}:$expiresAt"
+    }
+
+    private fun buildPolicyExpiryKey(record: CallPolicyRecord): String {
+        val expiresAt = record.policy.expiresAtEpochMillis ?: 0L
+        return "policy:${record.policy.policyId}:$expiresAt:${record.updatedAtEpochMillis}"
+    }
+
+    private fun pruneStaleGrantExpiryKeys(
+        grants: List<ProfileGrant>,
+        nowMs: Long,
+        emittedKeys: MutableSet<String>,
+    ) {
+        for (grant in grants) {
+            val expiresAt = grant.expiresAtEpochMillis ?: continue
+            if (grant.status != GrantStatus.REVOKED && expiresAt > nowMs) {
+                val prefix = "grant:${grant.grantId}:"
+                val currentKey = buildGrantExpiryKey(grant)
+                emittedKeys.removeAll { key -> key.startsWith(prefix) && key != currentKey }
+            }
+        }
+    }
+
+    private fun pruneStalePolicyExpiryKeys(
+        policies: List<CallPolicyRecord>,
+        nowMs: Long,
+        emittedKeys: MutableSet<String>,
+    ) {
+        for (record in policies) {
+            val expiresAt = record.policy.expiresAtEpochMillis ?: continue
+            if (!record.policy.isRevoked && expiresAt > nowMs) {
+                val prefix = "policy:${record.policy.policyId}:"
+                val currentKey = buildPolicyExpiryKey(record)
+                emittedKeys.removeAll { key -> key.startsWith(prefix) && key != currentKey }
+            }
+        }
+    }
+
     private fun computeNextExpiryDelay(
         grants: List<ProfileGrant>,
         policies: List<CallPolicyRecord>,
+        now: Long,
         emittedKeys: Set<String>,
     ): Long? {
-        val now = serverClock()
         var earliest: Long? = null
         for (grant in grants) {
             if (grant.status == GrantStatus.REVOKED) continue
             val expiresAt = grant.expiresAtEpochMillis ?: continue
-            val key = "grant:${grant.grantId}:${grant.revision}"
+            val key = buildGrantExpiryKey(grant)
             if (key in emittedKeys) continue
             if (earliest == null || expiresAt < earliest) earliest = expiresAt
         }
         for (record in policies) {
             if (record.policy.isRevoked) continue
             val expiresAt = record.policy.expiresAtEpochMillis ?: continue
-            val key = "policy:${record.policy.policyId}"
+            val key = buildPolicyExpiryKey(record)
             if (key in emittedKeys) continue
             if (earliest == null || expiresAt < earliest) earliest = expiresAt
         }
@@ -487,7 +755,7 @@ class FirestoreAccessChecker internal constructor(
         for (grant in grants) {
             if (grant.status == GrantStatus.REVOKED) continue
             val expiresAt = grant.expiresAtEpochMillis ?: continue
-            val key = "grant:${grant.grantId}:${grant.revision}"
+            val key = buildGrantExpiryKey(grant)
             if (serverNow >= expiresAt && emittedKeys.add(key)) {
                 out.add(
                     AccessChangedEvent(
@@ -507,7 +775,7 @@ class FirestoreAccessChecker internal constructor(
         for (record in policies) {
             if (record.policy.isRevoked) continue
             val expiresAt = record.policy.expiresAtEpochMillis ?: continue
-            val key = "policy:${record.policy.policyId}"
+            val key = buildPolicyExpiryKey(record)
             if (serverNow >= expiresAt && emittedKeys.add(key)) {
                 out.add(
                     AccessChangedEvent(
@@ -535,21 +803,25 @@ class FirestoreAccessChecker internal constructor(
  */
 @Singleton
 class FirebaseAccessGrantRemoteSource @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val mode: DataSourceMode,
+    private val clients: G4FirebaseClients,
 ) : AccessGrantRemoteSource {
 
-    private val firestore: FirebaseFirestore by lazy { createConfiguredFirestore() }
+    private val firestore: FirebaseFirestore
+        get() = clients.firestore
 
-    override suspend fun getGrant(profileId: String, granteeAccountId: String): Result<ProfileGrant?> =
+    override suspend fun getGrant(
+        targetType: GrantTargetType,
+        profileId: String,
+        granteeAccountId: String,
+    ): Result<ProfileGrant?> =
         runFirestoreCall {
-            val docId = "${profileId}__${granteeAccountId}"
+            val docId = GrantTargetType.buildGrantDocId(targetType, profileId, granteeAccountId)
             val snapshot = firestore
                 .collection(COLLECTION_PROFILE_GRANTS)
                 .document(docId)
                 .get(Source.SERVER)
                 .await()
-            if (!snapshot.exists()) null else snapshot.toProfileGrant()
+            if (!snapshot.exists()) null else snapshot.toProfileGrant(expectedTargetType = targetType)
         }
 
     override suspend fun listActiveGrants(granteeAccountId: String): Result<List<ProfileGrant>> =
@@ -581,7 +853,10 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
             .collection(COLLECTION_PROFILE_GRANTS)
             .whereEqualTo(FIELD_GRANTEE_ID, actorId)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) return@addSnapshotListener
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
                 val grants = snapshot?.documents?.mapNotNull { it.toProfileGrant() }.orEmpty()
                 trySend(grants)
             }
@@ -601,7 +876,10 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
             .collection(COLLECTION_CALL_POLICIES)
             .whereEqualTo(FIELD_CALLER_ID, actorId)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) return@addSnapshotListener
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
                 asCaller.value = snapshot?.documents?.mapNotNull { it.toCallPolicyRecord() }.orEmpty()
                 emitMerged()
             }
@@ -610,7 +888,10 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
             .collection(COLLECTION_CALL_POLICIES)
             .whereEqualTo(FIELD_CALLEE_ID, actorId)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) return@addSnapshotListener
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
                 asCallee.value = snapshot?.documents?.mapNotNull { it.toCallPolicyRecord() }.orEmpty()
                 emitMerged()
             }
@@ -621,29 +902,10 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
         }
     }
 
-    private fun createConfiguredFirestore(): FirebaseFirestore {
-        val app = if (FirebaseApp.getApps(context).isNotEmpty()) {
-            FirebaseApp.getInstance()
-        } else if (mode == DataSourceMode.EMULATOR) {
-            val options = FirebaseOptions.Builder()
-                .setProjectId(EMULATOR_PROJECT_ID)
-                .setApplicationId(EMULATOR_APP_ID)
-                .setApiKey(EMULATOR_PLACEHOLDER_KEY)
-                .build()
-            FirebaseApp.initializeApp(context, options)
-        } else {
-            throw ContractError.NotFound("FirebaseApp is not configured on this device")
-        }
-
-        return FirebaseFirestore.getInstance(app).also { db ->
-            if (mode == DataSourceMode.EMULATOR) {
-                db.useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, FIRESTORE_EMULATOR_PORT)
-            }
-        }
-    }
-
     private inline fun <T> runFirestoreCall(block: () -> T): Result<T> = try {
         Result.success(block())
+    } catch (error: CancellationException) {
+        throw error
     } catch (error: ContractError) {
         Result.failure(error)
     } catch (error: FirebaseFirestoreException) {
@@ -662,14 +924,20 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
                 ContractError.NotFound(error.message ?: "Document not found")
             FirebaseFirestoreException.Code.ABORTED,
             FirebaseFirestoreException.Code.FAILED_PRECONDITION,
-            -> ContractError.Conflict(message = error.message ?: "Firestore conflict")
+                -> ContractError.Conflict(message = error.message ?: "Firestore conflict")
             else -> ContractError.Network(error.message ?: "Firestore network/service error")
         }
 
-    private fun DocumentSnapshot.toProfileGrant(): ProfileGrant? {
+    private fun DocumentSnapshot.toProfileGrant(
+        expectedTargetType: GrantTargetType? = null,
+    ): ProfileGrant? {
         val profileId = getString("profileId") ?: return null
         val ownerId = getString("ownerAccountId") ?: return null
         val granteeId = getString(FIELD_GRANTEE_ID) ?: return null
+        val targetType = GrantTargetType.fromRaw(getString(FIELD_TARGET_TYPE)) ?: return null
+        if (expectedTargetType != null && targetType != expectedTargetType) return null
+        if (id != GrantTargetType.buildGrantDocId(targetType, profileId, granteeId)) return null
+
         val role = getString("role")?.let { name -> CareRole.entries.firstOrNull { it.name == name } }
             ?: CareRole.VIEW_ONLY
         val status = getString(FIELD_STATUS)?.let { name -> GrantStatus.entries.firstOrNull { it.name == name } }
@@ -678,7 +946,7 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
         val expiresAt = readEpochMillis("expiresAt")
         val updatedAt = readEpochMillis("updatedAt") ?: effectiveFrom
         val revision = getLong("revision") ?: 1L
-        val scopes = parseScopes(get("scopes"))
+        val scopes = parseScopes(get("scopes"), targetType)
 
         return ProfileGrant(
             grantId = id,
@@ -733,11 +1001,15 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
             else -> null
         }
 
-    private fun parseScopes(raw: Any?): Map<CareScope, Set<CareAction>> {
+    private fun parseScopes(
+        raw: Any?,
+        targetType: GrantTargetType,
+    ): Map<CareScope, Set<CareAction>> {
         val rawMap = raw as? Map<*, *> ?: return emptyMap()
         val result = linkedMapOf<CareScope, Set<CareAction>>()
         for ((scopeKey, actionsRaw) in rawMap) {
             val scope = CareScope.entries.firstOrNull { it.name == scopeKey?.toString() } ?: continue
+            if (GrantTargetType.forScope(scope) != targetType) continue
             val actionsList = actionsRaw as? Iterable<*> ?: continue
             val actions = actionsList.mapNotNull { item ->
                 CareAction.entries.firstOrNull { it.name == item?.toString() }
@@ -752,13 +1024,10 @@ class FirebaseAccessGrantRemoteSource @Inject constructor(
     private companion object {
         const val COLLECTION_PROFILE_GRANTS = "profile_grants"
         const val COLLECTION_CALL_POLICIES = "call_policies"
+        const val FIELD_TARGET_TYPE = "targetType"
         const val FIELD_GRANTEE_ID = "granteeAccountId"
         const val FIELD_STATUS = "status"
         const val FIELD_CALLER_ID = "callerAccountId"
         const val FIELD_CALLEE_ID = "calleeAccountId"
-        const val FIRESTORE_EMULATOR_PORT = 8080
-        const val EMULATOR_PROJECT_ID = "glueck-app-60a0d"
-        const val EMULATOR_APP_ID = "1:000000000000:android:glueckemulator"
-        const val EMULATOR_PLACEHOLDER_KEY = "demo-emulator-only"
     }
 }

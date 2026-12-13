@@ -73,19 +73,24 @@ async function seedHousehold(householdId, ownerUid) {
       quantity: 10,
       updatedAt: Timestamp.now(),
     });
+    await setDoc(doc(db, "households", householdId, "shared_assets", "asset-1"), {
+      name: "Blood pressure cuff",
+      updatedAt: Timestamp.now(),
+    });
   });
 }
 
 describe("C02 Firestore Security Rules (#54)", () => {
   // 1. Valid grant & scope enforcement
-  it("allows verified owner to create deterministic grant and lets grantee read only granted scopes", async () => {
+  it("allows verified owner to create namespaced grant and lets grantee read only granted scopes", async () => {
     await seedProfile("profile-B", "uid-B");
     const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
     const helperDb = testEnv.authenticatedContext("uid-helper").firestore();
 
-    // Mismatched grantId must fail even for real owner
+    // Unnamespaced or mismatched grantId must fail even for real owner
     await assertFails(
-      setDoc(doc(ownerDb, "profile_grants", "wrong-id"), {
+      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-helper"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-helper",
@@ -98,9 +103,10 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
 
-    // Valid grant succeeds
+    // Valid PROFILE grant succeeds
     await assertSucceeds(
-      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-helper"), {
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-helper"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-helper",
@@ -131,9 +137,9 @@ describe("C02 Firestore Security Rules (#54)", () => {
     const expiredDb = testEnv.authenticatedContext("uid-expired").firestore();
     const futureDb = testEnv.authenticatedContext("uid-future").firestore();
 
-    // Expired 10 seconds ago according to server time
     await assertSucceeds(
-      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-expired"), {
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-expired"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-expired",
@@ -148,9 +154,9 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(getDoc(doc(expiredDb, "profiles", "profile-B")));
     await assertFails(getDoc(doc(expiredDb, "profiles", "profile-B", "medications", "med-1")));
 
-    // Effective 1 hour in the future
     await assertSucceeds(
-      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-future"), {
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-future"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-future",
@@ -171,9 +177,10 @@ describe("C02 Firestore Security Rules (#54)", () => {
     const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
     const careDb = testEnv.authenticatedContext("uid-care").firestore();
 
-    const grantRef = doc(ownerDb, "profile_grants", "profile-B__uid-care");
+    const grantRef = doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-care");
     await assertSucceeds(
       setDoc(grantRef, {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-care",
@@ -187,7 +194,6 @@ describe("C02 Firestore Security Rules (#54)", () => {
     );
     await assertSucceeds(getDoc(doc(careDb, "profiles", "profile-B", "medications", "med-1")));
 
-    // Revoke ONLY MEDICATION scope (revision 1 -> 2)
     await assertSucceeds(
       updateDoc(grantRef, {
         scopes: { PROFILE_CORE: ["READ"] },
@@ -198,7 +204,6 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(getDoc(doc(careDb, "profiles", "profile-B", "medications", "med-1")));
     await assertSucceeds(getDoc(doc(careDb, "profiles", "profile-B")));
 
-    // Full revoke (revision 2 -> 3)
     await assertSucceeds(
       updateDoc(grantRef, {
         status: "REVOKED",
@@ -210,8 +215,80 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(getDoc(doc(careDb, "profiles", "profile-B")));
   });
 
-  // 4. Unauthorized access, self-grant escalation, CallPolicy & Household decoupling, PrivateNote isolation
-  it("denies attacker self-grant, unauthenticated reads, and keeps CallPolicy/Household/PrivateNote strictly decoupled", async () => {
+  // 4. Cross-namespace collision protection (profiles/H owned by A vs households/H owned by B)
+  it("blocks profile owner from escalating into colliding household ID via profile or household grants", async () => {
+    await seedProfile("H", "uid-A");
+    await seedHousehold("H", "uid-B");
+
+    const ownerADb = testEnv.authenticatedContext("uid-A").firestore();
+
+    // A cannot attach HOUSEHOLD_INVENTORY or SHARED_ASSETS to PROFILE__H__uid-A
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { SHARED_ASSETS: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // A cannot write HOUSEHOLD__H__uid-A because B owns households/H
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "HOUSEHOLD__H__uid-A"), {
+        targetType: "HOUSEHOLD",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Even with a valid PROFILE__H__uid-A grant, A cannot read/write B's households/H
+    await assertSucceeds(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { PROFILE_CORE: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(ownerADb, "households", "H", "inventory", "stock-1")));
+    await assertFails(getDoc(doc(ownerADb, "households", "H", "shared_assets", "asset-1")));
+  });
+
+  // 5. Unauthorized access, self-grant escalation, CallPolicy & Household decoupling, PrivateNote & clock_probe
+  it("denies attacker self-grant, unauthenticated reads, enforces decoupling, and protects clock_probe", async () => {
     await seedProfile("profile-B", "uid-B");
     await seedHousehold("household-1", "uid-B");
     await seedHousehold("household-2", "uid-other");
@@ -227,12 +304,11 @@ describe("C02 Firestore Security Rules (#54)", () => {
     const callerOnlyDb = testEnv.authenticatedContext("uid-caller").firestore();
     const stockReaderDb = testEnv.authenticatedContext("uid-stock").firestore();
 
-    // Unauthenticated denied
     await assertFails(getDoc(doc(unauthDb, "profiles", "profile-B")));
 
-    // Self-grant escalation denied
     await assertFails(
-      setDoc(doc(attackerDb, "profile_grants", "profile-B__uid-A"), {
+      setDoc(doc(attackerDb, "profile_grants", "PROFILE__profile-B__uid-A"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-A",
         granteeAccountId: "uid-A",
@@ -267,9 +343,10 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(getDoc(doc(callerOnlyDb, "profiles", "profile-B")));
     await assertFails(getDoc(doc(callerOnlyDb, "profiles", "profile-B", "medications", "med-1")));
 
-    // Household grant cannot include medical scopes; valid household inventory grant reads ONLY that household
+    // Household grant cannot include medical scopes; valid household grant reads ONLY that household
     await assertFails(
-      setDoc(doc(ownerDb, "profile_grants", "household-1__uid-stock"), {
+      setDoc(doc(ownerDb, "profile_grants", "HOUSEHOLD__household-1__uid-stock"), {
+        targetType: "HOUSEHOLD",
         profileId: "household-1",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-stock",
@@ -282,7 +359,8 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
     await assertSucceeds(
-      setDoc(doc(ownerDb, "profile_grants", "household-1__uid-stock"), {
+      setDoc(doc(ownerDb, "profile_grants", "HOUSEHOLD__household-1__uid-stock"), {
+        targetType: "HOUSEHOLD",
         profileId: "household-1",
         ownerAccountId: "uid-B",
         granteeAccountId: "uid-stock",
@@ -299,19 +377,25 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(getDoc(doc(stockReaderDb, "profiles", "profile-B")));
     await assertFails(getDoc(doc(stockReaderDb, "profiles", "profile-B", "medications", "med-1")));
 
-    // Private notes (C16) strictly owner-only even if another user holds a PROFILE_CORE grant
+    // Private notes strictly owner-only
     await assertSucceeds(getDoc(doc(ownerDb, "users", "uid-B", "private_notes", "note-1")));
     await assertFails(getDoc(doc(attackerDb, "users", "uid-B", "private_notes", "note-1")));
+
+    // clock_probe: owner can write serverTimestamp() & read back; spoofed client timestamp or cross-user fails
+    const probeRef = doc(ownerDb, "users", "uid-B", "_meta", "clock_probe");
+    await assertFails(setDoc(probeRef, { serverTime: Timestamp.fromMillis(Date.now() - 86_400_000) }));
+    await assertSucceeds(setDoc(probeRef, { serverTime: serverTimestamp() }));
+    await assertSucceeds(getDoc(probeRef));
+    await assertFails(getDoc(doc(attackerDb, "users", "uid-B", "_meta", "clock_probe")));
   });
 
-  // 5. Regression: CallPolicy ownership/immutability, Invitation one-time transition & Handoff append-only
+  // 6. Regression: CallPolicy ownership/immutability, Invitation one-time transition & Handoff append-only
   it("enforces CallPolicy immutability, Invitation one-time accept, and Handoff append-only", async () => {
     await seedProfile("profile-B", "uid-B");
     const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
     const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
     const inviteeDb = testEnv.authenticatedContext("uid-invitee").firestore();
 
-    // Missing/null/unowned profileId on CallPolicy create denied
     await assertFails(
       setDoc(doc(attackerDb, "call_policies", "policy-no-profile"), {
         ownerAccountId: "uid-A",
@@ -324,7 +408,6 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
 
-    // Owner creates CallPolicy; non-owner takeover & participant mutation denied
     await assertSucceeds(
       setDoc(doc(ownerDb, "call_policies", "policy-1"), {
         ownerAccountId: "uid-B",
@@ -350,7 +433,6 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
 
-    // Invitation whitelist & one-time accept
     await assertSucceeds(
       setDoc(doc(ownerDb, "invitations", "inv-1"), {
         ownerAccountId: "uid-B",
@@ -382,7 +464,6 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
 
-    // Handoff append-only: summary immutable, delete forbidden
     const handoffRef = doc(ownerDb, "profiles", "profile-B", "handoffs", "h-1");
     await assertSucceeds(
       setDoc(handoffRef, {

@@ -63,8 +63,8 @@ describe("C02 Firebase Storage Security Rules (#54)", () => {
     });
     await seedStorageFile("profiles/profile-B/documents/lab.pdf");
 
-    // Valid grant with PROFILE_CORE READ only
-    await seedFirestoreDoc(["profile_grants", "profile-B__uid-care"], {
+    await seedFirestoreDoc(["profile_grants", "PROFILE__profile-B__uid-care"], {
+      targetType: "PROFILE",
       profileId: "profile-B",
       ownerAccountId: "uid-B",
       granteeAccountId: "uid-care",
@@ -76,8 +76,8 @@ describe("C02 Firebase Storage Security Rules (#54)", () => {
       updatedAt: Timestamp.now(),
     });
 
-    // Expired grant
-    await seedFirestoreDoc(["profile_grants", "profile-B__uid-expired"], {
+    await seedFirestoreDoc(["profile_grants", "PROFILE__profile-B__uid-expired"], {
+      targetType: "PROFILE",
       profileId: "profile-B",
       ownerAccountId: "uid-B",
       granteeAccountId: "uid-expired",
@@ -97,7 +97,6 @@ describe("C02 Firebase Storage Security Rules (#54)", () => {
     await assertSucceeds(getMetadata(ref(ownerStorage, "profiles/profile-B/documents/lab.pdf")));
     await assertSucceeds(getMetadata(ref(careStorage, "profiles/profile-B/documents/lab.pdf")));
 
-    // Grantee with READ only cannot upload; expired & outsider cannot read
     await assertFails(
       uploadBytes(ref(careStorage, "profiles/profile-B/documents/new.pdf"), new Uint8Array([1, 2]), {
         contentType: "application/pdf",
@@ -106,8 +105,8 @@ describe("C02 Firebase Storage Security Rules (#54)", () => {
     await assertFails(getMetadata(ref(expiredStorage, "profiles/profile-B/documents/lab.pdf")));
     await assertFails(getMetadata(ref(outsiderStorage, "profiles/profile-B/documents/lab.pdf")));
 
-    // Revoke PROFILE_CORE scope -> Storage read immediately denied
-    await seedFirestoreDoc(["profile_grants", "profile-B__uid-care"], {
+    await seedFirestoreDoc(["profile_grants", "PROFILE__profile-B__uid-care"], {
+      targetType: "PROFILE",
       profileId: "profile-B",
       ownerAccountId: "uid-B",
       granteeAccountId: "uid-care",
@@ -121,46 +120,82 @@ describe("C02 Firebase Storage Security Rules (#54)", () => {
     await assertFails(getMetadata(ref(careStorage, "profiles/profile-B/documents/lab.pdf")));
   });
 
-  it("enforces MIME validation, private folder isolation, and household asset decoupling", async () => {
-    await seedFirestoreDoc(["profiles", "profile-B"], {
-      ownerAccountId: "uid-B",
+  it("enforces MIME validation, private folder isolation, and colliding profile/household ID isolation", async () => {
+    await seedFirestoreDoc(["profiles", "H"], {
+      ownerAccountId: "uid-A",
       updatedAt: Timestamp.now(),
     });
-    await seedFirestoreDoc(["households", "household-1"], {
+    await seedFirestoreDoc(["households", "H"], {
       ownerAccountId: "uid-B",
       updatedAt: Timestamp.now(),
     });
     await seedStorageFile("users/uid-B/private/diary.pdf");
+    await seedStorageFile("households/H/assets/bp.jpg", "image/jpeg");
+    await seedStorageFile("profiles/H/documents/doc.pdf", "application/pdf");
 
-    const ownerStorage = testEnv.authenticatedContext("uid-B").storage();
-    const otherStorage = testEnv.authenticatedContext("uid-other").storage();
+    // Profile owner A has a PROFILE grant on colliding ID "H"
+    await seedFirestoreDoc(["profile_grants", "PROFILE__H__uid-A"], {
+      targetType: "PROFILE",
+      profileId: "H",
+      ownerAccountId: "uid-A",
+      granteeAccountId: "uid-A",
+      status: "ACTIVE",
+      effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+      expiresAt: null,
+      scopes: { PROFILE_CORE: ["READ", "WRITE"] },
+      revision: 1,
+      updatedAt: Timestamp.now(),
+    });
+
+    // Household owner B grants SHARED_ASSETS on HOUSEHOLD__H__uid-helper
+    await seedFirestoreDoc(["profile_grants", "HOUSEHOLD__H__uid-helper"], {
+      targetType: "HOUSEHOLD",
+      profileId: "H",
+      ownerAccountId: "uid-B",
+      granteeAccountId: "uid-helper",
+      status: "ACTIVE",
+      effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+      expiresAt: null,
+      scopes: { SHARED_ASSETS: ["READ", "WRITE"] },
+      revision: 1,
+      updatedAt: Timestamp.now(),
+    });
+
+    const ownerAStorage = testEnv.authenticatedContext("uid-A").storage();
+    const ownerBStorage = testEnv.authenticatedContext("uid-B").storage();
+    const helperStorage = testEnv.authenticatedContext("uid-helper").storage();
 
     // Valid PDF upload succeeds; executable MIME rejected
     await assertSucceeds(
-      uploadBytes(ref(ownerStorage, "profiles/profile-B/documents/ok.pdf"), new Uint8Array([1, 2, 3]), {
+      uploadBytes(ref(ownerAStorage, "profiles/H/documents/ok.pdf"), new Uint8Array([1, 2, 3]), {
         contentType: "application/pdf",
       })
     );
     await assertFails(
-      uploadBytes(ref(ownerStorage, "profiles/profile-B/documents/bad.exe"), new Uint8Array([1, 2, 3]), {
+      uploadBytes(ref(ownerAStorage, "profiles/H/documents/bad.exe"), new Uint8Array([1, 2, 3]), {
         contentType: "application/octet-stream",
       })
     );
 
-    // C16 Private folder strictly owner-only
-    await assertSucceeds(getMetadata(ref(ownerStorage, "users/uid-B/private/diary.pdf")));
-    await assertFails(getMetadata(ref(otherStorage, "users/uid-B/private/diary.pdf")));
+    // Private folder strictly owner-only
+    await assertSucceeds(getMetadata(ref(ownerBStorage, "users/uid-B/private/diary.pdf")));
+    await assertFails(getMetadata(ref(ownerAStorage, "users/uid-B/private/diary.pdf")));
 
-    // Household asset photo allows image/* only for household owner or SHARED_ASSETS grantee
-    await assertSucceeds(
-      uploadBytes(ref(ownerStorage, "households/household-1/assets/bp.jpg"), new Uint8Array([9, 8]), {
-        contentType: "image/jpeg",
-      })
-    );
+    // Profile owner A with colliding ID "H" CANNOT read or upload to B's households/H/assets
+    await assertFails(getMetadata(ref(ownerAStorage, "households/H/assets/bp.jpg")));
     await assertFails(
-      uploadBytes(ref(otherStorage, "households/household-1/assets/bp2.jpg"), new Uint8Array([9, 8]), {
+      uploadBytes(ref(ownerAStorage, "households/H/assets/hijack.jpg"), new Uint8Array([9, 8]), {
         contentType: "image/jpeg",
       })
     );
+
+    // Household grantee uid-helper CAN read/upload households/H/assets, CANNOT read profiles/H/documents
+    await assertSucceeds(getMetadata(ref(helperStorage, "households/H/assets/bp.jpg")));
+    await assertSucceeds(
+      uploadBytes(ref(helperStorage, "households/H/assets/cuff2.jpg"), new Uint8Array([9, 8]), {
+        contentType: "image/jpeg",
+      })
+    );
+    await assertFails(getMetadata(ref(helperStorage, "profiles/H/documents/doc.pdf")));
   });
 });
