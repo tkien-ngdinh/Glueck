@@ -1,6 +1,118 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+
+    // --- Cross-service C02 Auth, Ownership & Server-Time Helpers ---
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function currentUid() {
+      return request.auth.uid;
+    }
+
+    function isProfileOwner(profileId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/profiles/$(profileId))
+        && firestore.get(/databases/(default)/documents/profiles/$(profileId)).data.ownerAccountId == currentUid();
+    }
+
+    function isHouseholdOwner(householdId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/households/$(householdId))
+        && firestore.get(/databases/(default)/documents/households/$(householdId)).data.ownerAccountId == currentUid();
+    }
+
+    function isGrantValidNow(grant) {
+      return grant.status == 'ACTIVE'
+        && grant.effectiveFrom <= request.time
+        && (grant.expiresAt == null || request.time < grant.expiresAt);
+    }
+
+    function hasScopeAction(targetId, scope, action) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid()))
+        && isGrantValidNow(
+             firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data
+           )
+        && scope in firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data.scopes
+        && action in firestore.get(/databases/(default)/documents/profile_grants/$(targetId + '__' + currentUid())).data.scopes[scope];
+    }
+
+    function isAllowedDocumentFile() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('image/.*|application/pdf');
+    }
+
+    function isAllowedImageFile() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // G1 (#55): Profile medical documents & attachments
+    match /profiles/{profileId}/documents/{fileName} {
+      allow read: if isProfileOwner(profileId)
+        || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+      allow create, update: if (isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
+        && isAllowedDocumentFile();
+      allow delete: if isProfileOwner(profileId);
+    }
+
+    // G2: Prescription scans & vaccination certificates
+    match /profiles/{profileId}/prescriptions/{fileName} {
+      allow read: if isProfileOwner(profileId)
+        || hasScopeAction(profileId, 'MEDICATION', 'READ');
+      allow create, update: if (isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MEDICATION', 'WRITE'))
+        && isAllowedDocumentFile();
+      allow delete: if isProfileOwner(profileId);
+    }
+
+    // G3 (#58): Visit summaries & chat attachments
+    match /profiles/{profileId}/visits/{fileName} {
+      allow read: if isProfileOwner(profileId)
+        || hasScopeAction(profileId, 'VISITS_REPORTS', 'READ');
+      allow create, update: if (isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'VISITS_REPORTS', 'WRITE'))
+        && isAllowedDocumentFile();
+      allow delete: if isProfileOwner(profileId);
+    }
+
+    match /profiles/{profileId}/chat/{channelId}/{fileName} {
+      allow read: if isProfileOwner(profileId)
+        || hasScopeAction(profileId, 'CARE_CHAT', 'READ');
+      allow create, update: if (isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_CHAT', 'WRITE'))
+        && isAllowedDocumentFile();
+      allow delete: if false;
+    }
+
+    // G4: Shared care asset custody photos (household-scoped, decoupled from medical profiles)
+    match /households/{householdId}/assets/{fileName} {
+      allow read: if isHouseholdOwner(householdId)
+        || hasScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+      allow create, update: if (isHouseholdOwner(householdId)
+          || hasScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+        && isAllowedImageFile();
+      allow delete: if isHouseholdOwner(householdId);
+    }
+
+    // C16 Private Space: strictly owner UID only (never shareable via C02 grants)
+    match /users/{uid}/private/{fileName} {
+      allow read: if isSignedIn() && currentUid() == uid;
+      allow create, update: if isSignedIn() && currentUid() == uid && isAllowedDocumentFile();
+      allow delete: if isSignedIn() && currentUid() == uid;
+    }
+
+    // Default deny-all
     match /{allPaths=**} {
       allow read, write: if false;
     }

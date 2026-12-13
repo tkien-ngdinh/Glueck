@@ -16,7 +16,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/profiles/$(profileId);
     }
 
-    // Trusted ownership check against the profile document itself (fail-closed if missing).
+    function householdPath(householdId) {
+      return /databases/$(database)/documents/households/$(householdId);
+    }
+
     function isProfileOwner(profileId) {
       return isSignedIn()
         && profileId is string
@@ -24,9 +27,21 @@ service cloud.firestore {
         && get(profilePath(profileId)).data.ownerAccountId == currentUid();
     }
 
-    // Deterministic grant document ID: "<profileId>__<granteeUid>"
-    function grantPath(profileId, uid) {
-      return /databases/$(database)/documents/profile_grants/$(profileId + '__' + uid);
+    function isHouseholdOwner(householdId) {
+      return isSignedIn()
+        && householdId is string
+        && exists(householdPath(householdId))
+        && get(householdPath(householdId)).data.ownerAccountId == currentUid();
+    }
+
+    function isHouseholdOnlyScopes(scopes) {
+      return scopes is map
+        && scopes.keys().hasOnly(['HOUSEHOLD_INVENTORY', 'SHARED_ASSETS']);
+    }
+
+    // Deterministic grant document ID: "<targetId>__<granteeUid>"
+    function grantPath(targetId, uid) {
+      return /databases/$(database)/documents/profile_grants/$(targetId + '__' + uid);
     }
 
     function isGrantValidNow(grant) {
@@ -35,21 +50,20 @@ service cloud.firestore {
         && (grant.expiresAt == null || request.time < grant.expiresAt);
     }
 
-    function hasActiveGrant(profileId) {
+    function hasActiveGrant(targetId) {
       return isSignedIn()
-        && exists(grantPath(profileId, currentUid()))
-        && isGrantValidNow(get(grantPath(profileId, currentUid())).data);
+        && exists(grantPath(targetId, currentUid()))
+        && isGrantValidNow(get(grantPath(targetId, currentUid())).data);
     }
 
-    function hasScopeAction(profileId, scope, action) {
-      return hasActiveGrant(profileId)
-        && scope in get(grantPath(profileId, currentUid())).data.scopes
-        && action in get(grantPath(profileId, currentUid())).data.scopes[scope];
+    function hasScopeAction(targetId, scope, action) {
+      return hasActiveGrant(targetId)
+        && scope in get(grantPath(targetId, currentUid())).data.scopes
+        && action in get(grantPath(targetId, currentUid())).data.scopes[scope];
     }
 
-    // --- C02 Collections (Owned by G4) ---
+    // --- 1. C02 Access Control Collections (Owned by G4) ---
 
-    // 1. Profile Grants: Only the verified owner of /profiles/{profileId} may create/update grants.
     match /profile_grants/{grantId} {
       allow read: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
@@ -60,13 +74,21 @@ service cloud.firestore {
         && request.resource.data.granteeAccountId is string
         && grantId == request.resource.data.profileId + '__' + request.resource.data.granteeAccountId
         && request.resource.data.ownerAccountId == currentUid()
-        && isProfileOwner(request.resource.data.profileId)
+        && (
+          isProfileOwner(request.resource.data.profileId)
+          || (isHouseholdOwner(request.resource.data.profileId)
+              && isHouseholdOnlyScopes(request.resource.data.scopes))
+        )
         && request.resource.data.updatedAt == request.time
         && request.resource.data.revision == 1;
 
       allow update: if isSignedIn()
         && resource.data.ownerAccountId == currentUid()
-        && isProfileOwner(resource.data.profileId)
+        && (
+          isProfileOwner(resource.data.profileId)
+          || (isHouseholdOwner(resource.data.profileId)
+              && isHouseholdOnlyScopes(request.resource.data.scopes))
+        )
         && grantId == resource.data.profileId + '__' + resource.data.granteeAccountId
         && request.resource.data.ownerAccountId == resource.data.ownerAccountId
         && request.resource.data.profileId == resource.data.profileId
@@ -74,11 +96,10 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.revision == resource.data.revision + 1;
 
-      allow delete: if false; // Never hard-delete grants; revoke via status='REVOKED' for auditability.
+      allow delete: if false; // Never hard-delete grants; revoke via status='REVOKED'.
     }
 
-    // 2. Call Policies: Split create/update; client create requires verified profile ownership.
-    // Standalone call policies without profileId may only be created server-side (Cloud Functions/Admin).
+    // CallPolicy is strictly decoupled from health/medication/inventory data scopes.
     match /call_policies/{policyId} {
       allow read: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
@@ -106,7 +127,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Invitations: Strict whitelist on update; one-time PENDING -> ACCEPTED/DECLINED/REVOKED transition.
     match /invitations/{invitationId} {
       allow read: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
@@ -114,7 +134,8 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.resource.data.ownerAccountId == currentUid()
-        && isProfileOwner(request.resource.data.profileId)
+        && (isProfileOwner(request.resource.data.profileId)
+            || isHouseholdOwner(request.resource.data.profileId))
         && request.resource.data.inviteeAccountId is string
         && request.resource.data.inviteeAccountId != currentUid()
         && request.resource.data.status == 'PENDING'
@@ -136,7 +157,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 4. Access Audits: Append-only minimal audit log (never stores health content).
     match /access_audits/{auditId} {
       allow read: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
@@ -149,7 +169,8 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 5. Profile-scoped documents skeleton (ownerAccountId immutable after create).
+    // --- 2. Profile-Scoped Collections (G1 #55, G2, G3 #58, G4 #78, G5) ---
+
     match /profiles/{profileId} {
       allow read: if isProfileOwner(profileId)
         || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
@@ -164,6 +185,199 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;
+
+      // G1 (#55): Profile documents & timeline
+      match /documents/{docId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE');
+        allow delete: if isProfileOwner(profileId);
+      }
+
+      match /timeline/{eventId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'READ');
+        allow create: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'PROFILE_CORE', 'WRITE');
+        allow update, delete: if false;
+      }
+
+      // G2: Prescriptions, medication schedules & intake records
+      match /medications/{medId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MEDICATION', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MEDICATION', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /medication_intakes/{intakeId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MEDICATION', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MEDICATION', 'WRITE')
+          || hasScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE');
+        allow delete: if false;
+      }
+
+      // G3 (#58): Visits, Health Tracking (C07), Maternal-Child (C08), Chat (C25)
+      match /visits/{visitId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'VISITS_REPORTS', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'VISITS_REPORTS', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /health_logs/{logId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /maternal_child/{recordId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MATERNAL_CHILD', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'MATERNAL_CHILD', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /chat_channels/{channelId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_CHAT', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_CHAT', 'WRITE');
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow read: if isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'CARE_CHAT', 'READ');
+          allow create: if (isProfileOwner(profileId)
+              || hasScopeAction(profileId, 'CARE_CHAT', 'WRITE'))
+            && request.resource.data.senderAccountId == currentUid();
+          allow update, delete: if false;
+        }
+      }
+
+      // G4 (#78): Care tasks, append-only handoffs & support engagements/shifts
+      match /care_tasks/{taskId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /handoffs/{handoffId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
+        allow create: if (isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.authorAccountId == currentUid()
+          && request.resource.data.createdAt == request.time;
+        // Append-only: original summary & author are immutable; only acknowledgement fields may update.
+        allow update: if (isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acknowledgedBy', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+
+        match /addendums/{addendumId} {
+          allow read: if isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
+          allow create: if (isProfileOwner(profileId)
+              || hasScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+            && request.resource.data.authorAccountId == currentUid()
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+
+      match /engagements/{engagementId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+        allow delete: if false;
+
+        match /shifts/{shiftId} {
+          allow read: if isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
+          allow create, update: if isProfileOwner(profileId)
+            || hasScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+          allow delete: if false;
+        }
+      }
+
+      // G5: Emergency Card (C12) & Location Sharing (C24)
+      match /emergency_card/{cardId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'EMERGENCY_CARD', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'EMERGENCY_CARD', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /location_sessions/{sessionId} {
+        allow read: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'LOCATION_SHARING', 'READ');
+        allow create, update: if isProfileOwner(profileId)
+          || hasScopeAction(profileId, 'LOCATION_SHARING', 'WRITE');
+        allow delete: if false;
+      }
+    }
+
+    // --- 3. Household-Scoped Collections (Strictly decoupled from medical profiles) ---
+
+    match /households/{householdId} {
+      allow read: if isHouseholdOwner(householdId)
+        || hasScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'READ')
+        || hasScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerAccountId == currentUid()
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isHouseholdOwner(householdId)
+        && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /inventory/{itemId} {
+        allow read: if isHouseholdOwner(householdId)
+          || hasScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'READ');
+        allow create, update: if isHouseholdOwner(householdId)
+          || hasScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /shared_assets/{assetId} {
+        allow read: if isHouseholdOwner(householdId)
+          || hasScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+        allow create, update: if isHouseholdOwner(householdId)
+          || hasScopeAction(householdId, 'SHARED_ASSETS', 'WRITE');
+        allow delete: if false;
+      }
+    }
+
+    // --- 4. Strictly Personal User Space (C16 Private Notes & T03 Sync Receipts) ---
+
+    match /users/{uid}/private_notes/{noteId} {
+      allow read, write: if isSignedIn() && currentUid() == uid;
+    }
+
+    match /users/{uid}/sync_receipts/{operationId} {
+      allow read: if isSignedIn() && currentUid() == uid;
+      allow create: if isSignedIn()
+        && currentUid() == uid
+        && request.resource.data.accountId == currentUid()
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // Default deny-all for every other path

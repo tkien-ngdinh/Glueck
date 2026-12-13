@@ -6,8 +6,11 @@ import com.glueck.app.core.contracts.PushEventPayload
 import com.glueck.app.core.contracts.PushEventRouter
 import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessGrantRemoteSource
+import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -21,30 +24,46 @@ import javax.inject.Singleton
 /**
  * Hilt DI bindings for package G4 (Care Coordination, Access Control & Push Routing).
  *
- * Week 1 binds [AccessChecker] to [FakeAccessChecker] and provides [PushEventRouter]
- * fail-closed by [DataSourceMode] so G1–G5 can develop in parallel without leaking fake data.
+ * Selects [AccessChecker] by [DataSourceMode]:
+ * - [DataSourceMode.FAKE] -> [FakeAccessChecker]
+ * - [DataSourceMode.EMULATOR] / [DataSourceMode.FIREBASE] -> [FirestoreAccessChecker]
  */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class G4DiModule {
 
-    /**
-     * Binds [AccessChecker] to [FakeAccessChecker] as a singleton across the application.
-     *
-     * @param impl Fake in-memory implementation of [AccessChecker].
-     * @return Bound [AccessChecker] interface.
-     */
     @Binds
     @Singleton
-    abstract fun bindAccessChecker(impl: FakeAccessChecker): AccessChecker
+    abstract fun bindAccessGrantRemoteSource(
+        impl: FirebaseAccessGrantRemoteSource,
+    ): AccessGrantRemoteSource
 
     companion object {
         /**
-         * Provides [PushEventRouter] according to [mode]; fails closed in non-FAKE modes
-         * until real FCM integration lands in Week 2 (GĐ2a).
+         * Provides [AccessChecker] lazily according to [mode] so Firestore is never touched in FAKE mode.
          *
          * @param mode Application-wide [DataSourceMode].
-         * @param fake Lazy provider for [FakePushEventRouter] so it is not created in real modes.
+         * @param fake Lazy provider for [FakeAccessChecker].
+         * @param firestore Lazy provider for [FirestoreAccessChecker].
+         * @return Active [AccessChecker] implementation.
+         */
+        @Provides
+        @Singleton
+        fun provideAccessChecker(
+            mode: DataSourceMode,
+            fake: Provider<FakeAccessChecker>,
+            firestore: Provider<FirestoreAccessChecker>,
+        ): AccessChecker = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
+        }
+
+        /**
+         * Provides [PushEventRouter] according to [mode]; fails closed in non-FAKE modes
+         * until FCM Functions integration lands in #81.
+         *
+         * @param mode Application-wide [DataSourceMode].
+         * @param fake Lazy provider for [FakePushEventRouter].
          * @return Bound [PushEventRouter] implementation.
          */
         @Provides
