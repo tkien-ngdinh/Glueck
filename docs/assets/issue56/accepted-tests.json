@@ -1,0 +1,158 @@
+[
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "DAV-runner.txt",
+    "tests": 3,
+    "skipped": 0
+  },
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "S03-runner.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "S03-Retry-runner.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "navigation-identity.txt",
+    "tests": 4,
+    "skipped": 0
+  },
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "receiver-denied.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "DAV/receiver/navigation",
+    "file": "receiver-granted.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-en-darkfalse-easyfalse.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-en-darkfalse-easytrue.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-en-darktrue-easyfalse.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-en-darktrue-easytrue.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-vi-darkfalse-easyfalse.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-vi-darkfalse-easytrue.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-vi-darktrue-easyfalse.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "matrix",
+    "file": "screens-vi-darktrue-easytrue.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A1-A2-guarded.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A6-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A6-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A7-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A7-observed-final.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A3-prepare-final.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A3-observed-final.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A8-stale.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A5-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A5-observed.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A8-account-prepare.txt",
+    "tests": 1,
+    "skipped": 0
+  },
+  {
+    "group": "alarm selected stages",
+    "file": "A1-timed.txt",
+    "tests": 1,
+    "skipped": 0
+  }
+]

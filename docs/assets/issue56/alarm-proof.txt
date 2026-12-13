@@ -1,0 +1,91 @@
+### alarm-events.txt
+--------- beginning of main
+12-12 08:46:43.746  7863  8077 I AlarmAcceptance: A1/A2 real AlarmManager duplicate/update/cancel/version/independent schedule assertions passed
+12-12 08:46:48.130  8172  8400 I AlarmAcceptance: PREPARED phase=doze triggerEpochMs=1797040053068 timing=EXACT isSimulated=false
+12-12 08:47:48.216  9748  9832 I AlarmAcceptance: OBSERVED phase=doze expectedEpochMs=1797040053068 receivedEpochMs=1797040054280 delayMs=1212 count=1
+
+
+### A3-A8-events.txt
+--------- beginning of main
+12-12 08:51:53.587  4938  4985 I AlarmAcceptance: OBSERVED phase=reboot expectedEpochMs=1797040279861 receivedEpochMs=1797040280772 delayMs=911 count=1
+12-12 08:52:43.213  5482  5528 I AlarmAcceptance: PREPARED phase=normal-process-death triggerEpochMs=1797040408138 timing=EXACT isSimulated=false
+12-12 08:53:25.117  5955  5989 I AlarmAcceptance: PREPARED phase=normal-process-death triggerEpochMs=1797040450051 timing=EXACT isSimulated=false
+12-12 08:54:24.358  6750  6787 I AlarmAcceptance: OBSERVED phase=normal-process-death expectedEpochMs=1797040450051 receivedEpochMs=1797040450826 delayMs=775 count=1
+12-12 08:54:27.652  6816  6850 I AlarmAcceptance: A8 stale-version broadcast after process restart produced no notification
+
+
+### A4-A5-events.txt
+--------- beginning of main
+12-12 08:51:53.587  4938  4985 I AlarmAcceptance: OBSERVED phase=reboot expectedEpochMs=1797040279861 receivedEpochMs=1797040280772 delayMs=911 count=1
+12-12 08:52:43.213  5482  5528 I AlarmAcceptance: PREPARED phase=normal-process-death triggerEpochMs=1797040408138 timing=EXACT isSimulated=false
+12-12 08:53:25.117  5955  5989 I AlarmAcceptance: PREPARED phase=normal-process-death triggerEpochMs=1797040450051 timing=EXACT isSimulated=false
+12-12 08:54:24.358  6750  6787 I AlarmAcceptance: OBSERVED phase=normal-process-death expectedEpochMs=1797040450051 receivedEpochMs=1797040450826 delayMs=775 count=1
+12-12 08:54:27.652  6816  6850 I AlarmAcceptance: A8 stale-version broadcast after process restart produced no notification
+12-12 08:56:10.901  8476  8511 I AlarmAcceptance: PREPARED phase=notification-denied triggerEpochMs=1797040600846 timing=EXACT isSimulated=false
+12-12 08:57:05.242  9014  9062 I AlarmAcceptance: OBSERVED permission-denied phase=notification-denied notifications=0 receiverProcessed=true
+
+
+### A7-events-final.txt
+--------- beginning of main
+12-12 08:51:53.587  4938  4985 I AlarmAcceptance: OBSERVED phase=reboot expectedEpochMs=1797040279861 receivedEpochMs=1797040280772 delayMs=911 count=1
+
+
+### A1-timed-events.txt
+--------- beginning of main
+12-12 08:52:43.213 I/AlarmAcceptance( 5482): PREPARED phase=normal-process-death triggerEpochMs=1797040408138 timing=EXACT isSimulated=false
+12-12 08:53:25.117 I/AlarmAcceptance( 5955): PREPARED phase=normal-process-death triggerEpochMs=1797040450051 timing=EXACT isSimulated=false
+12-12 08:54:24.358 I/AlarmAcceptance( 6750): OBSERVED phase=normal-process-death expectedEpochMs=1797040450051 receivedEpochMs=1797040450826 delayMs=775 count=1
+12-12 08:54:27.652 I/AlarmAcceptance( 6816): A8 stale-version broadcast after process restart produced no notification
+12-12 08:56:10.901 I/AlarmAcceptance( 8476): PREPARED phase=notification-denied triggerEpochMs=1797040600846 timing=EXACT isSimulated=false
+12-12 08:57:05.242 I/AlarmAcceptance( 9014): OBSERVED permission-denied phase=notification-denied notifications=0 receiverProcessed=true
+12-12 08:57:39.433 I/AlarmAcceptance( 9418): PREPARED phase=account-switch triggerEpochMs=1797041259344 timing=EXACT isSimulated=false
+12-12 08:58:03.116 I/AlarmAcceptance( 9895): A1/A2 real AlarmManager duplicate/update/cancel/version/independent schedule assertions passed
+12-12 09:15:12.217 I/AlarmAcceptance(20876): A1 TIMED oldDue=1797041694098 newDue=1797041705098 received=1797041705139 oldDeadlineNotifications=0 updatedNotifications=1 cancelledNotifications=0
+
+
+### A6-IDLE.txt
+IDLE
+
+
+### A6-after-IDLE.txt
+IDLE
+
+
+### A7-boot-before.txt
+397151b5-2375-4ce6-b17b-6cbf720b39dd
+
+
+### A7-boot-after.txt
+2569a052-f23b-48d9-9221-a13949dc720f
+
+
+### A8-account-result.txt
+Former account future alarm was removed and did not return after foreground reconcile.
+
+
+### A8-process-proof.json
+{
+  "originalPid": "14347",
+  "observedPids": "",
+  "originalStillAlive": false,
+  "method": "run-as kill -9",
+  "forceStop": false,
+  "time": "2026-12-12T09:11:20.7880805+07:00"
+}
+
+
+### cleanup-idle.txt
+ACTIVE
+
+
+### cleanup-device.txt
+OK: killing emulator, bye bye
+
+OK
+
+List of devices attached
+emulator-5554          device product:sdk_gphone16k_x86_64 model:sdk_gphone16k_x86_64 device:emu64xa16k transport_id:9
+emulator-5580          device product:sdk_gphone16k_x86_64 model:sdk_gphone16k_x86_64 device:emu64xa16k transport_id:11
+
+List of devices attached
+emulator-5554          device product:sdk_gphone16k_x86_64 model:sdk_gphone16k_x86_64 device:emu64xa16k transport_id:9

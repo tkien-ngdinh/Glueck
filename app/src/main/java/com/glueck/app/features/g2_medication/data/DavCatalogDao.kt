@@ -25,6 +25,8 @@ class DavCatalogDao(
     private val catalogFile: File,
     private val checksumFile: File,
 ) {
+    private val provisioning = File(catalogFile.parentFile, ".dav_provisioning")
+    private fun requireStableSnapshot() = check(!provisioning.exists()) { "DAV provisioning in progress" }
     private val driver = BundledSQLiteDriver()
     @Volatile private var verified = false
 
@@ -48,11 +50,23 @@ class DavCatalogDao(
     }
 
     private fun connection(): SQLiteConnection {
-        verifySnapshot()
-        return driver.open(catalogFile.absolutePath, SQLITE_OPEN_READONLY)
+        prepare()
+        // The provisioner replaces this verified pair only with the app stopped.
+        val verifiedUri = catalogFile.toURI().toASCIIString() + "?immutable=1"
+        val db = driver.open(verifiedUri, SQLITE_OPEN_READONLY or SQLITE_OPEN_URI)
+        try {
+            // Map the catalog read-only so broad FTS ranking can reuse OS-cached pages.
+            db.prepare("PRAGMA mmap_size = 67108864").use { it.step() }
+            return db
+        } catch (error: Exception) {
+            db.close()
+            throw error
+        }
     }
 
-    private fun verifySnapshot() {
+    /** Verify the external pair before enabling lookup. Successful verification is process-local. */
+    fun prepare() {
+        requireStableSnapshot()
         if (verified) return
         synchronized(this) {
             if (verified) return
@@ -103,12 +117,16 @@ class DavCatalogDao(
     private companion object {
         // SQLite's SQLITE_OPEN_READONLY flag; BundledSQLite's constants are internal to AndroidX.
         const val SQLITE_OPEN_READONLY = 0x00000001
+        const val SQLITE_OPEN_URI = 0x00000040
         const val COLUMNS = "m.source_id,m.medicine_name,m.normalized_name,m.registration_number," +
             "m.active_ingredient_text,m.strength_text,m.dosage_form,m.manufacturer_name," +
             "m.source_url,m.retrieved_at_utc"
-        const val SEARCH_SQL = "SELECT $COLUMNS,bm25(medicines_fts,8.0,4.0,3.0,2.0,1.0) " +
-            "FROM medicines_fts JOIN medicines m ON m.source_id=medicines_fts.rowid " +
-            "WHERE medicines_fts MATCH ? ORDER BY 11 ASC,m.source_id ASC LIMIT 5"
+        // Rank and limit FTS rows before loading original fields from the medicine table.
+        const val SEARCH_SQL = "WITH candidates AS (" +
+            "SELECT rowid,bm25(medicines_fts,8.0,4.0,3.0,2.0,1.0) AS score FROM medicines_fts " +
+            "WHERE medicines_fts MATCH ? ORDER BY score,rowid LIMIT 5) " +
+            "SELECT $COLUMNS,c.score FROM candidates c JOIN medicines m ON m.source_id=c.rowid " +
+            "ORDER BY c.score,c.rowid"
         const val BY_ID_SQL = "SELECT $COLUMNS FROM medicines m WHERE m.source_id=?"
     }
 }

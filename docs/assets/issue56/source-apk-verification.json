@@ -1,0 +1,11 @@
+{
+  "baseline": "027ed363a80f7bc476375d4e5f23eb41b7255308",
+  "baselineContainsIssue56": false,
+  "sourceFilesVerifiedUnchanged": 35,
+  "apkSha256": {
+    "app/build/outputs/apk/debug/app-debug.apk": "0ef76a9d3cc4ced531da333d1b124fa0cc146f3e0763d0a7d87543eaada6722a",
+    "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk": "56c8d63461785d5feb9e7de443f8b6c8cf6e15f26f861f7304cb0f36f5056f67"
+  },
+  "codeChangedAfterAcceptance": false,
+  "verification": "Compared current bytes to acceptance source-manifest-final.json and APK hashes before submission; docs/evidence only changed."
+}

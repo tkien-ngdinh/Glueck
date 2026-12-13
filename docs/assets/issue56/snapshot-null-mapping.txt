@@ -1,0 +1,6 @@
+test_full_snapshot_preserves_all_original_columns (test_dav_snapshot.DavSnapshotTest.test_full_snapshot_preserves_all_original_columns) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.819s
+
+OK

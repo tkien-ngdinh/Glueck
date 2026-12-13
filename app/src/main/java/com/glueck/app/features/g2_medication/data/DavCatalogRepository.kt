@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class DavCatalogRepository @Inject constructor(private val dao: DavCatalogDao) {
+    suspend fun prepare() = withContext(Dispatchers.IO) { dao.prepare() }
+
     suspend fun searchTopFive(query: String): List<DavCatalogDrug> =
         withContext(Dispatchers.IO) { dao.search(query) }
 

@@ -25,7 +25,10 @@ def provision(adb_path, serial, catalog, checksum):
     adb = [adb_path, "-s", serial, "shell", "-T"]
     run_as = f"run-as {PACKAGE}"
     subprocess.run([*adb, f"{run_as} mkdir -p files"], check=True)
-    subprocess.run([*adb, f"am force-stop {PACKAGE}"], check=True)
+    # Atomic reservation blocks new DAO readers before stopping existing readers.
+    # A failed/interrupted transfer keeps the guard: explicit reprovision is required.
+    subprocess.run([*adb, f"{run_as} mkdir files/.dav_provisioning"], check=True)
+    stop_readers(adb)
     for source, destination in ((catalog, DATABASE), (checksum, SIDECAR)):
         # Windows adb can stop reading raw stdin at a Ctrl-Z byte.
         command = [*adb, f"{run_as} sh -c 'base64 -d > {destination}.incoming'"]
@@ -42,11 +45,20 @@ def provision(adb_path, serial, catalog, checksum):
     transferred = result.stdout.split()
     if not transferred or transferred[0] != expected:
         raise ValueError("transferred catalog SHA-256 does not match the sidecar")
+    stop_readers(adb)
     subprocess.run(
         [*adb, f"{run_as} sh -c 'mv {DATABASE}.incoming {DATABASE} && mv {SIDECAR}.incoming {SIDECAR}'"],
         check=True,
     )
+    subprocess.run([*adb, f"{run_as} rmdir files/.dav_provisioning"], check=True)
     print(f"Provisioned {PACKAGE} on {serial}: sha256={expected}")
+
+
+def stop_readers(adb):
+    subprocess.run([*adb, f"am force-stop {PACKAGE}"], check=True)
+    result = subprocess.run([*adb, f"pidof {PACKAGE}"], capture_output=True, text=True)
+    if result.returncode not in (0, 1) or result.stdout.strip():
+        raise RuntimeError("DAV reader process is still running; catalog was not replaced")
 
 
 def main():
@@ -59,7 +71,7 @@ def main():
     checksum = args.checksum or args.catalog.with_name(args.catalog.name + ".sha256")
     try:
         provision(args.adb, args.serial, args.catalog, checksum)
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"DAV catalog provisioning failed: {exc}\n")
 
 
