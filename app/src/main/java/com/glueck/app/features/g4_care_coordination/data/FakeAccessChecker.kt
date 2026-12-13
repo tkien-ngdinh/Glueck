@@ -188,6 +188,26 @@ class FakeAccessChecker internal constructor(
     }
 
     /**
+     * Lists all grants (across all roles and statuses) attached to [profileId] for S02 owner management UI.
+     *
+     * @param profileId Target profile ID (or household ID).
+     * @param serverNowEpochMillis Optional server UTC epoch millis used to compute effective status.
+     * @return Grants sorted by role order and grantId with effective status resolved against [serverNowEpochMillis].
+     */
+    suspend fun listGrantsForProfile(
+        profileId: String,
+        serverNowEpochMillis: Long? = null,
+    ): List<ProfileGrant> {
+        val now = serverNowEpochMillis ?: clock()
+        return mutex.withLock {
+            grantsById.values
+                .filter { it.profileId == profileId }
+                .map { grant -> grant.copy(status = resolveEffectiveStatus(grant, now)) }
+                .sortedWith(compareBy({ it.role.ordinal }, { it.grantId }))
+        }
+    }
+
+    /**
      * Evaluates 1-1 call permission between [callerAccountId] and [calleeAccountId] using
      * an active [CallPolicy], completely independent of health-data read scopes.
      *
