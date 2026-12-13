@@ -1,0 +1,61 @@
+package com.glueck.app.core.notification
+
+import android.Manifest
+import android.app.*
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.glueck.app.R
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+internal const val REMINDER_CHANNEL = "local_reminders"
+
+/** Never log exception messages/stack traces: platform errors can contain private IDs/paths. */
+internal fun logReminderFailure(error: Throwable?) {
+    Log.w("LocalReminders", "Local operation incomplete: " + (error?.javaClass?.simpleName ?: "timeout"))
+}
+
+@Singleton
+internal class ReminderNotifications @Inject constructor(@param:ApplicationContext private val context: Context) {
+    fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(REMINDER_CHANNEL, context.getString(R.string.local_reminder_title),
+                    NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+    }
+
+    /** True means notify returned successfully with permission/channel enabled, not that a person saw it. */
+    suspend fun post(alarm: ReminderAlarm): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (!manager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.getNotificationChannel(REMINDER_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) return false
+        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL)
+            .setSmallIcon(R.drawable.ic_nav_meds)
+            .setContentTitle(context.getString(R.string.local_reminder_title))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(
+                context, 0, openReminderIntent(context, alarm), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            .setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_REMINDER).build()
+        val tag = reminderIntent(context, alarm.scheduleId, alarm.occurrenceId).dataString
+        manager.notify(tag, 0, notification)
+        // notify() may silently decline after a permission/channel race; require OS-visible post proof.
+        repeat(10) {
+            if (manager.activeNotifications.any { it.tag == tag && it.id == 0 }) return true
+            kotlinx.coroutines.delay(25L)
+        }
+        return false
+    }
+}

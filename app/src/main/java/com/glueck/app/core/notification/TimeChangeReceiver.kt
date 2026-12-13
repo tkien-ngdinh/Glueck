@@ -12,8 +12,12 @@ class TimeChangeReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context?, intent: Intent?) {
         val action = intent?.action
-        if (!ReminderReceiverKind.TIME_CHANGE.accepts(action)) return
+        val kind = when {
+            ReminderReceiverKind.TIME_CHANGE.accepts(action) -> ReminderReceiverKind.TIME_CHANGE
+            ReminderReceiverKind.EXACT_GRANTED.accepts(action) -> ReminderReceiverKind.EXACT_GRANTED
+            else -> return
+        }
         val pendingResult = goAsync()
-        runner.dispatch(ReminderReceiverKind.TIME_CHANGE, action) { pendingResult.finish() }
+        runner.dispatch(kind, action) { pendingResult.finish() }
     }
 }

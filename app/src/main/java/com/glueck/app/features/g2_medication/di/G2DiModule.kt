@@ -1,6 +1,7 @@
 package com.glueck.app.features.g2_medication.di
 
 import android.content.Context
+import android.system.Os
 import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.CabinetStockQuery
 import com.glueck.app.core.contracts.CabinetStockSnapshot
@@ -11,10 +12,13 @@ import com.glueck.app.core.contracts.MedicationOccurrence
 import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.data.DataSourceMode
-import com.glueck.app.core.notification.AndroidExactAlarmPermission
+import com.glueck.app.core.notification.AndroidReminderAlarms
+import com.glueck.app.core.notification.ReminderDelivery
+import com.glueck.app.features.g2_medication.data.AndroidLocalReminderScheduler
 import com.glueck.app.features.g2_medication.data.DavCatalogDao
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
-import com.glueck.app.features.g2_medication.data.FakeLocalReminderScheduler
+import com.glueck.app.features.g2_medication.data.LocalReminderStore
+import com.glueck.app.features.g2_medication.data.G2ReminderOwner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -51,18 +55,6 @@ object G2DiModule {
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableMedicationReadApi
     }
 
-    /** #30 intentionally supplies a FAKE scheduler even if other features use the Emulator. */
-    @Provides
-    @Singleton
-    fun provideFakeLocalReminderScheduler(permission: AndroidExactAlarmPermission): FakeLocalReminderScheduler =
-        FakeLocalReminderScheduler(exactAlarmPermission = permission::hasExactAlarmPermission)
-
-    @Provides
-    fun provideLocalReminderScheduler(fake: FakeLocalReminderScheduler): LocalReminderScheduler = fake
-
-    @Provides
-    fun provideLocalReminderScheduleSource(fake: FakeLocalReminderScheduler): LocalReminderScheduleSource = fake
-
     @Provides
     @Singleton
     fun provideDavCatalogDao(@ApplicationContext context: Context): DavCatalogDao =
@@ -70,6 +62,42 @@ object G2DiModule {
             File(context.filesDir, "dav_catalog.sqlite"),
             File(context.filesDir, "dav_catalog.sqlite.sha256"),
         )
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+internal object G2ReminderDiModule {
+    @Provides
+    @Singleton
+    @com.glueck.app.features.g2_medication.data.G2SessionScope
+    fun provideSessionScope(): kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+    )
+
+    @Provides
+    @Singleton
+    fun provideLocalReminderStore(@ApplicationContext context: Context): LocalReminderStore =
+        LocalReminderStore(File(context.noBackupFilesDir, "t02a_reminders")) { staged, target ->
+            Os.rename(staged.path, target.path)
+        }
+
+    @Provides
+    @Singleton
+    fun provideAndroidLocalReminderScheduler(
+        store: LocalReminderStore,
+        alarms: AndroidReminderAlarms,
+        owner: G2ReminderOwner,
+        notifications: com.glueck.app.core.notification.ReminderNotifications,
+    ): AndroidLocalReminderScheduler = AndroidLocalReminderScheduler(store, alarms, owner = owner, post = notifications::post)
+
+    @Provides
+    fun provideLocalReminderScheduler(scheduler: AndroidLocalReminderScheduler): LocalReminderScheduler = scheduler
+
+    @Provides
+    fun provideLocalReminderScheduleSource(store: LocalReminderStore): LocalReminderScheduleSource = store
+
+    @Provides
+    fun provideReminderDelivery(scheduler: AndroidLocalReminderScheduler): ReminderDelivery = scheduler
 }
 
 private object UnavailableMedicationReadApi : MedicationSummaryProvider, CabinetStockQuery {

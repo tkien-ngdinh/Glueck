@@ -1,0 +1,134 @@
+[
+  {
+    "path": "accepted-tests.json",
+    "sha256": "965ff46a01d99b74c28ea1e7c3456bf35c8a05565c876546b7d11935f36a35b9"
+  },
+  {
+    "path": "alarm-proof.txt",
+    "sha256": "1bf9e2d621ae1c30b0a6a2df38728fb46dd5cb234a4552a0aaa564da3cfd2920"
+  },
+  {
+    "path": "channel-blocked.txt",
+    "sha256": "8bedc2ecec57688800f391b14c97ce1c861a1c10393e7548cbe09ec7cb5aa5f6"
+  },
+  {
+    "path": "DAV-api37.txt",
+    "sha256": "cb25e64dd2e4640dc795f873998e433d76fcbba2dc9cf8baa806407cf709de8d"
+  },
+  {
+    "path": "DAV-runner.txt",
+    "sha256": "3e1d29dc7b9a03c202eea4e0c43b4c8d861b62e3e0b7ccaecfa4ec6aa5c1f7ce"
+  },
+  {
+    "path": "doze-observed.txt",
+    "sha256": "df0d42f2b5312c9652c727931670686affcbb4c499552d24c0fad8bd653e1c40"
+  },
+  {
+    "path": "doze-prepare.txt",
+    "sha256": "fadbe5b10c820a49946c9037101c5fccc306b5e1311f04df1ca3307dc033fdf6"
+  },
+  {
+    "path": "duplicate-version.txt",
+    "sha256": "f257a4034c09461cd808f0db077f18f36c84b905919e8a238a555d8909c44359"
+  },
+  {
+    "path": "exact-capability-prepare.txt",
+    "sha256": "f1cea0a5dda21f7d2e60c711a34b6bffae2cd43ec225d40005347caac9fb8bef"
+  },
+  {
+    "path": "logout-prepare.txt",
+    "sha256": "c18cd19d4efe44086244d901532ec798034dc8dd29fdd339dbac9211d1bd5aec"
+  },
+  {
+    "path": "navigation-identity.txt",
+    "sha256": "b6a5a2181f5c85db4d4f8050b53bfc29b36f6b0d8d832ebaf4f60092b8b70dd4"
+  },
+  {
+    "path": "normal-observed.txt",
+    "sha256": "7b62a6e2e7fdb7a5941064f2f191903f8bd61d129072b977a8deb3f989f9e195"
+  },
+  {
+    "path": "normal-prepare.txt",
+    "sha256": "288815342b691b4f1546e2e5f3982bbede86b768b634a8de922a823a1d1d3929"
+  },
+  {
+    "path": "notification-denied-observed.txt",
+    "sha256": "a6b47dbcf3a6eea83c60bb6f3464480561292219b948721139e7fac551f8b942"
+  },
+  {
+    "path": "notification-denied-prepare.txt",
+    "sha256": "336aad3bc7320c10eff0c568d898e51f473588ceb68a15b9200d5ee309e807af"
+  },
+  {
+    "path": "notification-regrant-no-catchup.txt",
+    "sha256": "66218c3f21bad5823e830172354ec4df3118220cf1d6921da88e3ce78fbf2288"
+  },
+  {
+    "path": "owner-session-final.txt",
+    "sha256": "d0d340b2a0ec5c1f54281d2631fc0c7398d5843270d37e88de344e43b83093cb"
+  },
+  {
+    "path": "post-ack-failure-final.txt",
+    "sha256": "5fdf4e5e05f58a26177a97081a7613297848e84ed3ac9b942a3a98af9cf6b44d"
+  },
+  {
+    "path": "post-ack-recovered.txt",
+    "sha256": "8de0766d3eac9ed4b1ebff90c6f4ecf8b7ee765b274495a41ea269f6fcb15a76"
+  },
+  {
+    "path": "provision.txt",
+    "sha256": "0147a3258f66f8635a292d8bd5ac901147aa992fdf2c3efcdfc0a05d02261c6a"
+  },
+  {
+    "path": "reboot-notification.png",
+    "sha256": "491b8429bbe8b64554560fd2d49c848b7501335d8b1bae1c0fbf7019f15c1118"
+  },
+  {
+    "path": "reboot-observed.txt",
+    "sha256": "7bfb883db85515ab83006e096def22c287c71da154344969975f51dec9b415ed"
+  },
+  {
+    "path": "reboot-prepare.txt",
+    "sha256": "01927642bf1844d2708023ce7caf201be480c93874e6ba3058747c6eafa9d22a"
+  },
+  {
+    "path": "receiver-denied.txt",
+    "sha256": "cf0ff07f503524d5f94ad3668822c56acbfee812fcc786013e1e93c5336913a2"
+  },
+  {
+    "path": "receiver-granted.txt",
+    "sha256": "35e380c6a1e10b421662dc0dc89a62e931a5cbd81293604a700a32e7334a3729"
+  },
+  {
+    "path": "S03-api37.txt",
+    "sha256": "290ef819f416eb88d8d6707e64d47bae1458667b5d91cb7eecbf37b0990a8ef6"
+  },
+  {
+    "path": "S03-Retry-runner.txt",
+    "sha256": "6a0e3d837a51f1b96a6502159ad4ae2dbd09e17fd436fe9bc6a526c0d4d2ba93"
+  },
+  {
+    "path": "S03-runner.txt",
+    "sha256": "8c4b203df66a414eb605c80ca77f2858b94f7428d5f0dea28a6cc2d20284e79d"
+  },
+  {
+    "path": "screens-en-light.txt",
+    "sha256": "cc14fa45ed3f687b3d82d616d74f9cfd2e396a170b73dd6628ad9ba44c10f1c8"
+  },
+  {
+    "path": "screens-vi-dark-easy.txt",
+    "sha256": "285a92501bd8c1c166ccbe338e240c609a3e2dcdf2b26c1f6527a8d6756ccc5b"
+  },
+  {
+    "path": "snapshot-original-fields.txt",
+    "sha256": "682fc16f203e2ecd62195af9a6088529d1c62e1df515d6de945bc8e9ad19110d"
+  },
+  {
+    "path": "stale-version.txt",
+    "sha256": "b2023d05c3fd88fc3e81b132555b5649d76294261f520efc3d7806fe06766a28"
+  },
+  {
+    "path": "verification.json",
+    "sha256": "93d4cd9a6e456ffb3bf3331dbe08fdcfd3adb501b5fd312f7b822de686f157ea"
+  }
+]

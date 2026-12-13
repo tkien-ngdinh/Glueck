@@ -26,6 +26,7 @@ internal fun MedicationTodayContent(
     onSnooze: (MedicationOccurrence) -> Unit,
     onInventory: () -> Unit,
     now: Long? = null,
+    focusedOccurrence: String? = null,
 ) {
     val currentTime by produceState(now ?: System.currentTimeMillis(), now, schedule.rows) {
         if (now != null) {
@@ -42,9 +43,8 @@ internal fun MedicationTodayContent(
             delay(nextDueAt - tick)
         }
     }
-    G2Detail(stringResource(R.string.g2_fake_reminders))
     action.errorRes?.let { G2Feedback(it, error = true) }
-    schedule.rows.forEach { row ->
+    schedule.rows.sortedBy { it.occurrence.occurrenceId != focusedOccurrence }.forEach { row ->
         val intake = row.occurrence
         key(intake.occurrenceId) {
             G2Card {
@@ -63,6 +63,7 @@ internal fun MedicationTodayContent(
                         else -> GlueckBadgeTone.Info
                     },
                 )
+                if (intake.occurrenceId == focusedOccurrence) G2Feedback(R.string.g2_reminder_opened)
                 G2Heading(intake.product.displayName)
                 G2Detail(stringResource(
                     R.string.g2_due_time,

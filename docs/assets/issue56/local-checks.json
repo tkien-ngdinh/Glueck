@@ -1,0 +1,18 @@
+{
+  "jvm": {
+    "tests": 232,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lint": {
+    "Warning": 39
+  },
+  "androidAcceptedInvocations": 31,
+  "androidSkipped": 0,
+  "snapshotTests": 1,
+  "snapshotSkipped": 0,
+  "ciAtLocalAcceptance": "NOT RUN",
+  "deviceSerial": "emulator-5580",
+  "api": 37
+}
