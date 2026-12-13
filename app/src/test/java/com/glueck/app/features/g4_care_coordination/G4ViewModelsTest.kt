@@ -1,0 +1,367 @@
+package com.glueck.app.features.g4_care_coordination
+
+import androidx.lifecycle.SavedStateHandle
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.GrantStatus
+import com.glueck.app.features.g4_care_coordination.data.CareAssetStatus
+import com.glueck.app.features.g4_care_coordination.data.CareTaskStatus
+import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.HandoffStatus
+import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
+import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
+import com.glueck.app.features.g4_care_coordination.ui.S02AccessSharingViewModel
+import com.glueck.app.features.g4_care_coordination.ui.S09CareTasksHandoffViewModel
+import com.glueck.app.features.g4_care_coordination.ui.S10SupportShiftsViewModel
+import com.glueck.app.features.g4_care_coordination.ui.S22SharedAssetsViewModel
+import com.glueck.app.features.g4_care_coordination.ui.S23ShiftReplacementViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/**
+ * Unit tests covering all 5 G4 ViewModels (S02, S09, S10, S22, S23) and edge-case review fixes:
+ * - [P1 #1] Globally unique grant/policy IDs across consecutive S02 ViewModel instances
+ * - [P2 #2] Independent householdId-scoped HOUSEHOLD_INVENTORY grant in S02
+ * - [P2 #3] Strict unknown-ID handling (empty/null/NotFound without mutating seeded records)
+ * - [P2 #4] QR check-in guards for NEEDS_CHECK, IN_USE by another holder, and idempotent same holder
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class G4ViewModelsTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `s02 creates decoupled grant, revokes CallPolicy independently, and revokes full grant`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
+        val vm = S02AccessSharingViewModel(checker, SavedStateHandle()) { fakeNow }
+
+        vm.onInviteeChanged("uid-aunt-01")
+        vm.onPurposeChanged("Weekend care")
+        vm.onRoleSelected(CareRole.FAMILY_CAREGIVER)
+        vm.onToggleHealthRead(true)
+        vm.onToggleMedicationConfirm(true)
+        vm.onToggleInventoryScope(false)
+        vm.onToggleCallPolicy(true)
+        vm.createGrant()
+
+        val created = vm.uiState.value.grants.firstOrNull { it.granteeAccountId == "uid-aunt-01" }
+        assertNotNull(created)
+        assertTrue(checker.checkAccess("uid-aunt-01", FakeAccessChecker.DEFAULT_PROFILE_ID, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE).isSuccess)
+        assertTrue(checker.canCall("uid-aunt-01", FakeAccessChecker.ACTOR_OWNER).isSuccess)
+        assertTrue(
+            checker.checkAccess("uid-aunt-01", FakeAccessChecker.DEFAULT_HOUSEHOLD_ID, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+                .exceptionOrNull() is ContractError.Forbidden,
+        )
+
+        vm.revokeCallPolicyOnly(created!!)
+        assertTrue(checker.canCall("uid-aunt-01", FakeAccessChecker.ACTOR_OWNER).exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(checker.checkAccess("uid-aunt-01", FakeAccessChecker.DEFAULT_PROFILE_ID, CareScope.PROFILE_CORE, CareAction.READ).isSuccess)
+
+        vm.revokeSingleScope(created.grantId, CareScope.MEDICATION)
+        assertTrue(
+            checker.checkAccess("uid-aunt-01", FakeAccessChecker.DEFAULT_PROFILE_ID, CareScope.MEDICATION, CareAction.READ)
+                .exceptionOrNull() is ContractError.Forbidden,
+        )
+        assertTrue(checker.checkAccess("uid-aunt-01", FakeAccessChecker.DEFAULT_PROFILE_ID, CareScope.PROFILE_CORE, CareAction.READ).isSuccess)
+
+        vm.revokeFullGrant(created.grantId)
+        val afterRevoke = vm.uiState.value.grants.first { it.grantId == created.grantId }
+        assertEquals(GrantStatus.REVOKED, afterRevoke.status)
+    }
+
+    @Test
+    fun `s02 two consecutive viewmodels sharing singleton checker preserve both grants and revoke both call policies`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val sharedChecker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
+
+        // First S02 screen instance creates grant A with CallPolicy
+        val vm1 = S02AccessSharingViewModel(sharedChecker, SavedStateHandle()) { fakeNow }
+        vm1.onInviteeChanged("uid-account-A")
+        vm1.onPurposeChanged("Care A")
+        vm1.onToggleCallPolicy(true)
+        vm1.createGrant()
+
+        // Navigate back and open a fresh S02 ViewModel instance -> create grant B with CallPolicy
+        val vm2 = S02AccessSharingViewModel(sharedChecker, SavedStateHandle()) { fakeNow }
+        vm2.onInviteeChanged("uid-account-B")
+        vm2.onPurposeChanged("Care B")
+        vm2.onToggleCallPolicy(true)
+        vm2.createGrant()
+
+        val grantA = vm2.uiState.value.grants.firstOrNull { it.granteeAccountId == "uid-account-A" }
+        val grantB = vm2.uiState.value.grants.firstOrNull { it.granteeAccountId == "uid-account-B" }
+        assertNotNull(grantA)
+        assertNotNull(grantB)
+        assertNotEquals(grantA!!.grantId, grantB!!.grantId)
+        assertNotEquals(grantA.callPolicy?.policyId, grantB.callPolicy?.policyId)
+
+        // Both accounts can call and read profile
+        assertTrue(sharedChecker.canCall("uid-account-A", FakeAccessChecker.ACTOR_OWNER).isSuccess)
+        assertTrue(sharedChecker.canCall("uid-account-B", FakeAccessChecker.ACTOR_OWNER).isSuccess)
+
+        // Revoking grant A removes A's call policy while keeping B intact, then revoking B blocks B
+        vm2.revokeFullGrant(grantA.grantId)
+        assertTrue(sharedChecker.canCall("uid-account-A", FakeAccessChecker.ACTOR_OWNER).exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(sharedChecker.canCall("uid-account-B", FakeAccessChecker.ACTOR_OWNER).isSuccess)
+
+        vm2.revokeFullGrant(grantB.grantId)
+        assertTrue(sharedChecker.canCall("uid-account-B", FakeAccessChecker.ACTOR_OWNER).exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    @Test
+    fun `s02 creates independent household inventory grant on householdId without granting profile or other household access`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
+        val vm = S02AccessSharingViewModel(checker, SavedStateHandle()) { fakeNow }
+
+        // Enable ONLY household inventory scope on DEFAULT_HOUSEHOLD_ID
+        vm.onInviteeChanged("uid-stock-reader-01")
+        vm.onPurposeChanged("Check household cabinet stock")
+        vm.onHouseholdIdChanged(FakeAccessChecker.DEFAULT_HOUSEHOLD_ID)
+        vm.onToggleHealthRead(false)
+        vm.onToggleMedicationConfirm(false)
+        vm.onToggleCallPolicy(false)
+        vm.onToggleInventoryScope(true)
+        vm.createGrant()
+
+        // Listed in S02 with profileId = DEFAULT_HOUSEHOLD_ID
+        val invGrant = vm.uiState.value.grants.firstOrNull {
+            it.granteeAccountId == "uid-stock-reader-01" && it.profileId == FakeAccessChecker.DEFAULT_HOUSEHOLD_ID
+        }
+        assertNotNull(invGrant)
+
+        // Exact household inventory READ succeeds
+        assertTrue(
+            checker.checkAccess(
+                "uid-stock-reader-01",
+                FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+                CareScope.HOUSEHOLD_INVENTORY,
+                CareAction.READ,
+            ).isSuccess,
+        )
+        // Medical profile access is NOT granted
+        assertTrue(
+            checker.checkAccess(
+                "uid-stock-reader-01",
+                FakeAccessChecker.DEFAULT_PROFILE_ID,
+                CareScope.PROFILE_CORE,
+                CareAction.READ,
+            ).exceptionOrNull() is ContractError.Forbidden,
+        )
+        // Different household is still Forbidden
+        assertTrue(
+            checker.checkAccess(
+                "uid-stock-reader-01",
+                "household-other-999",
+                CareScope.HOUSEHOLD_INVENTORY,
+                CareAction.READ,
+            ).exceptionOrNull() is ContractError.Forbidden,
+        )
+
+        // Can be revoked cleanly from S02
+        vm.revokeFullGrant(invGrant!!.grantId)
+        assertTrue(
+            checker.checkAccess(
+                "uid-stock-reader-01",
+                FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+                CareScope.HOUSEHOLD_INVENTORY,
+                CareAction.READ,
+            ).exceptionOrNull() is ContractError.Forbidden,
+        )
+    }
+
+    @Test
+    fun `s09 advances tasks, acknowledges handoff, and appends immutable addendums`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S09CareTasksHandoffViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        vm.advanceTask("task-02")
+        assertEquals(CareTaskStatus.CLAIMED, vm.uiState.value.tasks.first { it.taskId == "task-02" }.status)
+
+        vm.onNewHandoffSummaryChanged("Pre-visit checklist reviewed.")
+        vm.sendNewHandoff()
+        val created = vm.uiState.value.handoffs.first()
+        val originalSummary = created.summary
+        assertEquals(HandoffStatus.SENT, created.status)
+
+        vm.acknowledgeHandoff(created.handoffId)
+        assertEquals(HandoffStatus.ACKNOWLEDGED, vm.uiState.value.handoffs.first { it.handoffId == created.handoffId }.status)
+
+        vm.onAddendumDraftChanged(created.handoffId, "Follow-up: Doctor notified.")
+        vm.appendAddendum(created.handoffId)
+        val updated = vm.uiState.value.handoffs.first { it.handoffId == created.handoffId }
+        assertEquals(originalSummary, updated.summary)
+        assertEquals(1, updated.addendums.size)
+        assertEquals("Follow-up: Doctor notified.", updated.addendums.single().note)
+
+        vm.onAddendumDraftChanged(created.handoffId, "   ")
+        vm.appendAddendum(created.handoffId)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertEquals(1, vm.uiState.value.handoffs.first { it.handoffId == created.handoffId }.addendums.size)
+    }
+
+    @Test
+    fun `s10 enforces proposal revision, blocks overlapping shifts, and cancels shifts on closure`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S10SupportShiftsViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        vm.acceptProposal(expectedRevision = 999L)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+
+        val rev = vm.uiState.value.engagement!!.proposalRevision
+        vm.acceptProposal(expectedRevision = rev)
+        assertEquals(EngagementStatus.ACTIVE, vm.uiState.value.engagement?.status)
+
+        vm.claimShift("shift-02", helperName = "Cô Mai")
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertEquals(ShiftStatus.OPEN, vm.uiState.value.shifts.first { it.shiftId == "shift-02" }.status)
+
+        vm.claimShift("shift-03", helperName = "Cô Mai")
+        assertEquals(ShiftStatus.CLAIMED, vm.uiState.value.shifts.first { it.shiftId == "shift-03" }.status)
+
+        vm.closeEngagement()
+        assertEquals(EngagementStatus.CLOSED, vm.uiState.value.engagement?.status)
+        assertTrue(vm.uiState.value.shifts.all { it.status == ShiftStatus.CANCELED })
+    }
+
+    @Test
+    fun `s22 blocks overlapping reservations, supports mock QR custody, and locks broken assets`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S22SharedAssetsViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        vm.reserveAsset("asset-01", "Quỳnh", 9, 11)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+
+        vm.reserveAsset("asset-01", "Quỳnh", 10, 12)
+        assertFalse(vm.uiState.value.feedback?.isError == true)
+
+        vm.checkInByQr("GLUECK-ASSET-BP01", "Quỳnh")
+        assertEquals(CareAssetStatus.IN_USE, vm.uiState.value.assets.first { it.assetId == "asset-01" }.status)
+
+        vm.returnByQr("GLUECK-ASSET-BP01", outOfService = true)
+        assertEquals(CareAssetStatus.OUT_OF_SERVICE, vm.uiState.value.assets.first { it.assetId == "asset-01" }.status)
+
+        vm.reserveAsset("asset-01", "Quỳnh", 14, 16)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+    }
+
+    @Test
+    fun `s22 checkInByQr blocks NEEDS_CHECK and another holder IN_USE while allowing idempotent same holder`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S22SharedAssetsViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        // 1. NEEDS_CHECK (GLUECK-ASSET-TH03) -> rejected, status & null holder preserved
+        vm.checkInByQr("GLUECK-ASSET-TH03", "Quỳnh")
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        val thermometer = vm.uiState.value.assets.first { it.assetId == "asset-03" }
+        assertEquals(CareAssetStatus.NEEDS_CHECK, thermometer.status)
+        assertNull(thermometer.currentHolderName)
+
+        // 2. IN_USE held by "Anh Minh" (GLUECK-ASSET-WC02) -> another user rejected without overwriting custody
+        vm.checkInByQr("GLUECK-ASSET-WC02", "Quỳnh")
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        val wheelchair = vm.uiState.value.assets.first { it.assetId == "asset-02" }
+        assertEquals(CareAssetStatus.IN_USE, wheelchair.status)
+        assertEquals("Anh Minh", wheelchair.currentHolderName)
+
+        // 3. Same holder repeating QR check-in -> idempotent success
+        vm.checkInByQr("GLUECK-ASSET-WC02", "Anh Minh")
+        assertFalse(vm.uiState.value.feedback?.isError == true)
+        assertEquals("Anh Minh", vm.uiState.value.assets.first { it.assetId == "asset-02" }.currentHolderName)
+    }
+
+    @Test
+    fun `s23 enforces offer-before-commit, blocks overlap candidate, and commits replacement`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S23ShiftReplacementViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        val rev = vm.uiState.value.replacement!!.revision
+
+        vm.confirmReplacement("cand-01", expectedRevision = rev)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertEquals(ReplacementStatus.OPEN, vm.uiState.value.replacement?.status)
+
+        vm.recordCandidateOffer("cand-02")
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+
+        vm.recordCandidateOffer("cand-01")
+        assertEquals(ReplacementStatus.OFFER_RECEIVED, vm.uiState.value.replacement?.status)
+
+        vm.confirmReplacement("cand-01", expectedRevision = 99L)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+
+        vm.confirmReplacement("cand-01", expectedRevision = rev)
+        val finalState = vm.uiState.value.replacement!!
+        assertEquals(ReplacementStatus.REPLACED, finalState.status)
+        assertEquals("Chị Hoa", finalState.confirmedReplacementName)
+    }
+
+    @Test
+    fun `unknown IDs return empty or NotFound across queries and mutations without mutating seeded data`() = runTest {
+        val repo = FakeG4CareRepository()
+
+        // Queries for unknown IDs must return empty / null (never fallback to seeded records)
+        assertTrue(repo.observeTasks("missing-profile").first().isEmpty())
+        assertTrue(repo.observeHandoffs("missing-profile").first().isEmpty())
+        assertNull(repo.observeEngagement("missing-engagement").first())
+        assertTrue(repo.observeShifts("missing-engagement").first().isEmpty())
+        assertTrue(repo.observeAssets("missing-household").first().isEmpty())
+        assertNull(repo.observeReplacement("missing-request").first())
+
+        // Mutations for unknown IDs must fail with NotFound
+        assertTrue(repo.closeEngagement("missing-engagement").exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.acceptEngagementProposal("missing-engagement", 2L).exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.counterProposeEngagement("missing-engagement", "Updated").exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.recordCandidateOffer("missing-request", "cand-01").exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.confirmReplacement("missing-request", "cand-01", 1L).exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.markReplacementUnfilled("missing-request").exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.cancelReplacement("missing-request").exceptionOrNull() is ContractError.NotFound)
+
+        // Seeded engagement, shifts, and replacement request remain untouched
+        val seededEng = repo.observeEngagement(FakeAccessChecker.DEFAULT_ENGAGEMENT_ID).first()
+        assertEquals(EngagementStatus.PROPOSED, seededEng?.status)
+        assertEquals(ShiftStatus.CLAIMED, repo.observeShifts(FakeAccessChecker.DEFAULT_ENGAGEMENT_ID).first().first { it.shiftId == "shift-01" }.status)
+        assertEquals(ReplacementStatus.OPEN, repo.observeReplacement("shift-req-01").first()?.status)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule : TestWatcher() {
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    override fun starting(description: Description) {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    override fun finished(description: Description) {
+        Dispatchers.resetMain()
+    }
+}

@@ -9,6 +9,8 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
 import dagger.Binds
@@ -37,6 +39,16 @@ abstract class G4DiModule {
     abstract fun bindAccessGrantRemoteSource(
         impl: FirebaseAccessGrantRemoteSource,
     ): AccessGrantRemoteSource
+
+    /**
+     * Binds [G4CareRepository] to [FakeG4CareRepository] for Week-1 FAKE screens S09/S10/S22/S23.
+     *
+     * @param impl In-memory fake repository implementation.
+     * @return Bound [G4CareRepository] interface.
+     */
+    @Binds
+    @Singleton
+    abstract fun bindG4CareRepository(impl: FakeG4CareRepository): G4CareRepository
 
     companion object {
         /**
