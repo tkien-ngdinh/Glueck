@@ -6,10 +6,17 @@ import com.glueck.app.core.contracts.PushEventPayload
 import com.glueck.app.core.contracts.PushEventRouter
 import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
+import com.glueck.app.features.g4_care_coordination.data.AuthenticatedSessionProvider
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
-import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
-import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessGrantRemoteSource
+import com.glueck.app.features.g4_care_coordination.data.FirebaseAuthenticatedSessionProvider
+import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
+import com.glueck.app.features.g4_care_coordination.data.FirestoreServerTimeProvider
+import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -23,41 +30,54 @@ import javax.inject.Singleton
 /**
  * Hilt DI bindings for package G4 (Care Coordination, Access Control & Push Routing).
  *
- * Week 1 binds [AccessChecker] to [FakeAccessChecker] and provides [PushEventRouter]
- * fail-closed by [DataSourceMode] so G1–G5 can develop in parallel without leaking fake data.
+ * Selects [AccessChecker] by [DataSourceMode]:
+ * - [DataSourceMode.FAKE] -> [FakeAccessChecker]
+ * - [DataSourceMode.EMULATOR] / [DataSourceMode.FIREBASE] -> [FirestoreAccessChecker]
  */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class G4DiModule {
 
-    /**
-     * Binds [AccessChecker] to [FakeAccessChecker] as a singleton across the application.
-     *
-     * @param impl Fake in-memory implementation of [AccessChecker].
-     * @return Bound [AccessChecker] interface.
-     */
     @Binds
     @Singleton
-    abstract fun bindAccessChecker(impl: FakeAccessChecker): AccessChecker
+    abstract fun bindAccessGrantRemoteSource(
+        impl: FirebaseAccessGrantRemoteSource,
+    ): AccessGrantRemoteSource
 
-    /**
-     * Binds [G4CareRepository] to [FakeG4CareRepository] for Week-1 FAKE screens S09/S10/S22/S23.
-     *
-     * @param impl In-memory fake repository implementation.
-     * @return Bound [G4CareRepository] interface.
-     */
+    @Binds
+    @Singleton
+    abstract fun bindAuthenticatedSessionProvider(
+        impl: FirebaseAuthenticatedSessionProvider,
+    ): AuthenticatedSessionProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindServerTimeProvider(
+        impl: FirestoreServerTimeProvider,
+    ): ServerTimeProvider
+
     @Binds
     @Singleton
     abstract fun bindG4CareRepository(impl: FakeG4CareRepository): G4CareRepository
 
     companion object {
         /**
+         * Provides [AccessChecker] lazily according to [mode] so Firebase is never touched in FAKE mode.
+         */
+        @Provides
+        @Singleton
+        fun provideAccessChecker(
+            mode: DataSourceMode,
+            fake: Provider<FakeAccessChecker>,
+            firestore: Provider<FirestoreAccessChecker>,
+        ): AccessChecker = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
+        }
+
+        /**
          * Provides [PushEventRouter] according to [mode]; fails closed in non-FAKE modes
-         * until real FCM integration lands in Week 2 (GĐ2a).
-         *
-         * @param mode Application-wide [DataSourceMode].
-         * @param fake Lazy provider for [FakePushEventRouter] so it is not created in real modes.
-         * @return Bound [PushEventRouter] implementation.
+         * until FCM Functions integration lands in #81.
          */
         @Provides
         @Singleton

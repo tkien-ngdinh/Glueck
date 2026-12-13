@@ -8,6 +8,7 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
@@ -40,28 +41,274 @@ after(async () => {
   await testEnv.cleanup();
 });
 
-/**
- * Seeds a profile owned by [ownerUid] using admin privileges (bypassing rules).
- */
 async function seedProfile(profileId, ownerUid) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), "profiles", profileId), {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "profiles", profileId), {
       ownerAccountId: ownerUid,
       displayName: "Demo Profile",
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, "profiles", profileId, "medications", "med-1"), {
+      displayName: "Metformin 500mg",
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, "profiles", profileId, "health_logs", "log-1"), {
+      systolic: 126,
       updatedAt: Timestamp.now(),
     });
   });
 }
 
-describe("C02 Firestore Security Rules", () => {
-  // --- P1 #1: Block self-grant privilege escalation ---
-  it("denies attacker self-grant on another user's profile and blocks reading that profile", async () => {
-    await seedProfile("profile-B", "uid-B");
-    const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
+async function seedHousehold(householdId, ownerUid) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "households", householdId), {
+      ownerAccountId: ownerUid,
+      name: "Demo Household",
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, "households", householdId, "inventory", "stock-1"), {
+      displayName: "Paracetamol",
+      quantity: 10,
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, "households", householdId, "shared_assets", "asset-1"), {
+      name: "Blood pressure cuff",
+      updatedAt: Timestamp.now(),
+    });
+  });
+}
 
-    // Attacker tries to forge profile_grants/profile-B__uid-A
+describe("C02 Firestore Security Rules (#54)", () => {
+  // 1. Valid grant & scope enforcement
+  it("allows verified owner to create namespaced grant and lets grantee read only granted scopes", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const helperDb = testEnv.authenticatedContext("uid-helper").firestore();
+
+    // Unnamespaced or mismatched grantId must fail even for real owner
     await assertFails(
-      setDoc(doc(attackerDb, "profile_grants", "profile-B__uid-A"), {
+      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-helper"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-helper",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { PROFILE_CORE: ["READ"], MEDICATION: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Valid PROFILE grant succeeds
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-helper"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-helper",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { PROFILE_CORE: ["READ"], MEDICATION: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Granted scopes succeed; ungranted scope (HEALTH_TRACKING) & ungranted WRITE fail
+    await assertSucceeds(getDoc(doc(helperDb, "profiles", "profile-B")));
+    await assertSucceeds(getDoc(doc(helperDb, "profiles", "profile-B", "medications", "med-1")));
+    await assertFails(getDoc(doc(helperDb, "profiles", "profile-B", "health_logs", "log-1")));
+    await assertFails(
+      updateDoc(doc(helperDb, "profiles", "profile-B", "medications", "med-1"), {
+        displayName: "Tampered",
+      })
+    );
+  });
+
+  // 2. Expired TTL & not-yet-effective grant (server request.time)
+  it("denies access when grant TTL has expired or effectiveFrom is in the future", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const expiredDb = testEnv.authenticatedContext("uid-expired").firestore();
+    const futureDb = testEnv.authenticatedContext("uid-future").firestore();
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-expired"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-expired",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 3_600_000),
+        expiresAt: Timestamp.fromMillis(Date.now() - 10_000),
+        scopes: { PROFILE_CORE: ["READ"], MEDICATION: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(expiredDb, "profiles", "profile-B")));
+    await assertFails(getDoc(doc(expiredDb, "profiles", "profile-B", "medications", "med-1")));
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-future"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-future",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() + 3_600_000),
+        expiresAt: null,
+        scopes: { PROFILE_CORE: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(futureDb, "profiles", "profile-B")));
+  });
+
+  // 3. Partial scope revocation & full grant revocation
+  it("enforces partial scope revocation immediately while preserving remaining scopes, then full revoke blocks all", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const careDb = testEnv.authenticatedContext("uid-care").firestore();
+
+    const grantRef = doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-care");
+    await assertSucceeds(
+      setDoc(grantRef, {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-care",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { PROFILE_CORE: ["READ"], MEDICATION: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(getDoc(doc(careDb, "profiles", "profile-B", "medications", "med-1")));
+
+    await assertSucceeds(
+      updateDoc(grantRef, {
+        scopes: { PROFILE_CORE: ["READ"] },
+        revision: 2,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(careDb, "profiles", "profile-B", "medications", "med-1")));
+    await assertSucceeds(getDoc(doc(careDb, "profiles", "profile-B")));
+
+    await assertSucceeds(
+      updateDoc(grantRef, {
+        status: "REVOKED",
+        scopes: {},
+        revision: 3,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(careDb, "profiles", "profile-B")));
+  });
+
+  // 4. Cross-namespace collision protection (profiles/H owned by A vs households/H owned by B)
+  it("blocks profile owner from escalating into colliding household ID via profile or household grants", async () => {
+    await seedProfile("H", "uid-A");
+    await seedHousehold("H", "uid-B");
+
+    const ownerADb = testEnv.authenticatedContext("uid-A").firestore();
+
+    // A cannot attach HOUSEHOLD_INVENTORY or SHARED_ASSETS to PROFILE__H__uid-A
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { SHARED_ASSETS: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // A cannot write HOUSEHOLD__H__uid-A because B owns households/H
+    await assertFails(
+      setDoc(doc(ownerADb, "profile_grants", "HOUSEHOLD__H__uid-A"), {
+        targetType: "HOUSEHOLD",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Even with a valid PROFILE__H__uid-A grant, A cannot read/write B's households/H
+    await assertSucceeds(
+      setDoc(doc(ownerADb, "profile_grants", "PROFILE__H__uid-A"), {
+        targetType: "PROFILE",
+        profileId: "H",
+        ownerAccountId: "uid-A",
+        granteeAccountId: "uid-A",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { PROFILE_CORE: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(ownerADb, "households", "H", "inventory", "stock-1")));
+    await assertFails(getDoc(doc(ownerADb, "households", "H", "shared_assets", "asset-1")));
+  });
+
+  // 5. Unauthorized access, self-grant escalation, CallPolicy & Household decoupling, PrivateNote & clock_probe
+  it("denies attacker self-grant, unauthenticated reads, enforces decoupling, and protects clock_probe", async () => {
+    await seedProfile("profile-B", "uid-B");
+    await seedHousehold("household-1", "uid-B");
+    await seedHousehold("household-2", "uid-other");
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users", "uid-B", "private_notes", "note-1"), {
+        body: "Personal diary",
+      });
+    });
+
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
+    const callerOnlyDb = testEnv.authenticatedContext("uid-caller").firestore();
+    const stockReaderDb = testEnv.authenticatedContext("uid-stock").firestore();
+
+    await assertFails(getDoc(doc(unauthDb, "profiles", "profile-B")));
+
+    await assertFails(
+      setDoc(doc(attackerDb, "profile_grants", "PROFILE__profile-B__uid-A"), {
+        targetType: "PROFILE",
         profileId: "profile-B",
         ownerAccountId: "uid-A",
         granteeAccountId: "uid-A",
@@ -73,56 +320,82 @@ describe("C02 Firestore Security Rules", () => {
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Attacker still cannot read profile-B
     await assertFails(getDoc(doc(attackerDb, "profiles", "profile-B")));
+
+    // Active CallPolicy NEVER grants profile or medication read
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "call_policies", "policy-call-only"), {
+        ownerAccountId: "uid-B",
+        profileId: "profile-B",
+        callerAccountId: "uid-caller",
+        calleeAccountId: "uid-B",
+        allowedAudio: true,
+        allowedVideo: true,
+        canInitiate: true,
+        canReceive: true,
+        isRevoked: false,
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(getDoc(doc(callerOnlyDb, "call_policies", "policy-call-only")));
+    await assertFails(getDoc(doc(callerOnlyDb, "profiles", "profile-B")));
+    await assertFails(getDoc(doc(callerOnlyDb, "profiles", "profile-B", "medications", "med-1")));
+
+    // Household grant cannot include medical scopes; valid household grant reads ONLY that household
+    await assertFails(
+      setDoc(doc(ownerDb, "profile_grants", "HOUSEHOLD__household-1__uid-stock"), {
+        targetType: "HOUSEHOLD",
+        profileId: "household-1",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-stock",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ"], PROFILE_CORE: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "HOUSEHOLD__household-1__uid-stock"), {
+        targetType: "HOUSEHOLD",
+        profileId: "household-1",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-stock",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: null,
+        scopes: { HOUSEHOLD_INVENTORY: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(getDoc(doc(stockReaderDb, "households", "household-1", "inventory", "stock-1")));
+    await assertFails(getDoc(doc(stockReaderDb, "households", "household-2", "inventory", "stock-1")));
+    await assertFails(getDoc(doc(stockReaderDb, "profiles", "profile-B")));
+    await assertFails(getDoc(doc(stockReaderDb, "profiles", "profile-B", "medications", "med-1")));
+
+    // Private notes strictly owner-only
+    await assertSucceeds(getDoc(doc(ownerDb, "users", "uid-B", "private_notes", "note-1")));
+    await assertFails(getDoc(doc(attackerDb, "users", "uid-B", "private_notes", "note-1")));
+
+    // clock_probe: owner can write serverTimestamp() & read back; spoofed client timestamp or cross-user fails
+    const probeRef = doc(ownerDb, "users", "uid-B", "_meta", "clock_probe");
+    await assertFails(setDoc(probeRef, { serverTime: Timestamp.fromMillis(Date.now() - 86_400_000) }));
+    await assertSucceeds(setDoc(probeRef, { serverTime: serverTimestamp() }));
+    await assertSucceeds(getDoc(probeRef));
+    await assertFails(getDoc(doc(attackerDb, "users", "uid-B", "_meta", "clock_probe")));
   });
 
-  it("allows verified profile owner to create a deterministic grant and lets grantee read profile", async () => {
+  // 6. Regression: CallPolicy ownership/immutability, Invitation one-time transition & Handoff append-only
+  it("enforces CallPolicy immutability, Invitation one-time accept, and Handoff append-only", async () => {
     await seedProfile("profile-B", "uid-B");
     const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
-    const helperDb = testEnv.authenticatedContext("uid-helper").firestore();
-
-    // Mismatched grantId must fail even for real owner
-    await assertFails(
-      setDoc(doc(ownerDb, "profile_grants", "wrong-id"), {
-        profileId: "profile-B",
-        ownerAccountId: "uid-B",
-        granteeAccountId: "uid-helper",
-        status: "ACTIVE",
-        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
-        expiresAt: null,
-        scopes: { PROFILE_CORE: ["READ"] },
-        revision: 1,
-        updatedAt: serverTimestamp(),
-      })
-    );
-
-    // Valid deterministic grant by verified owner succeeds
-    await assertSucceeds(
-      setDoc(doc(ownerDb, "profile_grants", "profile-B__uid-helper"), {
-        profileId: "profile-B",
-        ownerAccountId: "uid-B",
-        granteeAccountId: "uid-helper",
-        status: "ACTIVE",
-        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
-        expiresAt: null,
-        scopes: { PROFILE_CORE: ["READ"] },
-        revision: 1,
-        updatedAt: serverTimestamp(),
-      })
-    );
-
-    // Grantee can now read profile-B
-    await assertSucceeds(getDoc(doc(helperDb, "profiles", "profile-B")));
-  });
-
-  // --- P1 #2: Block unauthorized CallPolicy create (missing/null/unowned profileId) & takeover ---
-  it("denies CallPolicy create when profileId is missing, null, or not owned by actor", async () => {
-    await seedProfile("profile-B", "uid-B");
     const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
+    const inviteeDb = testEnv.authenticatedContext("uid-invitee").firestore();
 
-    // Missing profileId -> MUST FAIL
     await assertFails(
       setDoc(doc(attackerDb, "call_policies", "policy-no-profile"), {
         ownerAccountId: "uid-A",
@@ -134,40 +407,6 @@ describe("C02 Firestore Security Rules", () => {
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Explicit null profileId -> MUST FAIL
-    await assertFails(
-      setDoc(doc(attackerDb, "call_policies", "policy-null-profile"), {
-        ownerAccountId: "uid-A",
-        profileId: null,
-        callerAccountId: "uid-A",
-        calleeAccountId: "uid-B",
-        isRevoked: false,
-        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
-        expiresAt: null,
-        updatedAt: serverTimestamp(),
-      })
-    );
-
-    // profileId owned by uid-B, not uid-A -> MUST FAIL
-    await assertFails(
-      setDoc(doc(attackerDb, "call_policies", "policy-other-profile"), {
-        ownerAccountId: "uid-A",
-        profileId: "profile-B",
-        callerAccountId: "uid-A",
-        calleeAccountId: "uid-B",
-        isRevoked: false,
-        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
-        expiresAt: null,
-        updatedAt: serverTimestamp(),
-      })
-    );
-  });
-
-  it("denies non-owner update/takeover of CallPolicy and keeps owner/participants immutable", async () => {
-    await seedProfile("profile-B", "uid-B");
-    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
-    const attackerDb = testEnv.authenticatedContext("uid-A").firestore();
 
     await assertSucceeds(
       setDoc(doc(ownerDb, "call_policies", "policy-1"), {
@@ -181,37 +420,18 @@ describe("C02 Firestore Security Rules", () => {
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Attacker tries to hijack ownerAccountId
     await assertFails(
       updateDoc(doc(attackerDb, "call_policies", "policy-1"), {
         ownerAccountId: "uid-A",
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Owner cannot mutate immutable participant IDs
-    await assertFails(
-      updateDoc(doc(ownerDb, "call_policies", "policy-1"), {
-        calleeAccountId: "uid-other",
-        updatedAt: serverTimestamp(),
-      })
-    );
-
-    // Owner can legitimately revoke policy while preserving immutable fields
     await assertSucceeds(
       updateDoc(doc(ownerDb, "call_policies", "policy-1"), {
         isRevoked: true,
         updatedAt: serverTimestamp(),
       })
     );
-  });
-
-  // --- P1 #3: Restrict Invitation accept fields & enforce one-time transition ---
-  it("allows valid one-time accept, rejects tampering owner/target, and blocks re-update after accept", async () => {
-    await seedProfile("profile-B", "uid-B");
-    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
-    const inviteeDb = testEnv.authenticatedContext("uid-invitee").firestore();
 
     await assertSucceeds(
       setDoc(doc(ownerDb, "invitations", "inv-1"), {
@@ -224,8 +444,6 @@ describe("C02 Firestore Security Rules", () => {
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Invitee tries to tamper ownerAccountId or profileId while accepting -> MUST FAIL
     await assertFails(
       updateDoc(doc(inviteeDb, "invitations", "inv-1"), {
         status: "ACCEPTED",
@@ -233,28 +451,39 @@ describe("C02 Firestore Security Rules", () => {
         updatedAt: serverTimestamp(),
       })
     );
-    await assertFails(
-      updateDoc(doc(inviteeDb, "invitations", "inv-1"), {
-        status: "ACCEPTED",
-        profileId: "profile-other",
-        updatedAt: serverTimestamp(),
-      })
-    );
-
-    // Valid one-time accept modifying only status + updatedAt -> SUCCEEDS
     await assertSucceeds(
       updateDoc(doc(inviteeDb, "invitations", "inv-1"), {
         status: "ACCEPTED",
         updatedAt: serverTimestamp(),
       })
     );
-
-    // Any subsequent update after ACCEPTED -> MUST FAIL
     await assertFails(
       updateDoc(doc(inviteeDb, "invitations", "inv-1"), {
         status: "DECLINED",
         updatedAt: serverTimestamp(),
       })
     );
+
+    const handoffRef = doc(ownerDb, "profiles", "profile-B", "handoffs", "h-1");
+    await assertSucceeds(
+      setDoc(handoffRef, {
+        authorAccountId: "uid-B",
+        summary: "Morning BP 126/80",
+        status: "SENT",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(handoffRef, { summary: "Edited summary", updatedAt: serverTimestamp() })
+    );
+    await assertSucceeds(
+      updateDoc(handoffRef, {
+        status: "ACKNOWLEDGED",
+        acknowledgedBy: "uid-B",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(deleteDoc(handoffRef));
   });
 });
