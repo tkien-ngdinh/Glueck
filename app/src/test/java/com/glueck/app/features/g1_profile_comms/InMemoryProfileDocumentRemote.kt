@@ -5,6 +5,7 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.HealthHistoryEntry
 import com.glueck.app.core.contracts.MedicalDocument
 import com.glueck.app.core.contracts.Profile
+import com.glueck.app.features.g1_profile_comms.data.DocumentListFilter
 import com.glueck.app.features.g1_profile_comms.data.ProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.StoredDocument
 
@@ -46,10 +47,24 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
 
     override suspend fun readDocument(documentId: String) = documents[documentId]
 
-    override suspend fun listDocuments(targetId: String, scopes: Set<CareScope>) =
-        documents.values.filter { it.first.targetId == targetId && it.first.scope in scopes }
+    /** Every filter that was asked, so a test can check what the repository sent. */
+    val listFilters = mutableListOf<Set<DocumentListFilter>>()
 
-    override suspend fun createDocument(document: StoredDocument) {
+    override suspend fun listDocuments(targetId: String, filters: Set<DocumentListFilter>): List<StoredDocument> {
+        listFilters += filters
+        return documents.values.filter { doc ->
+            doc.first.targetId == targetId && filters.any {
+                it.scope == doc.first.scope && (it.anyEngagement || it.engagementId == doc.first.engagementId)
+            }
+        }
+    }
+
+    /** Runs just before a write is applied, like a session change racing the commit. */
+    var beforeCommit: (suspend () -> Unit)? = null
+
+    override suspend fun createDocument(document: StoredDocument, guard: () -> Unit) {
+        beforeCommit?.invoke()
+        guard()
         if (document.first.documentId in documents) throw ContractError.Conflict()
         documents[document.first.documentId] = document
     }
@@ -59,6 +74,7 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
             failNextUpdate = false
             throw ContractError.Network()
         }
+        beforeCommit?.invoke()
         val current = documents[documentId] ?: throw ContractError.Forbidden()
         return change(current).also {
             documents[documentId] = it

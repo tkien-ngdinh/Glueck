@@ -122,6 +122,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         requireInput(update.displayName)
         ensureSession(actor, generation)
         remote.updateProfile(profileId) { current ->
+            ensureSession(actor, generation)
             requireRevision(current.revision, baseRevision)
             current.copy(
                 displayName = update.displayName,
@@ -159,6 +160,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         val now = serverNow(actor)
         ensureSession(actor, generation)
         remote.updateHealthEntry(profileId, draft.entryId) { revisions ->
+            ensureSession(actor, generation)
             val current = revisions?.lastOrNull()
             // A retried request must not create a duplicate revision.
             if (current != null && current.draft == draft &&
@@ -207,8 +209,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             return@guarded resumeOrReturn(actor, generation, existing, first.toRequest() == request, checksum, bytes)
         }
 
+        val owner = ownerOf(actor, request.targetId)
         val created = StoredDocument(
-            listOf(
+            ownerAccountId = owner,
+            revisions = listOf(
                 MedicalDocument(
                     documentId = request.documentId,
                     targetId = request.targetId,
@@ -228,7 +232,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         )
         ensureSession(actor, generation)
         try {
-            remote.createDocument(created)
+            remote.createDocument(created) { ensureSession(actor, generation) }
         } catch (_: ContractError.Conflict) {
             // Lost a race with a retry of the same request: judge it like any other existing document.
             val raced = existingDocument(request.documentId) ?: throw ContractError.Forbidden()
@@ -258,9 +262,16 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             return@guarded if (current.status == DocumentStatus.AVAILABLE) current else upload(actor, generation, current, bytes)
         }
         requireRevision(current.revision, baseRevision)
+        if (current.status == DocumentStatus.UPLOADING) {
+            // The earlier upload may still be running: wait for it, unless it was abandoned long ago.
+            if (now - current.recordedAtEpochMillis < STALE_UPLOAD_MS) throw ContractError.Busy("The previous upload is still running")
+            setStatus(actor, generation, current, DocumentStatus.FAILED)
+        }
         ensureSession(actor, generation)
         val appended = remote.updateDocument(documentId) { stored ->
+            ensureSession(actor, generation)
             requireRevision(stored.latest.revision, baseRevision)
+            if (stored.latest.status == DocumentStatus.UPLOADING) throw ContractError.Busy("The previous upload is still running")
             stored.copy(
                 revisions = stored.revisions + stored.revisions.last().copy(
                     mimeType = mimeType,
@@ -284,11 +295,21 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         requireInput(query.targetId)
         val grants = access.listVisibleProfiles(actor).getOrThrow().filter { it.profileId == query.targetId }
         if (grants.isEmpty()) require(actor, query.targetId, CareScope.PROFILE_CORE, CareAction.READ)
-        // The rules prove a list only when its scope is pinned, so ask per scope the actor may read.
-        val scopes = grants.flatMap { grant -> grant.scopes.filterValues { CareAction.READ in it }.keys }
-            .filter { it in DOCUMENT_SCOPES }
-            .toSet()
-        remote.listDocuments(query.targetId, scopes)
+        // The rules prove a list only when the query pins scope and engagement (see DocumentListFilter).
+        val filters = grants.flatMap { grant ->
+            grant.scopes.filterValues { CareAction.READ in it }.keys.filter { it in DOCUMENT_SCOPES }.flatMap { scope ->
+                when {
+                    grant.engagementId == null && grant.role != CareRole.EXTERNAL_HELPER ->
+                        listOf(DocumentListFilter(scope, anyEngagement = true))
+                    grant.engagementId == null -> listOf(DocumentListFilter(scope, false, null))
+                    else -> listOf(
+                        DocumentListFilter(scope, false, grant.engagementId),
+                        DocumentListFilter(scope, false, null),
+                    )
+                }
+            }
+        }.toSet()
+        remote.listDocuments(query.targetId, filters)
             .map { it.latest }
             .filter { can(actor, it.targetId, it.scope, CareAction.READ, it.engagementId) }
             .filter { query.types.isEmpty() || it.type in query.types }
@@ -319,7 +340,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             requireInput(documentId, source.sourceId)
             authorizedDocument(actor, documentId, CareAction.WRITE)
             ensureSession(actor, generation)
-            remote.updateDocument(documentId) { it.copy(links = it.links + source) }.latest
+            remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links + source) }.latest
         }
 
     override suspend fun unlink(documentId: String, source: SourceRef): Result<MedicalDocument> =
@@ -327,7 +348,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             requireInput(documentId)
             authorizedDocument(actor, documentId, CareAction.WRITE)
             ensureSession(actor, generation)
-            remote.updateDocument(documentId) { it.copy(links = it.links - source) }.latest
+            remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links - source) }.latest
         }
 
     // endregion
@@ -397,6 +418,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     ): MedicalDocument {
         ensureSession(actor, generation)
         return remote.updateDocument(document.documentId) { stored ->
+            ensureSession(actor, generation)
             stored.copy(
                 revisions = stored.revisions.map { if (it.revision == document.revision) it.copy(status = status) else it },
             )
@@ -477,6 +499,11 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         // Only a grant tied to no engagement may stand in; one for another engagement must not.
         if (!hasUnscopedGrant(actor, targetId, scope, action)) scoped.getOrThrow()
     }
+
+    /** Owner of the profile, taken from the caller's own grant (the owner holds one on their profile). */
+    private suspend fun ownerOf(actor: String, targetId: String): String =
+        access.listVisibleProfiles(actor).getOrThrow().firstOrNull { it.profileId == targetId }?.ownerAccountId
+            ?: throw ContractError.Forbidden()
 
     private suspend fun hasUnscopedGrant(
         actor: String,
@@ -564,6 +591,9 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     companion object {
         const val CLEANUP_NAME = "c01-pending-writes"
         private const val MAX_CONTENT_BYTES = 10 * 1024 * 1024
+
+        /** An upload older than this is taken as abandoned and may be marked FAILED so a new revision can follow. */
+        private const val STALE_UPLOAD_MS = 10 * 60 * 1000L
         private val DOCUMENT_ID = Regex("[A-Za-z0-9_-]{1,100}")
         private val ALLOWED_MIME = Regex("image/.+|application/pdf|text/plain")
 
@@ -581,6 +611,8 @@ class FirestoreProfileDocumentRepository @Inject constructor(
 data class StoredDocument(
     val revisions: List<MedicalDocument>,
     val links: Set<SourceRef> = emptySet(),
+    /** Owner of the profile, fixed at creation; Storage Rules decide from it with a single read. */
+    val ownerAccountId: String = "",
 ) {
     val first: MedicalDocument get() = revisions.first()
 
@@ -589,6 +621,17 @@ data class StoredDocument(
 
     fun revision(number: Long): MedicalDocument? = revisions.firstOrNull { it.revision == number }
 }
+
+/**
+ * One list query. The rules prove a read only when the query pins what they look at, so the
+ * app asks per scope and per engagement the caller may see: [anyEngagement] for an unscoped grant,
+ * otherwise exactly [engagementId] (null = the shared documents of the profile).
+ */
+data class DocumentListFilter(
+    val scope: CareScope,
+    val anyEngagement: Boolean,
+    val engagementId: String? = null,
+)
 
 /**
  * Storage behind C01 for EMULATOR / FIREBASE: Firestore metadata and Storage bytes. It stores and
@@ -619,14 +662,15 @@ interface ProfileDocumentRemote {
     suspend fun readDocument(documentId: String): StoredDocument?
 
     /** Documents of [targetId] whose scope is in [scopes]. */
-    suspend fun listDocuments(targetId: String, scopes: Set<CareScope>): List<StoredDocument>
+    suspend fun listDocuments(targetId: String, filters: Set<DocumentListFilter>): List<StoredDocument>
 
-    /** Fails with Conflict when [document] already exists. */
-    suspend fun createDocument(document: StoredDocument)
+    /** Fails with Conflict when [document] already exists. [guard] runs right before the commit and may throw to abort it. */
+    suspend fun createDocument(document: StoredDocument, guard: () -> Unit)
 
     /** Fails with Forbidden when the document is unknown or not writable. */
     suspend fun updateDocument(documentId: String, change: (StoredDocument) -> StoredDocument): StoredDocument
 
+    /** Cancelling the caller cancels the upload itself. */
     suspend fun putContent(document: MedicalDocument, bytes: ByteArray)
 
     suspend fun readContent(document: MedicalDocument): ByteArray
@@ -720,17 +764,16 @@ class FirebaseProfileDocumentRemote @Inject constructor(
         if (snapshot.exists()) snapshot.toStoredDocument() else null
     }
 
-    override suspend fun listDocuments(targetId: String, scopes: Set<CareScope>): List<StoredDocument> = call {
-        // One query per scope: the rules can only prove a read when the scope is pinned by the query.
-        scopes.flatMap { scope ->
-            firestore.collection("profiles").document(targetId).collection(DOCUMENTS)
-                .whereEqualTo("scope", scope.name)
-                .get(Source.SERVER).await()
-                .documents.mapNotNull { it.toStoredDocument() }
-        }
+    override suspend fun listDocuments(targetId: String, filters: Set<DocumentListFilter>): List<StoredDocument> = call {
+        filters.flatMap { filter ->
+            val base = firestore.collection("profiles").document(targetId).collection(DOCUMENTS)
+                .whereEqualTo("scope", filter.scope.name)
+            val query = if (filter.anyEngagement) base else base.whereEqualTo("engagementId", filter.engagementId)
+            query.get(Source.SERVER).await().documents.mapNotNull { it.toStoredDocument() }
+        }.distinctBy { it.first.documentId }
     }
 
-    override suspend fun createDocument(document: StoredDocument) = call {
+    override suspend fun createDocument(document: StoredDocument, guard: () -> Unit) = call {
         val first = document.first
         val ref = documentRef(first.targetId, first.documentId)
         val index = firestore.collection(INDEX).document(first.documentId)
@@ -738,6 +781,8 @@ class FirebaseProfileDocumentRemote @Inject constructor(
             if (tx.get(ref).exists()) {
                 throw ContractError.Conflict(message = "Document ${first.documentId} already exists")
             }
+            // The last look at the session before the commit leaves this device.
+            guard()
             tx.set(ref, document.toMap())
             tx.set(
                 index,
@@ -770,7 +815,14 @@ class FirebaseProfileDocumentRemote @Inject constructor(
 
     override suspend fun putContent(document: MedicalDocument, bytes: ByteArray) = call {
         val metadata = StorageMetadata.Builder().setContentType(document.mimeType).build()
-        blobRef(document).putBytes(bytes, metadata).await()
+        val task = blobRef(document).putBytes(bytes, metadata)
+        try {
+            task.await()
+        } catch (e: CancellationException) {
+            // Awaiting alone would only stop waiting: stop the upload itself.
+            task.cancel()
+            throw e
+        }
         Unit
     }
 
@@ -851,6 +903,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
             "title" to first.title,
             "engagementId" to first.engagementId,
             "createdByAccountId" to first.recordedByAccountId,
+            "ownerAccountId" to ownerAccountId,
             "links" to links.map { "${it.sourceType.name}|${it.sourceId}" },
             "revisions" to revisions.map {
                 mapOf(
@@ -898,7 +951,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
             val sourceType = SourceType.entries.firstOrNull { it.name == parts[0] } ?: return@mapNotNull null
             SourceRef(sourceType, parts.getOrElse(1) { "" })
         }.toSet()
-        return StoredDocument(revisions, links)
+        return StoredDocument(revisions, links, getString("ownerAccountId").orEmpty())
     }
 
     // endregion

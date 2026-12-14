@@ -39,10 +39,10 @@ abstract class CoreBindingsModule {
         @Provides
         @Singleton
         fun provideDataSourceMode(): DataSourceMode =
-            if (BuildConfig.USE_FIREBASE_EMULATOR) {
-                DataSourceMode.EMULATOR
-            } else {
-                DataSourceMode.FAKE
+            when {
+                BuildConfig.USE_FIREBASE_EMULATOR -> DataSourceMode.EMULATOR
+                BuildConfig.USE_FIREBASE_CLOUD -> DataSourceMode.FIREBASE
+                else -> DataSourceMode.FAKE
             }
     }
 }

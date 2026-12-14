@@ -17,6 +17,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import { getBytes, ref, uploadBytes } from "firebase/storage";
 
@@ -92,6 +93,7 @@ function documentData(documentId, scope, extra = {}) {
     type: scope === "MEDICATION" ? "PRESCRIPTION" : "VACCINATION_CERTIFICATE",
     title: "Tài liệu",
     createdByAccountId: "uid-owner",
+    ownerAccountId: "uid-owner",
     links: [],
     revisions: [revision(1)],
     ...extra,
@@ -188,16 +190,21 @@ describe("G1 C01 rules (#55): documents", () => {
     await assertFails(getDocs(collection(view, "document_index")));
   });
 
-  it("only lets a writer create the index entry for a document and never change it", async () => {
+  it("only lets a writer create the index entry together with its document, and never change it", async () => {
     await seedProfileAndGrants();
     const family = testEnv.authenticatedContext("uid-family").firestore();
     const view = testEnv.authenticatedContext("uid-view").firestore();
-    const entry = (uid, scope = "MEDICATION") => ({ targetId: PROFILE, scope, createdByAccountId: uid });
+    const create = (db, uid, id, scope = "MEDICATION") => {
+      const batch = writeBatch(db);
+      batch.set(doc(db, "profiles", PROFILE, "documents", id), documentData(id, scope, { createdByAccountId: uid }));
+      batch.set(doc(db, "document_index", id), { targetId: PROFILE, scope, engagementId: null, createdByAccountId: uid });
+      return batch.commit();
+    };
 
-    await assertSucceeds(setDoc(doc(family, "document_index", "rx-9"), entry("uid-family")));
-    await assertFails(setDoc(doc(family, "document_index", "rx-9"), entry("uid-family", "PROFILE_CORE")));
-    await assertFails(setDoc(doc(family, "document_index", "vac-9"), entry("uid-family", "VACCINATION")));
-    await assertFails(setDoc(doc(view, "document_index", "rx-10"), entry("uid-view")));
+    await assertSucceeds(create(family, "uid-family", "rx-9"));
+    await assertFails(create(family, "uid-family", "vac-9", "VACCINATION"));
+    await assertFails(create(view, "uid-view", "rx-10"));
+    await assertFails(updateDoc(doc(family, "document_index", "rx-9"), { scope: "PROFILE_CORE" }));
   });
 });
 
@@ -274,6 +281,101 @@ describe("G1 C01 rules (#55): revisions and engagements", () => {
     await assertFails(put("uid-b", "doc-a"));
     await assertFails(put("uid-a", "shared"));
     await assertSucceeds(put("uid-free", "shared"));
+  });
+});
+
+describe("G1 C01 rules (#55): list queries, index and revision order", () => {
+  async function seedEngagementDocs() {
+    await seed(["profiles", PROFILE], { ownerAccountId: "uid-owner", updatedAt: Timestamp.now() });
+    const med = { MEDICATION: ["READ", "WRITE"] };
+    await seedGrant("uid-a", med, { engagementId: "eng-A", role: "FAMILY_CAREGIVER" });
+    await seedGrant("uid-free", med, { role: "FAMILY_CAREGIVER" });
+    await seedGrant("uid-helper", med, { role: "EXTERNAL_HELPER" });
+    await seedDocument("doc-a", "MEDICATION", "eng-A");
+    await seedDocument("doc-b", "MEDICATION", "eng-B");
+    await seedDocument("shared", "MEDICATION", null);
+  }
+  const docs = (uid) => collection(testEnv.authenticatedContext(uid).firestore(), "profiles", PROFILE, "documents");
+  const ids = (snapshot) => snapshot.docs.map((d) => d.id).sort().join(",");
+
+  it("lists only what the grant's engagement allows, with queries that pin scope and engagement", async () => {
+    await seedEngagementDocs();
+
+    // The app never sends a scope-only query for an engagement grant: in production the rules cannot
+    // prove it excludes engagement B's documents. (The emulator is more lenient, so it is not asserted.)
+    const a = docs("uid-a");
+    const own = await assertSucceeds(
+      getDocs(query(a, where("scope", "==", "MEDICATION"), where("engagementId", "==", "eng-A"))),
+    );
+    if (ids(own) !== "doc-a") throw new Error(`engagement A list: ${ids(own)}`);
+    const shared = await assertSucceeds(
+      getDocs(query(a, where("scope", "==", "MEDICATION"), where("engagementId", "==", null))),
+    );
+    if (ids(shared) !== "shared") throw new Error(`shared list: ${ids(shared)}`);
+    await assertFails(getDocs(query(a, where("scope", "==", "MEDICATION"), where("engagementId", "==", "eng-B"))));
+
+    // An unscoped grant reads every engagement with the scope-only query.
+    const all = await assertSucceeds(getDocs(query(docs("uid-free"), where("scope", "==", "MEDICATION"))));
+    if (ids(all) !== "doc-a,doc-b,shared") throw new Error(`unscoped list: ${ids(all)}`);
+
+    // An external helper without an engagement sees only the shared documents.
+    const helper = await assertSucceeds(
+      getDocs(query(docs("uid-helper"), where("scope", "==", "MEDICATION"), where("engagementId", "==", null))),
+    );
+    if (ids(helper) !== "shared") throw new Error(`helper list: ${ids(helper)}`);
+  });
+
+  it("accepts an index only when it matches the document created in the same batch", async () => {
+    await seedProfileAndGrants();
+    const family = testEnv.authenticatedContext("uid-family").firestore();
+    const meta = (id, engagementId) =>
+      documentData(id, "MEDICATION", { createdByAccountId: "uid-family", engagementId });
+    const index = (engagementId, scope = "MEDICATION") => ({
+      targetId: PROFILE,
+      scope,
+      engagementId,
+      createdByAccountId: "uid-family",
+    });
+    const commit = (id, metaEngagement, indexEngagement, scope) => {
+      const batch = writeBatch(family);
+      batch.set(doc(family, "profiles", PROFILE, "documents", id), meta(id, metaEngagement));
+      batch.set(doc(family, "document_index", id), index(indexEngagement, scope));
+      return batch.commit();
+    };
+
+    await assertSucceeds(commit("ok-1", null, null));
+    await assertFails(commit("bad-1", null, "eng-A")); // index claims an engagement the document does not have
+    await assertFails(commit("bad-2", null, null, "PROFILE_CORE")); // index claims another scope
+    // An index with no metadata at all is refused.
+    await assertFails(setDoc(doc(family, "document_index", "orphan"), index(null)));
+  });
+
+  it("does not let a revision be added while the previous one is still uploading", async () => {
+    await seedProfileAndGrants();
+    await seedDocument("rx-1", "MEDICATION");
+    const family = testEnv.authenticatedContext("uid-family").firestore();
+    const at = doc(family, "profiles", PROFILE, "documents", "rx-1");
+
+    await assertSucceeds(updateDoc(at, { revisions: [revision(1), revision(2, { status: "UPLOADING" })] }));
+    await assertFails(
+      updateDoc(at, { revisions: [revision(1), revision(2, { status: "UPLOADING" }), revision(3, { status: "UPLOADING" })] }),
+    );
+    // Once the stale upload is marked FAILED, the next revision may follow.
+    await assertSucceeds(updateDoc(at, { revisions: [revision(1), revision(2, { status: "FAILED" })] }));
+    await assertSucceeds(
+      updateDoc(at, { revisions: [revision(1), revision(2, { status: "FAILED" }), revision(3, { status: "UPLOADING" })] }),
+    );
+  });
+
+  it("stores the owner in a document only if it is the profile's owner", async () => {
+    await seedProfileAndGrants();
+    const family = testEnv.authenticatedContext("uid-family").firestore();
+    const at = (id) => doc(family, "profiles", PROFILE, "documents", id);
+    const mine = (id, extra) => documentData(id, "MEDICATION", { createdByAccountId: "uid-family", ...extra });
+
+    await assertSucceeds(setDoc(at("rx-7"), mine("rx-7")));
+    await assertFails(setDoc(at("rx-8"), mine("rx-8", { ownerAccountId: "uid-family" })));
+    await assertFails(updateDoc(at("rx-7"), { ownerAccountId: "uid-family" }));
   });
 });
 

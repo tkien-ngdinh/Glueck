@@ -12,12 +12,16 @@ import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryDraft
 import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.Profile
+import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.contracts.ProfileUpdate
 import com.glueck.app.core.contracts.RecordSourceKind
 import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.data.DocumentListFilter
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import kotlinx.coroutines.Dispatchers
@@ -262,6 +266,83 @@ class FirestoreProfileDocumentRepositoryTest {
         // Neither AVAILABLE nor a compensating FAILED was written with the next session's credentials.
         assertTrue(remote.statusWrites.isEmpty())
         assertEquals(DocumentStatus.UPLOADING, remote.documents.getValue("doc-1").latest.status)
+    }
+
+    @Test
+    fun theOwnerOfTheProfileIsRecordedInTheDocument() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        assertEquals("fake-owner-001", remote.documents.getValue("doc-1").ownerAccountId)
+    }
+
+    @Test
+    fun listQueriesPinScopeAndEngagementToWhatTheGrantMayRead() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument("doc-a").copy(engagementId = "eng-A"), bytes("a")).getOrThrow()
+        repo.addDocument(newDocument("doc-b").copy(engagementId = "eng-B"), bytes("b")).getOrThrow()
+        repo.addDocument(newDocument("shared"), bytes("s")).getOrThrow()
+
+        // An unscoped grant is asked per scope only.
+        remote.listFilters.clear()
+        signIn(CareRole.VIEW_ONLY)
+        repo.documents(DocumentQuery(profileId)).getOrThrow()
+        assertEquals(setOf(DocumentListFilter(CareScope.MEDICATION, anyEngagement = true)), remote.listFilters.last())
+
+        // A grant of engagement A is asked for its own engagement and for the shared documents, never B.
+        access.upsertGrant(
+            ProfileGrant(
+                grantId = FakeAccessChecker.GRANT_VIEW_ONLY,
+                profileId = profileId,
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                granteeAccountId = FakeAccessChecker.ACTOR_VIEW_ONLY,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "test",
+                scopes = mapOf(CareScope.MEDICATION to setOf(CareAction.READ)),
+                engagementId = "eng-A",
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = now - 1,
+                revision = 2,
+                updatedAtEpochMillis = now,
+            ),
+        )
+        val listed = repo.documents(DocumentQuery(profileId)).getOrThrow().map { it.documentId }.sorted()
+        assertEquals(
+            setOf(
+                DocumentListFilter(CareScope.MEDICATION, false, "eng-A"),
+                DocumentListFilter(CareScope.MEDICATION, false, null),
+            ),
+            remote.listFilters.last(),
+        )
+        assertEquals(listOf("doc-a", "shared"), listed)
+    }
+
+    @Test
+    fun replacingWhileThePreviousUploadRunsIsBusyUntilItIsAbandoned() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        // Revision 1 is still uploading (as left by an app that died mid-upload).
+        remote.documents["doc-1"] = remote.documents.getValue("doc-1").let { stored ->
+            stored.copy(revisions = stored.revisions.map { it.copy(status = DocumentStatus.UPLOADING, recordedAtEpochMillis = now) })
+        }
+
+        assertFailure<ContractError.Busy>(repo.replaceContent("doc-1", 1, "image/png", bytes("v2")))
+
+        now += 11 * 60 * 1000
+        val replaced = repo.replaceContent("doc-1", 1, "image/png", bytes("v2")).getOrThrow()
+        assertEquals(2L, replaced.revision)
+        assertEquals(DocumentStatus.AVAILABLE, replaced.status)
+        assertEquals(DocumentStatus.FAILED, repo.revisions("doc-1").getOrThrow().first().status)
+    }
+
+    @Test
+    fun aSessionThatEndsRightBeforeTheCommitWritesNothing() = runTest {
+        signIn(CareRole.OWNER)
+        remote.beforeCommit = { auth.signOut() }
+
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
+
+        assertTrue(remote.documents.isEmpty())
+        assertEquals(0, remote.contentWrites)
     }
 
     private suspend fun signIn(role: CareRole) {

@@ -154,6 +154,8 @@ service cloud.firestore {
     function documentRevisionsKept(oldR, newR) {
       return newR == oldR
         || (newR.size() == oldR.size() + 1
+            && oldR.size() >= 1
+            && oldR[oldR.size() - 1].status != 'UPLOADING'
             && newR[0:oldR.size()] == oldR
             && newR[oldR.size()].revision == oldR.size() + 1
             && newR[oldR.size()].status == 'UPLOADING')
@@ -323,6 +325,7 @@ service cloud.firestore {
           || hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
         allow create: if request.resource.data.documentId == docId
           && request.resource.data.targetId == profileId
+          && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
           && request.resource.data.createdByAccountId == currentUid()
           && request.resource.data.revisions.size() == 1
           && request.resource.data.revisions[0].revision == 1
@@ -335,6 +338,7 @@ service cloud.firestore {
           && request.resource.data.scope == resource.data.scope
           && request.resource.data.type == resource.data.type
           && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
           && request.resource.data.get('engagementId', null) == resource.data.get('engagementId', null)
           && documentRevisionsKept(resource.data.revisions, request.resource.data.revisions)
           && (isProfileOwner(profileId)
@@ -507,6 +511,14 @@ service cloud.firestore {
       allow list: if false;
       allow create: if request.resource.data.createdByAccountId == currentUid()
         && request.resource.data.targetId is string
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.targetId
+             == request.resource.data.targetId
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.scope
+             == request.resource.data.scope
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.get('engagementId', null)
+             == request.resource.data.get('engagementId', null)
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.createdByAccountId
+             == request.resource.data.createdByAccountId
         && (isProfileOwner(request.resource.data.targetId)
             || hasProfileScopeAction(request.resource.data.targetId, request.resource.data.scope, 'WRITE'));
       allow update, delete: if false;

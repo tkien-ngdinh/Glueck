@@ -168,9 +168,11 @@ timelineAdapter.publish(
 - Tải lên: ghi metadata `UPLOADING` → đẩy byte → `AVAILABLE`; lỗi → `FAILED`, gửi lại đúng request sẽ tiếp tục. `openContent` đọc qua SDK (không `getDownloadUrl()`), đối chiếu SHA-256, không khớp → `Retryable`.
 - Phiên: handler `c01-pending-writes` tăng thế hệ phiên; ghi dở bị bỏ khi đăng xuất/đổi tài khoản (kể cả đăng nhập lại cùng tài khoản). Server vẫn từ chối vì token đã mất.
 - MIME nhận: `image/*`, `application/pdf`, `text/plain`; tối đa 10 MiB; `documentId` khớp `[A-Za-z0-9_-]{1,100}`.
+- Liệt kê tài liệu: mỗi truy vấn ghim `scope` và `engagementId` (grant theo đợt hỏi đợt của mình và phần dùng chung; grant không gắn đợt hỏi theo `scope`; `EXTERNAL_HELPER` không gắn đợt chỉ hỏi phần dùng chung). Metadata lưu `ownerAccountId` (Rules buộc bằng chủ hồ sơ) nên Storage Rules chỉ đọc 2 tài liệu Firestore (metadata + grant của người gọi). `document_index` phải khớp metadata trong cùng giao dịch.
 - Rules cũng áp bảng quyền theo đợt (`engagementId`) cho metadata, `document_index` và byte; `engagementId` bất biến. Revision cũ của tài liệu và tiền sử được giữ nguyên ở backend; chỉ revision mới nhất đổi trạng thái tải (`UPLOADING` → `AVAILABLE`/`FAILED`).
 - Gửi lại sau khi byte đã lưu mà metadata chưa xong: nếu object hiện có khớp SHA-256 thì chỉ hoàn tất metadata, không ghi đè; không khớp → `Retryable`.
-- Đổi phiên giữa chừng: việc đang chạy bị hủy ở điểm treo kế tiếp, không ghi bù `FAILED` sau khi phiên đã đóng. Một lệnh Firebase đã gửi đi có thể vẫn hoàn tất; server từ chối mọi lệnh sau đó vì token đã mất.
+- Đổi phiên giữa chừng: dọn phiên hủy việc đang chạy trước khi đóng phiên Firebase, kể cả `UploadTask`; mỗi giao dịch Firestore kiểm lại phiên ngay trong bước ghi, trước khi commit. Không ghi bù `FAILED` sau khi phiên đã đóng. Khe hở còn lại: một commit đã rời thiết bị trước thời điểm đó vẫn có thể hoàn tất (SDK không thu hồi được); server từ chối mọi lệnh sau đó vì token đã mất.
+- Thay tệp khi revision trước còn `UPLOADING`: trả `Busy`; quá 10 phút coi là bỏ dở, đánh dấu `FAILED` rồi mới thêm revision mới. Rules cũng không cho thêm revision khi revision trước còn `UPLOADING`.
 - Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules Storage không chặn tuyệt đối việc ghi đè một revision (chặn bằng checksum khi đọc).
 
 ## 6. Điểm cần consumer xác nhận

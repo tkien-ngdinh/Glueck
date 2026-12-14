@@ -4,4 +4,6 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.hilt.android) apply false
     alias(libs.plugins.ksp) apply false
+    // Applied by :app only when app/google-services.json exists, so FAKE and CI builds need no cloud config.
+    alias(libs.plugins.google.services) apply false
 }

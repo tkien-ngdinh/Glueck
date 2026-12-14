@@ -15,6 +15,14 @@ val localProps = Properties().apply {
 }
 
 val useFirebaseEmulator = localProps.getProperty("USE_FIREBASE_EMULATOR", "false").toBoolean()
+val useFirebaseCloud = localProps.getProperty("USE_FIREBASE_CLOUD", "false").toBoolean()
+val hasCloudConfig = file("google-services.json").exists()
+if (hasCloudConfig) {
+    apply(plugin = "com.google.gms.google-services")
+}
+if (useFirebaseCloud && !useFirebaseEmulator && !hasCloudConfig) {
+    throw GradleException("USE_FIREBASE_CLOUD=true needs app/google-services.json (see docs/SETUP.md, section 5).")
+}
 val firebaseEmulatorHost = localProps.getProperty("FIREBASE_EMULATOR_HOST", "10.0.2.2")
 
 android {
@@ -33,6 +41,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator.toString())
+        buildConfigField("boolean", "USE_FIREBASE_CLOUD", useFirebaseCloud.toString())
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
     }
 
