@@ -276,6 +276,11 @@
     <string name="g1_home_signed_in_as">Đang dùng: %1$s</string>
     <string name="g1_home_signed_out">Chọn một vai trò để đăng nhập thử.</string>
     <string name="g1_home_sign_out">Đăng xuất</string>
+    <string name="g1_home_email_title">Đăng nhập tài khoản</string>
+    <string name="g1_home_email_label">Email</string>
+    <string name="g1_home_password_label">Mật khẩu</string>
+    <string name="g1_home_email_sign_in">Đăng nhập</string>
+    <string name="g1_home_email_failed">Sai email hoặc mật khẩu.</string>
     <string name="g1_s01_empty">Tài khoản này chưa được xem hồ sơ nào.</string>
     <string name="g1_s01_basics">Thông tin cơ bản</string>
     <string name="g1_s01_birth_year">Năm sinh: %1$d</string>
@@ -289,6 +294,7 @@
     <string name="g1_s01_open_evidence">Mở bằng chứng</string>
     <string name="g1_s01_timeline">Dòng thời gian</string>
     <string name="g1_s01_timeline_empty">Chưa có sự kiện.</string>
+    <string name="g1_s01_timeline_unavailable">Chưa tải được dòng thời gian.</string>
     <string name="g1_s01_source_document">Từ tài liệu</string>
     <string name="g1_s01_source_declared">Người dùng khai</string>
     <string name="g1_s01_inactive">Không còn áp dụng</string>

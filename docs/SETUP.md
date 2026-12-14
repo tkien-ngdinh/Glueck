@@ -103,6 +103,7 @@ Dữ liệu `FAKE` chỉ nằm trong bộ nhớ và mất khi đóng hẳn app. 
    firebase emulators:start --config firebase/firebase.json
    ```
 4. Đặt `USE_FIREBASE_EMULATOR=true` trong `local.properties` (từ AVD Android, host mặc định `10.0.2.2`).
+5. Seed hồ sơ `profile-self-001` và grant demo vào emulator, rồi đăng nhập OWNER / `VIEW_ONLY` trong app để thử quyền tài liệu. Bản debug cho phép HTTP tới emulator (`app/src/debug/AndroidManifest.xml`).
 
 ## 4. Lỗi thường gặp
 
@@ -124,6 +125,8 @@ Dữ liệu `FAKE` chỉ nằm trong bộ nhớ và mất khi đóng hẳn app. 
 3. Vào **Project settings → General → Your apps → `com.glueck.app`** → bấm **Download `google-services.json`**.
 4. Đặt file vào đường dẫn: `app/google-services.json`.
 5. **Bảo mật:** Tuyệt đối KHÔNG commit `app/google-services.json` và `functions/.env` lên Git.
+6. Muốn app chạy với project Firebase thật (`DataSourceMode.FIREBASE`): đặt `USE_FIREBASE_CLOUD=true` trong `local.properties` (và `USE_FIREBASE_EMULATOR=false`). Build tự áp dụng plugin Google Services khi có `app/google-services.json`; thiếu file mà bật cờ này thì build báo lỗi rõ ràng. FAKE và CI không cần file. Đăng nhập dùng thẻ "Đăng nhập tài khoản" ở màn G1 (email + mật khẩu của tài khoản đã tạo trong Firebase Console).
+   - Lưu ý gói Spark: Cloud Storage chưa bật trên project thật, nên đính/đọc **byte** tài liệu chỉ chạy ở `EMULATOR`; ở `FIREBASE` cần bật Storage (Blaze) trước.
 
 ### 2. Chạy Local Emulator Suite
 **Yêu cầu:** Node.js (v20+), Java JDK (11+), `firebase-tools` (`npm install -g firebase-tools`).

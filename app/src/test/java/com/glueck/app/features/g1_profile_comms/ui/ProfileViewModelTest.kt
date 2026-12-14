@@ -32,6 +32,23 @@ class ProfileViewModelTest : G1ViewModelFixture() {
     }
 
     @Test
+    fun profileAndDocumentsStayUsableWhenTheTimelineSourceIsDown() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        // The real modes have no timeline source yet: it answers NotFound.
+        val viewModel = com.glueck.app.features.g1_profile_comms.ui.profile.ProfileViewModel(
+            androidx.lifecycle.SavedStateHandle(mapOf("profileId" to null)),
+            auth, store, store,
+            com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource,
+            dispatcher,
+        )
+        val content = viewModel.state.value.data<ProfileContent>()
+        assertEquals(DEMO_PROFILE_ID, content.profile.profileId)
+        assertEquals(2, content.documents.size)
+        assertTrue(content.timeline.isEmpty())
+        assertEquals(false, content.timelineAvailable)
+    }
+
+    @Test
     fun contentFollowsTheT01ActiveProfile() = runTest(dispatcher) {
         signIn(CareRole.OWNER)
         grantProfile("profile-other")

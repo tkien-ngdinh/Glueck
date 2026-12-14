@@ -1,6 +1,7 @@
 package com.glueck.app.core.auth
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,6 +45,26 @@ class SessionCleanupRegistry @Inject constructor() {
     }
 
     val registeredNames: List<String> get() = entries.map { it.name }
+
+    private val transitions = AtomicInteger()
+
+    /**
+     * True from the moment T01 starts closing a session (sign-out, account switch) until it has
+     * published the next one, or restored the previous one after a failed sign-in. Packages that write
+     * on behalf of the signed-in account must refuse new work while it holds: T01 still reports the old
+     * UID during that time.
+     */
+    val isTransitioning: Boolean get() = transitions.get() > 0
+
+    /** T01 wraps every change of account in this, around the cleanup and the new sign-in. */
+    suspend fun <T> duringTransition(block: suspend () -> T): T {
+        transitions.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            transitions.decrementAndGet()
+        }
+    }
 
     suspend fun runAll(reason: CleanupReason): CleanupReport {
         val ok = mutableListOf<String>()

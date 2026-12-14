@@ -120,7 +120,11 @@ fun ProfileRoute(
             }
 
             SectionTitle(R.string.g1_s01_timeline)
-            if (content.timeline.isEmpty()) BodyText(stringResource(R.string.g1_s01_timeline_empty), muted = true)
+            if (!content.timelineAvailable) {
+                BodyText(stringResource(R.string.g1_s01_timeline_unavailable), muted = true)
+            } else if (content.timeline.isEmpty()) {
+                BodyText(stringResource(R.string.g1_s01_timeline_empty), muted = true)
+            }
             content.timeline.forEach { item ->
                 CardColumn {
                     val sourceId = item.event.source.sourceId

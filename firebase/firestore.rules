@@ -135,6 +135,47 @@ service cloud.firestore {
         && isValidGrantForAction(get(path).data, 'HOUSEHOLD', householdId, get(target).data.ownerAccountId, scope, action);
     }
 
+    // C01 engagement matrix (G1 #55). A document of engagement E is open to the grant of E or to a
+    // grant tied to no engagement (never an EXTERNAL_HELPER one). A shared document, tied to no
+    // engagement, is readable by any valid grant but writable only by an unscoped, non-helper grant.
+    function grantEngagementAllows(grant, docEngagementId, action) {
+      return (grant.get('engagementId', null) == null && grant.get('role', '') != 'EXTERNAL_HELPER')
+        || (docEngagementId != null && grant.get('engagementId', null) == docEngagementId)
+        || (docEngagementId == null && action == 'READ');
+    }
+
+    function hasDocumentAccess(profileId, scope, action, docEngagementId) {
+      return hasProfileScopeAction(profileId, scope, action)
+        && grantEngagementAllows(get(profileGrantPath(profileId, currentUid())).data, docEngagementId, action);
+    }
+
+    // Revisions are append-only: older ones keep content, author and checksum. Only the latest
+    // may change its upload status (UPLOADING -> AVAILABLE | FAILED, FAILED -> AVAILABLE | UPLOADING).
+    function documentRevisionsKept(oldR, newR) {
+      return newR == oldR
+        || (newR.size() == oldR.size() + 1
+            && oldR.size() >= 1
+            && oldR[oldR.size() - 1].status != 'UPLOADING'
+            && newR[0:oldR.size()] == oldR
+            && newR[oldR.size()].revision == oldR.size() + 1
+            && newR[oldR.size()].status == 'UPLOADING')
+        || (oldR.size() >= 1
+            && newR.size() == oldR.size()
+            && newR[0:oldR.size() - 1] == oldR[0:oldR.size() - 1]
+            && latestRevisionStatusStep(oldR[oldR.size() - 1], newR[oldR.size() - 1]));
+    }
+
+    function latestRevisionStatusStep(o, n) {
+      return n.revision == o.revision
+        && n.mimeType == o.mimeType
+        && n.sizeBytes == o.sizeBytes
+        && n.checksumSha256 == o.checksumSha256
+        && n.recordedByAccountId == o.recordedByAccountId
+        && n.recordedAtEpochMillis == o.recordedAtEpochMillis
+        && ((o.status == 'UPLOADING' && n.status in ['AVAILABLE', 'FAILED'])
+            || (o.status == 'FAILED' && n.status in ['AVAILABLE', 'UPLOADING']));
+    }
+
     function hasValidGrantTargetAndScopes(grantId, data) {
       return (
         data.targetType == 'PROFILE'
@@ -276,13 +317,53 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // G1 (#55): Profile documents & timeline
+      // G1 (#55): Profile documents. Access follows the document's own scope (C01), so a
+      // MEDICATION grant reads prescriptions without gaining PROFILE_CORE. Engagement rules and
+      // the finer C25 channel policy stay in the client (AccessChecker) on top of these rules.
       match /documents/{docId} {
         allow read: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'WRITE');
+          || hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
+        allow create: if request.resource.data.documentId == docId
+          && request.resource.data.targetId == profileId
+          && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
+          && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.revisions.size() == 1
+          && request.resource.data.revisions[0].revision == 1
+          && (isProfileOwner(profileId)
+              || hasDocumentAccess(
+                   profileId, request.resource.data.scope, 'WRITE',
+                   request.resource.data.get('engagementId', null)));
+        allow update: if request.resource.data.documentId == resource.data.documentId
+          && request.resource.data.targetId == resource.data.targetId
+          && request.resource.data.scope == resource.data.scope
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+          && request.resource.data.get('engagementId', null) == resource.data.get('engagementId', null)
+          && documentRevisionsKept(resource.data.revisions, request.resource.data.revisions)
+          && (isProfileOwner(profileId)
+              || hasDocumentAccess(profileId, resource.data.scope, 'WRITE', resource.data.get('engagementId', null)));
         allow delete: if isProfileOwner(profileId);
+      }
+
+      // G1 (#55): Health history. One document per entry; every revision is kept in `revisions`
+      // and an update may only append exactly one.
+      match /health_history/{entryId} {
+        allow read: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ');
+        allow create: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
+          && request.resource.data.profileId == profileId
+          && request.resource.data.entryId == entryId
+          && request.resource.data.revisions.size() == 1;
+        allow update: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'WRITE'))
+          && request.resource.data.profileId == resource.data.profileId
+          && request.resource.data.entryId == resource.data.entryId
+          && request.resource.data.revisions.size() == resource.data.revisions.size() + 1
+          && request.resource.data.revisions[0:resource.data.revisions.size()] == resource.data.revisions
+          && request.resource.data.revisions[resource.data.revisions.size()].revision == resource.data.revisions.size() + 1;
+        allow delete: if false;
       }
 
       match /timeline/{eventId} {
@@ -419,6 +500,28 @@ service cloud.firestore {
           || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE');
         allow delete: if false;
       }
+    }
+
+    // G1 (#55): documentId -> (target, scope) so `document(documentId)` can find a document and
+    // authorize it by `get` alone. An unknown ID and a forbidden one fail the same way.
+    match /document_index/{documentId} {
+      allow get: if isProfileOwner(resource.data.targetId)
+        || hasDocumentAccess(
+             resource.data.targetId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
+      allow list: if false;
+      allow create: if request.resource.data.createdByAccountId == currentUid()
+        && request.resource.data.targetId is string
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.targetId
+             == request.resource.data.targetId
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.scope
+             == request.resource.data.scope
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.get('engagementId', null)
+             == request.resource.data.get('engagementId', null)
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.createdByAccountId
+             == request.resource.data.createdByAccountId
+        && (isProfileOwner(request.resource.data.targetId)
+            || hasProfileScopeAction(request.resource.data.targetId, request.resource.data.scope, 'WRITE'));
+      allow update, delete: if false;
     }
 
     // --- 3. Household-Scoped Collections (Strictly decoupled from medical profiles) ---
