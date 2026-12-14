@@ -60,7 +60,7 @@ Tên khuyến nghị: `C16-notes`, `C19-offline`, `T03-room`.
 
 - Phiên phản chiếu `FirebaseAuth` qua `AuthGateway`; chỉ `FirebaseAuthGateway` (cùng file) chạm `FirebaseAuth`.
 - `signInDemo` chỉ ở `EMULATOR` (tài khoản `<role>@glueck.local`, tự tạo trong Auth Emulator); `FIREBASE` trả `Forbidden`. Hồ sơ `profile-self-001` và grant cho các vai trò demo cần được seed sẵn trong emulator (rules chỉ cho chủ hồ sơ ghi grant).
-- `signInWithEmail(email, password)`: đăng nhập tài khoản Firebase thật (mọi mode thật); Fake trả `Forbidden`. Chưa có màn hình nhập email/mật khẩu trong G1.
+- `signInWithEmail(email, password)`: đăng nhập tài khoản Firebase thật (mọi mode thật); Fake trả `Forbidden`. Màn hình G1 (thẻ "Đăng nhập tài khoản") nhập email + mật khẩu, mật khẩu không được giữ trong state.
 - Sự kiện đổi phiên từ SDK được xét theo trạng thái FirebaseAuth hiện tại trong vùng khóa, nên sự kiện đến muộn không mở lại phiên đã đóng.
 - Đổi tài khoản: cleanup `ACCOUNT_SWITCH` chạy **trước** khi đăng nhập tài khoản mới. Đăng xuất: cleanup tuần tự theo thứ tự đăng ký, không hủy giữa chừng, phiên luôn đóng. Thay đổi từ bên ngoài (token bị thu hồi...) cũng chạy cleanup. `lastCleanup` giữ `CleanupReport` gần nhất làm bằng chứng.
 
