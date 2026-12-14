@@ -17,6 +17,13 @@ interface AuthRepository {
     /** Đăng nhập demo (Fake). Nếu uid khác phiên đang đăng nhập → dọn cache (ACCOUNT_SWITCH). */
     suspend fun signInDemo(role: CareRole): Result<UserSession>
 
+    /**
+     * Đăng nhập tài khoản Firebase thật bằng email + mật khẩu (EMULATOR/FIREBASE). Fake không hỗ trợ
+     * nên mặc định trả [com.glueck.app.core.contracts.ContractError.Forbidden]. Đổi tài khoản → dọn cache như [signInDemo].
+     */
+    suspend fun signInWithEmail(email: String, password: String): Result<UserSession> =
+        Result.failure(com.glueck.app.core.contracts.ContractError.Forbidden("Email sign-in is not available"))
+
     /** Đổi hồ sơ đang xem. Lỗi [com.glueck.app.core.contracts.ContractError.Unauthenticated] nếu chưa đăng nhập. */
     suspend fun setActiveProfile(profileId: String): Result<Unit>
 

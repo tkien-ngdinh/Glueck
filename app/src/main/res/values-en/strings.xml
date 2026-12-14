@@ -191,6 +191,11 @@
     <string name="g1_home_signed_in_as">Signed in as: %1$s</string>
     <string name="g1_home_signed_out">Pick a role to sign in.</string>
     <string name="g1_home_sign_out">Sign out</string>
+    <string name="g1_home_email_title">Account sign-in</string>
+    <string name="g1_home_email_label">Email</string>
+    <string name="g1_home_password_label">Password</string>
+    <string name="g1_home_email_sign_in">Sign in</string>
+    <string name="g1_home_email_failed">Wrong email or password.</string>
     <string name="g1_s01_empty">This account cannot read any profile.</string>
     <string name="g1_s01_basics">Basic information</string>
     <string name="g1_s01_birth_year">Birth year: %1$d</string>
@@ -204,6 +209,7 @@
     <string name="g1_s01_open_evidence">Open evidence</string>
     <string name="g1_s01_timeline">Timeline</string>
     <string name="g1_s01_timeline_empty">No events.</string>
+    <string name="g1_s01_timeline_unavailable">The timeline could not be loaded.</string>
     <string name="g1_s01_source_document">From a document</string>
     <string name="g1_s01_source_declared">User declared</string>
     <string name="g1_s01_inactive">No longer applies</string>

@@ -11,6 +11,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.google.firebase.storage.FirebaseStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +45,17 @@ class G4FirebaseClients @Inject constructor(
         }
     }
 
+    /** Cloud Storage for C01 document bytes (#55); the emulator listens on port 9199. */
+    val storage: FirebaseStorage by lazy {
+        FirebaseStorage.getInstance(firebaseApp).also { storage ->
+            if (mode == DataSourceMode.EMULATOR) {
+                runCatching {
+                    storage.useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, STORAGE_EMULATOR_PORT)
+                }
+            }
+        }
+    }
+
     val firebaseAuth: FirebaseAuth by lazy {
         FirebaseAuth.getInstance(firebaseApp).also { auth ->
             if (mode == DataSourceMode.EMULATOR) {
@@ -62,6 +74,8 @@ class G4FirebaseClients @Inject constructor(
                 .setProjectId(EMULATOR_PROJECT_ID)
                 .setApplicationId(EMULATOR_APP_ID)
                 .setApiKey(EMULATOR_PLACEHOLDER_KEY)
+                // Storage needs a bucket even against the emulator; useEmulator only moves the host.
+                .setStorageBucket(EMULATOR_STORAGE_BUCKET)
                 .build()
             FirebaseApp.initializeApp(context, options)
         } else {
@@ -71,8 +85,10 @@ class G4FirebaseClients @Inject constructor(
     private companion object {
         const val FIRESTORE_EMULATOR_PORT = 8080
         const val AUTH_EMULATOR_PORT = 9099
+        const val STORAGE_EMULATOR_PORT = 9199
         const val EMULATOR_PROJECT_ID = "glueck-app-60a0d"
         const val EMULATOR_APP_ID = "1:000000000000:android:glueckemulator"
+        const val EMULATOR_STORAGE_BUCKET = "$EMULATOR_PROJECT_ID.appspot.com"
         const val EMULATOR_PLACEHOLDER_KEY = "demo-emulator-only"
     }
 }

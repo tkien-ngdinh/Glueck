@@ -26,6 +26,7 @@ import com.glueck.app.core.contracts.TimelineWithdrawal
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
 import com.glueck.app.features.g1_profile_comms.di.G1DiModule
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import javax.inject.Provider
@@ -48,6 +49,7 @@ class FakeProfileDocumentStoreTest {
     private val channels = FakeChannelAccessChecker()
     private val store = FakeProfileDocumentStore(auth, access, channels, cleanup, { now }, seedDefaults = true)
     private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
+    private val unusedReal = Provider<FirestoreProfileDocumentRepository> { error("Loaded the real C01 in FAKE mode") }
     private val demoDocument = FakeProfileDocumentStore.DEMO_DOCUMENT_ID
 
     @Test
@@ -263,16 +265,22 @@ class FakeProfileDocumentStoreTest {
     @Test
     fun realModesNeverFallBackToFakeData() = runTest {
         val fake = Provider { store }
-        assertSame(store, G1DiModule.provideProfileRepository(DataSourceMode.FAKE, fake))
-        assertSame(store, G1DiModule.provideDocumentRepository(DataSourceMode.FAKE, fake))
+        val real = Provider {
+            FirestoreProfileDocumentRepository(
+                auth, access, InMemoryProfileDocumentRemote(), { now }, cleanup, kotlinx.coroutines.Dispatchers.Unconfined,
+            )
+        }
+        assertSame(store, G1DiModule.provideProfileRepository(DataSourceMode.FAKE, fake, unusedReal))
+        assertSame(store, G1DiModule.provideDocumentRepository(DataSourceMode.FAKE, fake, unusedReal))
         assertSame(store, G1DiModule.provideTimelineAdapter(DataSourceMode.FAKE, fake))
 
         val unused = Provider<FakeProfileDocumentStore> { error("Loaded Fake in a real data mode") }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
-            assertFailure<ContractError.NotFound>(G1DiModule.provideProfileRepository(mode, unused).visibleProfiles())
-            assertFailure<ContractError.NotFound>(
-                G1DiModule.provideDocumentRepository(mode, unused).document(demoDocument),
-            )
+            val repository = G1DiModule.provideProfileRepository(mode, unused, real)
+            assertTrue(repository is FirestoreProfileDocumentRepository)
+            assertFailure<ContractError.Unauthenticated>(repository.visibleProfiles())
+            assertTrue(G1DiModule.provideDocumentRepository(mode, unused, real) is FirestoreProfileDocumentRepository)
+            // The timeline has no real source yet and must not fall back to fake data.
             assertFailure<ContractError.NotFound>(
                 G1DiModule.provideTimelineAdapter(mode, unused).timeline(TimelineQuery(profileId)),
             )

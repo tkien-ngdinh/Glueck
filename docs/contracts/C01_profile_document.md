@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `G2 (C03, C21)`, `G3 (C06, C25)`, `G4 (C22)`, `G5 (C12)`, `G1 (C19)`
 - **Issue GitHub:** `#29`
 - **Vị trí Kotlin Interface:** `core/contracts/ProfileDocumentContracts.kt`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Bản Emulator/Firebase (#55)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Bản Emulator/Firebase (#55, hồ sơ + tài liệu; timeline chưa)`
 
 ---
 
@@ -55,7 +55,9 @@ C01 cũng khai báo `ChannelAccessChecker.canAccess(channelId, accountId, action
 
 Actor luôn lấy từ `AuthRepository.currentSession` (T01). Quyền được kiểm tại thời điểm gọi qua `AccessChecker` (C02), riêng `CARE_CHAT` qua chính sách kênh. C01 không đòi `targetId` trùng hồ sơ đang chọn.
 
-`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì. Lần kiểm phiên cuối và thao tác ghi là một bước không tách rời với việc đăng xuất; bản thật (#55) phải giữ bảo đảm này.
+`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì. Lần kiểm phiên cuối và thao tác ghi là một bước không tách rời với việc đăng xuất.
+
+**Ngoại lệ đã biết của bản thật (#55):** một giao dịch Firestore đã rời thiết bị không thu hồi được. Đăng xuất chờ tối đa 15 giây để nó được xác nhận (hoặc bị từ chối) trước khi đóng phiên; mọi thao tác mới bị từ chối ngay từ lúc T01 bắt đầu đổi phiên. Nếu hết 15 giây (ví dụ mất mạng) mà chưa có xác nhận, phiên vẫn đóng, `CleanupReport` ghi lỗi cho `c01-pending-writes`, và giao dịch đó có thể hoàn tất sau. Các gói dùng C01 không được coi "đăng xuất xong" là đã chắc chắn không còn lệnh ghi nào đang bay khi báo cáo dọn dẹp có lỗi.
 
 | Thao tác | Quyền cần có |
 |---|---|
@@ -128,7 +130,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 | Input trắng, tệp rỗng, scope không hợp với loại, lệch revision | `Conflict` |
 | Được phép nhưng không có hồ sơ / entry / revision đó | `NotFound` |
 | Không đọc được stream đầu vào | `Retryable` |
-| `EMULATOR` / `FIREBASE` trước #55 | `NotFound` |
+| `EMULATOR` / `FIREBASE`: timeline, và tài liệu theo `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` / `CARE_CHAT` (chưa có collection + rules) | `NotFound` |
 
 ## 5. Fake
 
@@ -158,6 +160,22 @@ timelineAdapter.publish(
     ),
 )
 ```
+
+## 5b. Bản thật (EMULATOR / FIREBASE, #55)
+
+`FirestoreProfileDocumentRepository` (`ProfileRepository` + `DocumentRepository`) bind trong `G1DiModule`. Timeline vẫn `UnavailableProfileDocumentSource`.
+
+- Firestore: `profiles/{id}`, `profiles/{id}/health_history/{entryId}` (mọi revision trong `revisions`), `profiles/{id}/documents/{documentId}` (metadata + revision), `document_index/{documentId}` (tra `documentId` → hồ sơ + scope). Storage: `profiles/{id}/document_files/{documentId}@{revision}`.
+- Hai lớp kiểm quyền: client (C02 `AccessChecker`, gồm quy tắc `engagementId`) và Rules theo **scope của chính tài liệu**. `PROFILE_CORE` không còn mở mọi tài liệu. Liệt kê chạy từng scope actor được `READ` vì Rules chỉ chứng minh được truy vấn đã ghim scope.
+- Tải lên: ghi metadata `UPLOADING` → đẩy byte → `AVAILABLE`; lỗi → `FAILED`, gửi lại đúng request sẽ tiếp tục. `openContent` đọc qua SDK (không `getDownloadUrl()`), đối chiếu SHA-256, không khớp → `Retryable`.
+- Phiên: handler `c01-pending-writes` tăng thế hệ phiên; ghi dở bị bỏ khi đăng xuất/đổi tài khoản (kể cả đăng nhập lại cùng tài khoản). Server vẫn từ chối vì token đã mất.
+- MIME nhận: `image/*`, `application/pdf`, `text/plain`; tối đa 10 MiB; `documentId` khớp `[A-Za-z0-9_-]{1,100}`.
+- Liệt kê tài liệu: mỗi truy vấn ghim `scope` và `engagementId` (grant theo đợt hỏi đợt của mình và phần dùng chung; grant không gắn đợt hỏi theo `scope`; `EXTERNAL_HELPER` không gắn đợt chỉ hỏi phần dùng chung). Metadata lưu `ownerAccountId` (Rules buộc bằng chủ hồ sơ) nên Storage Rules chỉ đọc 2 tài liệu Firestore (metadata + grant của người gọi). `document_index` phải khớp metadata trong cùng giao dịch.
+- Rules cũng áp bảng quyền theo đợt (`engagementId`) cho metadata, `document_index` và byte; `engagementId` bất biến. Revision cũ của tài liệu và tiền sử được giữ nguyên ở backend; chỉ revision mới nhất đổi trạng thái tải (`UPLOADING` → `AVAILABLE`/`FAILED`).
+- Gửi lại sau khi byte đã lưu mà metadata chưa xong: nếu object hiện có khớp SHA-256 thì chỉ hoàn tất metadata, không ghi đè; không khớp → `Retryable`.
+- Đổi phiên giữa chừng: T01 đánh dấu "đang đổi phiên" (`SessionCleanupRegistry.duringTransition`) **trước** khi chạy dọn dẹp; từ lúc đó C01 từ chối mọi thao tác mới (`Forbidden`) ngay từ đầu `guarded`, trước cả khi gọi AccessChecker hay lấy giờ máy chủ. Handler của C01 hủy việc đang chạy (kể cả `UploadTask`, đợi task dừng hẳn), rồi **đợi các lệnh ghi đã gửi đi được xác nhận** (tối đa 15 giây) trước khi T01 đóng phiên Firebase; mỗi giao dịch Firestore còn kiểm lại phiên ngay trong bước ghi. Không ghi bù `FAILED` sau khi phiên đã đóng. Khe hở còn lại: nếu hết 15 giây (ví dụ mất mạng) mà lệnh ghi chưa được xác nhận thì handler `c01-pending-writes` **báo lỗi trong `CleanupReport`** (hiện ở `lastCleanup`, không báo "sạch"); T01 vẫn đóng phiên vì đăng xuất không được treo, và lệnh đó có thể đến server sau đó (SDK không thu hồi được); server từ chối mọi lệnh sau đó vì token đã mất.
+- Thay tệp khi revision trước còn `UPLOADING`: trả `Busy`; quá 10 phút coi là bỏ dở, đánh dấu `FAILED` rồi mới thêm revision mới. Rules cũng không cho thêm revision khi revision trước còn `UPLOADING`.
+- Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules Storage không chặn tuyệt đối việc ghi đè một revision (chặn bằng checksum khi đọc).
 
 ## 6. Điểm cần consumer xác nhận
 

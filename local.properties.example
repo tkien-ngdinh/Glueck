@@ -5,5 +5,8 @@
 USE_FIREBASE_EMULATOR=false
 FIREBASE_EMULATOR_HOST=10.0.2.2
 
+# Kết nối project Firebase thật (cần app/google-services.json, xem docs/SETUP.md mục 5). Bỏ qua nếu USE_FIREBASE_EMULATOR=true.
+USE_FIREBASE_CLOUD=false
+
 # Google Maps SDK API Key cho luồng C24 (G5 phụ trách) - không commit key thật
 MAPS_API_KEY=REPLACE_WITH_YOUR_LOCAL_MAPS_KEY

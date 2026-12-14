@@ -122,6 +122,54 @@ service firebase.storage {
       allow delete: if isProfileOwner(profileId);
     }
 
+    // G1 (#55) C01 document bytes: profiles/{profileId}/document_files/{documentId}@{revision}.
+    // The scope comes from the document's Firestore metadata, which the client writes first.
+    // The app reads through the SDK and never hands out a download URL. Rules cannot stop a writer
+    // from re-sending a revision, so the client records a SHA-256 in Firestore and checks it on read.
+    // Cloud Storage Rules may read at most two Firestore documents per evaluation, so this decides
+    // from the document's metadata (its owner, scope and engagementId, all fixed at creation and
+    // checked by firestore.rules) plus the caller's own grant: uid, scope, action, TTL and engagement.
+    function c01FileAccess(profileId, fileName, action) {
+      let meta = firestore.get(
+        /databases/(default)/documents/profiles/$(profileId)/documents/$(fileName.split('@')[0])
+      ).data;
+      return isSignedIn() && (
+        currentUid() == meta.ownerAccountId
+        || c01GrantAllows(
+             firestore.get(/databases/(default)/documents/profile_grants/$('PROFILE__' + profileId + '__' + currentUid())).data,
+             profileId, meta, action)
+      );
+    }
+
+    function c01GrantAllows(grant, profileId, meta, action) {
+      return grant.targetType == 'PROFILE'
+        && grant.profileId == profileId
+        && grant.ownerAccountId == meta.ownerAccountId
+        && grant.granteeAccountId == currentUid()
+        && isGrantValidNow(grant)
+        && grant.scopes is map
+        && meta.scope in grant.scopes
+        && action in grant.scopes[meta.scope]
+        && ((grant.get('engagementId', null) == null && grant.get('role', '') != 'EXTERNAL_HELPER')
+            || (meta.get('engagementId', null) != null
+                && grant.get('engagementId', null) == meta.get('engagementId', null))
+            || (meta.get('engagementId', null) == null && action == 'READ'));
+    }
+
+    function isAllowedC01File() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('image/.*|application/pdf|text/plain');
+    }
+
+    match /profiles/{profileId}/document_files/{fileName} {
+      allow read: if c01FileAccess(profileId, fileName, 'READ');
+      allow create: if isAllowedC01File() && c01FileAccess(profileId, fileName, 'WRITE');
+      allow update, delete: if false;
+    }
+
     // G2: Prescription scans & vaccination certificates
     match /profiles/{profileId}/prescriptions/{fileName} {
       allow read: if isProfileOwner(profileId)
