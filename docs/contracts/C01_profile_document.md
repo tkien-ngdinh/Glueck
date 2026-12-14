@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `G2 (C03, C21)`, `G3 (C06, C25)`, `G4 (C22)`, `G5 (C12)`, `G1 (C19)`
 - **Issue GitHub:** `#29`
 - **Vị trí Kotlin Interface:** `core/contracts/ProfileDocumentContracts.kt`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Bản Emulator/Firebase (#55)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Bản Emulator/Firebase (#55, hồ sơ + tài liệu; timeline chưa)`
 
 ---
 
@@ -128,7 +128,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 | Input trắng, tệp rỗng, scope không hợp với loại, lệch revision | `Conflict` |
 | Được phép nhưng không có hồ sơ / entry / revision đó | `NotFound` |
 | Không đọc được stream đầu vào | `Retryable` |
-| `EMULATOR` / `FIREBASE` trước #55 | `NotFound` |
+| `EMULATOR` / `FIREBASE`: timeline, và tài liệu theo `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` / `CARE_CHAT` (chưa có collection + rules) | `NotFound` |
 
 ## 5. Fake
 
@@ -158,6 +158,17 @@ timelineAdapter.publish(
     ),
 )
 ```
+
+## 5b. Bản thật (EMULATOR / FIREBASE, #55)
+
+`FirestoreProfileDocumentRepository` (`ProfileRepository` + `DocumentRepository`) bind trong `G1DiModule`. Timeline vẫn `UnavailableProfileDocumentSource`.
+
+- Firestore: `profiles/{id}`, `profiles/{id}/health_history/{entryId}` (mọi revision trong `revisions`), `profiles/{id}/documents/{documentId}` (metadata + revision), `document_index/{documentId}` (tra `documentId` → hồ sơ + scope). Storage: `profiles/{id}/document_files/{documentId}@{revision}`.
+- Hai lớp kiểm quyền: client (C02 `AccessChecker`, gồm quy tắc `engagementId`) và Rules theo **scope của chính tài liệu**. `PROFILE_CORE` không còn mở mọi tài liệu. Liệt kê chạy từng scope actor được `READ` vì Rules chỉ chứng minh được truy vấn đã ghim scope.
+- Tải lên: ghi metadata `UPLOADING` → đẩy byte → `AVAILABLE`; lỗi → `FAILED`, gửi lại đúng request sẽ tiếp tục. `openContent` đọc qua SDK (không `getDownloadUrl()`), đối chiếu SHA-256, không khớp → `Retryable`.
+- Phiên: handler `c01-pending-writes` tăng thế hệ phiên; ghi dở bị bỏ khi đăng xuất/đổi tài khoản (kể cả đăng nhập lại cùng tài khoản). Server vẫn từ chối vì token đã mất.
+- MIME nhận: `image/*`, `application/pdf`, `text/plain`; tối đa 10 MiB; `documentId` khớp `[A-Za-z0-9_-]{1,100}`.
+- Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules không chặn ghi đè một revision (chặn bằng checksum khi đọc).
 
 ## 6. Điểm cần consumer xác nhận
 

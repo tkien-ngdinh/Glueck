@@ -122,6 +122,33 @@ service firebase.storage {
       allow delete: if isProfileOwner(profileId);
     }
 
+    // G1 (#55) C01 document bytes: profiles/{profileId}/document_files/{documentId}@{revision}.
+    // The scope comes from the document's Firestore metadata, which the client writes first.
+    // The app reads through the SDK and never hands out a download URL. Rules cannot stop a writer
+    // from re-sending a revision, so the client records a SHA-256 in Firestore and checks it on read.
+    function documentScope(profileId, fileName) {
+      return firestore.get(
+        /databases/(default)/documents/profiles/$(profileId)/documents/$(fileName.split('@')[0])
+      ).data.scope;
+    }
+
+    function isAllowedC01File() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('image/.*|application/pdf|text/plain');
+    }
+
+    match /profiles/{profileId}/document_files/{fileName} {
+      allow read: if isProfileOwner(profileId)
+        || hasProfileScopeAction(profileId, documentScope(profileId, fileName), 'READ');
+      allow create: if isAllowedC01File()
+        && (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, documentScope(profileId, fileName), 'WRITE'));
+      allow update, delete: if false;
+    }
+
     // G2: Prescription scans & vaccination certificates
     match /profiles/{profileId}/prescriptions/{fileName} {
       allow read: if isProfileOwner(profileId)

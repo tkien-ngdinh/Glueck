@@ -9,6 +9,9 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.FakeCallLauncher
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.data.FirebaseProfileDocumentRemote
+import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
+import com.glueck.app.features.g1_profile_comms.data.ProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.UnavailableCallLauncher
 import com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource
 import com.glueck.app.features.g1_profile_comms.data.FakeContactDirectory
@@ -26,6 +29,7 @@ import com.glueck.app.features.g1_profile_comms.model.G1Simulator
 import com.glueck.app.features.g1_profile_comms.model.HelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.model.PrivateSpaceRepository
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,8 +47,17 @@ annotation class G1IoDispatcher
 
 /**
  * Hilt DI module owned exclusively by G1 (Uyên).
- * Bind G1 contracts (C01, C11) here.
+ * Bind G1 contracts (C01, C11) here. C01 profile and documents are real in EMULATOR/FIREBASE (#55);
+ * the timeline stays unavailable there.
  */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class G1RemoteBindingsModule {
+    @Binds
+    @Singleton
+    abstract fun bindProfileDocumentRemote(impl: FirebaseProfileDocumentRemote): ProfileDocumentRemote
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object G1DiModule {
@@ -64,9 +77,10 @@ object G1DiModule {
     fun provideProfileRepository(
         mode: DataSourceMode,
         fake: Provider<FakeProfileDocumentStore>,
+        real: Provider<FirestoreProfileDocumentRepository>,
     ): ProfileRepository = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides
@@ -74,9 +88,10 @@ object G1DiModule {
     fun provideDocumentRepository(
         mode: DataSourceMode,
         fake: Provider<FakeProfileDocumentStore>,
+        real: Provider<FirestoreProfileDocumentRepository>,
     ): DocumentRepository = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides

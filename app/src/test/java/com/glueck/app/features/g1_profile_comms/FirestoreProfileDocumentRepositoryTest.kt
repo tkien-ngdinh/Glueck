@@ -1,0 +1,244 @@
+package com.glueck.app.features.g1_profile_comms
+
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentStatus
+import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.HealthHistoryDraft
+import com.glueck.app.core.contracts.HealthHistoryKind
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.Profile
+import com.glueck.app.core.contracts.ProfileUpdate
+import com.glueck.app.core.contracts.RecordSourceKind
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The real C01 repository against an in-memory remote, with the C02 fake deciding permissions. */
+class FirestoreProfileDocumentRepositoryTest {
+    private var now = 1_800_000_000_000L
+    private val cleanup = SessionCleanupRegistry()
+    private val auth = FakeAuthRepository(cleanup)
+    private val access = FakeAccessChecker(clock = { now })
+    private val remote = InMemoryProfileDocumentRemote()
+    private val repo = FirestoreProfileDocumentRepository(auth, access, remote, { now }, cleanup, Dispatchers.Unconfined)
+    private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
+
+    init {
+        remote.profiles[profileId] = Profile(profileId, "household-demo-001", "Hồ sơ", 1990, 1, "fake-owner-001", now)
+    }
+
+    @Test
+    fun everyApiRequiresASession() = runTest {
+        assertFailure<ContractError.Unauthenticated>(repo.visibleProfiles())
+        assertFailure<ContractError.Unauthenticated>(repo.profile(profileId))
+        assertFailure<ContractError.Unauthenticated>(repo.document("doc-1"))
+        assertFailure<ContractError.Unauthenticated>(repo.addDocument(newDocument(), bytes("a")))
+    }
+
+    @Test
+    fun profileFollowsGrantsAndBaseRevision() = runTest {
+        signIn(CareRole.OWNER)
+        assertEquals(profileId, repo.visibleProfiles().getOrThrow().single().profileId)
+        val updated = repo.updateProfile(profileId, 1, ProfileUpdate("Tên mới", 1991)).getOrThrow()
+        assertEquals(2L, updated.revision)
+        assertEquals("fake-owner-001", updated.updatedByAccountId)
+        val stale = repo.updateProfile(profileId, 1, ProfileUpdate("Cũ", null))
+        assertEquals(2L, (stale.exceptionOrNull() as ContractError.Conflict).serverRevision)
+
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertEquals("Tên mới", repo.profile(profileId).getOrThrow().displayName)
+        assertFailure<ContractError.Forbidden>(repo.updateProfile(profileId, 2, ProfileUpdate("X", null)))
+
+        signIn(CareRole.VIEW_ONLY)
+        assertTrue(repo.visibleProfiles().getOrThrow().isEmpty())
+        assertFailure<ContractError.Forbidden>(repo.profile(profileId))
+    }
+
+    @Test
+    fun healthHistoryAppendsRevisionsAndIgnoresIdenticalRetries() = runTest {
+        signIn(CareRole.OWNER)
+        val draft = HealthHistoryDraft("h-1", HealthHistoryKind.ALLERGY, "Penicillin", RecordSourceKind.USER_DECLARED)
+        val first = repo.saveHealthHistory(profileId, draft, null).getOrThrow()
+        assertEquals(first, repo.saveHealthHistory(profileId, draft, null).getOrThrow())
+
+        val corrected = draft.copy(text = "Penicillin (nhẹ)")
+        val second = repo.saveHealthHistory(profileId, corrected, 1).getOrThrow()
+        assertEquals(second, repo.saveHealthHistory(profileId, corrected, 1).getOrThrow())
+        assertEquals(listOf(first, second), repo.healthHistoryRevisions(profileId, "h-1").getOrThrow())
+        assertFailure<ContractError.Conflict>(repo.saveHealthHistory(profileId, draft, 1))
+        assertFailure<ContractError.NotFound>(repo.healthHistoryRevisions(profileId, "missing"))
+    }
+
+    @Test
+    fun healthHistoryFromDocumentNeedsReadableEvidenceOfTheSameProfile() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument("evidence"), bytes("scan")).getOrThrow()
+        val draft = HealthHistoryDraft(
+            "h-2", HealthHistoryKind.CONDITION, "Tăng huyết áp", RecordSourceKind.FROM_DOCUMENT,
+            sourceDocument = com.glueck.app.core.contracts.DocumentRevisionRef("evidence", 1),
+        )
+        assertEquals(1L, repo.saveHealthHistory(profileId, draft, null).getOrThrow().revision)
+        assertFailure<ContractError.NotFound>(
+            repo.saveHealthHistory(
+                profileId,
+                draft.copy(entryId = "h-3", sourceDocument = draft.sourceDocument?.copy(revision = 9)),
+                null,
+            ),
+        )
+        assertFailure<ContractError.Conflict>(repo.saveHealthHistory(profileId, draft.copy(entryId = "h-4", sourceDocument = null), null))
+    }
+
+    @Test
+    fun addDocumentUploadsOnceAndRetriesReturnTheStoredDocument() = runTest {
+        signIn(CareRole.OWNER)
+        val added = repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        assertEquals(DocumentStatus.AVAILABLE, added.status)
+        assertEquals(64, added.checksumSha256.length)
+        assertEquals(added, repo.addDocument(newDocument(), bytes("v1")).getOrThrow())
+        assertEquals(1, remote.contentWrites)
+        assertFailure<ContractError.Conflict>(repo.addDocument(newDocument(), bytes("other")))
+        assertFailure<ContractError.Conflict>(repo.addDocument(newDocument("bad id"), bytes("x")))
+        assertFailure<ContractError.Conflict>(repo.addDocument(newDocument(mime = "application/zip"), bytes("x")))
+        assertFailure<ContractError.Conflict>(repo.addDocument(newDocument("e"), bytes("")))
+        assertFailure<ContractError.Conflict>(
+            repo.addDocument(newDocument("w", CareScope.VACCINATION, DocumentType.PRESCRIPTION), bytes("x")),
+        )
+        assertFailure<ContractError.NotFound>(
+            repo.addDocument(newDocument("c", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA), bytes("x")),
+        )
+    }
+
+    @Test
+    fun failedUploadIsMarkedFailedAndTheSameRequestResumesIt() = runTest {
+        signIn(CareRole.OWNER)
+        remote.failNextUpload = true
+        assertFailure<ContractError.Network>(repo.addDocument(newDocument(), bytes("v1")))
+        assertEquals(DocumentStatus.FAILED, repo.document("doc-1").getOrThrow().status)
+        assertFailure<ContractError.Retryable>(repo.openContent("doc-1", 1))
+
+        val resumed = repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        assertEquals(DocumentStatus.AVAILABLE, resumed.status)
+        assertArrayEquals("v1".toByteArray(), repo.openContent("doc-1").getOrThrow().readBytes())
+    }
+
+    @Test
+    fun replaceContentKeepsEarlierRevisionsReadable() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        val replaced = repo.replaceContent("doc-1", 1, "image/png", bytes("v2")).getOrThrow()
+        assertEquals(2L, replaced.revision)
+        assertEquals(replaced, repo.replaceContent("doc-1", 1, "image/png", bytes("v2")).getOrThrow())
+        assertFailure<ContractError.Conflict>(repo.replaceContent("doc-1", 1, "image/png", bytes("v3")))
+        assertEquals(replaced, repo.addDocument(newDocument(), bytes("v1")).getOrThrow())
+
+        assertArrayEquals("v1".toByteArray(), repo.openContent("doc-1", 1).getOrThrow().readBytes())
+        assertArrayEquals("v2".toByteArray(), repo.openContent("doc-1").getOrThrow().readBytes())
+        assertEquals(listOf(1L, 2L), repo.revisions("doc-1").getOrThrow().map { it.revision })
+        assertFailure<ContractError.NotFound>(repo.openContent("doc-1", 7))
+    }
+
+    @Test
+    fun corruptedContentIsNeverHandedOut() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+        remote.blobs["doc-1" to 1L] = "tampered".toByteArray()
+        assertFailure<ContractError.Retryable>(repo.openContent("doc-1"))
+    }
+
+    @Test
+    fun linksAreIdempotentAndUnlinkKeepsTheFile() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument(), bytes("rx")).getOrThrow()
+        val prescription = SourceRef(SourceType.PRESCRIPTION, "rx-1")
+        val visit = SourceRef(SourceType.VISIT, "visit-1")
+        repo.link("doc-1", prescription).getOrThrow()
+        assertEquals(setOf(prescription, visit), repo.link("doc-1", visit).getOrThrow().links.plus(prescription))
+        assertEquals(setOf(visit), repo.unlink("doc-1", prescription).getOrThrow().links)
+        assertEquals(setOf(visit), repo.unlink("doc-1", prescription).getOrThrow().links)
+        assertEquals("doc-1", repo.documents(DocumentQuery(profileId, linkedTo = visit)).getOrThrow().single().documentId)
+        assertTrue(repo.openContent("doc-1").isSuccess)
+    }
+
+    @Test
+    fun twoDemoAccountsSeeDocumentsOnlyInTheirOwnScopes() = runTest {
+        signIn(CareRole.OWNER)
+        repo.addDocument(newDocument("rx-1"), bytes("rx")).getOrThrow()
+        repo.addDocument(
+            newDocument("vac-1", CareScope.VACCINATION, DocumentType.VACCINATION_CERTIFICATE), bytes("vac"),
+        ).getOrThrow()
+        assertEquals(
+            setOf("rx-1", "vac-1"),
+            repo.documents(DocumentQuery(profileId)).getOrThrow().map { it.documentId }.toSet(),
+        )
+
+        signIn(CareRole.VIEW_ONLY)
+        assertEquals(listOf("rx-1"), repo.documents(DocumentQuery(profileId)).getOrThrow().map { it.documentId })
+        assertTrue(repo.openContent("rx-1").isSuccess)
+        assertFailure<ContractError.Forbidden>(repo.openContent("vac-1"))
+        assertFailure<ContractError.Forbidden>(repo.document("does-not-exist"))
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument("v-2"), bytes("x")))
+        assertFailure<ContractError.Forbidden>(repo.documents(DocumentQuery("other-profile")))
+
+        access.revokeGrant(FakeAccessChecker.GRANT_VIEW_ONLY)
+        assertFailure<ContractError.Forbidden>(repo.openContent("rx-1"))
+    }
+
+    @Test
+    fun signOutDropsAWriteThatWasReadingItsContent() = runTest {
+        signIn(CareRole.OWNER)
+        val source = DocumentContentSource {
+            // The user signs out while the file is being read.
+            kotlinx.coroutines.runBlocking { auth.signOut() }
+            "late".byteInputStream()
+        }
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), source))
+        assertTrue(remote.documents.isEmpty())
+        assertEquals(0, remote.contentWrites)
+    }
+
+    @Test
+    fun signingBackInAsTheSameAccountStillDropsTheOldWrite() = runTest {
+        signIn(CareRole.OWNER)
+        val source = DocumentContentSource {
+            kotlinx.coroutines.runBlocking {
+                auth.signOut()
+                auth.signInDemo(CareRole.OWNER)
+            }
+            "late".byteInputStream()
+        }
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), source))
+        assertTrue(remote.documents.isEmpty())
+    }
+
+    private suspend fun signIn(role: CareRole) {
+        auth.signInDemo(role).getOrThrow()
+    }
+
+    private fun newDocument(
+        id: String = "doc-1",
+        scope: CareScope = CareScope.MEDICATION,
+        type: DocumentType = DocumentType.PRESCRIPTION,
+        mime: String = "image/jpeg",
+    ) = NewDocument(id, profileId, scope, type, "Tài liệu", mime)
+
+    private fun bytes(text: String) = DocumentContentSource { text.byteInputStream() }
+
+    private inline fun <reified E : ContractError> assertFailure(result: Result<*>) {
+        assertThrows(E::class.java) { result.getOrThrow() }
+    }
+}

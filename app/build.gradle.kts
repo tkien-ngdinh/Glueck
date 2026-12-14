@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.storage)
     implementation("com.google.firebase:firebase-auth")
 
     testImplementation(libs.junit)

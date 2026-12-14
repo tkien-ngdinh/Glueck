@@ -103,6 +103,7 @@ Dữ liệu `FAKE` chỉ nằm trong bộ nhớ và mất khi đóng hẳn app. 
    firebase emulators:start --config firebase/firebase.json
    ```
 4. Đặt `USE_FIREBASE_EMULATOR=true` trong `local.properties` (từ AVD Android, host mặc định `10.0.2.2`).
+5. Seed hồ sơ `profile-self-001` và grant demo vào emulator, rồi đăng nhập OWNER / `VIEW_ONLY` trong app để thử quyền tài liệu. Bản debug cho phép HTTP tới emulator (`app/src/debug/AndroidManifest.xml`).
 
 ## 4. Lỗi thường gặp
 

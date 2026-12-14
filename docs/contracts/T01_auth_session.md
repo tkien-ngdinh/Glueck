@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `G1–G5` (đặc biệt `C16`, `C19`, `T03`)
 - **Issue GitHub:** `#27`
 - **Vị trí Kotlin Interface:** `app/src/main/java/com/glueck/app/core/auth/`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Bản Emulator/Firebase (Tuần 2, GĐ2a)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Bản Emulator/Firebase (#55)`
 
 ---
 
@@ -55,6 +55,12 @@ Tên khuyến nghị: `C16-notes`, `C19-offline`, `T03-room`.
 - Chưa đăng nhập: `uid=""`, `activeProfileId=null`.
 - `signInDemo(role)`: uid `fake-<role>-001`, hồ sơ mặc định `profile-self-001` (OWNER) hoặc `profile-<role>-001`; hỗ trợ cả 5 `CareRole`.
 - `DataSourceMode.FAKE` dùng `FakeAuthRepository`.
+
+## 4b. `FirebaseAuthRepository` (EMULATOR / FIREBASE, #55)
+
+- Phiên phản chiếu `FirebaseAuth` qua `AuthGateway`; chỉ `FirebaseAuthGateway` (cùng file) chạm `FirebaseAuth`.
+- `signInDemo` chỉ ở `EMULATOR` (tài khoản `<role>@glueck.local`, tự tạo trong Auth Emulator); `FIREBASE` trả `Forbidden`. Hồ sơ `profile-self-001` và grant cho các vai trò demo cần được seed sẵn trong emulator (rules chỉ cho chủ hồ sơ ghi grant).
+- Đổi tài khoản: cleanup `ACCOUNT_SWITCH` chạy **trước** khi đăng nhập tài khoản mới. Đăng xuất: cleanup tuần tự theo thứ tự đăng ký, không hủy giữa chừng, phiên luôn đóng. Thay đổi từ bên ngoài (token bị thu hồi...) cũng chạy cleanup. `lastCleanup` giữ `CleanupReport` gần nhất làm bằng chứng.
 
 ## 5. Ký duyệt giữa Provider & Consumers
 - [ ] Provider đã mở PR kèm unit test cho Fake implementation
