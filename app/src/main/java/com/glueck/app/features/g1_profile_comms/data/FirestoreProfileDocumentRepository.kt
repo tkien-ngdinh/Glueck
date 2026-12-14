@@ -44,6 +44,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -73,8 +78,17 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     /** Bumped on sign-out and account switch, so a write started earlier is dropped, even for the same uid. */
     private val sessionGeneration = AtomicLong()
 
+    /** Parent of the work of the current session; sign-out and account switch cancel it. */
+    @Volatile
+    private var sessionJob = Job()
+
     init {
-        cleanupRegistry.register(CLEANUP_NAME) { sessionGeneration.incrementAndGet() }
+        cleanupRegistry.register(CLEANUP_NAME) {
+            sessionGeneration.incrementAndGet()
+            val ended = sessionJob
+            sessionJob = Job()
+            ended.cancel(CancellationException("Session ended"))
+        }
     }
 
     // region Profile
@@ -212,6 +226,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
                 ),
             ),
         )
+        ensureSession(actor, generation)
         try {
             remote.createDocument(created)
         } catch (_: ContractError.Conflict) {
@@ -243,6 +258,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             return@guarded if (current.status == DocumentStatus.AVAILABLE) current else upload(actor, generation, current, bytes)
         }
         requireRevision(current.revision, baseRevision)
+        ensureSession(actor, generation)
         val appended = remote.updateDocument(documentId) { stored ->
             requireRevision(stored.latest.revision, baseRevision)
             stored.copy(
@@ -339,46 +355,91 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         }
     }
 
-    /** Stores the bytes of [document], then flips that revision to AVAILABLE; a failure marks it FAILED. */
+    /**
+     * Stores the bytes of [document], then flips that revision to AVAILABLE. A revision's object is
+     * never overwritten: one already stored (the app died before the status changed) is accepted only
+     * if its SHA-256 matches, and then just the metadata is completed. A failure marks the revision
+     * FAILED unless the session ended, in which case nothing more is written.
+     */
     private suspend fun upload(actor: String, generation: Long, document: MedicalDocument, bytes: ByteArray): MedicalDocument {
         try {
             ensureSession(actor, generation)
-            remote.putContent(document, bytes)
-            ensureSession(actor, generation)
+            val stored = storedContent(document)
+            if (stored == null) {
+                remote.putContent(document, bytes)
+            } else if (sha256(stored) != document.checksumSha256) {
+                throw ContractError.Retryable("Stored content of revision ${document.revision} differs")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ContractError) {
-            runCatching { setStatus(document, DocumentStatus.FAILED) }
+            runCatching { setStatus(actor, generation, document, DocumentStatus.FAILED) }
             throw e
         }
-        return setStatus(document, DocumentStatus.AVAILABLE)
+        return setStatus(actor, generation, document, DocumentStatus.AVAILABLE)
     }
 
-    private suspend fun setStatus(document: MedicalDocument, status: DocumentStatus): MedicalDocument =
-        remote.updateDocument(document.documentId) { stored ->
+    /** The bytes already stored for [document], or null if there are none (or none this caller may see). */
+    private suspend fun storedContent(document: MedicalDocument): ByteArray? =
+        try {
+            remote.readContent(document)
+        } catch (_: ContractError.NotFound) {
+            null
+        } catch (_: ContractError.Forbidden) {
+            null
+        }
+
+    private suspend fun setStatus(
+        actor: String,
+        generation: Long,
+        document: MedicalDocument,
+        status: DocumentStatus,
+    ): MedicalDocument {
+        ensureSession(actor, generation)
+        return remote.updateDocument(document.documentId) { stored ->
             stored.copy(
                 revisions = stored.revisions.map { if (it.revision == document.revision) it.copy(status = status) else it },
             )
         }.latest
+    }
 
     // endregion
     // region Guards
 
-    /** Runs [block] for the signed-in actor and drops the result if the session changed meanwhile. */
-    private suspend fun <T> guarded(block: suspend (actor: String, generation: Long) -> T): Result<T> =
-        try {
+    /**
+     * Runs [block] for the signed-in actor. Ending the session cancels the work at its next
+     * suspension (an in-flight Firebase call may still finish, but nothing is started afterwards, and
+     * the server refuses new calls without the old token); the result is dropped if the session changed.
+     */
+    private suspend fun <T> guarded(block: suspend (actor: String, generation: Long) -> T): Result<T> {
+        val session = sessionJob
+        val generation = sessionGeneration.get()
+        return try {
             val actor = actorId()
-            val generation = sessionGeneration.get()
-            val value = block(actor, generation)
+            val value = coroutineScope {
+                val work = async { block(actor, generation) }
+                val registration = session.invokeOnCompletion { work.cancel(CancellationException("Session ended")) }
+                try {
+                    work.await()
+                } finally {
+                    registration.dispose()
+                }
+            }
             ensureSession(actor, generation)
             Result.success(value)
         } catch (e: CancellationException) {
-            throw e
+            // The caller going away is a real cancellation; the session ending is a refusal.
+            if (currentCoroutineContext().isActive && sessionGeneration.get() != generation) {
+                Result.failure(ContractError.Forbidden("Session ended"))
+            } else {
+                throw e
+            }
         } catch (e: ContractError) {
             Result.failure(e)
         } catch (e: Exception) {
             Result.failure(ContractError.Retryable(e.message ?: "Unexpected failure"))
         }
+    }
 
     private fun actorId(): String {
         val session = auth.currentSession.value

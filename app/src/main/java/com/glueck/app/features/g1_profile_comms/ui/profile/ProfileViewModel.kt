@@ -45,6 +45,8 @@ data class ProfileContent(
     val history: List<HealthHistoryEntry>,
     val documents: List<MedicalDocument>,
     val timeline: List<TimelineItem>,
+    /** False when the timeline source failed; the profile and its documents stay usable. */
+    val timelineAvailable: Boolean = true,
 )
 
 data class HistoryForm(
@@ -188,12 +190,15 @@ class ProfileViewModel @Inject constructor(
                 auth.setActiveProfile(wanted.profileId).getOrThrow()
                 return
             }
+            // The timeline has its own state: a source that is down must not hide the profile or its files.
+            val timelineResult = timeline.timeline(TimelineQuery(wanted.profileId))
             ProfileContent(
                 profiles = visible,
                 profile = wanted,
                 history = profiles.healthHistory(wanted.profileId).getOrThrow(),
                 documents = documents.documents(DocumentQuery(wanted.profileId)).getOrThrow(),
-                timeline = timeline.timeline(TimelineQuery(wanted.profileId)).getOrThrow().items,
+                timeline = timelineResult.getOrNull()?.items.orEmpty(),
+                timelineAvailable = timelineResult.isSuccess,
             )
         }
         _state.value = result.fold(

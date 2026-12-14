@@ -204,6 +204,7 @@
     <string name="g1_s01_open_evidence">Mở bằng chứng</string>
     <string name="g1_s01_timeline">Dòng thời gian</string>
     <string name="g1_s01_timeline_empty">Chưa có sự kiện.</string>
+    <string name="g1_s01_timeline_unavailable">Chưa tải được dòng thời gian.</string>
     <string name="g1_s01_source_document">Từ tài liệu</string>
     <string name="g1_s01_source_declared">Người dùng khai</string>
     <string name="g1_s01_inactive">Không còn áp dụng</string>

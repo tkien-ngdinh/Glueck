@@ -126,10 +126,22 @@ service firebase.storage {
     // The scope comes from the document's Firestore metadata, which the client writes first.
     // The app reads through the SDK and never hands out a download URL. Rules cannot stop a writer
     // from re-sending a revision, so the client records a SHA-256 in Firestore and checks it on read.
-    function documentScope(profileId, fileName) {
+    function documentMeta(profileId, fileName) {
       return firestore.get(
         /databases/(default)/documents/profiles/$(profileId)/documents/$(fileName.split('@')[0])
-      ).data.scope;
+      ).data;
+    }
+
+    // Same engagement matrix as firestore.rules (C01): the document's engagementId decides.
+    function hasDocumentFileAccess(profileId, fileName, action) {
+      return hasProfileScopeAction(profileId, documentMeta(profileId, fileName).scope, action)
+        && (
+          (firestore.get(/databases/(default)/documents/profile_grants/$('PROFILE__' + profileId + '__' + currentUid())).data.get('engagementId', null) == null
+            && firestore.get(/databases/(default)/documents/profile_grants/$('PROFILE__' + profileId + '__' + currentUid())).data.get('role', '') != 'EXTERNAL_HELPER')
+          || (documentMeta(profileId, fileName).get('engagementId', null) != null
+            && firestore.get(/databases/(default)/documents/profile_grants/$('PROFILE__' + profileId + '__' + currentUid())).data.get('engagementId', null) == documentMeta(profileId, fileName).get('engagementId', null))
+          || (documentMeta(profileId, fileName).get('engagementId', null) == null && action == 'READ')
+        );
     }
 
     function isAllowedC01File() {
@@ -142,10 +154,10 @@ service firebase.storage {
 
     match /profiles/{profileId}/document_files/{fileName} {
       allow read: if isProfileOwner(profileId)
-        || hasProfileScopeAction(profileId, documentScope(profileId, fileName), 'READ');
+        || hasDocumentFileAccess(profileId, fileName, 'READ');
       allow create: if isAllowedC01File()
         && (isProfileOwner(profileId)
-            || hasProfileScopeAction(profileId, documentScope(profileId, fileName), 'WRITE'));
+            || hasDocumentFileAccess(profileId, fileName, 'WRITE'));
       allow update, delete: if false;
     }
 

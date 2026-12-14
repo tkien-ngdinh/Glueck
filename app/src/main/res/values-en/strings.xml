@@ -204,6 +204,7 @@
     <string name="g1_s01_open_evidence">Open evidence</string>
     <string name="g1_s01_timeline">Timeline</string>
     <string name="g1_s01_timeline_empty">No events.</string>
+    <string name="g1_s01_timeline_unavailable">The timeline could not be loaded.</string>
     <string name="g1_s01_source_document">From a document</string>
     <string name="g1_s01_source_declared">User declared</string>
     <string name="g1_s01_inactive">No longer applies</string>

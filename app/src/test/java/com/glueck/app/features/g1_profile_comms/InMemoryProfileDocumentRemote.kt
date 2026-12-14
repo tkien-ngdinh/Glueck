@@ -19,6 +19,13 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
     var failNextUpload = false
     var contentWrites = 0
 
+    /** Makes the next [updateDocument] fail, like an app that dies after the bytes were stored. */
+    var failNextUpdate = false
+
+    /** Runs inside [putContent], to change the session while a remote call is in flight. */
+    var duringPut: (suspend () -> Unit)? = null
+    val statusWrites = mutableListOf<com.glueck.app.core.contracts.DocumentStatus>()
+
     override suspend fun readProfile(profileId: String) = profiles[profileId]
 
     override suspend fun updateProfile(profileId: String, change: (Profile) -> Profile): Profile {
@@ -48,8 +55,15 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
     }
 
     override suspend fun updateDocument(documentId: String, change: (StoredDocument) -> StoredDocument): StoredDocument {
+        if (failNextUpdate) {
+            failNextUpdate = false
+            throw ContractError.Network()
+        }
         val current = documents[documentId] ?: throw ContractError.Forbidden()
-        return change(current).also { documents[documentId] = it }
+        return change(current).also {
+            documents[documentId] = it
+            statusWrites += it.latest.status
+        }
     }
 
     override suspend fun putContent(document: MedicalDocument, bytes: ByteArray) {
@@ -57,6 +71,7 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
             failNextUpload = false
             throw ContractError.Network()
         }
+        duringPut?.invoke()
         contentWrites++
         blobs[document.documentId to document.revision] = bytes
     }

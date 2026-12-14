@@ -225,6 +225,45 @@ class FirestoreProfileDocumentRepositoryTest {
         assertTrue(remote.documents.isEmpty())
     }
 
+    @Test
+    fun retryFinishesTheMetadataOfAnObjectThatWasAlreadyStored() = runTest {
+        signIn(CareRole.OWNER)
+        // The bytes are stored, then the status update is lost (connection drop, app killed).
+        remote.failNextUpdate = true
+        assertFailure<ContractError.Network>(repo.addDocument(newDocument(), bytes("v1")))
+        assertEquals(1, remote.contentWrites)
+
+        val resumed = repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+
+        assertEquals(DocumentStatus.AVAILABLE, resumed.status)
+        assertEquals(1, remote.contentWrites) // the stored object is not written again
+        assertArrayEquals("v1".toByteArray(), repo.openContent("doc-1").getOrThrow().readBytes())
+    }
+
+    @Test
+    fun aStoredObjectWithAnotherChecksumIsNeverOverwritten() = runTest {
+        signIn(CareRole.OWNER)
+        remote.failNextUpdate = true
+        repo.addDocument(newDocument(), bytes("v1"))
+        remote.blobs["doc-1" to 1L] = "tampered".toByteArray()
+
+        assertFailure<ContractError.Retryable>(repo.addDocument(newDocument(), bytes("v1")))
+        assertEquals(1, remote.contentWrites)
+        assertArrayEquals("tampered".toByteArray(), remote.blobs["doc-1" to 1L])
+    }
+
+    @Test
+    fun endingTheSessionWhileTheRemoteWorksStopsFurtherWritesAndWritesNothingBack() = runTest {
+        signIn(CareRole.OWNER)
+        remote.duringPut = { auth.signOut() } // the user signs out while the upload runs
+
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
+
+        // Neither AVAILABLE nor a compensating FAILED was written with the next session's credentials.
+        assertTrue(remote.statusWrites.isEmpty())
+        assertEquals(DocumentStatus.UPLOADING, remote.documents.getValue("doc-1").latest.status)
+    }
+
     private suspend fun signIn(role: CareRole) {
         auth.signInDemo(role).getOrThrow()
     }

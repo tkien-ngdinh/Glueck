@@ -74,6 +74,8 @@ class G4FirebaseClients @Inject constructor(
                 .setProjectId(EMULATOR_PROJECT_ID)
                 .setApplicationId(EMULATOR_APP_ID)
                 .setApiKey(EMULATOR_PLACEHOLDER_KEY)
+                // Storage needs a bucket even against the emulator; useEmulator only moves the host.
+                .setStorageBucket(EMULATOR_STORAGE_BUCKET)
                 .build()
             FirebaseApp.initializeApp(context, options)
         } else {
@@ -86,6 +88,7 @@ class G4FirebaseClients @Inject constructor(
         const val STORAGE_EMULATOR_PORT = 9199
         const val EMULATOR_PROJECT_ID = "glueck-app-60a0d"
         const val EMULATOR_APP_ID = "1:000000000000:android:glueckemulator"
+        const val EMULATOR_STORAGE_BUCKET = "$EMULATOR_PROJECT_ID.appspot.com"
         const val EMULATOR_PLACEHOLDER_KEY = "demo-emulator-only"
     }
 }

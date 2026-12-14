@@ -56,7 +56,7 @@ async function seed(pathSegments, data) {
   });
 }
 
-async function seedGrant(uid, scopes) {
+async function seedGrant(uid, scopes, extra = {}) {
   await seed(["profile_grants", `PROFILE__${PROFILE}__${uid}`], {
     targetType: "PROFILE",
     profileId: PROFILE,
@@ -67,7 +67,21 @@ async function seedGrant(uid, scopes) {
     scopes,
     revision: 1,
     updatedAt: Timestamp.now(),
+    ...extra,
   });
+}
+
+function revision(n, extra = {}) {
+  return {
+    revision: n,
+    mimeType: "image/jpeg",
+    sizeBytes: 3,
+    checksumSha256: `sum-${n}`,
+    status: "AVAILABLE",
+    recordedByAccountId: "uid-owner",
+    recordedAtEpochMillis: 1000 + n,
+    ...extra,
+  };
 }
 
 function documentData(documentId, scope, extra = {}) {
@@ -79,16 +93,17 @@ function documentData(documentId, scope, extra = {}) {
     title: "Tài liệu",
     createdByAccountId: "uid-owner",
     links: [],
-    revisions: [{ revision: 1, mimeType: "image/jpeg", status: "AVAILABLE" }],
+    revisions: [revision(1)],
     ...extra,
   };
 }
 
-async function seedDocument(documentId, scope) {
-  await seed(["profiles", PROFILE, "documents", documentId], documentData(documentId, scope));
+async function seedDocument(documentId, scope, engagementId = null) {
+  await seed(["profiles", PROFILE, "documents", documentId], documentData(documentId, scope, { engagementId }));
   await seed(["document_index", documentId], {
     targetId: PROFILE,
     scope,
+    engagementId,
     createdByAccountId: "uid-owner",
   });
 }
@@ -186,6 +201,82 @@ describe("G1 C01 rules (#55): documents", () => {
   });
 });
 
+describe("G1 C01 rules (#55): revisions and engagements", () => {
+  it("keeps every older revision unchanged and limits upload status steps", async () => {
+    await seedProfileAndGrants();
+    await seedDocument("rx-1", "MEDICATION");
+    const family = testEnv.authenticatedContext("uid-family").firestore();
+    const at = doc(family, "profiles", PROFILE, "documents", "rx-1");
+
+    // Append revision 2 as UPLOADING, then finish it.
+    await assertSucceeds(updateDoc(at, { revisions: [revision(1), revision(2, { status: "UPLOADING" })] }));
+    await assertSucceeds(updateDoc(at, { revisions: [revision(1), revision(2)] }));
+    // Older revisions cannot be rewritten, nor the new one started as AVAILABLE or skipped ahead.
+    await assertFails(updateDoc(at, { revisions: [revision(1, { checksumSha256: "evil" }), revision(2)] }));
+    await assertFails(updateDoc(at, { revisions: [revision(1, { recordedByAccountId: "uid-family" }), revision(2)] }));
+    await assertFails(updateDoc(at, { revisions: [revision(1), revision(2), revision(3)] }));
+    await assertFails(updateDoc(at, { revisions: [revision(1), revision(2), revision(4, { status: "UPLOADING" })] }));
+    // A finished revision cannot go back to UPLOADING, and content cannot change under a status step.
+    await assertFails(updateDoc(at, { revisions: [revision(1), revision(2, { status: "UPLOADING" })] }));
+    await assertFails(updateDoc(at, { revisions: [revision(1), revision(2, { sizeBytes: 99 })] }));
+  });
+
+  it("applies the engagement matrix to metadata, the index and the bytes", async () => {
+    await seed(["profiles", PROFILE], { ownerAccountId: "uid-owner", updatedAt: Timestamp.now() });
+    const med = { MEDICATION: ["READ", "WRITE"] };
+    await seedGrant("uid-a", med, { engagementId: "eng-A", role: "FAMILY_CAREGIVER" });
+    await seedGrant("uid-b", med, { engagementId: "eng-B", role: "FAMILY_CAREGIVER" });
+    await seedGrant("uid-free", med, { role: "FAMILY_CAREGIVER" });
+    await seedGrant("uid-helper", med, { role: "EXTERNAL_HELPER" });
+    await seedDocument("doc-a", "MEDICATION", "eng-A");
+    await seedDocument("shared", "MEDICATION", null);
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      for (const id of ["doc-a", "shared"]) {
+        await uploadBytes(ref(ctx.storage(), `profiles/${PROFILE}/document_files/${id}@1`), new Uint8Array([1]), {
+          contentType: "image/jpeg",
+        });
+      }
+    });
+
+    const db = (uid) => testEnv.authenticatedContext(uid).firestore();
+    const storage = (uid) => testEnv.authenticatedContext(uid).storage();
+    const meta = (uid, id) => getDoc(doc(db(uid), "profiles", PROFILE, "documents", id));
+    const index = (uid, id) => getDoc(doc(db(uid), "document_index", id));
+    const bytesOf = (uid, id) => getBytes(ref(storage(uid), `profiles/${PROFILE}/document_files/${id}@1`));
+
+    // A document of engagement A: only grant A and an unscoped, non-helper grant.
+    for (const read of [meta, index, bytesOf]) {
+      await assertSucceeds(read("uid-a", "doc-a"));
+      await assertSucceeds(read("uid-free", "doc-a"));
+      await assertFails(read("uid-b", "doc-a"));
+      await assertFails(read("uid-helper", "doc-a"));
+    }
+    // A shared document: any valid grant reads it, even an engagement or helper one.
+    for (const read of [meta, index, bytesOf]) {
+      for (const uid of ["uid-a", "uid-b", "uid-free", "uid-helper"]) await assertSucceeds(read(uid, "shared"));
+    }
+    // ...but only an unscoped, non-helper grant writes it.
+    const touch = (uid, id) => updateDoc(doc(db(uid), "profiles", PROFILE, "documents", id), { links: ["VISIT|v"] });
+    await assertSucceeds(touch("uid-free", "shared"));
+    await assertFails(touch("uid-a", "shared"));
+    await assertFails(touch("uid-helper", "shared"));
+    await assertSucceeds(touch("uid-a", "doc-a"));
+    await assertFails(touch("uid-b", "doc-a"));
+    // engagementId never changes.
+    await assertFails(updateDoc(doc(db("uid-free"), "profiles", PROFILE, "documents", "doc-a"), { engagementId: "eng-B" }));
+    await assertFails(updateDoc(doc(db("uid-free"), "profiles", PROFILE, "documents", "shared"), { engagementId: "eng-A" }));
+
+    const put = (uid, id) =>
+      uploadBytes(ref(storage(uid), `profiles/${PROFILE}/document_files/${id}@2`), new Uint8Array([2]), {
+        contentType: "image/jpeg",
+      });
+    await assertSucceeds(put("uid-a", "doc-a"));
+    await assertFails(put("uid-b", "doc-a"));
+    await assertFails(put("uid-a", "shared"));
+    await assertSucceeds(put("uid-free", "shared"));
+  });
+});
+
 describe("G1 C01 rules (#55): health history", () => {
   it("appends exactly one revision per update and never deletes", async () => {
     await seedProfileAndGrants();
@@ -203,6 +294,13 @@ describe("G1 C01 rules (#55): health history", () => {
     await assertFails(setDoc(at(family), entry(3)));
     await assertSucceeds(setDoc(at(family), entry(2)));
     await assertFails(setDoc(at(family), entry(1)));
+    // An appended revision must keep the earlier ones.
+    await assertFails(
+      setDoc(at(family), {
+        ...entry(3),
+        revisions: [{ revision: 1, text: "rewritten" }, { revision: 2, text: "v2" }, { revision: 3, text: "v3" }],
+      }),
+    );
     await assertSucceeds(getDoc(at(core)));
     await assertFails(setDoc(at(core), entry(3)));
     await assertFails(getDoc(at(view)));

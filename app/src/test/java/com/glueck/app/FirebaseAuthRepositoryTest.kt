@@ -13,7 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -26,18 +27,30 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class FirebaseAuthRepositoryTest {
     private class FakeGateway : AuthGateway {
-        val user = MutableStateFlow<AuthUser?>(null)
+        /** Every change is queued like the SDK's callbacks, not collapsed like a StateFlow. */
+        val events = MutableSharedFlow<AuthUser?>(extraBufferCapacity = 64)
+        var user: AuthUser? = null
+            set(value) {
+                field = value
+                events.tryEmit(value)
+            }
         var failSignIn: ContractError? = null
         val signIns = mutableListOf<String>()
-        override fun currentUser() = user.value
-        override fun observeUser(): Flow<AuthUser?> = user
+        override fun currentUser() = user
+        override fun observeUser(): Flow<AuthUser?> = events.onStart { emit(user) }
+        override suspend fun signIn(email: String, password: String): AuthUser {
+            failSignIn?.let { throw it }
+            if (password != "right") throw ContractError.Unauthenticated("Wrong password")
+            signIns += email
+            return AuthUser("uid-$email", email, "").also { user = it }
+        }
         override suspend fun signInOrCreate(email: String, password: String, displayName: String): AuthUser {
             failSignIn?.let { throw it }
             signIns += email
-            return AuthUser("uid-$email", email, displayName).also { user.value = it }
+            return AuthUser("uid-$email", email, displayName).also { user = it }
         }
         override fun signOut() {
-            user.value = null
+            user = null
         }
     }
 
@@ -145,7 +158,7 @@ class FirebaseAuthRepositoryTest {
         val repo = repo()
         repo.signInDemo(CareRole.OWNER)
 
-        gateway.user.value = null // token revoked, or signed out elsewhere
+        gateway.user = null // token revoked, or signed out elsewhere
 
         assertEquals(3, calls.size)
         assertTrue(calls.all { it.endsWith(":SIGN_OUT") })
@@ -158,7 +171,7 @@ class FirebaseAuthRepositoryTest {
         val repo = repo()
         repo.signInDemo(CareRole.OWNER)
 
-        gateway.user.value = AuthUser("uid-other", "family_caregiver@glueck.local", "")
+        gateway.user = AuthUser("uid-other", "family_caregiver@glueck.local", "")
 
         assertTrue(calls.all { it.endsWith(":ACCOUNT_SWITCH") })
         assertEquals("uid-other", repo.currentSession.value.uid)
@@ -168,7 +181,7 @@ class FirebaseAuthRepositoryTest {
     @Test
     fun persistedUserOpensTheSessionWithoutCleanup() = runTest {
         registerAll()
-        gateway.user.value = AuthUser("uid-owner", "owner@glueck.local", "Demo OWNER")
+        gateway.user = AuthUser("uid-owner", "owner@glueck.local", "Demo OWNER")
         val repo = repo()
         assertEquals("uid-owner", repo.currentSession.value.uid)
         assertTrue(calls.isEmpty())
@@ -176,7 +189,7 @@ class FirebaseAuthRepositoryTest {
 
     @Test
     fun unknownAccountsGetNoDemoProfileAndTheLeastPrivilegedLabel() = runTest {
-        gateway.user.value = AuthUser("uid-real", "someone@example.com", "Someone")
+        gateway.user = AuthUser("uid-real", "someone@example.com", "Someone")
         val session = repo().currentSession.value
         assertEquals(CareRole.VIEW_ONLY, session.defaultRole)
         assertNull(session.activeProfileId)
@@ -196,5 +209,46 @@ class FirebaseAuthRepositoryTest {
         val repo = repo()
         val result = repo.setActiveProfile("p")
         assertThrows(ContractError.Unauthenticated::class.java) { result.getOrThrow() }
+    }
+
+    @Test
+    fun aStaleAuthEventDoesNotReopenAClosedSession() = runTest {
+        val repo = repo()
+        repo.signInDemo(CareRole.OWNER)
+        val old = gateway.currentUser()!!
+
+        repo.signOut()
+        // A callback for the old user that was still queued when the sign-out ran.
+        gateway.events.tryEmit(old)
+
+        assertFalse(repo.currentSession.value.isSignedIn)
+        assertNull(gateway.currentUser())
+    }
+
+    @Test
+    fun realEmailSignInSwitchesAccountsWithCleanupAndKeepsTheOldSessionOnFailure() = runTest {
+        registerAll()
+        val repo = repo(demo = false)
+
+        val wrong = repo.signInWithEmail("a@example.com", "bad")
+        assertThrows(ContractError.Unauthenticated::class.java) { wrong.getOrThrow() }
+        assertFalse(repo.currentSession.value.isSignedIn)
+
+        val first = repo.signInWithEmail("a@example.com", "right").getOrThrow()
+        assertEquals("a@example.com", first.email)
+        assertNull(first.activeProfileId)
+        assertTrue(calls.isEmpty())
+
+        val failed = repo.signInWithEmail("b@example.com", "bad")
+        assertThrows(ContractError.Unauthenticated::class.java) { failed.getOrThrow() }
+        // The session stays, but the cache was already cleaned for the switch that was attempted.
+        assertEquals("a@example.com", repo.currentSession.value.email)
+        assertEquals(3, calls.size)
+
+        repo.signInWithEmail("b@example.com", "right").getOrThrow()
+        assertEquals(6, calls.size)
+        assertTrue(calls.all { it.endsWith(":ACCOUNT_SWITCH") })
+        val blank = repo.signInWithEmail(" ", "right")
+        assertThrows(ContractError.Conflict::class.java) { blank.getOrThrow() }
     }
 }

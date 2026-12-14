@@ -91,7 +91,7 @@ class FirebaseAuthRepository internal constructor(
     init {
         scope.launch {
             try {
-                gateway.observeUser().collect { onExternalChange(it) }
+                gateway.observeUser().collect { onExternalChange() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -104,14 +104,27 @@ class FirebaseAuthRepository internal constructor(
         if (!demoSignInAllowed) {
             return Result.failure(ContractError.Forbidden("Demo sign-in is only available against the emulator"))
         }
-        return try {
+        return signInAs(DemoAccounts.emailFor(role)) {
+            gateway.signInOrCreate(it, DemoAccounts.PASSWORD, DemoAccounts.displayNameFor(role))
+        }
+    }
+
+    override suspend fun signInWithEmail(email: String, password: String): Result<UserSession> {
+        if (email.isBlank() || password.isEmpty()) {
+            return Result.failure(ContractError.Conflict(message = "Email and password are required"))
+        }
+        return signInAs(email.trim()) { gateway.signIn(it, password) }
+    }
+
+    /** Cleans up first when the account changes, then signs in; a failed sign-in keeps the old session. */
+    private suspend fun signInAs(email: String, signIn: suspend (String) -> AuthUser): Result<UserSession> =
+        try {
             transition.withLock {
-                val email = DemoAccounts.emailFor(role)
                 val previous = _currentSession.value
                 if (previous.isSignedIn && !previous.email.equals(email, ignoreCase = true)) {
                     cleanUp(CleanupReason.ACCOUNT_SWITCH)
                 }
-                val user = gateway.signInOrCreate(email, DemoAccounts.PASSWORD, DemoAccounts.displayNameFor(role))
+                val user = signIn(email)
                 val keepProfile = previous.activeProfileId.takeIf { previous.uid == user.uid }
                 sessionFor(user, keepProfile).also { _currentSession.value = it }
             }.let { Result.success(it) }
@@ -122,7 +135,6 @@ class FirebaseAuthRepository internal constructor(
         } catch (e: Exception) {
             Result.failure(ContractError.Retryable(e.message ?: "Sign-in failed"))
         }
-    }
 
     override suspend fun setActiveProfile(profileId: String): Result<Unit> {
         if (profileId.isBlank()) return Result.failure(ContractError.Conflict(message = "Blank profile ID"))
@@ -148,16 +160,28 @@ class FirebaseAuthRepository internal constructor(
         Result.success(Unit)
     }
 
-    private suspend fun onExternalChange(user: AuthUser?) {
+    /**
+     * The event only says "something changed". Auth callbacks queue up while a sign-in or sign-out
+     * holds [transition], so by the time this runs the event may be stale: judge by what FirebaseAuth
+     * says now, inside the lock.
+     */
+    private suspend fun onExternalChange() {
         transition.withLock {
+            val current = try {
+                gateway.currentUser()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             val previous = _currentSession.value
-            if (user?.uid == previous.uid.takeIf { previous.isSignedIn }) return
+            if (current?.uid == previous.uid.takeIf { previous.isSignedIn }) return
             if (previous.isSignedIn) {
                 withContext(NonCancellable) {
-                    cleanUp(if (user == null) CleanupReason.SIGN_OUT else CleanupReason.ACCOUNT_SWITCH)
+                    cleanUp(if (current == null) CleanupReason.SIGN_OUT else CleanupReason.ACCOUNT_SWITCH)
                 }
             }
-            _currentSession.value = sessionFor(user)
+            _currentSession.value = sessionFor(current)
         }
     }
 
@@ -197,6 +221,9 @@ interface AuthGateway {
     /** Signs in, creating the account first when it does not exist. Emulator demo accounts only. */
     suspend fun signInOrCreate(email: String, password: String, displayName: String): AuthUser
 
+    /** Signs in an existing account; never creates one. */
+    suspend fun signIn(email: String, password: String): AuthUser
+
     fun signOut()
 }
 
@@ -230,6 +257,11 @@ class FirebaseAuthGateway @Inject constructor(
             }
             (signedIn ?: throw ContractError.Unauthenticated("Sign-in returned no user")).toAuthUser()
         }
+
+    override suspend fun signIn(email: String, password: String): AuthUser = mapErrors {
+        (auth.signInWithEmailAndPassword(email, password).await().user
+            ?: throw ContractError.Unauthenticated("Sign-in returned no user")).toAuthUser()
+    }
 
     override fun signOut() = auth.signOut()
 

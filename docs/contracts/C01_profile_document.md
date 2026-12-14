@@ -168,7 +168,10 @@ timelineAdapter.publish(
 - Tải lên: ghi metadata `UPLOADING` → đẩy byte → `AVAILABLE`; lỗi → `FAILED`, gửi lại đúng request sẽ tiếp tục. `openContent` đọc qua SDK (không `getDownloadUrl()`), đối chiếu SHA-256, không khớp → `Retryable`.
 - Phiên: handler `c01-pending-writes` tăng thế hệ phiên; ghi dở bị bỏ khi đăng xuất/đổi tài khoản (kể cả đăng nhập lại cùng tài khoản). Server vẫn từ chối vì token đã mất.
 - MIME nhận: `image/*`, `application/pdf`, `text/plain`; tối đa 10 MiB; `documentId` khớp `[A-Za-z0-9_-]{1,100}`.
-- Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules không chặn ghi đè một revision (chặn bằng checksum khi đọc).
+- Rules cũng áp bảng quyền theo đợt (`engagementId`) cho metadata, `document_index` và byte; `engagementId` bất biến. Revision cũ của tài liệu và tiền sử được giữ nguyên ở backend; chỉ revision mới nhất đổi trạng thái tải (`UPLOADING` → `AVAILABLE`/`FAILED`).
+- Gửi lại sau khi byte đã lưu mà metadata chưa xong: nếu object hiện có khớp SHA-256 thì chỉ hoàn tất metadata, không ghi đè; không khớp → `Retryable`.
+- Đổi phiên giữa chừng: việc đang chạy bị hủy ở điểm treo kế tiếp, không ghi bù `FAILED` sau khi phiên đã đóng. Một lệnh Firebase đã gửi đi có thể vẫn hoàn tất; server từ chối mọi lệnh sau đó vì token đã mất.
+- Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules Storage không chặn tuyệt đối việc ghi đè một revision (chặn bằng checksum khi đọc).
 
 ## 6. Điểm cần consumer xác nhận
 
