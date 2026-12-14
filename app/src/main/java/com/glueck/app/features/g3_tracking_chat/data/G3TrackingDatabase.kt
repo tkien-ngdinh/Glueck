@@ -23,12 +23,12 @@ internal data class GrowthRow(
     val accountId: String,
     val profileId: String,
     val id: String,
-    val birthDay: Long,
+    val birthDay: Long?,
     val measuredDay: Long,
-    val sex: String,
+    val sex: String?,
     val weightKg: Double,
     val lengthOrHeightCm: Double,
-    val position: String,
+    val position: String?,
 )
 
 @Dao

@@ -40,5 +40,9 @@ class WhoGrowthTest {
         assertNull(WhoGrowth.percentile(sample.copy(measuredDay = 1827), GrowthMetric.WEIGHT))
         assertNull(WhoGrowth.percentile(sample.copy(measuredDay = -1), GrowthMetric.LENGTH_HEIGHT))
         assertNull(WhoGrowth.percentile(sample.copy(weightKg = Double.NaN), GrowthMetric.WEIGHT))
+        assertNull(WhoGrowth.percentile(sample.copy(birthDay = null), GrowthMetric.WEIGHT))
+        assertNull(WhoGrowth.percentile(sample.copy(sex = null), GrowthMetric.WEIGHT))
+        assertNull(WhoGrowth.percentile(sample.copy(position = null), GrowthMetric.LENGTH_HEIGHT))
+        assertEquals(50.0, WhoGrowth.percentile(sample.copy(position = null), GrowthMetric.WEIGHT)!!, 0.01)
     }
 }

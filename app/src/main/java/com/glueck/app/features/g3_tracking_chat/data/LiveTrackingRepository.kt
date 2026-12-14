@@ -84,14 +84,14 @@ internal class LiveTrackingRepository @Inject constructor(
             "type" to "CHILD_MEASUREMENT",
             "birthEpochDay" to reading.birthDay,
             "measuredEpochDay" to reading.measuredDay,
-            "sex" to reading.sex.name,
+            "sex" to reading.sex?.name,
             "weightKg" to reading.weightKg,
             "lengthOrHeightCm" to reading.lengthOrHeightCm,
-            "position" to reading.position.name,
+            "position" to reading.position?.name,
         ))
     }
 
-    private suspend fun add(target: G3Target, scope: CareScope, collection: String, values: Map<String, Any>) {
+    private suspend fun add(target: G3Target, scope: CareScope, collection: String, values: Map<String, Any?>) {
         val reference = collection(target, collection).document(UUID.randomUUID().toString())
         access.require(target, scope, CareAction.WRITE)
         firebase.firestore.runTransaction { transaction ->
@@ -155,18 +155,18 @@ internal class LiveTrackingRepository @Inject constructor(
 
     private fun DocumentSnapshot.growthRow(target: G3Target): GrowthRow? {
         if (get("type") != "CHILD_MEASUREMENT") return null
-        val birthDay = get("birthEpochDay") as? Long ?: return null
+        val birthDay = get("birthEpochDay") as? Long
         val measuredDay = get("measuredEpochDay") as? Long ?: return null
-        val sex = GrowthSex.entries.firstOrNull { it.name == get("sex") } ?: return null
-        val position = MeasurementPosition.entries.firstOrNull { it.name == get("position") } ?: return null
+        val sex = GrowthSex.entries.firstOrNull { it.name == get("sex") }
+        val position = MeasurementPosition.entries.firstOrNull { it.name == get("position") }
         val kg = (get("weightKg") as? Number)?.toDouble() ?: return null
         val cm = (get("lengthOrHeightCm") as? Number)?.toDouble() ?: return null
-        val row = GrowthRow(target.accountId, target.profileId, id, birthDay, measuredDay, sex.name, kg, cm, position.name)
+        val row = GrowthRow(target.accountId, target.profileId, id, birthDay, measuredDay, sex?.name, kg, cm, position?.name)
         return row.takeIf { it.measurement().isValid }
     }
 
     private fun GrowthRow.measurement() = GrowthMeasurement(
-        birthDay, measuredDay, GrowthSex.valueOf(sex), weightKg, lengthOrHeightCm, MeasurementPosition.valueOf(position),
+        birthDay, measuredDay, sex?.let(GrowthSex::valueOf), weightKg, lengthOrHeightCm, position?.let(MeasurementPosition::valueOf),
     )
 }
 

@@ -93,6 +93,12 @@ internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewM
                 val latest = readings.lastOrNull()
                 if (latest != null) {
                     GrowthChart(readings, latest, metric)
+                    G3Section(stringResource(R.string.g3_entries)) {
+                        val unit = stringResource(metric.unit)
+                        for (reading in readings.asReversed()) {
+                            G3Note("${formatDay(reading.measuredDay)} · ${G3Number(reading.value(metric))} $unit")
+                        }
+                    }
                 } else {
                     G3Empty(stringResource(R.string.g3_no_record))
                 }
@@ -115,26 +121,37 @@ internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewM
 private val GrowthMetric.label: Int
     get() = if (this == GrowthMetric.WEIGHT) R.string.g3_weight else R.string.g3_height
 
+private val GrowthMetric.unit: Int
+    get() = if (this == GrowthMetric.WEIGHT) R.string.g3_unit_kg else R.string.g3_unit_cm
+
 @Composable
 private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasurement, metric: GrowthMetric) {
-    val unit = stringResource(if (metric == GrowthMetric.WEIGHT) R.string.g3_unit_kg else R.string.g3_unit_cm)
+    val unit = stringResource(metric.unit)
     val value = stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), unit)
     val percentile = WhoGrowth.percentile(latest, metric)
-    val series = readings.filter { it.sex == latest.sex }.sortedBy { it.ageDays }
-    val references = remember(series, metric) {
-        val start = (series.first().ageDays - 30).coerceAtLeast(0)
-        val end = (series.last().ageDays + 30).coerceAtMost(WhoGrowth.MAX_AGE_DAYS.toLong())
-        val dates = (start..end step 15).toList() + listOf(end).filter { end >= start }
+    val series = remember(readings, latest.sex, metric) {
+        readings.filter { it.sex == latest.sex }.mapNotNull { reading ->
+            val age = reading.ageDays ?: return@mapNotNull null
+            val valueAtAge = reading.comparableValue(metric) ?: return@mapNotNull null
+            age to valueAtAge
+        }.sortedBy { it.first }
+    }
+    val references = remember(series, latest.sex, metric) {
+        val sex = latest.sex ?: return@remember emptyList()
+        if (series.isEmpty()) return@remember emptyList()
+        val start = (series.first().first - 30).coerceAtLeast(0)
+        val end = (series.last().first + 30).coerceAtMost(WhoGrowth.MAX_AGE_DAYS.toLong())
+        val dates = if (start <= end) ((start..end step 15).toList() + end).distinct() else emptyList()
         listOf(-1.8807936, 0.0, 1.8807936).map { z ->
-            dates.mapNotNull { day -> WhoGrowth.reference(latest.sex, metric, day, z)?.let { day to it } }
+            dates.mapNotNull { day -> WhoGrowth.reference(sex, metric, day, z)?.let { day to it } }
         }
     }
     Text(value, style = MaterialTheme.typography.headlineMedium)
     G3Plot(
-        series.map { it.value(metric) }, series.map { it.ageDays },
+        series.map { it.second }, series.map { it.first },
         stringResource(R.string.g3_plot_description, stringResource(metric.label), value), references,
     )
-    G3Note(stringResource(R.string.g3_child_age, (latest.ageDays / 30.4375).toInt()))
+    latest.ageDays?.let { G3Note(stringResource(R.string.g3_child_age, (it / 30.4375).toInt())) }
     if (references.any { it.isNotEmpty() }) G3Note("${WhoGrowth.VERSION} · P3 / P50 / P97")
     val rank = when {
         percentile == null -> g3Text("Chưa có tham chiếu WHO cho số đo này", "WHO reference unavailable for this measurement")
@@ -168,12 +185,12 @@ private fun GrowthEntryDialog(
         title = { Text(stringResource(R.string.g3_add_reading)) },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                item { GlueckTextField(birth, { birth = it.take(10) }, g3Text("Ngày sinh (YYYY-MM-DD)", "Date of birth (YYYY-MM-DD)")) }
+                item { GlueckTextField(birth, { birth = it.take(10) }, g3Text("Ngày sinh (YYYY-MM-DD, nếu biết)", "Date of birth (YYYY-MM-DD, if known)")) }
                 item { GlueckTextField(measured, { measured = it.take(10) }, g3Text("Ngày đo (YYYY-MM-DD)", "Measurement date (YYYY-MM-DD)")) }
                 item {
                     G3Choices(GrowthSex.entries, { it == sex }, {
                         if (it == GrowthSex.BOYS) g3Text("Bé trai", "Boy") else g3Text("Bé gái", "Girl")
-                    }, { sex = it })
+                    }, { sex = if (it == sex) null else it })
                 }
                 item {
                     GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_weight),
@@ -186,7 +203,7 @@ private fun GrowthEntryDialog(
                 item {
                     G3Choices(MeasurementPosition.entries, { it == position }, {
                         if (it == MeasurementPosition.LYING) g3Text("Nằm", "Lying") else g3Text("Đứng", "Standing")
-                    }, { position = it })
+                    }, { position = if (it == position) null else it })
                 }
                 error?.let { id -> item { G3Note(stringResource(id)) } }
             }
@@ -211,13 +228,14 @@ private fun GrowthEntryDialog(
 private fun growthInput(
     birth: String, measured: String, sex: GrowthSex?, position: MeasurementPosition?, kg: String, cm: String,
 ): GrowthMeasurement? {
+    val birthDay = if (birth.isBlank()) null else parseDay(birth) ?: return null
     return GrowthMeasurement(
-        parseDay(birth) ?: return null,
+        birthDay,
         parseDay(measured) ?: return null,
-        sex ?: return null,
+        sex,
         kg.replace(',', '.').toDoubleOrNull() ?: return null,
         cm.replace(',', '.').toDoubleOrNull() ?: return null,
-        position ?: return null,
+        position,
     ).takeIf { it.isValid }
 }
 

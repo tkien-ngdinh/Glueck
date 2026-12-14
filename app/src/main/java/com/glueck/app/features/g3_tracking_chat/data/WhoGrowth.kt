@@ -14,24 +14,28 @@ internal enum class MeasurementPosition { LYING, STANDING }
 internal enum class GrowthMetric { WEIGHT, LENGTH_HEIGHT }
 
 internal data class GrowthMeasurement(
-    val birthDay: Long,
+    val birthDay: Long?,
     val measuredDay: Long,
-    val sex: GrowthSex,
+    val sex: GrowthSex?,
     val weightKg: Double,
     val lengthOrHeightCm: Double,
-    val position: MeasurementPosition,
+    val position: MeasurementPosition?,
 ) {
-    val ageDays: Long get() = measuredDay - birthDay
+    val ageDays: Long? get() = birthDay?.let { measuredDay - it }
     val isValid: Boolean
-        get() = birthDay in -36_525..100_000 && measuredDay in birthDay..100_000 &&
+        get() = measuredDay in -36_525..100_000 &&
+            (birthDay == null || birthDay in -36_525..measuredDay) &&
             weightKg in 0.1..150.0 && lengthOrHeightCm in 10.0..250.0
 
-    fun value(metric: GrowthMetric): Double = when (metric) {
-        GrowthMetric.WEIGHT -> weightKg
-        GrowthMetric.LENGTH_HEIGHT -> when {
-            ageDays < 731 && position == MeasurementPosition.STANDING -> lengthOrHeightCm + 0.7
-            ageDays >= 731 && position == MeasurementPosition.LYING -> lengthOrHeightCm - 0.7
-            else -> lengthOrHeightCm
+    fun value(metric: GrowthMetric): Double = if (metric == GrowthMetric.WEIGHT) weightKg else lengthOrHeightCm
+
+    fun comparableValue(metric: GrowthMetric): Double? {
+        if (metric == GrowthMetric.WEIGHT) return weightKg
+        val age = ageDays ?: return null
+        return when (position) {
+            MeasurementPosition.STANDING -> lengthOrHeightCm + if (age < 731) 0.7 else 0.0
+            MeasurementPosition.LYING -> lengthOrHeightCm - if (age >= 731) 0.7 else 0.0
+            null -> null
         }
     }
 }
@@ -60,8 +64,11 @@ internal object WhoGrowth {
 
     fun percentile(reading: GrowthMeasurement, metric: GrowthMetric): Double? {
         if (!reading.isValid) return null
-        val lms = row(reading.sex, metric, reading.ageDays) ?: return null
-        val z = lms.zScore(reading.value(metric))
+        val sex = reading.sex ?: return null
+        val age = reading.ageDays ?: return null
+        val lms = row(sex, metric, age) ?: return null
+        val value = reading.comparableValue(metric) ?: return null
+        val z = lms.zScore(value)
         if (z == 0.0) return 50.0
         // Normal CDF approximation with an absolute error below 0.00001 percentile points.
         val x = abs(z)
