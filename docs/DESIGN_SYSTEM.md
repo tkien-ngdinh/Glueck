@@ -187,7 +187,31 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 ### Mẫu chuyển đổi Loopra → Glueck (Trạng thái phụ thiếu ảnh đại diện `S07`)
 - **Frame Loopra nguồn:** [54 Personal info · Android (Sáng)](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-100548) / [Tối](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-110804).
 - **Frame Glueck đã chỉnh:** `S07 · Nhật ký sức khỏe` (`2062:1215` Sáng / `2062:1300` Tối) trong `28:106`, bổ sung trạng thái phụ khi người dùng **chưa tải ảnh đại diện** (`ShowcaseS07MissingAvatarSample` hiển thị chữ viết tắt `"MA"` qua `GlueckAvatar(avatarRes = null)` thay cho ảnh mẫu `R.drawable.avatar_minh_anh`).
-- **Typography & Font fallback:** Figma dùng **Google Sans Flex** (nội dung) và **Fredoka SemiBold 24** (wordmark `Glueck`); trong repo đang ánh xạ đầy đủ kích thước/weight/tracking (`displayLarge` 42sp, `displayMedium` 34sp, `displaySmall` 32sp, `headlineMedium` 22sp, `headlineSmall` 24sp, `titleLarge` 18sp) sang `PlusJakartaSansFontFamily` (`res/font/plus_jakarta_sans_*.ttf`).
+- **Typography & Font thật:** Đã tích hợp font thật từ Figma vào `app/src/main/res/font/`: **Fredoka SemiBold** (`fredoka_semibold.ttf` → `GlueckWordmarkStyle` 24sp) cho wordmark `Glueck`, và **Google Sans Flex** 400/500/600/700 (`google_sans_flex_*.ttf` → `GlueckTypography` & `GlueckEasyTypography`: `displayLarge` 42sp, `displayMedium` 34sp, `displaySmall` 32sp, `headlineMedium` 22sp, `headlineSmall` 24sp, `titleLarge` 18sp). `PlusJakartaSansFontFamily` được giữ lại làm fallback tương thích ngược.
+
+### Manifest bàn giao theo Frame & Asset/Variant (`Glueck-Android-Ban-trien-khai.fig` · `2026-12-11T22:29:54.073Z`)
+
+| Mã màn | Theme | Node ID | PNG tham chiếu (1×) | Kích thước | Composable / Preview | Dữ liệu mẫu tiếng Việt |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `S13` | Sáng / Tối | `2062:1615` / `2062:2012` | `S13_light.png` / `S13_dark.png` | `412 × 1551` | `ShowcaseS13FamilyHome` | `Glueck`, `12 phút`, `Gia đình`, `Thuốc`, `Bàn giao`, `Nhật ký`, `Lịch khám` |
+| `S04` | Sáng / Tối | `2062:645` / `2062:928` | `S04_light.png` / `S04_dark.png` | `412 × 1481` | `ShowcaseS04MedicationSchedule` | `Lịch uống thuốc`, `14` (`↑ 8%`), `3` (`↓ 5%`), `Thuốc A / B / C`, `Đã qua` (`08:00`, `12:00`, `20:00`) |
+| `S07` | Sáng / Tối | `2062:1215` / `2062:1300` | `S07_light.png` / `S07_dark.png` | `412 × 915` | `ShowcaseS07HealthLogForm` | `Ghi chỉ số`, `Nguyễn Minh Anh`, `Huyết áp`, `HA 120 mmHg`, `80 mmHg`, `18/12`, `Sáng / Trưa / Tối`, `Lưu chỉ số` |
+| `S07` (thiếu avatar) | Sáng / Tối | Loopra `51:100548` / `51:110804` → `2062:1215` / `2062:1300` | `vi_S07_empty_*.png` | `412 × 915` | `ShowcaseS07MissingAvatarSample` | Chữ viết tắt `"MA"` (`GlueckAvatar(avatarRes = null)`) + huy hiệu camera |
+| `S01` | Sáng / Tối | `2062:215` / `2062:428` | `S01_light.png` / `S01_dark.png` | `412 × 1431` | `ShowcaseS01HealthProfileSample` | `Nguyễn Minh Anh`, `Tổng quan / Hồ sơ / Tài liệu`, `12`, `10/12`, nhóm `Hồ sơ`, `Tùy chọn`, `Đăng xuất` |
+| `S12` | Sáng / Tối | `2062:1389` / `2062:1500` | `S12_light.png` / `S12_dark.png` | `412 × 915` | `ShowcaseS12EmergencyCard` | `Thẻ khẩn cấp`, `ICE`, `Nguyễn Minh Anh`, `Mẹ`, `Nguyễn Thu Hà`, `Dị ứng đã ghi` (Bật), `Thuốc đang dùng` (Bật), `Bản chia sẻ tối thiểu` (Tắt) |
+
+- **Phân loại Asset trong `res/`:**
+  - **Ảnh hồ sơ có ảnh:** `R.drawable.avatar_minh_anh`, `R.drawable.avatar_me`, `R.drawable.avatar_ha` (cắt từ frame Figma `28:106`).
+  - **Ảnh hồ sơ chưa có ảnh (fallback):** `GlueckAvatar(initials = "MA", avatarRes = null)` (minh họa tại `ShowcaseS07MissingAvatarSample`).
+  - **Logo thương hiệu:** `GlueckTealIconBox(iconRes = R.drawable.ic_nav_tracking, useMesh = true)` + `GlueckWordmarkStyle` (`Fredoka SemiBold 24`).
+  - **Icon chức năng (Lucide nét trắng nhận `tint`):** `ic_bell`, `ic_chat`, `ic_search`, `ic_sparkle`, `ic_arrow_up_right`, `ic_arrow_right`, `ic_chevron_left`, `ic_chevron_down`, `ic_camera`, `ic_crown`, `ic_sliders`, `ic_globe`, `ic_folder`, `ic_shield_check`, `ic_lock`, `ic_help_circle`, `ic_logout`, `ic_family_users`, `ic_calendar`, `ic_nav_*`.
+- **Ánh xạ Variant dùng chung → Ví dụ Figma:**
+  - `GlueckLabeledInputBox(..., pillShape = true)` → 4 ô nhập `S07` (`Chỉ số`, `Tâm thu` + pill `HA`, `Tâm trương`, `Ngày ghi`).
+  - Tab riêng `S01` (`Tổng quan / Hồ sơ / Tài liệu`) → `ShowcaseS01HealthProfileSample` (chỉ tab đang chọn có nền pill trắng, rộng ~`278×44`).
+  - `GlueckStatusBadge` → `Đã xác nhận`, `Hồ sơ`, `Hôm nay`, `↑ 8%`, `↓ 5%`, `Sắp đến`, `Đang chờ`, `Đã nhập`.
+  - CTA Sáng / Tối (`saveCtaSurface`) → Nút `Lưu chỉ số` ở `S07` (`#101828` Sáng / `#006B6D` Tối, chữ trắng).
+  - `GlueckBottomBar(..., showLabels = false)` → Thanh đáy nổi `372×72dp` trên `S13`, `S04`, `S01` (tab chọn `100×56dp`, giữ `contentDescription` cho TalkBack).
+  - `GlueckSwitch` → 3 công tắc `44×26dp` trên `S12` (bật `#0B1218` Sáng / `#10B981` Tối).
 
 ### Lệnh tái hiện ảnh kiểm tra chuẩn (`DesignCaptureTest.kt`)
 ```powershell

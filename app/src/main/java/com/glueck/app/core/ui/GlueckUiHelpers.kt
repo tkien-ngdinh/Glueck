@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -411,6 +412,56 @@ fun GlueckLabeledInputBox(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Figma-aligned compact pill switch (44x26dp track, 20dp thumb) with accessible touch target.
+ */
+@Composable
+fun GlueckSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = GlueckTheme.colors
+    val spacing = GlueckTheme.spacing
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val trackColor = when {
+        checked -> extended.switchActiveTrack
+        isDark -> extended.raisedSurface
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val thumbColor = when {
+        checked -> extended.onHeroGradient
+        isDark -> Color.White
+        else -> extended.textMuted
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minWidth = spacing.minTouchTarget, minHeight = spacing.minTouchTarget)
+            .toggleable(
+                value = checked,
+                onValueChange = onCheckedChange,
+                role = Role.Switch,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 26.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(trackColor)
+                .padding(3.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(thumbColor),
+            )
         }
     }
 }

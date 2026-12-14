@@ -71,8 +71,7 @@ fun GlueckBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(

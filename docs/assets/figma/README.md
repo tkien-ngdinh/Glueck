@@ -16,3 +16,4 @@ Thư mục này chứa đầy đủ ảnh PNG xuất trực tiếp từ trang `2
 
 ## Quy tắc sử dụng
 - Trước khi dựng hoặc sửa bất kỳ màn hình nào, mở đúng tệp ảnh tương ứng ở trên để đối chiếu bố cục, phân cấp chữ, màu sắc, khoảng cách và icon; đồng thời áp dụng `GlueckTheme`, `core/ui/` và `DesignSystemShowcase.kt`.
+- **Ghi chú `S11` (Cuộc gọi chăm sóc):** Hai file `S11_light.png` ([node `2062:5607`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=2062-5607)) và `S11_dark.png` ([node `2062:5737`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=2062-5737)) giống nhau từng byte do hai frame nguồn trong `.fig` đều dùng chung một giao diện cuộc gọi nền tối (`137` layer giống nhau).
