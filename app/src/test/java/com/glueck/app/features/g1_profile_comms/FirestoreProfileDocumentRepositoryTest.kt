@@ -1,6 +1,7 @@
 package com.glueck.app.features.g1_profile_comms
 
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.CleanupReason
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.CareScope
@@ -41,11 +42,12 @@ import org.junit.Test
 /** The real C01 repository against an in-memory remote, with the C02 fake deciding permissions. */
 class FirestoreProfileDocumentRepositoryTest {
     private var now = 1_800_000_000_000L
+    private var serverTimeCalls = 0
     private val cleanup = SessionCleanupRegistry()
     private val auth = FakeAuthRepository(cleanup)
     private val access = FakeAccessChecker(clock = { now })
     private val remote = InMemoryProfileDocumentRemote()
-    private val repo = FirestoreProfileDocumentRepository(auth, access, remote, { now }, cleanup, Dispatchers.Unconfined)
+    private val repo = FirestoreProfileDocumentRepository(auth, access, remote, { serverTimeCalls++; now }, cleanup, Dispatchers.Unconfined)
     private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
 
     init {
@@ -388,6 +390,43 @@ class FirestoreProfileDocumentRepositoryTest {
     }
 
     @Test
+    fun cleanupWaitsForACommitPastTheGuardAndIsCleanOnceItIsAcknowledged() = runTest {
+        signIn(CareRole.OWNER)
+        val inCommit = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remote.afterGuard = { inCommit.complete(Unit); withContext(Dispatchers.Default) { release.await() } }
+        val write = CoroutineScope(Dispatchers.Default).async { repo.addDocument(newDocument(), bytes("v1")) }
+        withContext(Dispatchers.Default) { inCommit.await() }
+
+        val report = CoroutineScope(Dispatchers.Default).async { cleanup.runAll(CleanupReason.SIGN_OUT) }
+        Thread.sleep(300)
+        assertTrue(!report.isCompleted) // still waiting for the acknowledgement
+        release.complete(Unit)
+
+        assertTrue(withContext(Dispatchers.Default) { report.await() }.isClean)
+        write.await()
+        assertTrue("doc-1" in remote.documents) // the commit that had left was completed, not abandoned
+    }
+
+    @Test
+    fun cleanupReportsAWriteThatIsNotAcknowledgedInTime() = runTest {
+        signIn(CareRole.OWNER)
+        repo.drainTimeoutMs = 200
+        val inCommit = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remote.afterGuard = { inCommit.complete(Unit); withContext(Dispatchers.Default) { release.await() } }
+        val write = CoroutineScope(Dispatchers.Default).async { repo.addDocument(newDocument(), bytes("v1")) }
+        withContext(Dispatchers.Default) { inCommit.await() }
+
+        val report = withContext(Dispatchers.Default) { cleanup.runAll(CleanupReason.SIGN_OUT) }
+
+        assertTrue(!report.isClean)
+        assertTrue(report.failed.keys.single().contains("c01"))
+        release.complete(Unit)
+        write.await()
+    }
+
+    @Test
     fun newWorkIsRefusedWhileT01IsChangingTheSession() = runTest {
         signIn(CareRole.OWNER)
         val closing = CompletableDeferred<Unit>()
@@ -399,7 +438,11 @@ class FirestoreProfileDocumentRepositoryTest {
 
         assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
         assertFailure<ContractError.Forbidden>(repo.profile(profileId))
+        assertFailure<ContractError.Forbidden>(repo.visibleProfiles())
         assertTrue(remote.documents.isEmpty())
+        // Refused before anything started: no server time, no remote read.
+        assertEquals(0, serverTimeCalls)
+        assertTrue(remote.listFilters.isEmpty())
 
         closing.complete(Unit)
         transition.join()

@@ -62,9 +62,13 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
     /** Runs just before a write is applied, like a session change racing the commit. */
     var beforeCommit: (suspend () -> Unit)? = null
 
+    /** Runs after the guard has passed: the commit has left the device but is not acknowledged yet. */
+    var afterGuard: (suspend () -> Unit)? = null
+
     override suspend fun createDocument(document: StoredDocument, guard: () -> Unit) {
         beforeCommit?.invoke()
         guard()
+        afterGuard?.invoke()
         if (document.first.documentId in documents) throw ContractError.Conflict()
         documents[document.first.documentId] = document
     }

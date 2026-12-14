@@ -87,6 +87,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     @Volatile
     private var sessionJob = Job()
 
+    /** How long sign-out waits for sent writes; a test lowers it. */
+    @Volatile
+    internal var drainTimeoutMs = DRAIN_TIMEOUT_MS
+
     /** Remote writes that have been sent and not yet answered; sign-out waits for them to finish. */
     private val inFlightWrites = MutableStateFlow(0)
 
@@ -98,7 +102,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             ended.cancel(CancellationException("Session ended"))
             // T01 closes the Firebase session only after this returns, so a commit that has already
             // left is acknowledged first and none can start afterwards (see [committing]).
-            withTimeoutOrNull(DRAIN_TIMEOUT_MS) { inFlightWrites.first { it == 0 } }
+            val drained = withTimeoutOrNull(drainTimeoutMs) { inFlightWrites.first { it == 0 } }
+            // Not acknowledged in time (e.g. offline): the commit may still reach the server. Say so in
+            // the cleanup report instead of claiming a clean close; T01 still closes the session.
+            checkNotNull(drained) { "$inFlightWrites write(s) not acknowledged after $drainTimeoutMs ms" }
         }
     }
 
@@ -448,6 +455,8 @@ class FirestoreProfileDocumentRepository @Inject constructor(
      * the server refuses new calls without the old token); the result is dropped if the session changed.
      */
     private suspend fun <T> guarded(block: suspend (actor: String, generation: Long) -> T): Result<T> {
+        // While T01 changes the session nothing new starts, not even a read through the old UID.
+        if (cleanupRegistry.isTransitioning) return Result.failure(ContractError.Forbidden("Session is changing"))
         val session = sessionJob
         val generation = sessionGeneration.get()
         return try {
