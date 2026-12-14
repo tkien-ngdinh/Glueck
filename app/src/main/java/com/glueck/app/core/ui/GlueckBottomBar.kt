@@ -75,8 +75,8 @@ fun GlueckBottomBar(
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = extended.navPillSurface,
-            border = BorderStroke(1.dp, extended.cardBorder),
-            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, extended.navPillBorder),
+            shadowElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 440.dp),
@@ -117,11 +117,11 @@ private fun GlueckNavBarItem(
         label = "navGlowAlpha",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) extended.onNavGlow else MaterialTheme.colorScheme.onSurface,
+        targetValue = if (isSelected) extended.onNavGlow else extended.navIconUnselected,
         label = "navIconTint",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        targetValue = if (isSelected) extended.onNavGlow else extended.navIconUnselected,
         label = "navLabelColor",
     )
 

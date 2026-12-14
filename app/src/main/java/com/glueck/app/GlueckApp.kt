@@ -44,9 +44,12 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.ui.GlueckBottomBar
+import com.glueck.app.core.ui.GlueckButton
+import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckGradientBackground
 import com.glueck.app.core.ui.GlueckNavItem
 import com.glueck.app.core.ui.LanguagePickerDialog
+import com.glueck.app.core.ui.ShowcaseGalleryOverlay
 
 @Composable
 fun GlueckApp(
@@ -118,6 +121,7 @@ private fun GlueckScaffold(
     destinationContent: @Composable (Modifier) -> Unit,
 ) {
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
+    var showShowcaseGallery by rememberSaveable { mutableStateOf(false) }
 
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
@@ -165,6 +169,13 @@ private fun GlueckScaffold(
                         }
                     },
                     actions = {
+                        if (BuildConfig.DEBUG) {
+                            GlueckButton(
+                                text = stringResource(R.string.showcase_gallery_button),
+                                onClick = { showShowcaseGallery = true },
+                                variant = GlueckButtonVariant.Secondary,
+                            )
+                        }
                         IconButton(onClick = { showLanguageDialog = true }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_globe),
@@ -201,6 +212,10 @@ private fun GlueckScaffold(
             onToggleEasyMode = onToggleEasyMode,
             onDismiss = { showLanguageDialog = false },
         )
+    }
+
+    if (BuildConfig.DEBUG && showShowcaseGallery) {
+        ShowcaseGalleryOverlay(onClose = { showShowcaseGallery = false })
     }
 }
 

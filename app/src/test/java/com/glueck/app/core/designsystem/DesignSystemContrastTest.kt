@@ -62,6 +62,12 @@ class DesignSystemContrastTest {
                 "dangerContainer / onDangerContainer" to (ext.onDangerContainer to ext.dangerContainer),
                 "info / onInfo" to (ext.onInfo to ext.info),
                 "infoContainer / onInfoContainer" to (ext.onInfoContainer to ext.infoContainer),
+                "inverseCta / onInverseCta" to (ext.onInverseCta to ext.inverseCta),
+                "brandSoft / onBrandSoft" to (ext.onBrandSoft to ext.brandSoft),
+                "navPillSurface / onNavGlow" to (ext.onNavGlow to ext.navPillSurface),
+                "navPillSurface / navIconUnselected" to (ext.navIconUnselected to ext.navPillSurface),
+                "heroGradientStart / onHeroGradient" to (ext.onHeroGradient to ext.heroGradientStart),
+                "heroBadgeSurface / heroBadgeText" to (ext.heroBadgeText to ext.heroBadgeSurface),
             )
             assertAllMeetWcagAa(label, pairs)
         }

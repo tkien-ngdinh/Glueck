@@ -7,10 +7,10 @@
 ## 1. Kiến Trúc Token (`com.glueck.app.core.designsystem`)
 
 1. **Bảng màu (Primitive → Semantic — Light & Dark, đạt WCAG AA ≥ 4.5:1):**
-   - **Primitive (`Color.kt`):** Bảng màu gốc Cyan/Teal (`Cyan50..Cyan950`), Gold/Amber, Green, Red, Blue và Neutral/Slate (`Neutral0..Neutral950`).
+   - **Primitive (`Color.kt`):** Bảng màu gốc Cyan/Teal (`Teal50`, `Teal300`, `Cyan50..Cyan950`), Gold/Amber, Green/Emerald (`Emerald50..Emerald700`), Red (`Red100..Red900`), Blue và Neutral/Slate/Zinc/Charcoal (`Neutral0..Neutral950`, `Zinc50..Zinc500`, `Slate200..Slate900`, `Charcoal700..Charcoal950`).
    - **Semantic (`Theme.kt`):**
-     - Chuẩn Material 3 (`MaterialTheme.colorScheme`): `primary` (`#006B6D` Light / `#8BE2E3` Dark), `secondary` (`#007678` Light — 5.51:1), `primaryContainer`, `surface`, `surfaceVariant`, `onSurface` (`#111827` Light), `error`, `outline`...
-     - Mở rộng nghiệp vụ (`GlueckTheme.colors`): `success`, `warning`, `danger`, `info` (kèm cặp `on*`, `*Container`), màu nền chuyển tiếp (`backgroundGradientTop`/`Bottom`), và màu thanh điều hướng (`navPillSurface`, `navGlowCenter`, `onNavGlow`, `cardBorder`).
+     - Chuẩn Material 3 (`MaterialTheme.colorScheme`): `primary` (`#006B6D` Light / `#49C8C3` Dark), `secondary` (`#007678` Light), `primaryContainer` (`Teal50` Light / `Cyan900` Dark), `background` (`Zinc100` Light / `Charcoal950` Dark), `surface` (`Neutral0` Light / `Charcoal900` Dark), `surfaceVariant` (`Zinc50` Light / `Charcoal850` Dark), `onSurface` (`Slate900` Light / `Zinc150` Dark), `error`, `outline`...
+     - Mở rộng nghiệp vụ (`GlueckTheme.colors`): `success`, `warning`, `danger`, `info` (kèm cặp `on*`, `*Container`), màu nền chuyển tiếp (`backgroundGradientTop`/`Bottom`), thanh điều hướng (`navPillSurface`, `navPillBorder`, `navGlowCenter`, `onNavGlow`, `navIconUnselected`), bề mặt/viền/chữ (`cardBorder`, `borderStrong`, `raisedSurface`, `textSecondary`, `textMuted`), CTA đảo (`inverseCta`/`onInverseCta`), nhãn mềm (`brandSoft`/`onBrandSoft`), chấm thông báo (`dotIndicator`), và Hero gradient (`heroGradientStart`/`Mid`/`End`, `onHeroGradient`, `progressPrimary`, `progressSecondary`).
 2. **Typography & `EasyMode` (`Type.kt` + `res/font/`):**
    - Font chính thức: **Plus Jakarta Sans** (`Regular`, `Medium`, `SemiBold`, `Bold` tại `res/font/plus_jakarta_sans_*.ttf`).
    - `EasyMode` được quản lý ở cấp app qua `EasyModeManager` và truyền trực tiếp vào `GlueckTheme(easyMode = ...)` trong `GlueckApp.kt` (có thể bật/tắt nhanh trong hộp thoại cài đặt trên TopBar).
@@ -71,19 +71,22 @@ Giữ nguyên tên role dưới đây trên mọi màn hình để `GlueckTheme(
 * **Màu sắc:** Không hardcode màu trong XML (`tint` luôn lấy từ `LocalContentColor` hoặc `MaterialTheme.colorScheme.*` khi gọi `Icon(...)`).
 * **Icon thống nhất cho các hành động lặp lại xuyên suốt app:**
   - **Điều hướng đáy:** `ic_nav_home` / `_filled`, `ic_nav_profiles` / `_filled`, `ic_nav_meds` / `_filled`, `ic_nav_tracking` / `_filled`, `ic_nav_care` / `_filled`.
+  - **Hành động & Thẻ dùng chung:** `ic_bell`, `ic_chat`, `ic_search`, `ic_sparkle`, `ic_chevron_left`, `ic_arrow_right`, `ic_arrow_up_right`, `ic_calendar`, `ic_camera`, `ic_briefcase`, `ic_heart_outline`.
   - **Ngôn ngữ / Cài đặt:** `ic_globe`.
   - **Xác nhận / Hoàn thành:** `ic_check` hoặc `Icons.Rounded.Check`.
-  - **Quay lại / Đóng / Thêm / Cảnh báo:** `Icons.AutoMirrored.Rounded.ArrowBack`, `Icons.Rounded.Close`, `Icons.Rounded.Add`, `Icons.Rounded.Warning`.
+  - **Quay lại / Đóng / Thêm / Cảnh báo:** `ic_chevron_left`, `Icons.AutoMirrored.Rounded.ArrowBack`, `Icons.Rounded.Close`, `Icons.Rounded.Add`, `Icons.Rounded.Warning`.
 
 ---
 
-## 4. Thành Phần Dùng Chung & 3 Màn Mẫu (`core/ui/`)
+## 4. Thành Phần Dùng Chung & Màn Mẫu (`core/ui/`)
 
-* **Components:** `GlueckGradientBackground`, `GlueckBottomBar`, `GlueckButton` (`Primary`/`Secondary`/`Danger`, đủ trạng thái `loading`/`enabled`), `GlueckCard`, `GlueckTextField`, `GlueckStatusBadge`, `UiStateHost`, `DisclaimerBanner`.
-* **3 Màn Compose Mẫu (`DesignSystemShowcase.kt`):**
-  1. `ShowcaseS04MedicationSchedule` (**S04 – Lịch uống thuốc**): Mẫu danh sách + Hero Card nhắc liều kế tiếp + `DisclaimerBanner`.
-  2. `ShowcaseS07HealthLogForm` (**S07 – Ghi chỉ số sức khỏe**): Mẫu form nền phẳng + `GlueckTextField` có hướng dẫn & báo lỗi.
-  3. `ShowcaseS12EmergencyCard` (**S12 – Thẻ khẩn cấp**): Mẫu ưu tiên thông tin khẩn cấp + CTA `Danger`.
+* **Components:** `GlueckGradientBackground`, `GlueckBottomBar`, `GlueckButton` (`Primary`/`Secondary`/`Danger`/`Inverse`, đủ trạng thái `loading`/`enabled`, hỗ trợ `shape`), `GlueckSegmentedTabs`, `GlueckCard`, `GlueckTextField`, `GlueckStatusBadge`, `UiStateHost`, `DisclaimerBanner`.
+* **Màn Compose Mẫu (`DesignSystemShowcase.kt`, viewport `412dp × 915dp`):**
+  1. `ShowcaseS13FamilyHome` (**S13 – Trang chủ & hàng đợi gia đình**): Top bar thương hiệu + chuông/chat/avatar, thanh tìm kiếm + nút `Hỏi` (`ic_sparkle`), Hero gradient card đếm ngược, cụm `Chăm sóc`, timeline `Hôm nay`, hồ sơ gia đình.
+  2. `ShowcaseS04MedicationSchedule` (**S04 – Lịch uống thuốc**): `GlueckSegmentedTabs` (`Hôm nay / Đã qua / Sắp tới`), thẻ `Tổng quan` + tiến độ tuần, danh sách `Lượt tiếp theo` và `Đã qua` + `DisclaimerBanner`.
+  3. `ShowcaseS07HealthLogForm` (**S07 – Ghi chỉ số sức khỏe**): Form nền phẳng, hồ sơ đính huy hiệu `ic_camera`, `GlueckTextField`, `GlueckSegmentedTabs` (`Sáng / Trưa / Tối`) và CTA pill `GlueckButtonVariant.Inverse`.
+  4. `ShowcaseS01HealthProfileSample` (**S01 – Hồ sơ sức khỏe**, mẫu chuyển đổi Loopra → Glueck): Hero banner + avatar nổi + `GlueckSegmentedTabs` + danh sách điều hướng tài khoản.
+  5. `ShowcaseS12EmergencyCard` (**S12 – Thẻ khẩn cấp**): Mẫu ưu tiên thông tin khẩn cấp + CTA `Danger`.
   *(Mở Android Studio Split/Design view tại `DesignSystemShowcase.kt` để xem trực tiếp Preview Light/Dark × Normal/EasyMode.)*
 
 ### Quy Ước Motion & Effect Dùng Chung (`GlueckEffects.kt`)
@@ -101,9 +104,92 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 
 ## 5. Checklist Review UI Chung Cho Các PR Dựng Màn Hình
 
-- [ ] Đính kèm ảnh hoặc Compose Preview, ghi rõ màn mẫu gần nhất (`S04` / `S07` / `S12`) để reviewer đối chiếu.
+- [ ] Đính kèm ảnh hoặc Compose Preview, ghi rõ màn mẫu gần nhất (`S13` / `S04` / `S07` / `S01` / `S12`) và đối chiếu trực tiếp với ảnh Figma tại `docs/assets/figma/` ([README.md](./assets/figma/README.md)).
 - [ ] Bố cục theo quy ước về lề (`16.dp`), khoảng cách (`GlueckTheme.spacing`), nhóm nội dung và vị trí hành động chính.
 - [ ] Tiêu đề, nội dung, chữ phụ và nhãn nút dùng đúng vai trò typography. Màu, icon và các component lặp lại lấy từ theme hoặc `core/ui/`.
 - [ ] Có một hành động chính rõ ràng. Dùng đúng biến thể cho hành động phụ (`Secondary`) và thao tác nguy hiểm (`Danger`), kể cả trong dialog xác nhận.
 - [ ] Có đủ trạng thái tải, rỗng và lỗi (`UiStateHost`), kèm cách thử lại hoặc khắc phục phù hợp.
 - [ ] Kiểm tra Light/Dark và Normal/EasyMode, gồm tương phản chữ (≥ 4.5:1), chữ dài VI/EN, vùng chạm (≥ 48dp / 56dp) và nhãn TalkBack (`contentDescription` từ `strings.xml`) cho icon hành động.
+
+---
+
+## 6. Bắt Đầu Triển Khai UI & Bảng Tra Bàn Giao G1–G5 (Issue `#69`)
+
+### Điểm vào duy nhất cho cả nhóm
+- **Figma chuẩn triển khai:** [Glueck Android · Bản triển khai](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=2061-2) (`node-id=28-106`, gồm 25 màn nghiệp vụ + 14 màn chung, mỗi cặp Sáng bên trái / Tối bên phải).
+- **Ảnh tham chiếu offline đầy đủ trong repo (`docs/assets/figma/`):** Xem danh mục tại [docs/assets/figma/README.md](./assets/figma/README.md) — đã có sẵn ảnh cho toàn bộ 25 màn (`S01_light/dark.png`..`S19_light/dark.png`, `S13_light/dark.png`, `G2_board.png`, `G3_board.png`, `G4_board.png`, `G5_board.png`) và 14 màn chung (`APP_board.png`, `APP-SPLASH_light.png`). **Mọi gói khi triển khai UI phải đối chiếu trực tiếp với các ảnh này.**
+- **Figma tham khảo khi bổ sung màn:** [Loopra Android · Tham khảo](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=6-4).
+- **Kho icon & asset Figma:** [Icons & art](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=28-13) (hệ `24×24 · 1.8 stroke` tại `Icon main components` `33:84` + các icon bổ sung theo frame Glueck).
+- **Nguồn code dùng chung:** `core/designsystem/` (`GlueckTheme`, `Color.kt`, `Theme.kt`, `Type.kt`, `Shape.kt`, `Spacing.kt`) và `core/ui/` (`DesignSystemShowcase.kt`, `GlueckButton.kt`, `GlueckCard.kt`, `GlueckTextField.kt`, `GlueckStatusBadge.kt`, `GlueckBottomBar.kt`, `GlueckSegmentedTabs.kt`, `GlueckGradientBackground.kt`, `UiStateHost.kt`, `DisclaimerBanner.kt`).
+
+### Bảng vai trò → Asset / Component → Nguồn Figma → Vị trí Compose
+
+| Vai trò UI | Asset / Component trong repo | Nguồn Figma (`2Vbh4lukNRRKH7iwZkuGGT`) | Vị trí sử dụng trong Compose |
+| :--- | :--- | :--- | :--- |
+| **Thanh điều hướng đáy (5 tab)** | `GlueckBottomBar` + `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds`, `ic_nav_tracking`, `ic_nav_care` (`*_filled`) | `Icons & art` (`11:18`, `11:30`, `11:21`, `11:38`) + `28:106` | `GlueckBottomBar.kt`, `AppRoute.kt` |
+| **Thông báo / Trò chuyện / Tìm kiếm** | `ic_bell`, `ic_chat`, `ic_search` | `Icons & art` (`11:34`, `11:8`) + `S13` (`2062:1615`) | `DesignSystemShowcase.kt` (`ShowcaseS13FamilyHome`, `ShowcaseS04MedicationSchedule`) |
+| **Trợ lý AI / Gợi ý** | `ic_sparkle` | `Icons & art` (`11:12`) + `S13` (`2062:1615`) | `DesignSystemShowcase.kt` (`ShowcaseS13FamilyHome`) |
+| **Quay lại / Điều hướng tiếp / Mở rộng** | `ic_chevron_left`, `ic_arrow_right`, `ic_arrow_up_right` | `Icons & art` (`11:2`, `11:5`) + `S07`/`S13` | `DesignSystemShowcase.kt` (`ShowcaseS07HealthLogForm`, `ShowcaseS13FamilyHome`, `ShowcaseS01HealthProfileSample`) |
+| **Hồ sơ / Lịch / Camera / Hoàn thành / Ngôn ngữ** | `ic_briefcase`, `ic_calendar`, `ic_camera`, `ic_check`, `ic_globe`, `ic_heart_outline` | `Icons & art` (`11:15`, `11:38`) + `S01`/`S07`/`S13` | `DesignSystemShowcase.kt` (`ShowcaseS01HealthProfileSample`, `ShowcaseS07HealthLogForm`, `ShowcaseS13FamilyHome`) |
+| **Thao tác chuẩn hệ thống (Thêm, Đóng, Gọi, Cảnh báo, Mic, Gửi)** | `Icons.Rounded.*` / `Icons.AutoMirrored.Rounded.*` | `Icons & art` (`11:41`, `11:49`, `11:52`, `11:56`) | `GlueckTextField.kt`, `ShowcaseS12EmergencyCard`, màn `G1–G5` |
+| **Tab phân đoạn (Pill Tabs)** | `GlueckSegmentedTabs` | `S04` (`2062:645`), `S07` (`2062:1215`), `S01` (`2062:215`) | `GlueckSegmentedTabs.kt` |
+| **Nút hành động (CTA)** | `GlueckButton` (`Primary` / `Secondary` / `Danger` / `Inverse`) | `Components` (`0:1`) + `S07` (`2062:1215`) | `GlueckButton.kt` |
+
+### Bảng tra 25 màn nghiệp vụ (`S01–S25`) cho 5 gói (`G1–G5`)
+
+| Mã màn | Gói | Frame Figma Sáng / Tối (`node-id`) | Mẫu Compose tham chiếu gần nhất |
+| :--- | :--- | :--- | :--- |
+| **S01 · Hồ sơ sức khỏe** | `G1` | `2062:215` / `2062:428` | `ShowcaseS01HealthProfileSample` |
+| **S11 · Cuộc gọi chăm sóc** | `G1` | `2062:5607` / `2062:5737` | `ShowcaseS13FamilyHome` + `GlueckButton` |
+| **S16 · Không gian riêng tư** | `G1` | `2062:6451` / `2062:6549` | `ShowcaseS01HealthProfileSample` + `GlueckCard` |
+| **S18 · Yêu cầu trợ giúp** | `G1` | `2062:6839` / `2062:6938` | `ShowcaseS12EmergencyCard` + `GlueckButton(Danger)` |
+| **S19 · Bộ hồ sơ ngoại tuyến** | `G1` | `2062:7041` / `2062:7114` | `ShowcaseS04MedicationSchedule` + `GlueckCard` |
+| **S03 · Nhập thuốc và tra DAV** | `G2` | `2062:3219` / `2062:3437` | `ShowcaseS07HealthLogForm` + `GlueckTextField` |
+| **S04 · Lịch uống thuốc** | `G2` | `2062:645` / `2062:928` | `ShowcaseS04MedicationSchedule` |
+| **S05 · Kho thuốc gia đình** | `G2` | `2062:3659` / `2062:3914` | `ShowcaseS04MedicationSchedule` + `GlueckStatusBadge` |
+| **S17 · Đối chiếu đơn tái khám** | `G2` | `2062:6651` / `2062:6745` | `ShowcaseS04MedicationSchedule` + `GlueckCard` |
+| **S21 · Sổ tiêm chủng** | `G2` | `2062:7581` / `2062:7865` | `ShowcaseS04MedicationSchedule` |
+| **S06 · Hành trình khám và PDF** | `G3` | `2062:4343` / `2062:4519` | `ShowcaseS04MedicationSchedule` |
+| **S07 · Nhật ký sức khỏe** | `G3` | `2062:1215` / `2062:1300` | `ShowcaseS07HealthLogForm` |
+| **S08 · Theo dõi tăng trưởng** | `G3` | `2062:4695` / `2062:4890` | `ShowcaseS04MedicationSchedule` + `ShowcaseS07HealthLogForm` |
+| **S20 · Mục tiêu sinh hoạt** | `G3` | `2062:7191` / `2062:7386` | `ShowcaseS04MedicationSchedule` |
+| **S25 · Trò chuyện gia đình** | `G3` | `2062:2413` / `2062:2598` | `ShowcaseS13FamilyHome` + `GlueckTextField` |
+| **S02 · Chia sẻ hồ sơ** | `G4` | `2062:2959` / `2062:3087` | `ShowcaseS01HealthProfileSample` + `GlueckButton` |
+| **S09 · Kế hoạch chăm sóc & bàn giao** | `G4` | `2062:5085` / `2062:5214` | `ShowcaseS13FamilyHome` + `GlueckCard` |
+| **S10 · Phân ca hỗ trợ** | `G4` | `2062:5347` / `2062:5475` | `ShowcaseS04MedicationSchedule` |
+| **S22 · Mượn thiết bị bằng QR** | `G4` | `2062:8151` / `2062:8459` | `ShowcaseS13FamilyHome` + `GlueckCard` |
+| **S23 · Chuyển giao ca hỗ trợ** | `G4` | `2062:8771` / `2062:8902` | `ShowcaseS13FamilyHome` + `GlueckStatusBadge` |
+| **S12 · Thẻ thông tin khẩn cấp** | `G5` | `2062:1389` / `2062:1500` | `ShowcaseS12EmergencyCard` |
+| **S13 · Trang chủ & hàng đợi gia đình** | `G5` | `2062:1615` / `2062:2012` | `ShowcaseS13FamilyHome` |
+| **S14 · Trợ lý chăm sóc** | `G5` | `2062:5867` / `2062:6018` | `ShowcaseS13FamilyHome` + `DisclaimerBanner` |
+| **S15 · Bài đọc có nguồn** | `G5` | `2062:6173` / `2062:6312` | `ShowcaseS01HealthProfileSample` + `GlueckCard` |
+| **S24 · Chia sẻ vị trí** | `G5` | `2062:9037` / `2062:9214` | `ShowcaseS13FamilyHome` + `GlueckSegmentedTabs` |
+
+### Bảng tra 14 màn chung (`APP-*`, Section `2061:13`)
+
+| Mã màn | Vai trò | Frame Figma Sáng / Tối (`node-id`) | Thành phần Compose chính |
+| :--- | :--- | :--- | :--- |
+| `APP-SPLASH` | Khởi động | `2074:6` / `2074:77` | `GlueckGradientBackground` + Brand mark |
+| `APP-INTRO-01` | Giới thiệu hồ sơ gia đình | `2074:148` / `2074:264` | `GlueckTheme` + `GlueckButton` |
+| `APP-INTRO-02` | Giới thiệu phối hợp chăm sóc | `2074:380` / `2074:486` | `GlueckTheme` + `GlueckButton` |
+| `APP-INTRO-03` | Giới thiệu nhắc lịch | `2074:596` / `2074:676` | `GlueckTheme` + `GlueckButton` |
+| `APP-LOGIN` | Đăng nhập | `2062:2783` / `2062:2871` | `GlueckTextField` + `GlueckButton(Primary)` |
+| `APP-SIGNUP` | Tạo tài khoản | `2074:760` / `2074:861` | `GlueckTextField` + `GlueckButton(Primary)` |
+| `APP-FORGOT` | Quên mật khẩu | `2074:966` / `2074:1020` | `GlueckTextField` + `GlueckButton(Primary)` |
+| `APP-RESET-SENT` | Đã gửi liên kết đặt lại | `2074:1078` / `2074:1158` | `GlueckCard` + `GlueckButton(Primary)` |
+| `APP-VERIFY-EMAIL` | Xác minh email | `2074:1242` / `2074:1321` | `GlueckCard` + `GlueckButton` |
+| `APP-PROFILE` | Thiết lập hồ sơ đầu tiên | `2074:1404` / `2074:1558` | `ShowcaseS07HealthLogForm` (`GlueckTextField`) |
+| `APP-PERMISSIONS` | Quyền và thông báo | `2074:1716` / `2074:1834` | `GlueckCard` + `GlueckButton` |
+| `APP-SETTINGS` | Cài đặt | `2062:9391` / `2062:9550` | `ShowcaseS01HealthProfileSample` + `GlueckCard` |
+| `APP-TERMS` | Điều khoản sử dụng | `2074:1956` / `2074:2035` | `GlueckCard` + `GlueckButton` |
+| `APP-PRIVACY` | Quyền riêng tư | `2074:2118` / `2074:2197` | `GlueckCard` + `GlueckButton` |
+
+### Mẫu chuyển đổi Loopra → Glueck (`S01 · Hồ sơ sức khỏe`)
+- **Frame Loopra nguồn:** `53 Account · Android` trong [Loopra Android · Tham khảo](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=6-4).
+- **Frame Glueck đã chỉnh:** `S01 · Hồ sơ sức khỏe` (`2062:215` Sáng / `2062:428` Tối) trong `28:106`.
+- **Thay đổi áp dụng:** Giữ cấu trúc Hero card + Avatar nổi + Tab phân đoạn + Danh sách cài đặt; đổi bảng màu sang `GlueckTheme` (`Cyan800/700/400` Hero gradient, `Teal50`/`Charcoal900` surface), thay tab bằng `GlueckSegmentedTabs`, thay danh sách bằng `GlueckCard`, và ánh xạ toàn bộ chuỗi sang `strings.xml` (VI/EN) tại `ShowcaseS01HealthProfileSample` (`DesignSystemShowcase.kt`).
+
+### Checklist mở PR `#69` (`feat/69-compose-ui-foundation`)
+- Chạy `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` đạt `BUILD SUCCESSFUL`, 0 lỗi lint.
+- Đảm bảo mọi chuỗi UI mới có đủ bản dịch VI (`res/values/strings.xml`) và EN (`res/values-en/strings.xml`).
+- Đính kèm ảnh chụp Figma và Compose Preview (`412dp × 915dp` Light/Dark & EasyMode) cho `S13`, `S04`, `S07` và `S01` trong mô tả PR để Quỳnh (`@doquynh1`) review.

@@ -116,3 +116,19 @@ Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/B
 - [ ] Đã loại bỏ hoàn toàn emoji và dấu chấm nối chữ (`·`) khỏi UI text/component (dùng Vector/Material Icon và ` - `) chưa?
 - [ ] Đã kiểm tra hiển thị ở cả **Light Mode**, **Dark Mode**, **EasyMode** và màn hẹp (`320–360dp`) chưa?
 - [ ] Component dùng chung đã kiểm tra **vùng chạm (≥ 48.dp / ≥ 56.dp)**, **độ tương phản chữ (≥ 4.5:1) / viền (≥ 3:1)** và **`contentDescription` từ `strings.xml`** chưa?
+
+---
+
+## 6. Quy Tắc Đối Chiếu Hình Ảnh & Mesh Gradient Figma (`28:106`)
+
+1. **Nguồn ảnh tham chiếu bắt buộc (`docs/assets/figma/`):**
+   - Trước khi dựng bất kỳ màn nào (`S01–S25` hoặc `APP-*`), thành viên và AI agent **bắt buộc mở và đối chiếu ảnh tham chiếu** trong `docs/assets/figma/` (`S01_light/dark.png`..`S19_light/dark.png` cho G1, `G2_board.png` cho G2, `G3_board.png` cho G3, `G4_board.png` cho G4, `G5_board.png` + `S13_light/dark.png` cho G5, `APP_board.png` + `APP-SPLASH_light.png` cho 14 màn chung) để dựng giống 100% bố cục, màu sắc, khoảng cách và thành phần UI.
+2. **Mesh Gradient đa lớp vs Gradient đơn:**
+   - **Logo thương hiệu Glueck (`42–44.dp`), Hero Card (`S13`, `S01`), nút `Hỏi` (`S13`):** Bắt buộc dùng **Mesh Gradient đa lớp** (`Brush.radialGradient` chồng lớp với nền gốc `heroGradientStart = Cyan975` neo góc trên-trái, quầng `heroGlowBottomLeft`, quầng sáng `heroGradientEnd`/`heroGlowTopRight` ở góc phải) thay vì gradient tuyến tính 2 màu.
+   - **Icon box chức năng (`Gia đình`, `Thuốc`, `Bàn giao`, `Nhật ký`, `Lịch thuốc`, `Việc sắp tới`):** Dùng **gradient đơn 2 màu teal** (`primary → heroGradientMid`), không dùng nền đen `Cyan975`.
+   - **Chữ & Badge trên vùng sáng của Hero Card:** Giờ hẹn góc phải (`15:10 – 15:30`) dùng `heroBadgeText` (`Cyan975`), pill `Đã xác nhận` / `Hồ sơ chính` dùng nền `heroBadgeSurface` (`Teal100`) + chữ `heroBadgeText`.
+2. **Kích thước chuẩn theo frame Figma (`412dp × 915dp`):**
+   - Nút tròn trên TopBar (`Bell`, `Chat`, `Globe`) và Avatar `MA`: đồng bộ **cùng kích thước `44.dp × 44.dp`** (nút Back trên màn chi tiết `S07` là `48.dp`).
+   - `GlueckSegmentedTabs`: khung ngoài cao `52.dp` (`padding = 4.dp`), pill chọn bên trong cao `44.dp` (`52.dp` ở `EasyMode`).
+   - Form nhập liệu (`S07`): Nhãn đặt **phía trên** ô nhập cao `52.dp` (`ShowcaseLabeledInputBox`, bo `14.dp`); pill mã đơn vị (`HA`) rộng `52.dp × 52.dp` bo `14.dp`; nút CTA chính dưới đáy (`Lưu chỉ số`) cao `54.dp`, bo tròn pill (`GlueckButtonVariant.Inverse`).
+   - Avatar màn hồ sơ (`S01`): `96.dp × 96.dp` viền `4.dp` nổi đè lên Hero banner `150.dp`. Avatar màn form (`S07`): `72.dp × 72.dp` kèm nút camera `32.dp`.
