@@ -80,7 +80,7 @@ Giữ nguyên tên role dưới đây trên mọi màn hình để `GlueckTheme(
 
 ## 4. Thành Phần Dùng Chung & Màn Mẫu (`core/ui/`)
 
-* **Components:** `GlueckGradientBackground`, `GlueckBottomBar`, `GlueckButton` (`Primary`/`Secondary`/`Danger`/`Inverse`, đủ trạng thái `loading`/`enabled`, hỗ trợ `shape`), `GlueckSegmentedTabs`, `GlueckCard`, `GlueckTextField`, `GlueckStatusBadge`, `UiStateHost`, `DisclaimerBanner`.
+* **Components & Helpers:** `GlueckGradientBackground`, `GlueckBottomBar`, `GlueckButton` (`Primary`/`Secondary`/`Danger`/`Inverse`, đủ trạng thái `loading`/`enabled`, hỗ trợ `shape`), `GlueckSegmentedTabs`, `GlueckCard`, `GlueckTextField`, `GlueckLabeledInputBox`, `GlueckCircleIconButton`, `GlueckTealIconBox`, `Modifier.glueckHeroMesh()`, `Modifier.glueckAskMesh()`, `GlueckStatusBadge`, `UiStateHost`, `DisclaimerBanner`.
 * **Màn Compose Mẫu (`DesignSystemShowcase.kt`, viewport `412dp × 915dp`):**
   1. `ShowcaseS13FamilyHome` (**S13 – Trang chủ & hàng đợi gia đình**): Top bar thương hiệu + chuông/chat/avatar, thanh tìm kiếm + nút `Hỏi` (`ic_sparkle`), Hero gradient card đếm ngược, cụm `Chăm sóc`, timeline `Hôm nay`, hồ sơ gia đình.
   2. `ShowcaseS04MedicationSchedule` (**S04 – Lịch uống thuốc**): `GlueckSegmentedTabs` (`Hôm nay / Đã qua / Sắp tới`), thẻ `Tổng quan` + tiến độ tuần, danh sách `Lượt tiếp theo` và `Đã qua` + `DisclaimerBanner`.

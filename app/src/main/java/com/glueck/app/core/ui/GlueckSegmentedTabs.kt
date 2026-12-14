@@ -61,7 +61,7 @@ fun GlueckSegmentedTabs(
                     shadowElevation = if (isSelected) 1.dp else 0.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (spacing.minTouchTarget > 48.dp) 52.dp else 44.dp)
+                        .heightIn(min = if (spacing.minTouchTarget > 48.dp) spacing.minTouchTarget else 44.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onSelect(index) }
                         .semantics {

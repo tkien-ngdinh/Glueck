@@ -24,11 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,9 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,189 +57,6 @@ import com.glueck.app.core.designsystem.GlueckTheme
  */
 
 private const val FIGMA_PREVIEW_DEVICE = "spec:width=412dp,height=915dp,dpi=420"
-
-@Composable
-private fun ShowcaseCircleIconButton(
-    @DrawableRes iconRes: Int,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    showDot: Boolean = false,
-) {
-    val extended = GlueckTheme.colors
-    Box(modifier = modifier) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, extended.cardBorder),
-            modifier = Modifier.size(44.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = contentDescription,
-                    tint = extended.textSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        if (showDot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(extended.dotIndicator),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Modifier.showcaseHeroMesh(): Modifier {
-    val extended = GlueckTheme.colors
-    return drawBehind {
-        val w = size.width
-        val h = size.height
-        drawRect(color = extended.heroGradientStart)
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGlowBottomLeft,
-                    extended.heroGlowBottomLeft.copy(alpha = 0.45f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.12f, h * 0.88f),
-                radius = w * 0.72f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGradientEnd,
-                    extended.heroGradientMid.copy(alpha = 0.75f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.62f, h * 0.94f),
-                radius = w * 0.78f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGradientEnd,
-                    extended.heroGlowTopRight.copy(alpha = 0.85f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.92f, h * 0.92f),
-                radius = w * 0.62f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGlowTopRight,
-                    extended.heroGradientMid.copy(alpha = 0.45f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.92f, h * 0.08f),
-                radius = w * 0.72f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGradientStart,
-                    extended.heroGradientStart.copy(alpha = 0.65f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.14f, h * 0.12f),
-                radius = w * 0.56f,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun Modifier.showcaseAskMesh(): Modifier {
-    val extended = GlueckTheme.colors
-    return drawBehind {
-        val w = size.width
-        val h = size.height
-        drawRect(color = extended.heroGradientStart)
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGradientMid,
-                    extended.heroGlowBottomLeft.copy(alpha = 0.5f),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.48f, h * 0.85f),
-                radius = w * 0.75f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroAccentWarm,
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.86f, h * 0.15f),
-                radius = w * 0.60f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    extended.heroGradientEnd,
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.85f, h * 0.88f),
-                radius = w * 0.65f,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun ShowcaseTealIconBox(
-    @DrawableRes iconRes: Int,
-    modifier: Modifier = Modifier,
-    sizeDp: Int = 44,
-    iconSizeDp: Int = 22,
-    useMesh: Boolean = false,
-) {
-    val extended = GlueckTheme.colors
-    val bgModifier = if (useMesh) {
-        Modifier.showcaseHeroMesh()
-    } else {
-        Modifier.background(
-            Brush.linearGradient(
-                colors = listOf(
-                    MaterialTheme.colorScheme.primary,
-                    extended.heroGradientMid,
-                ),
-            ),
-        )
-    }
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = Color.Transparent,
-        modifier = modifier
-            .size(sizeDp.dp)
-            .clip(MaterialTheme.shapes.small)
-            .then(bgModifier),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = extended.onHeroGradient,
-                modifier = Modifier.size(iconSizeDp.dp),
-            )
-        }
-    }
-}
 
 @Composable
 fun ShowcaseS13FamilyHome(
@@ -273,7 +83,7 @@ fun ShowcaseS13FamilyHome(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                ShowcaseTealIconBox(
+                GlueckTealIconBox(
                     iconRes = R.drawable.ic_nav_tracking,
                     sizeDp = 42,
                     iconSizeDp = 22,
@@ -289,12 +99,12 @@ fun ShowcaseS13FamilyHome(
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ShowcaseCircleIconButton(
+                GlueckCircleIconButton(
                     iconRes = R.drawable.ic_bell,
                     contentDescription = null,
                     showDot = true,
                 )
-                ShowcaseCircleIconButton(
+                GlueckCircleIconButton(
                     iconRes = R.drawable.ic_chat,
                     contentDescription = null,
                 )
@@ -350,7 +160,7 @@ fun ShowcaseS13FamilyHome(
                     modifier = Modifier
                         .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .showcaseAskMesh(),
+                        .glueckAskMesh(),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
@@ -380,7 +190,7 @@ fun ShowcaseS13FamilyHome(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
-                .showcaseHeroMesh(),
+                .glueckHeroMesh(),
         ) {
             Column(
                 modifier = Modifier.padding(spacing.cardPadding),
@@ -532,7 +342,7 @@ fun ShowcaseS13FamilyHome(
                         text = stringResource(R.string.showcase_s13_badge_profile),
                         tone = GlueckBadgeTone.Success,
                     )
-                    ShowcaseTealIconBox(iconRes = R.drawable.ic_nav_profiles, sizeDp = 54, iconSizeDp = 26)
+                    GlueckTealIconBox(iconRes = R.drawable.ic_nav_profiles, sizeDp = 54, iconSizeDp = 26)
                 }
                 Spacer(modifier = Modifier.height(spacing.sm))
                 Text(
@@ -558,7 +368,7 @@ fun ShowcaseS13FamilyHome(
                         text = stringResource(R.string.showcase_s13_badge_today),
                         tone = GlueckBadgeTone.Warning,
                     )
-                    ShowcaseTealIconBox(iconRes = R.drawable.ic_nav_meds, sizeDp = 54, iconSizeDp = 26)
+                    GlueckTealIconBox(iconRes = R.drawable.ic_nav_meds, sizeDp = 54, iconSizeDp = 26)
                 }
                 Spacer(modifier = Modifier.height(spacing.sm))
                 Text(
@@ -591,7 +401,7 @@ fun ShowcaseS13FamilyHome(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        ShowcaseTealIconBox(iconRes = iconRes, sizeDp = 40, iconSizeDp = 20)
+                        GlueckTealIconBox(iconRes = iconRes, sizeDp = 40, iconSizeDp = 20)
                         Text(
                             text = stringResource(labelRes),
                             style = MaterialTheme.typography.labelMedium,
@@ -758,7 +568,7 @@ fun ShowcaseS13FamilyHome(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                ShowcaseTealIconBox(iconRes = R.drawable.ic_check, sizeDp = 48, iconSizeDp = 24)
+                GlueckTealIconBox(iconRes = R.drawable.ic_check, sizeDp = 48, iconSizeDp = 24)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -872,9 +682,9 @@ fun ShowcaseS04MedicationSchedule(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShowcaseCircleIconButton(iconRes = R.drawable.ic_search, contentDescription = null)
+            GlueckCircleIconButton(iconRes = R.drawable.ic_search, contentDescription = null)
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                ShowcaseCircleIconButton(
+                GlueckCircleIconButton(
                     iconRes = R.drawable.ic_bell,
                     contentDescription = null,
                     showDot = true,
@@ -1198,7 +1008,7 @@ private fun ShowcaseMedDoseRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (highlighted) {
-            ShowcaseTealIconBox(iconRes = R.drawable.ic_nav_meds, sizeDp = 42, iconSizeDp = 20)
+            GlueckTealIconBox(iconRes = R.drawable.ic_nav_meds, sizeDp = 42, iconSizeDp = 20)
         } else {
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -1247,82 +1057,6 @@ private fun ShowcaseMedDoseRow(
 }
 
 @Composable
-private fun ShowcaseLabeledInputBox(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    leadingPillText: String? = null,
-    trailingBadge: (@Composable () -> Unit)? = null,
-) {
-    val spacing = GlueckTheme.spacing
-    val extended = GlueckTheme.colors
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = extended.textSecondary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leadingPillText != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, extended.cardBorder),
-                    modifier = Modifier.size(width = 52.dp, height = 52.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = leadingPillText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extended.cardBorder),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.lg, vertical = spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (trailingBadge != null) {
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        trailingBadge()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun ShowcaseS07HealthLogForm(
     modifier: Modifier = Modifier,
 ) {
@@ -1348,7 +1082,7 @@ fun ShowcaseS07HealthLogForm(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShowcaseCircleIconButton(
+            GlueckCircleIconButton(
                 iconRes = R.drawable.ic_chevron_left,
                 contentDescription = null,
             )
@@ -1417,13 +1151,13 @@ fun ShowcaseS07HealthLogForm(
             }
         }
 
-        ShowcaseLabeledInputBox(
+        GlueckLabeledInputBox(
             value = metric,
             onValueChange = { metric = it },
             label = stringResource(R.string.showcase_s07_metric_label),
         )
 
-        ShowcaseLabeledInputBox(
+        GlueckLabeledInputBox(
             value = systolic,
             onValueChange = { systolic = it },
             label = stringResource(R.string.showcase_s07_systolic_label),
@@ -1436,13 +1170,13 @@ fun ShowcaseS07HealthLogForm(
             },
         )
 
-        ShowcaseLabeledInputBox(
+        GlueckLabeledInputBox(
             value = diastolic,
             onValueChange = { diastolic = it },
             label = stringResource(R.string.showcase_s07_diastolic_label),
         )
 
-        ShowcaseLabeledInputBox(
+        GlueckLabeledInputBox(
             value = dateText,
             onValueChange = { dateText = it },
             label = stringResource(R.string.showcase_s07_date_label),
@@ -1503,13 +1237,13 @@ fun ShowcaseS01HealthProfileSample(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShowcaseCircleIconButton(
+            GlueckCircleIconButton(
                 iconRes = R.drawable.ic_bell,
                 contentDescription = null,
                 showDot = true,
             )
             Spacer(modifier = Modifier.width(spacing.sm))
-            ShowcaseCircleIconButton(
+            GlueckCircleIconButton(
                 iconRes = R.drawable.ic_globe,
                 contentDescription = null,
             )
@@ -1523,7 +1257,7 @@ fun ShowcaseS01HealthProfileSample(
                     .fillMaxWidth()
                     .height(150.dp)
                     .clip(MaterialTheme.shapes.large)
-                    .showcaseHeroMesh(),
+                    .glueckHeroMesh(),
             ) {
                 Box(
                     modifier = Modifier
@@ -1709,7 +1443,7 @@ fun ShowcaseS12EmergencyCard(
             .padding(spacing.screenPadding),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        ShowcaseCircleIconButton(
+        GlueckCircleIconButton(
             iconRes = R.drawable.ic_chevron_left,
             contentDescription = null,
         )
