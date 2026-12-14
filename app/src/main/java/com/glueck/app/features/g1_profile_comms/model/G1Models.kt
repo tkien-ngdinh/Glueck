@@ -35,6 +35,9 @@ data class PrivateNote(
 
 /** Notes of the signed-in account only. No other package or account can read them. */
 interface PrivateSpaceRepository {
+    /** True when opening the notes needs the device's biometric or screen lock (real modes). */
+    val requiresDeviceAuth: Boolean get() = false
+
     suspend fun notes(): Result<List<PrivateNote>>
 
     /** Saving the same [noteId] again replaces the note. */

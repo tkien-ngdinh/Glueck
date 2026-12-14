@@ -1,0 +1,188 @@
+package com.glueck.app.features.g1_profile_comms
+
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
+import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceRepository
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_DOCUMENT_ID
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_VISIT_NOTE_ID
+import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
+import com.glueck.app.features.g1_profile_comms.model.Mood
+import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
+import com.glueck.app.features.g1_profile_comms.model.PackStatus
+import com.glueck.app.features.g1_profile_comms.ui.G1ViewModelFixture
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** C16 and C19 as used in EMULATOR/FIREBASE: files on disk, new instances stand in for a restart. */
+class PersistentG1RepositoriesTest : G1ViewModelFixture() {
+    private val root = File.createTempFile("g1-persist", "test").let { it.delete(); it.mkdirs(); it }
+    private val cipher = AesGcmCipher()
+
+    @After
+    fun cleanRoot() {
+        root.deleteRecursively()
+    }
+
+    private fun notes() = EncryptedPrivateSpaceRepository(auth, cleanup, cipher, File(root, "c16"))
+
+    private fun packRepo(sources: DocumentRepository = store) =
+        FileOfflinePackRepository(auth, access, sources, cipher, cleanup, File(root, "c19"), dispatcher)
+
+    // region C16
+
+    @Test
+    fun notesSurviveARestartAndAreNotStoredAsPlainText() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        notes().save("n1", "secret feeling", Mood.LOW).getOrThrow()
+
+        val reopened = notes()
+        assertEquals("secret feeling", reopened.notes().getOrThrow().single().text)
+        val raw = File(root, "c16").walkTopDown().filter { it.isFile }.joinToString { String(it.readBytes(), Charsets.ISO_8859_1) }
+        assertFalse(raw.contains("secret feeling"))
+    }
+
+    @Test
+    fun anotherAccountCannotSeeTheNotes() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        notes().save("n1", "mine", Mood.GOOD).getOrThrow()
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertTrue(notes().notes().getOrThrow().isEmpty())
+        signIn(CareRole.OWNER)
+        assertEquals(1, notes().notes().getOrThrow().size)
+    }
+
+    @Test
+    fun deleteAllKeepsTheConsentAndRefusesWhenSignedOut() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val repo = notes()
+        repo.save("n1", "x", Mood.OKAY).getOrThrow()
+        repo.setAiConsent(true).getOrThrow()
+        repo.deleteAll().getOrThrow()
+        assertTrue(repo.notes().getOrThrow().isEmpty())
+        assertTrue(repo.aiConsent().getOrThrow())
+        auth.signOut()
+        assertTrue(repo.save("n2", "y", Mood.OKAY).exceptionOrNull() is ContractError.Unauthenticated)
+    }
+
+    @Test
+    fun noWritesWhileTheSessionIsChanging() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val repo = notes()
+        cleanup.duringTransition {
+            assertTrue(repo.save("n1", "x", Mood.OKAY).exceptionOrNull() is ContractError.Forbidden)
+        }
+        assertTrue(repo.notes().getOrThrow().isEmpty())
+    }
+
+    // endregion
+    // region C19
+
+    private suspend fun prepare(repo: FileOfflinePackRepository) {
+        repo.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+    }
+
+    @Test
+    fun aVerifiedPackOpensAfterARestartWithoutTheNetwork() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        prepare(packRepo())
+
+        val offline = object : DocumentRepository by store {
+            override suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>> =
+                Result.failure(ContractError.Network("offline"))
+            override suspend fun openContent(documentId: String, revision: Long?) =
+                Result.failure<InputStream>(ContractError.Network("offline"))
+        }
+        val restarted = packRepo(offline)
+        val pack = restarted.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(PackStatus.READY, pack.status)
+        assertEquals("Glueck demo prescription", String(restarted.openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).getOrThrow()))
+    }
+
+    @Test
+    fun anInterruptedDownloadResumesOnlyTheMissingParts() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        var failing = true
+        val opened = mutableListOf<String>()
+        val flaky = object : DocumentRepository by store {
+            override suspend fun openContent(documentId: String, revision: Long?): Result<InputStream> {
+                opened += documentId
+                if (failing && documentId == DEMO_VISIT_NOTE_ID) throw IOException("connection lost")
+                return store.openContent(documentId, revision)
+            }
+        }
+        packRepo(flaky).create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+
+        val restarted = packRepo(flaky)
+        val partial = restarted.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(PackStatus.INCOMPLETE, partial.status)
+        assertEquals(1, partial.verifiedCount)
+
+        failing = false
+        opened.clear()
+        restarted.resume(DEMO_PROFILE_ID).getOrThrow()
+        assertEquals(listOf(DEMO_VISIT_NOTE_ID), opened)
+        assertEquals(PackStatus.READY, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+    }
+
+    @Test
+    fun aPartWithAWrongChecksumIsNeverVerified() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val corrupt = object : DocumentRepository by store {
+            override suspend fun openContent(documentId: String, revision: Long?) =
+                Result.success<InputStream>(ByteArrayInputStream("tampered".toByteArray()))
+        }
+        val repo = packRepo(corrupt)
+        prepare(repo)
+        val pack = repo.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(PackStatus.INCOMPLETE, pack.status)
+        assertTrue(pack.items.all { it.status == PackItemStatus.FAILED })
+        assertTrue(repo.openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).exceptionOrNull() is ContractError.NotFound)
+    }
+
+    @Test
+    fun aNewerRevisionMarksTheStoredPackStaleAndBlocksResume() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        prepare(packRepo())
+        store.replaceContent(
+            DEMO_DOCUMENT_ID, 1, "text/plain", DocumentContentSource { ByteArrayInputStream("v2".toByteArray()) },
+        ).getOrThrow()
+        val restarted = packRepo()
+        assertTrue(restarted.resume(DEMO_PROFILE_ID).exceptionOrNull() is ContractError.Conflict)
+        assertEquals(PackStatus.STALE, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+    }
+
+    @Test
+    fun signOutWipesPacksFromDisk() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val repo = packRepo()
+        prepare(repo)
+        auth.signOut()
+        assertFalse(File(root, "c19").exists())
+        signIn(CareRole.OWNER)
+        assertNull(repo.observePack(DEMO_PROFILE_ID).first())
+    }
+
+    @Test
+    fun onlyTheOwnerMayPrepare() = runTest(dispatcher) {
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertTrue(packRepo().requireOwner(DEMO_PROFILE_ID).exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    // endregion
+}

@@ -1,0 +1,21 @@
+# Nghiệm thu Issue #72 — C01, C16, C19 (G1)
+
+Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo CHƯA có** (cần chạy tay, xem mục cuối). Không ghi PASS cho các tiêu chí thiết bị.
+
+## Đã làm
+
+- **C01:** đã nối repository tài liệu thật ở #55 (EMULATOR/FIREBASE). Issue này không đổi C01; việc đối chiếu nguồn/revision theo tài khoản demo cần kiểm tay.
+- **C16 thật** (`EncryptedPrivateSpaceRepository`): mỗi ghi chú là một tệp riêng trong `noBackupFilesDir/g1/c16/<hash uid>/`, mã hóa AES-GCM bằng khóa Android Keystore (AAD chứa UID). Mở khóa bằng `BiometricPrompt` (`BIOMETRIC_STRONG` + khóa màn hình từ Android 11; Android 9–10 chỉ sinh trắc). Máy không có sinh trắc/khóa màn hình thì giữ khóa và báo lỗi. FAKE mode vẫn dùng hộp thoại mô phỏng.
+  - Đổi tài khoản: ghi chú tách theo UID nên tài khoản khác không liệt kê/giải mã được; đăng xuất **không xóa** ghi chú (chúng chỉ nằm trên máy, xóa sẽ mất dữ liệu người dùng). "Xóa tất cả" xóa vĩnh viễn. Từ chối ghi khi T01 đang chuyển phiên.
+- **C19 thật** (`FileOfflinePackRepository`): manifest mã hóa làm checkpoint + từng phần `.part` mã hóa; tải → kiểm SHA-256 theo manifest → ghi tệp tạm → đổi tên → mới đánh dấu VERIFIED. Kill process/mất mạng giữa chừng: phần đã VERIFIED giữ nguyên, phần còn lại về PENDING; `resume` chỉ tải phần thiếu. Mở bộ chỉ đọc tệp + phiên nên chạy khi tắt mạng; kiểm chủ sở hữu có fallback cục bộ khi lỗi mạng. Đăng xuất/đổi tài khoản xóa toàn bộ bộ ngoại tuyến.
+  - Giới hạn: tải chạy trong coroutine của màn S19, **chưa dùng WorkManager**; rời màn hình sẽ hủy và người dùng bấm tiếp tục.
+
+## Unit test (chạy `./gradlew :app:testDebugUnitTest`, toàn bộ xanh)
+
+`PersistentG1RepositoriesTest`: ghi chú sống sau khởi động lại và không lưu plain text; tài khoản khác không thấy; xóa tất cả giữ consent; không ghi khi chuyển phiên; bộ ngoại tuyến mở được khi mất mạng sau khởi động lại; tải dang dở rồi resume chỉ tải phần thiếu; checksum sai không bao giờ VERIFIED; revision mới → STALE và chặn resume; đăng xuất xóa tệp; chỉ owner được chuẩn bị.
+
+## Cần chạy trên thiết bị demo (chưa làm)
+
+1. C01: đăng nhập tài khoản demo, mở hồ sơ, kiểm tài liệu/revision đúng nguồn. Đính ảnh/log.
+2. C16: lưu ghi chú, khóa, mở bằng vân tay/khuôn mặt; đổi tài khoản và xác nhận ghi chú không hiện.
+3. C19: bắt đầu tải, tắt mạng giữa chừng, bật lại bấm tiếp tục; kiểm checksum; tắt mạng rồi mở bộ đã tải.

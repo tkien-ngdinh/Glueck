@@ -54,6 +54,9 @@ class PrivateSpaceViewModel @Inject constructor(
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
 
+    /** Whether the screen must ask the device (BiometricPrompt) instead of the demo dialog. */
+    val deviceAuth: Boolean = repository.requiresDeviceAuth
+
     private var loading: Job? = null
 
     /** Bumped by every lock, so a read that was already running cannot reopen the notes. */
@@ -84,6 +87,13 @@ class PrivateSpaceViewModel @Inject constructor(
         if (!_authPrompt.value) return
         _authPrompt.value = false
         if (success) refresh() else _message.value = R.string.g1_s16_auth_cancelled
+    }
+
+    /** The device has no biometric or screen lock to ask: the notes stay locked. */
+    fun onAuthUnavailable() {
+        if (!_authPrompt.value) return
+        _authPrompt.value = false
+        _message.value = R.string.g1_s16_auth_unavailable
     }
 
     fun lock() {

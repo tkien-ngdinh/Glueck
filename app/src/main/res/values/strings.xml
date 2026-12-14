@@ -273,6 +273,10 @@
     <string name="g1_s16_auth_title">Xác thực (mô phỏng)</string>
     <string name="g1_s16_auth_body">Bản demo chưa gọi sinh trắc của máy. Xác nhận để mở, Hủy để giữ khóa.</string>
     <string name="g1_s16_auth_confirm">Xác nhận</string>
+    <string name="g1_s16_auth_unavailable">Thiết bị chưa đặt khóa màn hình hoặc sinh trắc nên không mở được ghi chú riêng.</string>
+    <string name="g1_s16_biometric_title">Mở ghi chú riêng</string>
+    <string name="g1_s16_biometric_subtitle">Xác thực để xem ghi chú của bạn</string>
+    <string name="g1_s16_biometric_cancel">Hủy</string>
     <string name="g1_s16_auth_cancelled">Chưa xác thực. Vẫn đang khóa.</string>
     <string name="g1_s16_new_note">Ghi chú mới</string>
     <string name="g1_s16_edit_note">Sửa ghi chú</string>
