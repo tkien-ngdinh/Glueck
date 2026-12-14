@@ -120,13 +120,15 @@ class FirebaseAuthRepository internal constructor(
     private suspend fun signInAs(email: String, signIn: suspend (String) -> AuthUser): Result<UserSession> =
         try {
             transition.withLock {
-                val previous = _currentSession.value
-                if (previous.isSignedIn && !previous.email.equals(email, ignoreCase = true)) {
-                    cleanUp(CleanupReason.ACCOUNT_SWITCH)
+                cleanupRegistry.duringTransition {
+                    val previous = _currentSession.value
+                    if (previous.isSignedIn && !previous.email.equals(email, ignoreCase = true)) {
+                        cleanUp(CleanupReason.ACCOUNT_SWITCH)
+                    }
+                    val user = signIn(email)
+                    val keepProfile = previous.activeProfileId.takeIf { previous.uid == user.uid }
+                    sessionFor(user, keepProfile).also { _currentSession.value = it }
                 }
-                val user = signIn(email)
-                val keepProfile = previous.activeProfileId.takeIf { previous.uid == user.uid }
-                sessionFor(user, keepProfile).also { _currentSession.value = it }
             }.let { Result.success(it) }
         } catch (e: CancellationException) {
             throw e
@@ -149,12 +151,14 @@ class FirebaseAuthRepository internal constructor(
 
     override suspend fun signOut(): Result<Unit> = withContext(NonCancellable) {
         transition.withLock {
-            try {
-                if (_currentSession.value.isSignedIn) cleanUp(CleanupReason.SIGN_OUT)
-            } finally {
-                // The session closes even when a handler fails or the caller goes away.
-                gateway.signOut()
-                _currentSession.value = signedOut
+            cleanupRegistry.duringTransition {
+                try {
+                    if (_currentSession.value.isSignedIn) cleanUp(CleanupReason.SIGN_OUT)
+                } finally {
+                    // The session closes even when a handler fails or the caller goes away.
+                    gateway.signOut()
+                    _currentSession.value = signedOut
+                }
             }
         }
         Result.success(Unit)
@@ -176,12 +180,14 @@ class FirebaseAuthRepository internal constructor(
             }
             val previous = _currentSession.value
             if (current?.uid == previous.uid.takeIf { previous.isSignedIn }) return
-            if (previous.isSignedIn) {
-                withContext(NonCancellable) {
-                    cleanUp(if (current == null) CleanupReason.SIGN_OUT else CleanupReason.ACCOUNT_SWITCH)
+            cleanupRegistry.duringTransition {
+                if (previous.isSignedIn) {
+                    withContext(NonCancellable) {
+                        cleanUp(if (current == null) CleanupReason.SIGN_OUT else CleanupReason.ACCOUNT_SWITCH)
+                    }
                 }
+                _currentSession.value = sessionFor(current)
             }
-            _currentSession.value = sessionFor(current)
         }
     }
 

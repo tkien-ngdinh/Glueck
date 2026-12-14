@@ -45,6 +45,11 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,7 +76,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     private val access: AccessChecker,
     private val remote: ProfileDocumentRemote,
     private val serverTime: ServerTimeProvider,
-    cleanupRegistry: SessionCleanupRegistry,
+    private val cleanupRegistry: SessionCleanupRegistry,
     @G1IoDispatcher private val io: CoroutineDispatcher,
 ) : ProfileRepository, DocumentRepository {
 
@@ -82,12 +87,18 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     @Volatile
     private var sessionJob = Job()
 
+    /** Remote writes that have been sent and not yet answered; sign-out waits for them to finish. */
+    private val inFlightWrites = MutableStateFlow(0)
+
     init {
         cleanupRegistry.register(CLEANUP_NAME) {
             sessionGeneration.incrementAndGet()
             val ended = sessionJob
             sessionJob = Job()
             ended.cancel(CancellationException("Session ended"))
+            // T01 closes the Firebase session only after this returns, so a commit that has already
+            // left is acknowledged first and none can start afterwards (see [committing]).
+            withTimeoutOrNull(DRAIN_TIMEOUT_MS) { inFlightWrites.first { it == 0 } }
         }
     }
 
@@ -121,7 +132,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         requireProfileAccess(actor, profileId, CareAction.WRITE)
         requireInput(update.displayName)
         ensureSession(actor, generation)
-        remote.updateProfile(profileId) { current ->
+        committing { remote.updateProfile(profileId) { current ->
             ensureSession(actor, generation)
             requireRevision(current.revision, baseRevision)
             current.copy(
@@ -130,6 +141,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
                 revision = current.revision + 1,
                 updatedByAccountId = actor,
             )
+        }
         }
     }
 
@@ -159,7 +171,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         }
         val now = serverNow(actor)
         ensureSession(actor, generation)
-        remote.updateHealthEntry(profileId, draft.entryId) { revisions ->
+        committing { remote.updateHealthEntry(profileId, draft.entryId) { revisions ->
             ensureSession(actor, generation)
             val current = revisions?.lastOrNull()
             // A retried request must not create a duplicate revision.
@@ -170,7 +182,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             }
             if (current?.revision != baseRevision) throw ContractError.Conflict(serverRevision = current?.revision)
             revisions.orEmpty() + HealthHistoryEntry(profileId, draft, (current?.revision ?: 0) + 1, actor, now)
-        }.last()
+        } }.last()
     }
 
     override suspend fun healthHistoryRevisions(
@@ -209,7 +221,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             return@guarded resumeOrReturn(actor, generation, existing, first.toRequest() == request, checksum, bytes)
         }
 
-        val owner = ownerOf(actor, request.targetId)
+        val owner = ownerOf(actor, request.targetId, request.scope)
         val created = StoredDocument(
             ownerAccountId = owner,
             revisions = listOf(
@@ -232,7 +244,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         )
         ensureSession(actor, generation)
         try {
-            remote.createDocument(created) { ensureSession(actor, generation) }
+            committing { remote.createDocument(created) { ensureSession(actor, generation) } }
         } catch (_: ContractError.Conflict) {
             // Lost a race with a retry of the same request: judge it like any other existing document.
             val raced = existingDocument(request.documentId) ?: throw ContractError.Forbidden()
@@ -268,7 +280,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             setStatus(actor, generation, current, DocumentStatus.FAILED)
         }
         ensureSession(actor, generation)
-        val appended = remote.updateDocument(documentId) { stored ->
+        val appended = committing { remote.updateDocument(documentId) { stored ->
             ensureSession(actor, generation)
             requireRevision(stored.latest.revision, baseRevision)
             if (stored.latest.status == DocumentStatus.UPLOADING) throw ContractError.Busy("The previous upload is still running")
@@ -283,7 +295,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
                     recordedAtEpochMillis = now,
                 ),
             )
-        }
+        } }
         upload(actor, generation, appended.latest, bytes)
     }
 
@@ -340,7 +352,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             requireInput(documentId, source.sourceId)
             authorizedDocument(actor, documentId, CareAction.WRITE)
             ensureSession(actor, generation)
-            remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links + source) }.latest
+            committing { remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links + source) } }.latest
         }
 
     override suspend fun unlink(documentId: String, source: SourceRef): Result<MedicalDocument> =
@@ -348,7 +360,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             requireInput(documentId)
             authorizedDocument(actor, documentId, CareAction.WRITE)
             ensureSession(actor, generation)
-            remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links - source) }.latest
+            committing { remote.updateDocument(documentId) { ensureSession(actor, generation); it.copy(links = it.links - source) } }.latest
         }
 
     // endregion
@@ -387,7 +399,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             ensureSession(actor, generation)
             val stored = storedContent(document)
             if (stored == null) {
-                remote.putContent(document, bytes)
+                committing(cancellable = true) { remote.putContent(document, bytes) }
             } else if (sha256(stored) != document.checksumSha256) {
                 throw ContractError.Retryable("Stored content of revision ${document.revision} differs")
             }
@@ -417,11 +429,13 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         status: DocumentStatus,
     ): MedicalDocument {
         ensureSession(actor, generation)
-        return remote.updateDocument(document.documentId) { stored ->
-            ensureSession(actor, generation)
-            stored.copy(
-                revisions = stored.revisions.map { if (it.revision == document.revision) it.copy(status = status) else it },
-            )
+        return committing {
+            remote.updateDocument(document.documentId) { stored ->
+                ensureSession(actor, generation)
+                stored.copy(
+                    revisions = stored.revisions.map { if (it.revision == document.revision) it.copy(status = status) else it },
+                )
+            }
         }.latest
     }
 
@@ -469,7 +483,24 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         return session.uid
     }
 
+    /**
+     * Sends one remote write. It counts itself in before it looks at the transition flag, and T01 sets
+     * the flag before it runs the cleanup that waits for the count to reach zero: so a write is either
+     * seen and waited for, or refused. A Firestore commit cannot be recalled once sent, so it is not
+     * cancelled; an upload ([cancellable]) is, and the call returns only when its task has stopped.
+     */
+    private suspend fun <T> committing(cancellable: Boolean = false, block: suspend () -> T): T {
+        inFlightWrites.update { it + 1 }
+        try {
+            if (cleanupRegistry.isTransitioning) throw ContractError.Forbidden("Session is changing")
+            return if (cancellable) block() else withContext(NonCancellable) { block() }
+        } finally {
+            inFlightWrites.update { it - 1 }
+        }
+    }
+
     private fun ensureSession(actor: String, generation: Long) {
+        if (cleanupRegistry.isTransitioning) throw ContractError.Forbidden("Session is changing")
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid != actor || sessionGeneration.get() != generation) {
             throw ContractError.Forbidden("Session changed")
@@ -501,8 +532,9 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     }
 
     /** Owner of the profile, taken from the caller's own grant (the owner holds one on their profile). */
-    private suspend fun ownerOf(actor: String, targetId: String): String =
-        access.listVisibleProfiles(actor).getOrThrow().firstOrNull { it.profileId == targetId }?.ownerAccountId
+    /** The owner of the profile [targetId], read from a profile grant (never a household grant of the same ID). */
+    private suspend fun ownerOf(actor: String, targetId: String, scope: CareScope): String =
+        access.listVisibleProfiles(actor, scope).getOrThrow().firstOrNull { it.profileId == targetId }?.ownerAccountId
             ?: throw ContractError.Forbidden()
 
     private suspend fun hasUnscopedGrant(
@@ -593,6 +625,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         private const val MAX_CONTENT_BYTES = 10 * 1024 * 1024
 
         /** An upload older than this is taken as abandoned and may be marked FAILED so a new revision can follow. */
+        private const val DRAIN_TIMEOUT_MS = 15_000L
         private const val STALE_UPLOAD_MS = 10 * 60 * 1000L
         private val DOCUMENT_ID = Regex("[A-Za-z0-9_-]{1,100}")
         private val ALLOWED_MIME = Regex("image/.+|application/pdf|text/plain")
@@ -821,6 +854,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
         } catch (e: CancellationException) {
             // Awaiting alone would only stop waiting: stop the upload itself.
             task.cancel()
+            withContext(NonCancellable) { runCatching { task.await() } }
             throw e
         }
         Unit

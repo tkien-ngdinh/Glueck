@@ -24,7 +24,13 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.data.DocumentListFilter
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -259,9 +265,10 @@ class FirestoreProfileDocumentRepositoryTest {
     @Test
     fun endingTheSessionWhileTheRemoteWorksStopsFurtherWritesAndWritesNothingBack() = runTest {
         signIn(CareRole.OWNER)
-        remote.duringPut = { auth.signOut() } // the user signs out while the upload runs
+        remote.duringPut = { signOutWhileBusy() } // the user signs out while the upload runs
 
         assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
+        signOutJob?.join()
 
         // Neither AVAILABLE nor a compensating FAILED was written with the next session's credentials.
         assertTrue(remote.statusWrites.isEmpty())
@@ -337,12 +344,86 @@ class FirestoreProfileDocumentRepositoryTest {
     @Test
     fun aSessionThatEndsRightBeforeTheCommitWritesNothing() = runTest {
         signIn(CareRole.OWNER)
-        remote.beforeCommit = { auth.signOut() }
+        remote.beforeCommit = { signOutWhileBusy() }
 
         assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
+        signOutJob?.join()
 
         assertTrue(remote.documents.isEmpty())
         assertEquals(0, remote.contentWrites)
+    }
+
+    private var signOutJob: Job? = null
+
+    /** Starts a sign-out from another thread and gives it time to reach the wait for in-flight writes. */
+    private fun signOutWhileBusy() {
+        signOutJob = CoroutineScope(Dispatchers.Default).launch { auth.signOut() }
+        Thread.sleep(300)
+    }
+
+    @Test
+    fun signOutWaitsForACommitThatAlreadyLeftAndThenRefusesNewWork() = runTest {
+        signIn(CareRole.OWNER)
+        val inCommit = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remote.beforeCommit = {
+            inCommit.complete(Unit)
+            withContext(Dispatchers.Default) { release.await() }
+        }
+        val write = CoroutineScope(Dispatchers.Default).async { repo.addDocument(newDocument(), bytes("v1")) }
+        withContext(Dispatchers.Default) { inCommit.await() }
+        remote.beforeCommit = null
+        val out = CoroutineScope(Dispatchers.Default).launch { auth.signOut() }
+        Thread.sleep(300)
+
+        // T01 is still closing the session: the commit is not finished, so the session stays open.
+        assertTrue(auth.currentSession.value.isSignedIn)
+        release.complete(Unit)
+        withContext(Dispatchers.Default) { out.join() }
+        // The write that had already left is waited for; the guard inside it then refuses to commit.
+        assertFailure<ContractError.Forbidden>(write.await())
+        assertTrue(remote.documents.isEmpty())
+        assertTrue(!auth.currentSession.value.isSignedIn)
+        assertFailure<ContractError.Unauthenticated>(repo.document("doc-1"))
+    }
+
+    @Test
+    fun newWorkIsRefusedWhileT01IsChangingTheSession() = runTest {
+        signIn(CareRole.OWNER)
+        val closing = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val transition = CoroutineScope(Dispatchers.Default).launch {
+            cleanup.duringTransition { started.complete(Unit); closing.await() }
+        }
+        withContext(Dispatchers.Default) { started.await() }
+
+        assertFailure<ContractError.Forbidden>(repo.addDocument(newDocument(), bytes("late")))
+        assertFailure<ContractError.Forbidden>(repo.profile(profileId))
+        assertTrue(remote.documents.isEmpty())
+
+        closing.complete(Unit)
+        transition.join()
+        repo.addDocument(newDocument(), bytes("ok")).getOrThrow()
+    }
+
+    @Test
+    fun theOwnerIsReadFromAProfileGrantNotFromAHouseholdGrantWithTheSameId() = runTest {
+        signIn(CareRole.OWNER)
+        val profileGrant = access.listVisibleProfiles(FakeAccessChecker.ACTOR_OWNER, CareScope.MEDICATION).getOrThrow().first()
+        // A household grant of the same ID, from another owner, that is listed before the profile grant.
+        access.upsertGrant(
+            profileGrant.copy(
+                grantId = "grant-household-same-id",
+                ownerAccountId = "other-owner",
+                scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ, CareAction.WRITE)),
+            ),
+        )
+        access.revokeGrant(profileGrant.grantId)
+        access.upsertGrant(profileGrant.copy(grantId = "grant-profile-moved", revision = profileGrant.revision + 5))
+
+        repo.addDocument(newDocument(), bytes("v1")).getOrThrow()
+
+        assertEquals("fake-owner-001", remote.documents.getValue("doc-1").ownerAccountId)
     }
 
     private suspend fun signIn(role: CareRole) {
