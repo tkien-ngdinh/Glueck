@@ -55,7 +55,9 @@ C01 cũng khai báo `ChannelAccessChecker.canAccess(channelId, accountId, action
 
 Actor luôn lấy từ `AuthRepository.currentSession` (T01). Quyền được kiểm tại thời điểm gọi qua `AccessChecker` (C02), riêng `CARE_CHAT` qua chính sách kênh. C01 không đòi `targetId` trùng hồ sơ đang chọn.
 
-`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì. Lần kiểm phiên cuối và thao tác ghi là một bước không tách rời với việc đăng xuất; bản thật (#55) phải giữ bảo đảm này.
+`addDocument` / `replaceContent` đọc xong tệp rồi **kiểm lại phiên và quyền ngay trước khi ghi**; đổi tài khoản, đăng xuất (kể cả đăng nhập lại ngay cùng tài khoản) hoặc bị thu hồi giữa chừng thì không ghi gì. Lần kiểm phiên cuối và thao tác ghi là một bước không tách rời với việc đăng xuất.
+
+**Ngoại lệ đã biết của bản thật (#55):** một giao dịch Firestore đã rời thiết bị không thu hồi được. Đăng xuất chờ tối đa 15 giây để nó được xác nhận (hoặc bị từ chối) trước khi đóng phiên; mọi thao tác mới bị từ chối ngay từ lúc T01 bắt đầu đổi phiên. Nếu hết 15 giây (ví dụ mất mạng) mà chưa có xác nhận, phiên vẫn đóng, `CleanupReport` ghi lỗi cho `c01-pending-writes`, và giao dịch đó có thể hoàn tất sau. Các gói dùng C01 không được coi "đăng xuất xong" là đã chắc chắn không còn lệnh ghi nào đang bay khi báo cáo dọn dẹp có lỗi.
 
 | Thao tác | Quyền cần có |
 |---|---|

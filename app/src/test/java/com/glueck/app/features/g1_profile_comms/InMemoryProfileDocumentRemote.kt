@@ -27,7 +27,12 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
     var duringPut: (suspend () -> Unit)? = null
     val statusWrites = mutableListOf<com.glueck.app.core.contracts.DocumentStatus>()
 
-    override suspend fun readProfile(profileId: String) = profiles[profileId]
+    var profileReads = 0
+
+    override suspend fun readProfile(profileId: String): Profile? {
+        profileReads++
+        return profiles[profileId]
+    }
 
     override suspend fun updateProfile(profileId: String, change: (Profile) -> Profile): Profile {
         val current = profiles[profileId] ?: throw ContractError.NotFound()

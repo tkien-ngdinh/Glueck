@@ -443,6 +443,7 @@ class FirestoreProfileDocumentRepositoryTest {
         // Refused before anything started: no server time, no remote read.
         assertEquals(0, serverTimeCalls)
         assertTrue(remote.listFilters.isEmpty())
+        assertEquals(0, remote.profileReads)
 
         closing.complete(Unit)
         transition.join()
