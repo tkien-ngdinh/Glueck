@@ -2,6 +2,7 @@ package com.glueck.app.core.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,12 +33,96 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Page background matching Figma 28:106: clean surface in Light mode,
+ * subtle edge ambient glow in Dark mode.
+ */
+fun Modifier.glueckPageBackground(): Modifier = composed {
+    val bgColor = MaterialTheme.colorScheme.background
+    val extended = GlueckTheme.colors
+    val isDark = bgColor.luminance() < 0.2f
+    drawWithCache {
+        val w = size.width
+        val h = size.height
+        val topRightGlow = Brush.radialGradient(
+            colors = listOf(
+                extended.heroGlowBottomLeft.copy(alpha = 0.22f),
+                Color.Transparent,
+            ),
+            center = Offset(w * 0.95f, h * 0.04f),
+            radius = w * 0.78f,
+        )
+        val bottomLeftGlow = Brush.radialGradient(
+            colors = listOf(
+                extended.warningContainer.copy(alpha = 0.20f),
+                Color.Transparent,
+            ),
+            center = Offset(w * 0.08f, h * 0.96f),
+            radius = w * 0.75f,
+        )
+        onDrawBehind {
+            drawRect(color = bgColor)
+            if (isDark) {
+                drawRect(brush = topRightGlow)
+                drawRect(brush = bottomLeftGlow)
+            }
+        }
+    }
+}
+
+/**
+ * Circular profile avatar supporting a photo [avatarRes] or an [initials] fallback.
+ */
+@Composable
+fun GlueckAvatar(
+    initials: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes avatarRes: Int? = null,
+    sizeDp: Dp = 44.dp,
+    borderWidth: Dp = 1.dp,
+    borderColor: Color = GlueckTheme.colors.cardBorder,
+) {
+    val extended = GlueckTheme.colors
+    Surface(
+        shape = CircleShape,
+        color = extended.brandSoft,
+        border = BorderStroke(borderWidth, borderColor),
+        modifier = modifier.size(sizeDp),
+    ) {
+        if (avatarRes != null) {
+            Image(
+                painter = painterResource(avatarRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(sizeDp)
+                    .clip(CircleShape),
+            )
+        } else {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = initials,
+                    style = if (sizeDp >= 64.dp) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                    color = extended.onBrandSoft,
+                )
+            }
+        }
+    }
+}
 
 /**
  * 4-layer radial mesh gradient matching Figma 28:106 Hero Cards and the Glueck brand mark.
@@ -258,9 +344,11 @@ fun GlueckLabeledInputBox(
     modifier: Modifier = Modifier,
     leadingPillText: String? = null,
     trailingBadge: (@Composable () -> Unit)? = null,
+    pillShape: Boolean = false,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
+    val inputShape = if (pillShape) RoundedCornerShape(999.dp) else MaterialTheme.shapes.small
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -278,7 +366,7 @@ fun GlueckLabeledInputBox(
         ) {
             if (leadingPillText != null) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = inputShape,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, extended.cardBorder),
                     modifier = Modifier.size(width = 52.dp, height = 52.dp),
@@ -293,7 +381,7 @@ fun GlueckLabeledInputBox(
                 }
             }
             Surface(
-                shape = MaterialTheme.shapes.small,
+                shape = inputShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, extended.cardBorder),
                 modifier = Modifier

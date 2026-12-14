@@ -61,6 +61,17 @@ data class GlueckExtendedColors(
     val onHeroGradient: Color,
     val progressPrimary: Color,
     val progressSecondary: Color,
+    val sectionAccentOverview: Color,
+    val sectionAccentNext: Color,
+    val sectionAccentPast: Color,
+    val statTintPrimary: Color,
+    val statTintSecondary: Color,
+    val shareAccentContainer: Color,
+    val onShareAccentContainer: Color,
+    val saveCtaSurface: Color,
+    val onSaveCta: Color,
+    val switchActiveTrack: Color,
+    val bannerWarmTint: Color,
 )
 
 internal val GlueckLightExtendedColors = GlueckExtendedColors(
@@ -108,6 +119,17 @@ internal val GlueckLightExtendedColors = GlueckExtendedColors(
     onHeroGradient = Neutral0,
     progressPrimary = Cyan700,
     progressSecondary = Cyan400,
+    sectionAccentOverview = Cyan700,
+    sectionAccentNext = Cyan700,
+    sectionAccentPast = Cyan700,
+    statTintPrimary = MintTintLight,
+    statTintSecondary = CreamTintLight,
+    shareAccentContainer = Pink50,
+    onShareAccentContainer = Pink600,
+    saveCtaSurface = Slate900,
+    onSaveCta = Neutral0,
+    switchActiveTrack = Slate900,
+    bannerWarmTint = Peach50,
 )
 
 internal val GlueckDarkExtendedColors = GlueckExtendedColors(
@@ -155,6 +177,17 @@ internal val GlueckDarkExtendedColors = GlueckExtendedColors(
     onHeroGradient = Neutral0,
     progressPrimary = Teal300,
     progressSecondary = Cyan400,
+    sectionAccentOverview = Orange500,
+    sectionAccentNext = Emerald500,
+    sectionAccentPast = Teal300,
+    statTintPrimary = MintTintDark,
+    statTintSecondary = CreamTintDark,
+    shareAccentContainer = Pink900,
+    onShareAccentContainer = Pink300,
+    saveCtaSurface = Cyan700,
+    onSaveCta = Neutral0,
+    switchActiveTrack = Emerald500,
+    bannerWarmTint = Charcoal850,
 )
 
 val LocalGlueckExtendedColors = staticCompositionLocalOf { GlueckLightExtendedColors }

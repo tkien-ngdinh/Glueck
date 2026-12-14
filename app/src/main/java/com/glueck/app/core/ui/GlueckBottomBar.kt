@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,9 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -61,39 +64,42 @@ fun GlueckBottomBar(
     selectedId: String,
     onSelect: (GlueckNavItem) -> Unit,
     modifier: Modifier = Modifier,
+    showLabels: Boolean = false,
 ) {
     val extended = GlueckTheme.colors
-    val spacing = GlueckTheme.spacing
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = spacing.md, vertical = spacing.md),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(36.dp),
             color = extended.navPillSurface,
             border = BorderStroke(1.dp, extended.navPillBorder),
-            shadowElevation = 4.dp,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp),
+                .widthIn(max = 380.dp)
+                .heightIn(min = 72.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.sm, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
+                    val isSelected = item.id == selectedId
                     GlueckNavBarItem(
                         item = item,
-                        isSelected = item.id == selectedId,
+                        isSelected = isSelected,
+                        showLabels = showLabels,
                         onClick = { onSelect(item) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(if (isSelected && !showLabels) 1.45f else 1f),
                     )
                 }
             }
@@ -105,6 +111,7 @@ fun GlueckBottomBar(
 private fun GlueckNavBarItem(
     item: GlueckNavItem,
     isSelected: Boolean,
+    showLabels: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -125,12 +132,18 @@ private fun GlueckNavBarItem(
         label = "navLabelColor",
     )
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val pillShape = RoundedCornerShape(28.dp)
+    Surface(
+        shape = pillShape,
+        color = if (isSelected && !showLabels) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+        border = if (isSelected && !showLabels) {
+            BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+        } else {
+            null
+        },
         modifier = modifier
-            .heightIn(min = spacing.minTouchTarget)
-            .clip(MaterialTheme.shapes.large)
+            .heightIn(min = if (showLabels) spacing.minTouchTarget else 56.dp)
+            .clip(pillShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -139,42 +152,50 @@ private fun GlueckNavBarItem(
             .semantics {
                 role = Role.Tab
                 selected = isSelected
-            }
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+                contentDescription = item.label
+            },
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(36.dp)
-                .glueckRadialGlow(alpha = glowAlpha, glowRadius = 28.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         ) {
-            val iconSize = if (isSelected) 27.dp else 25.dp
-            val activeRes = if (isSelected) (item.selectedIconRes ?: item.iconRes) else item.iconRes
-            if (activeRes != null) {
-                Icon(
-                    painter = painterResource(activeRes),
-                    contentDescription = item.label,
-                    tint = iconTint,
-                    modifier = Modifier.size(iconSize),
-                )
-            } else {
-                Icon(
-                    imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = item.label,
-                    tint = iconTint,
-                    modifier = Modifier.size(iconSize),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .glueckRadialGlow(alpha = glowAlpha, glowRadius = 28.dp),
+            ) {
+                val iconSize = if (isSelected) 24.dp else 22.dp
+                val activeRes = if (isSelected) (item.selectedIconRes ?: item.iconRes) else item.iconRes
+                if (activeRes != null) {
+                    Icon(
+                        painter = painterResource(activeRes),
+                        contentDescription = item.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(iconSize),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = item.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
+            }
+            if (showLabels) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = labelColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = item.label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = labelColor,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

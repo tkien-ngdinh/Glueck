@@ -184,10 +184,19 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 | `APP-TERMS` | Điều khoản sử dụng | `2074:1956` / `2074:2035` | `GlueckCard` + `GlueckButton` |
 | `APP-PRIVACY` | Quyền riêng tư | `2074:2118` / `2074:2197` | `GlueckCard` + `GlueckButton` |
 
-### Mẫu chuyển đổi Loopra → Glueck (`S01 · Hồ sơ sức khỏe`)
-- **Frame Loopra nguồn:** `53 Account · Android` trong [Loopra Android · Tham khảo](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=6-4).
-- **Frame Glueck đã chỉnh:** `S01 · Hồ sơ sức khỏe` (`2062:215` Sáng / `2062:428` Tối) trong `28:106`.
-- **Thay đổi áp dụng:** Giữ cấu trúc Hero card + Avatar nổi + Tab phân đoạn + Danh sách cài đặt; đổi bảng màu sang `GlueckTheme` (`Cyan800/700/400` Hero gradient, `Teal50`/`Charcoal900` surface), thay tab bằng `GlueckSegmentedTabs`, thay danh sách bằng `GlueckCard`, và ánh xạ toàn bộ chuỗi sang `strings.xml` (VI/EN) tại `ShowcaseS01HealthProfileSample` (`DesignSystemShowcase.kt`).
+### Mẫu chuyển đổi Loopra → Glueck (Trạng thái phụ thiếu ảnh đại diện `S07`)
+- **Frame Loopra nguồn:** [54 Personal info · Android (Sáng)](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-100548) / [Tối](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-110804).
+- **Frame Glueck đã chỉnh:** `S07 · Nhật ký sức khỏe` (`2062:1215` Sáng / `2062:1300` Tối) trong `28:106`, bổ sung trạng thái phụ khi người dùng **chưa tải ảnh đại diện** (`ShowcaseS07MissingAvatarSample` hiển thị chữ viết tắt `"MA"` qua `GlueckAvatar(avatarRes = null)` thay cho ảnh mẫu `R.drawable.avatar_minh_anh`).
+- **Typography & Font fallback:** Figma dùng **Google Sans Flex** (nội dung) và **Fredoka SemiBold 24** (wordmark `Glueck`); trong repo đang ánh xạ đầy đủ kích thước/weight/tracking (`displayLarge` 42sp, `displayMedium` 34sp, `displaySmall` 32sp, `headlineMedium` 22sp, `headlineSmall` 24sp, `titleLarge` 18sp) sang `PlusJakartaSansFontFamily` (`res/font/plus_jakarta_sans_*.ttf`).
+
+### Lệnh tái hiện ảnh kiểm tra chuẩn (`DesignCaptureTest.kt`)
+```powershell
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell cmd locale set-app-locales com.glueck.app --locales vi-VN
+adb shell am instrument -w -e class 'com.glueck.app.review.DesignCaptureTest' com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 ### Checklist mở PR `#69` (`feat/69-compose-ui-foundation`)
 - Chạy `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` đạt `BUILD SUCCESSFUL`, 0 lỗi lint.

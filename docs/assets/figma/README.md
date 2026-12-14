@@ -8,10 +8,10 @@ Thư mục này chứa đầy đủ ảnh PNG xuất trực tiếp từ trang `2
 | :--- | :--- | :--- |
 | **Tổng quan** | `figma_28_106_overview.png` | Toàn bộ trang `28:106` |
 | **G1** | `S01_light.png`, `S01_dark.png`<br>`S11_light.png`, `S11_dark.png`<br>`S16_light.png`, `S16_dark.png`<br>`S18_light.png`, `S18_dark.png`<br>`S19_light.png`, `S19_dark.png` | `S01`, `S11`, `S16`, `S18`, `S19` |
-| **G2** | `G2_board.png` | `S03`, `S04`, `S05`, `S17`, `S21` |
-| **G3** | `G3_board.png` | `S06`, `S07`, `S08`, `S20`, `S25` |
+| **G2** | `G2_board.png`, `S04_light.png`, `S04_dark.png` | `S03`, `S04`, `S05`, `S17`, `S21` |
+| **G3** | `G3_board.png`, `S07_light.png`, `S07_dark.png` | `S06`, `S07`, `S08`, `S20`, `S25` |
 | **G4** | `G4_board.png` | `S02`, `S09`, `S10`, `S22`, `S23` |
-| **G5** | `G5_board.png`, `S13_light.png`, `S13_dark.png` | `S12`, `S13`, `S14`, `S15`, `S24` |
+| **G5** | `G5_board.png`, `S12_light.png`, `S12_dark.png`, `S13_light.png`, `S13_dark.png` | `S12`, `S13`, `S14`, `S15`, `S24` |
 | **APP (Màn chung)** | `APP_board.png`, `APP-SPLASH_light.png` | `APP-SPLASH`, `APP-INTRO-01..03`, `APP-LOGIN`, `APP-SIGNUP`, `APP-FORGOT`, `APP-RESET-SENT`, `APP-VERIFY-EMAIL`, `APP-PROFILE`, `APP-PERMISSIONS`, `APP-SETTINGS`, `APP-TERMS`, `APP-PRIVACY` |
 
 ## Quy tắc sử dụng

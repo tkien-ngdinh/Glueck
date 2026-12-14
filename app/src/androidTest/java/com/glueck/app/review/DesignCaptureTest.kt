@@ -1,0 +1,95 @@
+package com.glueck.app.review
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.ui.ShowcaseS01HealthProfileSample
+import com.glueck.app.core.ui.ShowcaseS04MedicationSchedule
+import com.glueck.app.core.ui.ShowcaseS07HealthLogForm
+import com.glueck.app.core.ui.ShowcaseS07MissingAvatarSample
+import com.glueck.app.core.ui.ShowcaseS12EmergencyCard
+import com.glueck.app.core.ui.ShowcaseS13FamilyHome
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+/**
+ * Reproducible screenshot capture harness for PR #89 design review (412dp viewport, vi-VN).
+ * Captures Light/Dark, Normal/EasyMode, and scrolled bottom states without debug chrome.
+ */
+class DesignCaptureTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun capture(screen: String, dark: Boolean, easy: Boolean) {
+        lateinit var view: View
+        compose.setContent {
+            val host = LocalView.current
+            SideEffect { view = host }
+            GlueckTheme(darkTheme = dark, easyMode = easy) {
+                when (screen) {
+                    "S01" -> ShowcaseS01HealthProfileSample()
+                    "S04" -> ShowcaseS04MedicationSchedule()
+                    "S07" -> ShowcaseS07HealthLogForm()
+                    "S07_empty" -> ShowcaseS07MissingAvatarSample()
+                    "S12" -> ShowcaseS12EmergencyCard()
+                    "S13" -> ShowcaseS13FamilyHome()
+                }
+            }
+        }
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "review89").apply {
+            mkdirs()
+        }
+        val name = "vi_${screen}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}"
+        fun write(suffix: String) {
+            compose.waitForIdle()
+            compose.runOnIdle {
+                val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bmp))
+                File(dir, "$name$suffix.png").outputStream().use {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                bmp.recycle()
+            }
+        }
+        write("")
+        val target = when (screen) {
+            "S13" -> "Kiểm tra lịch tái khám của gia đình"
+            "S04" -> "Xem cả lịch"
+            "S01" -> "Đăng xuất"
+            "S07" -> "Thời điểm"
+            else -> ""
+        }
+        if (target.isNotEmpty() && (easy || screen != "S07")) {
+            compose.onNodeWithText(target, useUnmergedTree = true).performScrollTo()
+            write("_scroll")
+        }
+    }
+
+    @Test fun s01DarkNormal() = capture("S01", dark = true, easy = false)
+    @Test fun s01LightNormal() = capture("S01", dark = false, easy = false)
+    @Test fun s04DarkNormal() = capture("S04", dark = true, easy = false)
+    @Test fun s04DarkEasy() = capture("S04", dark = true, easy = true)
+    @Test fun s04LightNormal() = capture("S04", dark = false, easy = false)
+    @Test fun s04LightEasy() = capture("S04", dark = false, easy = true)
+    @Test fun s07DarkNormal() = capture("S07", dark = true, easy = false)
+    @Test fun s07DarkEasy() = capture("S07", dark = true, easy = true)
+    @Test fun s07LightNormal() = capture("S07", dark = false, easy = false)
+    @Test fun s07LightEasy() = capture("S07", dark = false, easy = true)
+    @Test fun s07MissingAvatarLight() = capture("S07_empty", dark = false, easy = false)
+    @Test fun s07MissingAvatarDark() = capture("S07_empty", dark = true, easy = false)
+    @Test fun s12DarkNormal() = capture("S12", dark = true, easy = false)
+    @Test fun s12LightNormal() = capture("S12", dark = false, easy = false)
+    @Test fun s13DarkNormal() = capture("S13", dark = true, easy = false)
+    @Test fun s13DarkEasy() = capture("S13", dark = true, easy = true)
+    @Test fun s13LightNormal() = capture("S13", dark = false, easy = false)
+    @Test fun s13LightEasy() = capture("S13", dark = false, easy = true)
+}
