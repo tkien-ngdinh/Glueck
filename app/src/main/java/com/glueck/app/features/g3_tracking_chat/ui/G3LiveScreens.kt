@@ -1,0 +1,305 @@
+package com.glueck.app.features.g3_tracking_chat.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.ui.GlueckButton
+import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
+import com.glueck.app.features.g3_tracking_chat.data.G3Target
+import com.glueck.app.features.g3_tracking_chat.data.GrowthMeasurement
+import com.glueck.app.features.g3_tracking_chat.data.GrowthMetric
+import com.glueck.app.features.g3_tracking_chat.data.GrowthSex
+import com.glueck.app.features.g3_tracking_chat.data.LiveFamilyChat
+import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
+import com.glueck.app.features.g3_tracking_chat.data.MeasurementPosition
+import com.glueck.app.features.g3_tracking_chat.data.WhoGrowth
+import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import javax.inject.Inject
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+internal class G3LiveViewModel @Inject constructor(
+    val tracking: LiveTrackingRepository,
+    val chat: LiveFamilyChat,
+) : ViewModel()
+
+@Composable
+internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+    var reload by remember { mutableIntStateOf(0) }
+    val source = remember(target, reload) { vm.tracking.journal(target) }
+    val readings by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+    val current = readings
+    if (current is UiState.Success) {
+        HealthJournalPage(current.data, System.currentTimeMillis() / DAY_MILLIS, back) { metric, value ->
+            vm.tracking.addJournal(target, metric, value)
+        }
+    } else {
+        G3Page(stringResource(R.string.g3_journal), back) { LiveStatus(current) { reload++ } }
+    }
+}
+
+@Composable
+internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+    var reload by remember { mutableIntStateOf(0) }
+    val source = remember(target, reload) { vm.tracking.growth(target) }
+    val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+    var metric by rememberSaveable { mutableStateOf(GrowthMetric.WEIGHT) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+
+    G3Page(stringResource(R.string.g3_growth), back) {
+        val current = state
+        if (current is UiState.Success) {
+            G3Section(stringResource(R.string.g3_growth_measurements)) {
+                G3Choices(GrowthMetric.entries, { it == metric }, { stringResource(it.label) }, { metric = it })
+                val readings = current.data.sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
+                val latest = readings.lastOrNull()
+                if (latest != null) {
+                    GrowthChart(readings, latest, metric)
+                } else {
+                    G3Empty(stringResource(R.string.g3_no_record))
+                }
+                GlueckButton(stringResource(R.string.g3_add_reading), { editing = true })
+            }
+        } else {
+            LiveStatus(current) { reload++ }
+        }
+    }
+
+    val dialogState = state
+    if (editing && dialogState is UiState.Success) {
+        val last = dialogState.data.lastOrNull()
+        GrowthEntryDialog(last, { editing = false }) { reading ->
+            vm.tracking.addGrowth(target, reading)
+        }
+    }
+}
+
+private val GrowthMetric.label: Int
+    get() = if (this == GrowthMetric.WEIGHT) R.string.g3_weight else R.string.g3_height
+
+@Composable
+private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasurement, metric: GrowthMetric) {
+    val unit = stringResource(if (metric == GrowthMetric.WEIGHT) R.string.g3_unit_kg else R.string.g3_unit_cm)
+    val value = stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), unit)
+    val percentile = WhoGrowth.percentile(latest, metric)
+    val series = readings.filter { it.sex == latest.sex }.sortedBy { it.ageDays }
+    val references = remember(series, metric) {
+        val start = (series.first().ageDays - 30).coerceAtLeast(0)
+        val end = (series.last().ageDays + 30).coerceAtMost(WhoGrowth.MAX_AGE_DAYS.toLong())
+        val dates = (start..end step 15).toList() + listOf(end).filter { end >= start }
+        listOf(-1.8807936, 0.0, 1.8807936).map { z ->
+            dates.mapNotNull { day -> WhoGrowth.reference(latest.sex, metric, day, z)?.let { day to it } }
+        }
+    }
+    Text(value, style = MaterialTheme.typography.headlineMedium)
+    G3Plot(
+        series.map { it.value(metric) }, series.map { it.ageDays },
+        stringResource(R.string.g3_plot_description, stringResource(metric.label), value), references,
+    )
+    G3Note(stringResource(R.string.g3_child_age, (latest.ageDays / 30.4375).toInt()))
+    if (references.any { it.isNotEmpty() }) G3Note("${WhoGrowth.VERSION} · P3 / P50 / P97")
+    val rank = when {
+        percentile == null -> g3Text("Chưa có tham chiếu WHO cho số đo này", "WHO reference unavailable for this measurement")
+        percentile < 0.1 -> "P < 0.1"
+        percentile > 99.9 -> "P > 99.9"
+        else -> "P ${G3Number(percentile)}"
+    }
+    G3Note(rank)
+}
+
+@Composable
+private fun GrowthEntryDialog(
+    last: GrowthMeasurement?,
+    dismiss: () -> Unit,
+    save: suspend (GrowthMeasurement) -> Result<Unit>,
+) {
+    var birth by rememberSaveable { mutableStateOf(last?.birthDay?.let(::formatDay).orEmpty()) }
+    var measured by rememberSaveable { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())) }
+    var sex by rememberSaveable { mutableStateOf(last?.sex) }
+    var position by rememberSaveable { mutableStateOf<MeasurementPosition?>(null) }
+    var weight by rememberSaveable { mutableStateOf("") }
+    var height by rememberSaveable { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val today = parseDay(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()))!!
+    val measurement = growthInput(birth, measured, sex, position, weight, height)?.takeIf { it.measuredDay <= today }
+    val scope = rememberCoroutineScope()
+    val spacing = GlueckTheme.spacing
+    AlertDialog(
+        onDismissRequest = { if (!saving) dismiss() },
+        title = { Text(stringResource(R.string.g3_add_reading)) },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                item { GlueckTextField(birth, { birth = it.take(10) }, g3Text("Ngày sinh (YYYY-MM-DD)", "Date of birth (YYYY-MM-DD)")) }
+                item { GlueckTextField(measured, { measured = it.take(10) }, g3Text("Ngày đo (YYYY-MM-DD)", "Measurement date (YYYY-MM-DD)")) }
+                item {
+                    G3Choices(GrowthSex.entries, { it == sex }, {
+                        if (it == GrowthSex.BOYS) g3Text("Bé trai", "Boy") else g3Text("Bé gái", "Girl")
+                    }, { sex = it })
+                }
+                item {
+                    GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_weight),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+                item {
+                    GlueckTextField(height, { height = it }, g3Text("Chiều dài hoặc chiều cao (cm)", "Length or height (cm)"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+                item {
+                    G3Choices(MeasurementPosition.entries, { it == position }, {
+                        if (it == MeasurementPosition.LYING) g3Text("Nằm", "Lying") else g3Text("Đứng", "Standing")
+                    }, { position = it })
+                }
+                error?.let { id -> item { G3Note(stringResource(id)) } }
+            }
+        },
+        confirmButton = {
+            GlueckButton(stringResource(R.string.g3_save), {
+                if (measurement == null) {
+                    error = R.string.g3_invalid_reading
+                } else if (!saving) {
+                    saving = true
+                    scope.launch {
+                        save(measurement).onSuccess { dismiss() }.onFailure { error = g3LiveError(it) }
+                        saving = false
+                    }
+                }
+            }, enabled = !saving)
+        },
+        dismissButton = { TextButton(dismiss, enabled = !saving) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+private fun growthInput(
+    birth: String, measured: String, sex: GrowthSex?, position: MeasurementPosition?, kg: String, cm: String,
+): GrowthMeasurement? {
+    return GrowthMeasurement(
+        parseDay(birth) ?: return null,
+        parseDay(measured) ?: return null,
+        sex ?: return null,
+        kg.replace(',', '.').toDoubleOrNull() ?: return null,
+        cm.replace(',', '.').toDoubleOrNull() ?: return null,
+        position ?: return null,
+    ).takeIf { it.isValid }
+}
+
+private fun isoDay() = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+    isLenient = false
+    timeZone = TimeZone.getTimeZone("UTC")
+}
+
+private fun parseDay(value: String): Long? =
+    if (!value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))) null
+    else runCatching { Math.floorDiv(isoDay().parse(value)!!.time, DAY_MILLIS) }.getOrNull()
+
+private fun formatDay(epoch: Long) = isoDay().format(Date(epoch * DAY_MILLIS))
+
+@Composable
+internal fun LiveChatRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+    var reload by remember { mutableIntStateOf(0) }
+    val source = remember(target, reload) { vm.chat.messages(target) }
+    val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf("") }
+    var clientMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val current = state
+    val spacing = GlueckTheme.spacing
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        G3Header(stringResource(R.string.g3_chat), back)
+        Column(Modifier.fillMaxSize().padding(spacing.screenPadding), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            Text(stringResource(R.string.g3_family_channel), style = MaterialTheme.typography.titleMedium)
+            if (current !is UiState.Success) {
+                LiveStatus(current) { reload++ }
+                return@Column
+            }
+            val messages = current.data
+            LaunchedEffect(messages.lastOrNull()?.clientMessageId) {
+                if (messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+                verticalArrangement = Arrangement.spacedBy(spacing.sm, androidx.compose.ui.Alignment.Bottom)) {
+                items(messages, key = { it.clientMessageId }) { TextMessage(it, showDemoContact = false) }
+            }
+            error?.let { G3Note(stringResource(it)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                GlueckTextField(text, {
+                    if (!working && it.length <= 800 && text != it) {
+                        text = it
+                        clientMessageId = null
+                        error = null
+                    }
+                }, stringResource(R.string.g3_message), modifier = Modifier.weight(1f))
+                GlueckButton(stringResource(if (error != null) R.string.action_retry else R.string.g3_send), {
+                    if (!working) {
+                        val id = clientMessageId ?: UUID.randomUUID().toString()
+                        clientMessageId = id
+                        val draft = text
+                        working = true
+                        scope.launch {
+                            vm.chat.send(target, id, draft)
+                                .onSuccess { text = ""; clientMessageId = null; error = null }
+                                .onFailure { error = g3LiveError(it) }
+                            working = false
+                        }
+                    }
+                }, enabled = text.isNotBlank() && !working)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
+    when (state) {
+        UiState.Loading -> G3Note(stringResource(R.string.state_loading))
+        is UiState.Error -> G3Empty(stringResource(state.messageResId ?: R.string.state_error_generic), retry)
+        UiState.Empty -> G3Empty(stringResource(R.string.g3_no_record))
+        is UiState.Success -> Unit
+    }
+}
+
+@Composable
+private fun g3Text(vi: String, en: String): String =
+    if (LocalConfiguration.current.locales[0].language == "vi") vi else en

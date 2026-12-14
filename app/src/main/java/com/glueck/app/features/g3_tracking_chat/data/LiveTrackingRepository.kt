@@ -1,0 +1,177 @@
+package com.glueck.app.features.g3_tracking_chat.data
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.HealthTimelineEntry
+import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.HealthTimelineSnapshot
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Source
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+@Singleton
+internal class LiveTrackingRepository @Inject constructor(
+    private val firebase: G4FirebaseClients,
+    private val access: G3Access,
+    private val database: G3TrackingDatabase,
+    cleanup: SessionCleanupRegistry,
+    @param:ApplicationContext private val context: Context,
+) : HealthTimelineQuery {
+    private val dao = database.records()
+
+    init {
+        cleanup.register("g3-tracking-room") {
+            database.withTransaction {
+                dao.clearAllJournal()
+                dao.clearAllGrowth()
+            }
+        }
+    }
+
+    fun journal(target: G3Target) = access.observe(target, CareScope.HEALTH_TRACKING) {
+        collection(target, "health_logs").serverSnapshots().map { snapshot ->
+            if (snapshot == null) UiState.Loading
+            else UiState.Success(cacheJournal(target, snapshot.documents).map { row ->
+                HealthReading(HealthMetric.valueOf(row.metric), row.value, row.occurredAt, manuallyAdded = true)
+            })
+        }
+    }
+
+    fun growth(target: G3Target) = access.observe(target, CareScope.MATERNAL_CHILD) {
+        collection(target, "maternal_child").serverSnapshots().map { snapshot ->
+            if (snapshot == null) UiState.Loading
+            else {
+                val rows = snapshot.documents.mapNotNull { it.growthRow(target) }
+                val records = database.withTransaction {
+                    access.assertCurrent(target)
+                    dao.clearGrowth(target.accountId, target.profileId)
+                    dao.insertGrowth(rows)
+                    dao.growth(target.accountId, target.profileId)
+                }
+                UiState.Success(records.map { it.measurement() })
+            }
+        }
+    }
+
+    suspend fun addJournal(target: G3Target, metric: HealthMetric, value: Double): Result<Unit> =
+        g3Result {
+            if (!validReading(metric, value)) throw ContractError.Conflict(message = "Invalid health reading")
+            add(target, CareScope.HEALTH_TRACKING, "health_logs", mapOf(
+                "metric" to metric.name,
+                "value" to value,
+                "occurredAtEpochMillis" to System.currentTimeMillis(),
+                "source" to "MANUAL",
+            ))
+        }
+
+    suspend fun addGrowth(target: G3Target, reading: GrowthMeasurement): Result<Unit> = g3Result {
+        if (!reading.isValid) throw ContractError.Conflict(message = "Invalid growth measurement")
+        add(target, CareScope.MATERNAL_CHILD, "maternal_child", mapOf(
+            "type" to "CHILD_MEASUREMENT",
+            "birthEpochDay" to reading.birthDay,
+            "measuredEpochDay" to reading.measuredDay,
+            "sex" to reading.sex.name,
+            "weightKg" to reading.weightKg,
+            "lengthOrHeightCm" to reading.lengthOrHeightCm,
+            "position" to reading.position.name,
+        ))
+    }
+
+    private suspend fun add(target: G3Target, scope: CareScope, collection: String, values: Map<String, Any>) {
+        val reference = collection(target, collection).document(UUID.randomUUID().toString())
+        access.require(target, scope, CareAction.WRITE)
+        firebase.firestore.runTransaction { transaction ->
+            access.assertCurrent(target)
+            transaction.set(reference, values + mapOf(
+                "recordedByAccountId" to target.accountId,
+                "recordedAt" to FieldValue.serverTimestamp(),
+            ))
+        }.await()
+        access.assertCurrent(target)
+    }
+
+    override suspend fun healthTimeline(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): Result<HealthTimelineSnapshot> = g3Result {
+        if (profileId.isBlank() || fromInclusiveEpochMillis >= untilExclusiveEpochMillis) {
+            throw ContractError.Conflict(message = "Invalid profile or timeline date range")
+        }
+        val target = access.currentTarget(profileId)
+        access.require(target, CareScope.HEALTH_TRACKING, CareAction.READ)
+        val snapshot = collection(target, "health_logs").get(Source.SERVER).await()
+        val readings = cacheJournal(target, snapshot.documents)
+        access.assertCurrent(target)
+        HealthTimelineSnapshot(
+            profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis,
+            readings.filter { it.occurredAt in fromInclusiveEpochMillis until untilExclusiveEpochMillis }
+                .sortedWith(compareByDescending<JournalRow> { it.occurredAt }.thenBy { it.id })
+                .map { row ->
+                    val metric = HealthMetric.valueOf(row.metric)
+                    HealthTimelineEntry(
+                        SourceRef(SourceType.HEALTH_LOG, row.id), row.occurredAt, row.recordedAt,
+                        context.getString(metric.label), row.value.toString(), context.getString(metric.unit),
+                    )
+                },
+            updatedAtEpochMillis = readings.maxOfOrNull { it.recordedAt },
+        )
+    }
+
+    private fun collection(target: G3Target, collection: String) =
+        firebase.firestore.collection("profiles").document(target.profileId).collection(collection)
+
+    private suspend fun cacheJournal(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> {
+        val rows = documents.mapNotNull { doc ->
+            val metric = HealthMetric.entries.firstOrNull { it.name == doc.get("metric") } ?: return@mapNotNull null
+            val value = (doc.get("value") as? Number)?.toDouble()?.takeIf { validReading(metric, it) }
+                ?: return@mapNotNull null
+            val at = doc.get("occurredAtEpochMillis") as? Long ?: return@mapNotNull null
+            val recordedAt = (doc.get("recordedAt") as? com.google.firebase.Timestamp)?.toDate()?.time
+                ?: return@mapNotNull null
+            JournalRow(target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt)
+        }
+        return database.withTransaction {
+            access.assertCurrent(target)
+            dao.clearJournal(target.accountId, target.profileId)
+            dao.insertJournal(rows)
+            dao.journal(target.accountId, target.profileId)
+        }
+    }
+
+    private fun DocumentSnapshot.growthRow(target: G3Target): GrowthRow? {
+        if (get("type") != "CHILD_MEASUREMENT") return null
+        val birthDay = get("birthEpochDay") as? Long ?: return null
+        val measuredDay = get("measuredEpochDay") as? Long ?: return null
+        val sex = GrowthSex.entries.firstOrNull { it.name == get("sex") } ?: return null
+        val position = MeasurementPosition.entries.firstOrNull { it.name == get("position") } ?: return null
+        val kg = (get("weightKg") as? Number)?.toDouble() ?: return null
+        val cm = (get("lengthOrHeightCm") as? Number)?.toDouble() ?: return null
+        val row = GrowthRow(target.accountId, target.profileId, id, birthDay, measuredDay, sex.name, kg, cm, position.name)
+        return row.takeIf { it.measurement().isValid }
+    }
+
+    private fun GrowthRow.measurement() = GrowthMeasurement(
+        birthDay, measuredDay, GrowthSex.valueOf(sex), weightKg, lengthOrHeightCm, MeasurementPosition.valueOf(position),
+    )
+}
+
+internal fun validReading(metric: HealthMetric, value: Double): Boolean = when (metric) {
+    HealthMetric.Weight -> value in 0.1..500.0
+    HealthMetric.Steps -> value in 0.0..100_000.0 && value % 1.0 == 0.0
+    HealthMetric.Sleep -> value in 0.0..24.0
+}
