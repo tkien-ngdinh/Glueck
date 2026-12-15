@@ -33,8 +33,11 @@ internal class G3Access @Inject constructor(
 ) {
     fun currentTarget(profileId: String): G3Target {
         val session = auth.currentSession.value
-        if (!session.isSignedIn || cleanup.isTransitioning) throw ContractError.Unauthenticated()
-        if (profileId.isBlank() || '/' in profileId || session.activeProfileId != profileId) {
+        if (!session.isSignedIn || session.uid.isBlank() || cleanup.isTransitioning) {
+            throw ContractError.Unauthenticated()
+        }
+        if (profileId.isBlank()) throw ContractError.Conflict(message = "Blank profile ID")
+        if ('/' in profileId || session.activeProfileId != profileId) {
             throw ContractError.Forbidden()
         }
         return G3Target(session.uid, profileId)
@@ -54,6 +57,7 @@ internal class G3Access @Inject constructor(
     fun <T : Any> observe(
         target: G3Target,
         scope: CareScope,
+        onReadDenied: suspend () -> Unit = {},
         records: () -> Flow<UiState<T>>,
     ): Flow<UiState<T>> = auth.currentSession.flatMapLatest { session ->
         if (!session.isSignedIn || session.uid != target.accountId || session.activeProfileId != target.profileId) {
@@ -75,9 +79,19 @@ internal class G3Access @Inject constructor(
                         emit(value)
                     }
                 }.onStart { emit(UiState.Loading) }
-                    .catch { emit(UiState.Error(g3LiveError(it))) }
-            }.catch { emit(UiState.Error(g3LiveError(it))) }
+                    .reportReadErrors(onReadDenied)
+            }.reportReadErrors(onReadDenied)
     }
+
+    private fun <T : Any> Flow<UiState<T>>.reportReadErrors(onReadDenied: suspend () -> Unit): Flow<UiState<T>> =
+        catch { error ->
+            if (error is ContractError.Forbidden || error is ContractError.Expired ||
+                (error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            ) {
+                onReadDenied()
+            }
+            emit(UiState.Error(g3LiveError(error)))
+        }
 }
 
 internal fun Query.serverSnapshots(): Flow<QuerySnapshot?> = callbackFlow {

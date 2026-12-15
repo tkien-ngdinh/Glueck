@@ -20,7 +20,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 
 @Singleton
@@ -42,7 +44,10 @@ internal class LiveTrackingRepository @Inject constructor(
         }
     }
 
-    fun journal(target: G3Target) = access.observe(target, CareScope.HEALTH_TRACKING) {
+    fun journal(target: G3Target) = access.observe(
+        target, CareScope.HEALTH_TRACKING,
+        onReadDenied = { withContext(NonCancellable) { dao.clearJournal(target.accountId, target.profileId) } },
+    ) {
         collection(target, "health_logs").serverSnapshots().map { snapshot ->
             if (snapshot == null) UiState.Loading
             else UiState.Success(cacheJournal(target, snapshot.documents).map { row ->
@@ -51,7 +56,10 @@ internal class LiveTrackingRepository @Inject constructor(
         }
     }
 
-    fun growth(target: G3Target) = access.observe(target, CareScope.MATERNAL_CHILD) {
+    fun growth(target: G3Target) = access.observe(
+        target, CareScope.MATERNAL_CHILD,
+        onReadDenied = { withContext(NonCancellable) { dao.clearGrowth(target.accountId, target.profileId) } },
+    ) {
         collection(target, "maternal_child").serverSnapshots().map { snapshot ->
             if (snapshot == null) UiState.Loading
             else {
@@ -108,35 +116,24 @@ internal class LiveTrackingRepository @Inject constructor(
         profileId: String,
         fromInclusiveEpochMillis: Long,
         untilExclusiveEpochMillis: Long,
-    ): Result<HealthTimelineSnapshot> = g3Result {
-        if (profileId.isBlank() || fromInclusiveEpochMillis >= untilExclusiveEpochMillis) {
-            throw ContractError.Conflict(message = "Invalid profile or timeline date range")
-        }
-        val target = access.currentTarget(profileId)
-        access.require(target, CareScope.HEALTH_TRACKING, CareAction.READ)
+    ): Result<HealthTimelineSnapshot> = readLiveHealthTimeline(
+        access, profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis,
+    ) { target ->
         val snapshot = collection(target, "health_logs").get(Source.SERVER).await()
-        val readings = cacheJournal(target, snapshot.documents)
-        access.assertCurrent(target)
-        HealthTimelineSnapshot(
-            profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis,
-            readings.filter { it.occurredAt in fromInclusiveEpochMillis until untilExclusiveEpochMillis }
-                .sortedWith(compareByDescending<JournalRow> { it.occurredAt }.thenBy { it.id })
-                .map { row ->
-                    val metric = HealthMetric.valueOf(row.metric)
-                    HealthTimelineEntry(
-                        SourceRef(SourceType.HEALTH_LOG, row.id), row.occurredAt, row.recordedAt,
-                        context.getString(metric.label), row.value.toString(), context.getString(metric.unit),
-                    )
-                },
-            updatedAtEpochMillis = readings.maxOfOrNull { it.recordedAt },
-        )
+        journalRows(target, snapshot.documents).map { row ->
+            val metric = HealthMetric.valueOf(row.metric)
+            HealthTimelineEntry(
+                SourceRef(SourceType.HEALTH_LOG, row.id), row.occurredAt, row.recordedAt,
+                context.getString(metric.label), row.value.toString(), context.getString(metric.unit),
+            )
+        }
     }
 
     private fun collection(target: G3Target, collection: String) =
         firebase.firestore.collection("profiles").document(target.profileId).collection(collection)
 
-    private suspend fun cacheJournal(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> {
-        val rows = documents.mapNotNull { doc ->
+    private fun journalRows(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> =
+        documents.mapNotNull { doc ->
             val metric = HealthMetric.entries.firstOrNull { it.name == doc.get("metric") } ?: return@mapNotNull null
             val value = (doc.get("value") as? Number)?.toDouble()?.takeIf { validReading(metric, it) }
                 ?: return@mapNotNull null
@@ -145,6 +142,9 @@ internal class LiveTrackingRepository @Inject constructor(
                 ?: return@mapNotNull null
             JournalRow(target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt)
         }
+
+    private suspend fun cacheJournal(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> {
+        val rows = journalRows(target, documents)
         return database.withTransaction {
             access.assertCurrent(target)
             dao.clearJournal(target.accountId, target.profileId)

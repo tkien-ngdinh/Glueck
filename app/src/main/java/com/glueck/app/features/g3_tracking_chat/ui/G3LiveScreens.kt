@@ -25,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -96,7 +95,10 @@ internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewM
                     G3Section(stringResource(R.string.g3_entries)) {
                         val unit = stringResource(metric.unit)
                         for (reading in readings.asReversed()) {
-                            G3Note("${formatDay(reading.measuredDay)} · ${G3Number(reading.value(metric))} $unit")
+                            G3Note(stringResource(
+                                R.string.g3_growth_history_entry,
+                                formatDay(reading.measuredDay), G3Number(reading.value(metric)), unit,
+                            ))
                         }
                     }
                 } else {
@@ -152,12 +154,14 @@ private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasure
         stringResource(R.string.g3_plot_description, stringResource(metric.label), value), references,
     )
     latest.ageDays?.let { G3Note(stringResource(R.string.g3_child_age, (it / 30.4375).toInt())) }
-    if (references.any { it.isNotEmpty() }) G3Note("${WhoGrowth.VERSION} · P3 / P50 / P97")
+    if (references.any { it.isNotEmpty() }) {
+        G3Note(stringResource(R.string.g3_who_legend, WhoGrowth.VERSION))
+    }
     val rank = when {
-        percentile == null -> g3Text("Chưa có tham chiếu WHO cho số đo này", "WHO reference unavailable for this measurement")
-        percentile < 0.1 -> "P < 0.1"
-        percentile > 99.9 -> "P > 99.9"
-        else -> "P ${G3Number(percentile)}"
+        percentile == null -> stringResource(R.string.g3_who_unavailable)
+        percentile < 0.1 -> stringResource(R.string.g3_who_percentile_below, G3Number(0.1))
+        percentile > 99.9 -> stringResource(R.string.g3_who_percentile_above, G3Number(99.9))
+        else -> stringResource(R.string.g3_who_percentile, G3Number(percentile))
     }
     G3Note(rank)
 }
@@ -185,11 +189,11 @@ private fun GrowthEntryDialog(
         title = { Text(stringResource(R.string.g3_add_reading)) },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                item { GlueckTextField(birth, { birth = it.take(10) }, g3Text("Ngày sinh (YYYY-MM-DD, nếu biết)", "Date of birth (YYYY-MM-DD, if known)")) }
-                item { GlueckTextField(measured, { measured = it.take(10) }, g3Text("Ngày đo (YYYY-MM-DD)", "Measurement date (YYYY-MM-DD)")) }
+                item { GlueckTextField(birth, { birth = it.take(10) }, stringResource(R.string.g3_growth_birth_date)) }
+                item { GlueckTextField(measured, { measured = it.take(10) }, stringResource(R.string.g3_growth_measurement_date)) }
                 item {
                     G3Choices(GrowthSex.entries, { it == sex }, {
-                        if (it == GrowthSex.BOYS) g3Text("Bé trai", "Boy") else g3Text("Bé gái", "Girl")
+                        stringResource(if (it == GrowthSex.BOYS) R.string.g3_growth_boy else R.string.g3_growth_girl)
                     }, { sex = if (it == sex) null else it })
                 }
                 item {
@@ -197,12 +201,12 @@ private fun GrowthEntryDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
                 item {
-                    GlueckTextField(height, { height = it }, g3Text("Chiều dài hoặc chiều cao (cm)", "Length or height (cm)"),
+                    GlueckTextField(height, { height = it }, stringResource(R.string.g3_growth_length_or_height),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
                 item {
                     G3Choices(MeasurementPosition.entries, { it == position }, {
-                        if (it == MeasurementPosition.LYING) g3Text("Nằm", "Lying") else g3Text("Đứng", "Standing")
+                        stringResource(if (it == MeasurementPosition.LYING) R.string.g3_growth_lying else R.string.g3_growth_standing)
                     }, { position = if (it == position) null else it })
                 }
                 error?.let { id -> item { G3Note(stringResource(id)) } }
@@ -317,7 +321,3 @@ private fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
         is UiState.Success -> Unit
     }
 }
-
-@Composable
-private fun g3Text(vi: String, en: String): String =
-    if (LocalConfiguration.current.locales[0].language == "vi") vi else en
