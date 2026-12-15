@@ -25,6 +25,10 @@ Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo 
 - Đổi bộ không xóa bộ cũ trước: đổi tên staging sang thư mục `gen-*`, thay con trỏ `current` nguyên tử, rồi mới dọn bộ cũ; lỗi giữa chừng giữ cả hai bộ, lần tải sau thử đổi lại.
 - PDF dựng qua `ProxyFileDescriptorCallback` (bộ nhớ), không ghi bản rõ ra đĩa; Android 7 không xem trước PDF.
 
+## Sửa theo review của Kiên (vòng 3)
+
+- Đổi bộ ghi dấu `switching` trước khi đổi tên thư mục; nếu process dừng giữa chừng, lần load sau hoàn tất việc trỏ `current` vào bộ mới đã xác minh (hoặc bỏ dấu nếu staging còn nguyên). Có test mô phỏng trạng thái sau khi bị dừng.
+
 ## Unit test (chạy `./gradlew :app:testDebugUnitTest`, toàn bộ xanh)
 
 `PersistentG1RepositoriesTest`: ghi chú sống sau khởi động lại và không lưu plain text; tài khoản khác không thấy; xóa tất cả giữ consent; không ghi khi chuyển phiên; bộ ngoại tuyến mở được khi mất mạng sau khởi động lại; tải dang dở rồi resume chỉ tải phần thiếu; checksum sai không bao giờ VERIFIED; revision mới → STALE và chặn resume; đăng xuất xóa tệp; chỉ owner được chuẩn bị.

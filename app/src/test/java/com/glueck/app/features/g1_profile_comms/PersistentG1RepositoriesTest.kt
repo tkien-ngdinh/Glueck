@@ -259,6 +259,30 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
     }
 
     @Test
+    fun aProcessKilledInsideTheSwitchStillShowsTheVerifiedNewPack() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        now += 1000
+        val packDir = File(root, "c19").walkTopDown().first { it.name == "current" }.parentFile
+        File(packDir, "current.tmp").mkdirs() // the switch fails and leaves a verified staging pack
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+        File(packDir, "current.tmp").deleteRecursively()
+
+        // What a kill right after the rename leaves: marker written, directory moved, pointer not yet.
+        File(packDir, "switching").writeText("gen-killed")
+        assertTrue(File(packDir, "staging").renameTo(File(packDir, "gen-killed")))
+
+        val restarted = packRepo()
+        val pack = restarted.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(PackStatus.READY, pack.status)
+        assertEquals(2, pack.items.size)
+        assertNull(restarted.observeReplacement(DEMO_PROFILE_ID).first())
+        assertEquals("Glueck demo prescription", String(restarted.open(DEMO_DOCUMENT_ID).getOrThrow()))
+        assertFalse(File(packDir, "switching").exists())
+        assertEquals("gen-killed", File(packDir, "current").readText())
+    }
+
+    @Test
     fun aRepositoryThatWasNeverUsedStillWipesPacksOnSignOut() = runTest(dispatcher) {
         signIn(CareRole.OWNER)
         packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()

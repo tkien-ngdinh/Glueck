@@ -256,16 +256,41 @@ class FileOfflinePackRepository(
         while (File(dir, newName).exists()) newName = "gen-${staging.createdAtEpochMillis}-${++attempt}"
         val stagingDir = slotDir(uid, profileId, STAGING)
         val target = File(dir, newName)
-        if (!stagingDir.renameTo(target)) throw IOException("Pack could not be switched")
+        // The marker survives a killed process: [recoverSwitch] finishes or abandons the switch on the next load.
+        writeAtomically(File(dir, SWITCH), newName.toByteArray())
+        if (!stagingDir.renameTo(target)) {
+            File(dir, SWITCH).delete()
+            throw IOException("Pack could not be switched")
+        }
         try {
             writeAtomically(File(dir, POINTER), newName.toByteArray())
         } catch (e: Exception) {
             target.renameTo(stagingDir)
+            File(dir, SWITCH).delete()
             throw e
         }
+        File(dir, SWITCH).delete()
         cache.update { it - key(uid, profileId, STAGING) - key(uid, profileId, ACTIVE) + (key(uid, profileId, ACTIVE) to staging) }
-        sweep(dir, keep = setOf(newName, STAGING, POINTER))
+        sweep(dir, keep = setOf(newName, STAGING, POINTER, SWITCH))
         if (oldName != newName) File(dir, oldName).deleteRecursively()
+    }
+
+    /**
+     * A process that died inside [promote] left a `switching` marker. If the new generation directory was
+     * already renamed into place, finish by pointing `current` at it; otherwise the staging pack is
+     * still where it was and nothing needs doing. Either way the marker goes.
+     */
+    private fun recoverSwitch(uid: String, profileId: String) {
+        val dir = packDir(uid, profileId)
+        val marker = File(dir, SWITCH)
+        if (!marker.exists()) return
+        val name = marker.readText()
+        if (name.isNotBlank() && File(dir, name).isDirectory) {
+            writeAtomically(File(dir, POINTER), name.toByteArray())
+            cache.update { it - key(uid, profileId, ACTIVE) - key(uid, profileId, STAGING) }
+            sweep(dir, keep = setOf(name, STAGING, POINTER, SWITCH))
+        }
+        marker.delete()
     }
 
     /** Removes what an interrupted switch left behind. */
@@ -324,6 +349,7 @@ class FileOfflinePackRepository(
 
     /** Loads both packs of the profile and returns the one to show (staging first). */
     private fun loadAll(uid: String, profileId: String): OfflinePack? = synchronized(storeLock) {
+        recoverSwitch(uid, profileId)
         val staging = loadFromDisk(uid, profileId, STAGING)
         val active = loadFromDisk(uid, profileId, ACTIVE)
         // A restart right after the last part was verified: finish the switch.
@@ -471,6 +497,7 @@ class FileOfflinePackRepository(
         const val ACTIVE = "active"
         const val STAGING = "staging"
         const val POINTER = "current"
+        const val SWITCH = "switching"
 
         fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex()
 
