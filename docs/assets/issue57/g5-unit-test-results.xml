@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-15T05:41:24.822Z" hostname="LAPTOP-D5R95MRH" time="0.035">
+  <properties/>
+  <testcase name="offlineEnqueue_schedulesWorkAndIsIdempotentAcrossRetries" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.011"/>
+  <testcase name="stuckInFlightItem_isRecoveredToPendingAndSynced" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.002"/>
+  <testcase name="firestoreAdapters_validateProfileIdAndDelegateToGateway" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.003"/>
+  <testcase name="duringSessionTransition_enqueueAndSyncAreRejected" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.002"/>
+  <testcase name="retryableOfflineError_incrementsRetryCountAndRecoversOnReconnect" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.005"/>
+  <testcase name="forbiddenResult_remainsAwaitingReviewWithoutSilentOverwriteOrRetry" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.003"/>
+  <testcase name="baseRevisionConflict_staysAwaitingReviewAndResolvesKeepLocalOrKeepServer" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.005"/>
+  <testcase name="sessionCleanupRegistry_clearsActiveAccountOutboxAndCancelsPendingWorkOnSignOut" classname="com.glueck.app.features.g5_experience_location.RoomWorkManagerSyncEngineTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,5 +1,7 @@
 package com.glueck.app.features.g5_experience_location.di
 
+import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
@@ -10,8 +12,13 @@ import com.glueck.app.features.g5_experience_location.data.FakeLocationShareCont
 import com.glueck.app.features.g5_experience_location.data.FakeSyncEngine
 import com.glueck.app.features.g5_experience_location.data.FakeTrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.data.FakeVietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.data.FirestoreEmergencyCardSyncAdapter
+import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
+import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
+import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
+import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.UnavailableEmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableLocationShareContract
@@ -21,6 +28,8 @@ import com.glueck.app.features.g5_experience_location.model.EmergencyCardReposit
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.sync.OutboxSyncScheduler
+import com.glueck.app.features.g5_experience_location.sync.WorkManagerOutboxSyncScheduler
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -41,20 +50,44 @@ abstract class G5DiModule {
     @Singleton
     abstract fun bindSyncOutboxStore(impl: RoomSyncOutboxStore): SyncOutboxStore
 
+    @Binds
+    @Singleton
+    abstract fun bindOutboxSyncScheduler(impl: WorkManagerOutboxSyncScheduler): OutboxSyncScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindSyncRemoteGateway(impl: FirestoreSyncRemoteGateway): SyncRemoteGateway
+
     companion object {
         @Provides
         @Singleton
         fun provideSyncEngine(
             mode: DataSourceMode,
             store: SyncOutboxStore,
-        ): SyncEngine = FakeSyncEngine(
-            store = store,
-            adapters = if (mode == DataSourceMode.FAKE) {
-                mapOf(DemoConflictSyncAdapter.entityType to DemoConflictSyncAdapter)
-            } else {
-                emptyMap()
-            },
-        )
+            scheduler: Provider<OutboxSyncScheduler>,
+            cleanupRegistry: Provider<SessionCleanupRegistry>,
+            authRepository: Provider<AuthRepository>,
+            emergencyCardAdapter: Provider<FirestoreEmergencyCardSyncAdapter>,
+            fallbackAdapter: Provider<FirestoreReceiptFallbackSyncAdapter>,
+        ): SyncEngine = when (mode) {
+            DataSourceMode.FAKE -> FakeSyncEngine(
+                store = store,
+                adapters = mapOf(DemoConflictSyncAdapter.entityType to DemoConflictSyncAdapter),
+            )
+
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
+                val cardAdapter = emergencyCardAdapter.get()
+                val receiptFallback = fallbackAdapter.get()
+                RoomWorkManagerSyncEngine(
+                    store = store,
+                    scheduler = scheduler.get(),
+                    cleanupRegistry = cleanupRegistry.get(),
+                    authRepository = authRepository.get(),
+                    adapters = mapOf(cardAdapter.entityType to cardAdapter),
+                    fallbackPush = { operation -> receiptFallback.push(operation) },
+                )
+            }
+        }
 
         @Provides
         @Singleton
