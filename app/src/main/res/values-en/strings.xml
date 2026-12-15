@@ -185,6 +185,8 @@
     <string name="g1_account_view_only">Viewer</string>
     <string name="g1_revision_by">Revision %1$d · %2$s · %3$s</string>
     <string name="g1_by_at">%1$s · %2$s</string>
+    <string name="g1_s19_replacement">New pack in progress (the current one still opens)</string>
+    <string name="g1_s19_rendering">Rendering…</string>
     <string name="g1_no_preview">No preview for %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
     <string name="g1_home_session">Demo session</string>
@@ -273,6 +275,10 @@
     <string name="g1_s16_auth_title">Authentication (simulated)</string>
     <string name="g1_s16_auth_body">The demo does not use device biometrics yet. Confirm to open, Cancel to stay locked.</string>
     <string name="g1_s16_auth_confirm">Confirm</string>
+    <string name="g1_s16_auth_unavailable">This device has no screen lock or biometrics set up, so private notes cannot be opened.</string>
+    <string name="g1_s16_biometric_title">Open private notes</string>
+    <string name="g1_s16_biometric_subtitle">Authenticate to see your notes</string>
+    <string name="g1_s16_biometric_cancel">Cancel</string>
     <string name="g1_s16_auth_cancelled">Not authenticated. Still locked.</string>
     <string name="g1_s16_new_note">New note</string>
     <string name="g1_s16_edit_note">Edit note</string>

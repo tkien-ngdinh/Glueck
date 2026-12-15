@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,8 +151,26 @@ fun PrivateSpaceRoute(
         }
     }
 
-    if (authPrompt) {
-        // Stands in for BiometricPrompt until the real C16 is built.
+    val activity = LocalActivity.current as? FragmentActivity
+    val authTitle = stringResource(R.string.g1_s16_biometric_title)
+    val authSubtitle = stringResource(R.string.g1_s16_biometric_subtitle)
+    val authCancel = stringResource(R.string.g1_s16_biometric_cancel)
+    if (authPrompt && viewModel.deviceAuth) {
+        LaunchedEffect(Unit) {
+            if (activity == null) {
+                viewModel.onAuthUnavailable()
+            } else {
+                authenticateDevice(activity, authTitle, authSubtitle, authCancel) {
+                    when (it) {
+                        DeviceAuthResult.SUCCESS -> viewModel.onAuthResult(true)
+                        DeviceAuthResult.CANCELLED -> viewModel.onAuthResult(false)
+                        DeviceAuthResult.UNAVAILABLE -> viewModel.onAuthUnavailable()
+                    }
+                }
+            }
+        }
+    } else if (authPrompt) {
+        // FAKE mode: stands in for BiometricPrompt.
         ConfirmDialog(
             titleRes = R.string.g1_s16_auth_title,
             text = stringResource(R.string.g1_s16_auth_body),
