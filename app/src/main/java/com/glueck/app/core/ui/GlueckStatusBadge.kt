@@ -1,5 +1,6 @@
 package com.glueck.app.core.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,12 +41,33 @@ fun GlueckStatusBadge(
     val extended = GlueckTheme.colors
     val spacing = GlueckTheme.spacing
 
-    val (containerColor, contentColor) = when (tone) {
-        GlueckBadgeTone.Success -> extended.successContainer to extended.onSuccessContainer
-        GlueckBadgeTone.Warning -> extended.warningContainer to extended.onWarningContainer
-        GlueckBadgeTone.Danger -> extended.dangerContainer to extended.onDangerContainer
-        GlueckBadgeTone.Info -> extended.infoContainer to extended.onInfoContainer
-        GlueckBadgeTone.Neutral -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val (containerColor, contentColor, borderColor) = when (tone) {
+        GlueckBadgeTone.Success -> Triple(
+            extended.successContainer,
+            extended.onSuccessContainer,
+            if (isDark) extended.onSuccessContainer.copy(alpha = 0.28f) else Color(0xFFABEFC6),
+        )
+        GlueckBadgeTone.Warning -> Triple(
+            extended.warningContainer,
+            extended.onWarningContainer,
+            if (isDark) extended.onWarningContainer.copy(alpha = 0.28f) else Color(0xFFFEDF89),
+        )
+        GlueckBadgeTone.Danger -> Triple(
+            extended.dangerContainer,
+            extended.onDangerContainer,
+            if (isDark) extended.onDangerContainer.copy(alpha = 0.28f) else Color(0xFFFECDCA),
+        )
+        GlueckBadgeTone.Info -> Triple(
+            extended.infoContainer,
+            extended.onInfoContainer,
+            if (isDark) extended.onInfoContainer.copy(alpha = 0.28f) else Color(0xFFB2DDFF),
+        )
+        GlueckBadgeTone.Neutral -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            extended.cardBorder,
+        )
     }
 
     Surface(
@@ -51,6 +75,7 @@ fun GlueckStatusBadge(
         shape = RoundedCornerShape(999.dp),
         color = containerColor,
         contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

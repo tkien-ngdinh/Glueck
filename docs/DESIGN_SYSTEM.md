@@ -12,8 +12,8 @@
      - Chuẩn Material 3 (`MaterialTheme.colorScheme`): `primary` (`#006B6D` Light / `#49C8C3` Dark), `secondary` (`#007678` Light), `primaryContainer` (`Teal50` Light / `Cyan900` Dark), `background` (`Zinc100` Light / `Charcoal950` Dark), `surface` (`Neutral0` Light / `Charcoal900` Dark), `surfaceVariant` (`Zinc50` Light / `Charcoal850` Dark), `onSurface` (`Slate900` Light / `Zinc150` Dark), `error`, `outline`...
      - Mở rộng nghiệp vụ (`GlueckTheme.colors`): `success`, `warning`, `danger`, `info` (kèm cặp `on*`, `*Container`), màu nền chuyển tiếp (`backgroundGradientTop`/`Bottom`), thanh điều hướng (`navPillSurface`, `navPillBorder`, `navGlowCenter`, `onNavGlow`, `navIconUnselected`), bề mặt/viền/chữ (`cardBorder`, `borderStrong`, `raisedSurface`, `textSecondary`, `textMuted`), CTA đảo (`inverseCta`/`onInverseCta`), nhãn mềm (`brandSoft`/`onBrandSoft`), chấm thông báo (`dotIndicator`), và Hero gradient (`heroGradientStart`/`Mid`/`End`, `onHeroGradient`, `progressPrimary`, `progressSecondary`).
 2. **Typography & `EasyMode` (`Type.kt` + `res/font/`):**
-   - Font chính thức: **Plus Jakarta Sans** (`Regular`, `Medium`, `SemiBold`, `Bold` tại `res/font/plus_jakarta_sans_*.ttf`).
-   - `EasyMode` được quản lý ở cấp app qua `EasyModeManager` và truyền trực tiếp vào `GlueckTheme(easyMode = ...)` trong `GlueckApp.kt` (có thể bật/tắt nhanh trong hộp thoại cài đặt trên TopBar).
+   - Font chính thức: **Google Sans Flex** (`Regular`, `Medium`, `SemiBold`, `Bold` tại `res/font/google_sans_flex_*.ttf`, giấy phép OFL-1.1) cho toàn bộ UI và **Fredoka SemiBold** (`res/font/fredoka_semibold.ttf`, OFL-1.1) cho wordmark `Glueck`. `PlusJakartaSansFontFamily` (`res/font/plus_jakarta_sans_*.ttf`) chỉ giữ lại làm fallback tương thích ngược.
+   - `GlueckTypography` + `GlueckTextStyles` dùng `PlatformTextStyle(includeFontPadding = false)` và line-box `100%` khớp từng layer Figma; `EasyMode` được quản lý qua `EasyModeManager` và truyền vào `GlueckTheme(easyMode = ...)` trong `GlueckApp.kt` (tự động scale cỡ chữ & line-height qua `GlueckEasyTypography` và `scaledForEasyMode()`).
 3. **Shapes & Spacing (`Shape.kt`, `Spacing.kt`):**
    - `MaterialTheme.shapes`: `extraSmall` (`8.dp`), `small` (`14.dp` cho Button/Input), `medium` (`20.dp` cho Card), `large` (`24.dp` cho Sheet/Dialog), `extraLarge` (`28.dp` cho Floating Bottom Bar).
    - `GlueckTheme.spacing`: `xs (4.dp)`, `sm (8.dp)`, `md (12.dp)`, `lg (16.dp)`, `xl (20.dp)`, `xxl (24.dp)`, `screenPadding (16.dp)`, `minTouchTarget (48.dp / 56.dp ở EasyMode)`.
@@ -184,10 +184,14 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 | `APP-TERMS` | Điều khoản sử dụng | `2074:1956` / `2074:2035` | `GlueckCard` + `GlueckButton` |
 | `APP-PRIVACY` | Quyền riêng tư | `2074:2118` / `2074:2197` | `GlueckCard` + `GlueckButton` |
 
-### Mẫu chuyển đổi Loopra → Glueck (Trạng thái phụ thiếu ảnh đại diện `S07`)
-- **Frame Loopra nguồn:** [54 Personal info · Android (Sáng)](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-100548) / [Tối](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-110804).
-- **Frame Glueck đã chỉnh:** `S07 · Nhật ký sức khỏe` (`2062:1215` Sáng / `2062:1300` Tối) trong `28:106`, bổ sung trạng thái phụ khi người dùng **chưa tải ảnh đại diện** (`ShowcaseS07MissingAvatarSample` hiển thị chữ viết tắt `"MA"` qua `GlueckAvatar(avatarRes = null)` thay cho ảnh mẫu `R.drawable.avatar_minh_anh`).
-- **Typography & Font thật:** Đã tích hợp font thật từ Figma vào `app/src/main/res/font/`: **Fredoka SemiBold** (`fredoka_semibold.ttf` → `GlueckWordmarkStyle` 24sp) cho wordmark `Glueck`, và **Google Sans Flex** 400/500/600/700 (`google_sans_flex_*.ttf` → `GlueckTypography` & `GlueckEasyTypography`: `displayLarge` 42sp, `displayMedium` 34sp, `displaySmall` 32sp, `headlineMedium` 22sp, `headlineSmall` 24sp, `titleLarge` 18sp). `PlusJakartaSansFontFamily` được giữ lại làm fallback tương thích ngược.
+### Mẫu chuyển đổi Loopra → Glueck (Chuỗi đầy đủ & Trạng thái phụ)
+- **Chuỗi nguồn → đích đầy đủ (`S01 · Hồ sơ sức khỏe`):**
+  - **Frame Loopra nguồn:** [53 Account · Android (Sáng)](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-100548) / [Tối](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=51-110804).
+  - **Frame Glueck đã chỉnh:** `S01 · Hồ sơ sức khỏe` (`2062:215` Sáng / `2062:428` Tối) trong `28:106` (`S01_light.png` / `S01_dark.png`).
+  - **Compose tương ứng:** `ShowcaseS01HealthProfileSample` (giữ bố cục Loopra 53 Account, chuyển sang dữ liệu chăm sóc gia đình tiếng Việt, hero mesh `2062:452..466`, avatar 100dp và 2 nhóm danh mục `Hồ sơ` / `Tùy chọn`).
+- **Trạng thái phụ thiếu ảnh đại diện trên `S07` (Compose fallback state):**
+  - `ShowcaseS07MissingAvatarSample` sử dụng cùng frame `S07 · Nhật ký sức khỏe` (`2062:1215` Sáng / `2062:1300` Tối) nhưng mô phỏng trạng thái người dùng chưa tải ảnh đại diện (`GlueckAvatar(initials = "MA", avatarRes = null)`). Đây là **sai khác trạng thái có chủ đích** trong Compose (chưa có cặp frame Figma riêng cho trạng thái trống avatar).
+- **Typography & Font thật:** Đã tích hợp font thật từ Figma vào `app/src/main/res/font/`: **Fredoka SemiBold** (`fredoka_semibold.ttf` → `GlueckWordmarkStyle` 24sp) cho wordmark `Glueck`, và **Google Sans Flex** 400/500/600/700 (`google_sans_flex_*.ttf` → `GlueckTypography`, `GlueckEasyTypography`, `GlueckTextStyles`: `displayLarge` 42sp, `displayMedium` 34sp, `displaySmall` 32sp, `headlineLarge` 30sp, `headlineMedium` 22sp, `headlineSmall` 24sp, `titleLarge` 18sp, cùng các biến thể `15sp`/`13sp`/`12sp`/`11sp` khớp line-box `100%`). `PlusJakartaSansFontFamily` chỉ giữ làm fallback tương thích ngược.
 
 ### Manifest bàn giao theo Frame & Asset/Variant (`Glueck-Android-Ban-trien-khai.fig` · `2026-12-11T22:29:54.073Z`)
 
@@ -196,33 +200,57 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 | `S13` | Sáng / Tối | `2062:1615` / `2062:2012` | `S13_light.png` / `S13_dark.png` | `412 × 1551` | `ShowcaseS13FamilyHome` | `Glueck`, `12 phút`, `Gia đình`, `Thuốc`, `Bàn giao`, `Nhật ký`, `Lịch khám` |
 | `S04` | Sáng / Tối | `2062:645` / `2062:928` | `S04_light.png` / `S04_dark.png` | `412 × 1481` | `ShowcaseS04MedicationSchedule` | `Lịch uống thuốc`, `14` (`↑ 8%`), `3` (`↓ 5%`), `Thuốc A / B / C`, `Đã qua` (`08:00`, `12:00`, `20:00`) |
 | `S07` | Sáng / Tối | `2062:1215` / `2062:1300` | `S07_light.png` / `S07_dark.png` | `412 × 915` | `ShowcaseS07HealthLogForm` | `Ghi chỉ số`, `Nguyễn Minh Anh`, `Huyết áp`, `HA 120 mmHg`, `80 mmHg`, `18/12`, `Sáng / Trưa / Tối`, `Lưu chỉ số` |
-| `S07` (thiếu avatar) | Sáng / Tối | Loopra `51:100548` / `51:110804` → `2062:1215` / `2062:1300` | `vi_S07_empty_*.png` | `412 × 915` | `ShowcaseS07MissingAvatarSample` | Chữ viết tắt `"MA"` (`GlueckAvatar(avatarRes = null)`) + huy hiệu camera |
-| `S01` | Sáng / Tối | `2062:215` / `2062:428` | `S01_light.png` / `S01_dark.png` | `412 × 1431` | `ShowcaseS01HealthProfileSample` | `Nguyễn Minh Anh`, `Tổng quan / Hồ sơ / Tài liệu`, `12`, `10/12`, nhóm `Hồ sơ`, `Tùy chọn`, `Đăng xuất` |
+| `S07` (thiếu avatar, fallback) | Sáng / Tối | `2062:1215` / `2062:1300` (trạng thái phụ) | `S07_light.png` / `S07_dark.png` *(fallback `MA`)* | `412 × 915` | `ShowcaseS07MissingAvatarSample` | Chữ viết tắt `"MA"` (`GlueckAvatar(avatarRes = null)`) + huy hiệu camera |
+| `S01` | Sáng / Tối | Loopra `51:100548`/`51:110804` → `2062:215`/`2062:428` | `S01_light.png` / `S01_dark.png` | `412 × 1431` | `ShowcaseS01HealthProfileSample` | `Nguyễn Minh Anh`, `Tổng quan / Hồ sơ / Tài liệu`, `12`, `10/12`, nhóm `Hồ sơ`, `Tùy chọn`, `Đăng xuất` |
 | `S12` | Sáng / Tối | `2062:1389` / `2062:1500` | `S12_light.png` / `S12_dark.png` | `412 × 915` | `ShowcaseS12EmergencyCard` | `Thẻ khẩn cấp`, `ICE`, `Nguyễn Minh Anh`, `Mẹ`, `Nguyễn Thu Hà`, `Dị ứng đã ghi` (Bật), `Thuốc đang dùng` (Bật), `Bản chia sẻ tối thiểu` (Tắt) |
 
-- **Phân loại Asset trong `res/`:**
-  - **Ảnh hồ sơ có ảnh:** `R.drawable.avatar_minh_anh`, `R.drawable.avatar_me`, `R.drawable.avatar_ha` (cắt từ frame Figma `28:106`).
-  - **Ảnh hồ sơ chưa có ảnh (fallback):** `GlueckAvatar(initials = "MA", avatarRes = null)` (minh họa tại `ShowcaseS07MissingAvatarSample`).
+- **Nguồn, giấy phép & layer gốc của Asset trong `res/`:**
+  - **Font (`res/font/`):** `google_sans_flex_{regular,medium,semibold,bold}.ttf` (Google Fonts · OFL-1.1), `fredoka_semibold.ttf` (Google Fonts · OFL-1.1).
+  - **Ảnh hồ sơ có ảnh (`res/drawable/`):** `avatar_minh_anh`, `avatar_me`, `avatar_ha` (xuất từ layer ảnh trong `28:106` — `S01`/`S12`).
+  - **Ảnh hồ sơ chưa có ảnh (fallback):** `GlueckAvatar(initials = "MA", avatarRes = null)` (`ShowcaseS07MissingAvatarSample`).
   - **Logo thương hiệu:** `GlueckTealIconBox(iconRes = R.drawable.ic_nav_tracking, useMesh = true)` + `GlueckWordmarkStyle` (`Fredoka SemiBold 24`).
-  - **Icon chức năng (Lucide nét trắng nhận `tint`):** `ic_bell`, `ic_chat`, `ic_search`, `ic_sparkle`, `ic_arrow_up_right`, `ic_arrow_right`, `ic_chevron_left`, `ic_chevron_down`, `ic_camera`, `ic_crown`, `ic_sliders`, `ic_globe`, `ic_folder`, `ic_shield_check`, `ic_lock`, `ic_help_circle`, `ic_logout`, `ic_family_users`, `ic_calendar`, `ic_nav_*`.
+  - **Icon chức năng (Lucide Icons · MIT · `Icons & art` `28:13` / `33:84`, nét trắng nhận `tint`):** `ic_bell`, `ic_chat`, `ic_search`, `ic_sparkle`, `ic_arrow_up_right`, `ic_arrow_right`, `ic_chevron_left`, `ic_chevron_down`, `ic_camera`, `ic_crown`, `ic_sliders`, `ic_globe`, `ic_archive`, `ic_folder`, `ic_shield_check`, `ic_lock`, `ic_help_circle`, `ic_logout`, `ic_family_users`, `ic_calendar`, `ic_calendar_clock`, `ic_nav_*`.
 - **Ánh xạ Variant dùng chung → Ví dụ Figma:**
   - `GlueckLabeledInputBox(..., pillShape = true)` → 4 ô nhập `S07` (`Chỉ số`, `Tâm thu` + pill `HA`, `Tâm trương`, `Ngày ghi`).
   - Tab riêng `S01` (`Tổng quan / Hồ sơ / Tài liệu`) → `ShowcaseS01HealthProfileSample` (chỉ tab đang chọn có nền pill trắng, rộng ~`278×44`).
   - `GlueckStatusBadge` → `Đã xác nhận`, `Hồ sơ`, `Hôm nay`, `↑ 8%`, `↓ 5%`, `Sắp đến`, `Đang chờ`, `Đã nhập`.
   - CTA Sáng / Tối (`saveCtaSurface`) → Nút `Lưu chỉ số` ở `S07` (`#101828` Sáng / `#006B6D` Tối, chữ trắng).
-  - `GlueckBottomBar(..., showLabels = false)` → Thanh đáy nổi `372×72dp` trên `S13`, `S04`, `S01` (tab chọn `100×56dp`, giữ `contentDescription` cho TalkBack).
-  - `GlueckSwitch` → 3 công tắc `44×26dp` trên `S12` (bật `#0B1218` Sáng / `#10B981` Tối).
+  - `GlueckBottomBar(..., showLabels = false)` → Thanh đáy nổi `372×72dp` trên `S13`, `S04`, `S01` (pill chọn `100×56dp`, giữ `contentDescription` cho TalkBack).
+  - `GlueckSwitch` → 3 công tắc `44×26dp` trên `S12` (bật `#0B1218` Sáng / `#10B981` Tối, thumb tắt trắng).
 
-### Lệnh tái hiện ảnh kiểm tra chuẩn (`DesignCaptureTest.kt`)
+### Quy trình tái hiện, xuất ảnh, overlay/diff & tiêu chí đạt chuẩn (`G1–G5`)
+
+- **Cấu hình thiết bị & fixture cố định để mọi người chạy lại cùng kích thước:**
+  - **Emulator / Viewport:** `Pixel_7_Pro` (`1080 × 2400 px`, `420 dpi`, tương đương `411–412 dp` chiều rộng).
+  - **Cấu hình hệ thống:** `fontScale = 1.0`, `locale = vi-VN`, không bật debug chrome/banner.
+  - **Theme & Dữ liệu fixture:** Chạy đủ `Light / Dark` × `Normal / EasyMode` trên fixture cố định trong `DesignCaptureTest.kt` (không phụ thuộc mạng/Firebase).
+- **Lệnh chạy end-to-end (build → cài → chạy `DesignCaptureTest` → lấy PNG ra máy → tạo overlay/diff):**
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+# 1. Build & cài APK trên checkout sạch cùng SHA
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+# 2. Khóa locale & font scale chuẩn rồi chạy 18 ca DesignCaptureTest
+adb shell settings put system font_scale 1.0
 adb shell cmd locale set-app-locales com.glueck.app --locales vi-VN
 adb shell am instrument -w -e class 'com.glueck.app.review.DesignCaptureTest' com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
-```
 
-### Checklist mở PR `#69` (`feat/69-compose-ui-foundation`)
+# 3. Kéo 30 PNG từ thiết bị về thư mục cục bộ
+New-Item -ItemType Directory -Force -Path build/review89/android | Out-Null
+adb shell "run-as com.glueck.app ls files/review89" | ForEach-Object {
+    $f = $_.Trim()
+    if ($f) { adb exec-out "run-as com.glueck.app cat files/review89/$f" > "build/review89/android/$f" }
+}
+```
+- **Xử lý Insets, Cuộn & Sai khác có chủ đích:**
+  - Mọi màn dùng `statusBarsPadding()` / `navigationBarsPadding()` hoặc `Scaffold.innerPadding`; các màn có `GlueckBottomBar` (`S13`, `S04`, `S01`) gắn `scroll_bottom_anchor` ở cuối danh sách để ảnh `_scroll` chứng minh phần tương tác cuối nằm trọn phía trên thanh đáy.
+  - Ngưỡng `1–2 dp` chỉ áp dụng cho sai số làm tròn biên; mọi sai khác lớn hơn phải soi từng thành phần (padding, tracking, line-box, màu sắc).
+  - **Sai khác có chủ đích được phép (phải ghi rõ trong PR):** dấu `·` chuyển thành `-` theo quy tắc chuỗi hiện tại; `EasyMode` tăng cỡ chữ & vùng chạm tối thiểu `56.dp`; `ShowcaseS07MissingAvatarSample` là trạng thái phụ thiếu avatar của `S07`.
+- **Tiêu chí Pass & Baseline:**
+  - Reviewer duyệt lần đầu dựa trên PNG Figma (`docs/assets/figma/`) + ảnh Android + overlay/diff. Sau khi được duyệt, giữ bộ ảnh Android baseline trên fixture cố định cho regression.
+
+### Checklist mở PR UI (`G1–G5`)
 - Chạy `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` đạt `BUILD SUCCESSFUL`, 0 lỗi lint.
 - Đảm bảo mọi chuỗi UI mới có đủ bản dịch VI (`res/values/strings.xml`) và EN (`res/values-en/strings.xml`).
-- Đính kèm ảnh chụp Figma và Compose Preview (`412dp × 915dp` Light/Dark & EasyMode) cho `S13`, `S04`, `S07` và `S01` trong mô tả PR để Quỳnh (`@doquynh1`) review.
+- Đính kèm ảnh chụp Figma, ảnh Android (`Light / Dark` × `Normal / EasyMode` + ảnh cuộn đáy nếu màn dài) và overlay/diff cho các màn mẫu liên quan (`S13`, `S04`, `S07`, `S01`, `S12`) trong mô tả PR để Kiên (`@tkien-ngdinh`) review.

@@ -6,8 +6,11 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.core.designsystem.GlueckTheme
@@ -31,6 +34,7 @@ class DesignCaptureTest {
 
     private fun capture(screen: String, dark: Boolean, easy: Boolean) {
         lateinit var view: View
+        var s07Saved = false
         compose.setContent {
             val host = LocalView.current
             SideEffect { view = host }
@@ -38,7 +42,7 @@ class DesignCaptureTest {
                 when (screen) {
                     "S01" -> ShowcaseS01HealthProfileSample()
                     "S04" -> ShowcaseS04MedicationSchedule()
-                    "S07" -> ShowcaseS07HealthLogForm()
+                    "S07" -> ShowcaseS07HealthLogForm(onSave = { s07Saved = true })
                     "S07_empty" -> ShowcaseS07MissingAvatarSample()
                     "S12" -> ShowcaseS12EmergencyCard()
                     "S13" -> ShowcaseS13FamilyHome()
@@ -61,16 +65,21 @@ class DesignCaptureTest {
             }
         }
         write("")
-        val target = when (screen) {
-            "S13" -> "Kiểm tra lịch tái khám của gia đình"
-            "S04" -> "Xem cả lịch"
-            "S01" -> "Đăng xuất"
-            "S07" -> "Thời điểm"
-            else -> ""
-        }
-        if (target.isNotEmpty() && (easy || screen != "S07")) {
-            compose.onNodeWithText(target, useUnmergedTree = true).performScrollTo()
-            write("_scroll")
+        when (screen) {
+            "S13", "S04", "S01" -> {
+                compose.onNodeWithTag("scroll_bottom_anchor", useUnmergedTree = true).performScrollTo()
+                write("_scroll")
+            }
+            "S07" -> {
+                compose.onNodeWithText("Lưu chỉ số", useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .performClick()
+                check(s07Saved) { "Expected S07 Lưu chỉ số callback to fire" }
+                if (easy) {
+                    compose.onNodeWithText("Thời điểm", useUnmergedTree = true).performScrollTo()
+                    write("_scroll")
+                }
+            }
         }
     }
 

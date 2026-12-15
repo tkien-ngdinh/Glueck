@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -68,6 +71,21 @@ fun GlueckBottomBar(
 ) {
     val extended = GlueckTheme.colors
 
+    val navSurfaceBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF191B21),
+            Color(0xFF121418),
+            Color(0xFF0C0D10),
+        ),
+    )
+    val navBorderBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color(0xFF54CBC6),
+            Color(0xFF213233),
+            Color(0xFF46BCB7),
+        ),
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -76,13 +94,15 @@ fun GlueckBottomBar(
     ) {
         Surface(
             shape = RoundedCornerShape(36.dp),
-            color = extended.navPillSurface,
-            border = BorderStroke(1.dp, extended.navPillBorder),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, navBorderBrush),
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 380.dp)
-                .heightIn(min = 72.dp),
+                .widthIn(max = 372.dp)
+                .heightIn(min = 72.dp)
+                .clip(RoundedCornerShape(36.dp))
+                .background(navSurfaceBrush),
         ) {
             Row(
                 modifier = Modifier
@@ -98,7 +118,11 @@ fun GlueckBottomBar(
                         isSelected = isSelected,
                         showLabels = showLabels,
                         onClick = { onSelect(item) },
-                        modifier = Modifier.weight(if (isSelected && !showLabels) 1.45f else 1f),
+                        modifier = if (isSelected && !showLabels) {
+                            Modifier.width(100.dp)
+                        } else {
+                            Modifier.weight(1f)
+                        },
                     )
                 }
             }
@@ -122,21 +146,22 @@ private fun GlueckNavBarItem(
         targetValue = if (isSelected) 1f else 0f,
         label = "navGlowAlpha",
     )
+    val unselectedNavTint = Color(0xFFB4B4BB)
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) extended.onNavGlow else extended.navIconUnselected,
+        targetValue = if (isSelected) Color.White else unselectedNavTint,
         label = "navIconTint",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) extended.onNavGlow else extended.navIconUnselected,
+        targetValue = if (isSelected) Color.White else unselectedNavTint,
         label = "navLabelColor",
     )
 
     val pillShape = RoundedCornerShape(28.dp)
     Surface(
         shape = pillShape,
-        color = if (isSelected && !showLabels) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+        color = if (isSelected && !showLabels) Color(0xFF3A3B40) else Color.Transparent,
         border = if (isSelected && !showLabels) {
-            BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         } else {
             null
         },

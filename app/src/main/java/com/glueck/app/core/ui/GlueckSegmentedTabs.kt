@@ -24,7 +24,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.scaledForEasyMode
 
 /**
  * Pill-shaped segmented tab control matching Figma S04 ("Hôm nay / Đã qua / Sắp tới")
@@ -75,8 +77,11 @@ fun GlueckSegmentedTabs(
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            style = (if (isSelected) {
+                                GlueckTextStyles.title15SemiBold
+                            } else {
+                                GlueckTextStyles.label15Medium
+                            }).scaledForEasyMode(),
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {

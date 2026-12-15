@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -22,10 +23,10 @@ import com.glueck.app.core.designsystem.GlueckTheme
 fun GlueckCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    contentPadding: PaddingValues = PaddingValues(GlueckTheme.spacing.cardPadding),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val spacing = GlueckTheme.spacing
     val border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder)
 
     if (onClick != null) {
@@ -45,7 +46,7 @@ fun GlueckCard(
             tonalElevation = 0.dp,
         ) {
             Column(
-                modifier = Modifier.padding(spacing.cardPadding),
+                modifier = Modifier.padding(contentPadding),
                 content = content,
             )
         }
@@ -58,7 +59,7 @@ fun GlueckCard(
             tonalElevation = 0.dp,
         ) {
             Column(
-                modifier = Modifier.padding(spacing.cardPadding),
+                modifier = Modifier.padding(contentPadding),
                 content = content,
             )
         }

@@ -83,8 +83,8 @@ Tầng này ánh xạ Primitive sang ý nghĩa sử dụng cho **Light Mode**, *
 Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/BottomBar, `UiStateHost`, `DisclaimerBanner`...):
 
 1. **100% Consume Semantic Tokens (Jetpack Compose Adapter):**
-   - Màu sắc lấy từ `MaterialTheme.colorScheme` / `GlueckTheme.colors`; kiểu chữ từ `MaterialTheme.typography`; bo góc từ `MaterialTheme.shapes`.
-   - Spacing, radius phụ, kích thước vùng chạm, opacity, motion cung cấp qua `CompositionLocal` (ví dụ `LocalGlueckSpacing`, `GlueckTheme.spacing`) — không hardcode `dp`/`sp` lẻ.
+   - Màu sắc lấy từ `MaterialTheme.colorScheme` / `GlueckTheme.colors`; kiểu chữ từ `MaterialTheme.typography` và `GlueckTextStyles` (line-box `100%` với `includeFontPadding = false`); bo góc từ `MaterialTheme.shapes`.
+   - Spacing, radius phụ, kích thước vùng chạm, opacity, motion cung cấp qua `CompositionLocal` (ví dụ `LocalGlueckSpacing`, `GlueckTheme.spacing`) — không hardcode `dp`/`sp` lẻ. Ngưỡng sai số `1–2 dp` chỉ dùng cho làm tròn biên; sai khác lớn hơn phải đối chiếu từng thành phần theo `docs/DESIGN_SYSTEM.md`.
 2. **Đủ Trạng Thái Tương Tác (Interactive States):**
    Mọi thành phần tương tác phải xử lý rõ các trạng thái cần thiết, không nhập nhằng giữa các trạng thái:
    - **Default / Pressed / Focused:** Dùng ripple & focus system chuẩn của Material 3 (`clickable`, `focusable`).

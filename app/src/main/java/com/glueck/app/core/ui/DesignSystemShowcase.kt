@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,9 +57,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.GlueckWordmarkStyle
+import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.navigation.AppRoute
 
 /**
@@ -109,7 +114,6 @@ fun ShowcaseS13FamilyHome(
                     start = spacing.screenPadding,
                     end = spacing.screenPadding,
                     top = spacing.md,
-                    bottom = innerPadding.calculateBottomPadding() + spacing.md,
                 )
                 .statusBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(spacing.lg),
@@ -181,7 +185,7 @@ fun ShowcaseS13FamilyHome(
                     )
                     Text(
                         text = stringResource(R.string.showcase_s13_search_hint),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -264,7 +268,7 @@ fun ShowcaseS13FamilyHome(
                                 )
                                 Text(
                                     text = stringResource(R.string.showcase_s13_hero_sub),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                     color = extended.onHeroGradient.copy(alpha = 0.85f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -295,7 +299,7 @@ fun ShowcaseS13FamilyHome(
                         Column {
                             Text(
                                 text = stringResource(R.string.showcase_s13_hero_starts_in),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                 color = extended.onHeroGradient.copy(alpha = 0.85f),
                             )
                             Text(
@@ -310,7 +314,7 @@ fun ShowcaseS13FamilyHome(
                         ) {
                             Text(
                                 text = stringResource(R.string.showcase_s13_hero_window),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = extended.heroBadgeText,
                             )
                             Surface(
@@ -373,131 +377,135 @@ fun ShowcaseS13FamilyHome(
             val largeCardMedsIconSize = if (isEasyMode) 54 else 72
             val smallTileIconSize = if (isEasyMode) 46 else 52
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlueckCard(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .heightIn(min = 140.dp),
-                    onClick = {},
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        GlueckStatusBadge(
-                            text = stringResource(R.string.showcase_s13_badge_profile),
-                            tone = GlueckBadgeTone.Success,
-                        )
-                        GlueckTealIconBox(
-                            iconRes = R.drawable.ic_family_users,
-                            sizeDp = largeCardIconSize,
-                            iconSizeDp = if (isEasyMode) 26 else 34,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = stringResource(R.string.showcase_s13_card_family),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.showcase_s13_card_family_sub),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extended.textMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                GlueckCard(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .heightIn(min = 140.dp),
-                    onClick = {},
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        GlueckStatusBadge(
-                            text = stringResource(R.string.showcase_s13_badge_today),
-                            tone = GlueckBadgeTone.Warning,
-                        )
-                        GlueckTealIconBox(
-                            iconRes = R.drawable.ic_nav_meds,
-                            sizeDp = largeCardMedsIconSize,
-                            iconSizeDp = if (isEasyMode) 26 else 34,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = stringResource(R.string.showcase_s13_card_meds),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.showcase_s13_card_meds_sub),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extended.textMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                listOf(
-                    R.drawable.ic_nav_care to R.string.showcase_s13_tile_handoff,
-                    R.drawable.ic_nav_tracking to R.string.showcase_s13_tile_log,
-                    R.drawable.ic_calendar to R.string.showcase_s13_tile_visits,
-                ).forEach { (iconRes, labelRes) ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, extended.cardBorder),
-                        shadowElevation = 2.dp,
-                        onClick = {},
+                    GlueckCard(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .heightIn(min = 118.dp),
+                            .heightIn(min = 140.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        onClick = {},
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    horizontal = if (isEasyMode) 8.dp else spacing.sm,
-                                    vertical = if (isEasyMode) 14.dp else spacing.cardPadding,
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.CenterVertically),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
                         ) {
+                            GlueckStatusBadge(
+                                text = stringResource(R.string.showcase_s13_badge_profile),
+                                tone = GlueckBadgeTone.Success,
+                            )
                             GlueckTealIconBox(
-                                iconRes = iconRes,
-                                sizeDp = smallTileIconSize,
-                                iconSizeDp = if (isEasyMode) 22 else 24,
+                                iconRes = R.drawable.ic_family_users,
+                                sizeDp = largeCardIconSize,
+                                iconSizeDp = if (isEasyMode) 26 else 34,
                             )
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.showcase_s13_card_family),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s13_card_family_sub),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlueckCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .heightIn(min = 140.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        onClick = {},
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            GlueckStatusBadge(
+                                text = stringResource(R.string.showcase_s13_badge_today),
+                                tone = GlueckBadgeTone.Warning,
                             )
+                            GlueckTealIconBox(
+                                iconRes = R.drawable.ic_nav_meds,
+                                sizeDp = largeCardMedsIconSize,
+                                iconSizeDp = if (isEasyMode) 26 else 34,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.showcase_s13_card_meds),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s13_card_meds_sub),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf(
+                        R.drawable.ic_nav_care to R.string.showcase_s13_tile_handoff,
+                        R.drawable.ic_nav_tracking to R.string.showcase_s13_tile_log,
+                        R.drawable.ic_calendar_clock to R.string.showcase_s13_tile_visits,
+                    ).forEach { (iconRes, labelRes) ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, extended.cardBorder),
+                            shadowElevation = 2.dp,
+                            onClick = {},
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 118.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = if (isEasyMode) 8.dp else spacing.sm,
+                                        vertical = if (isEasyMode) 14.dp else spacing.cardPadding,
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.CenterVertically),
+                            ) {
+                                GlueckTealIconBox(
+                                    iconRes = iconRes,
+                                    sizeDp = smallTileIconSize,
+                                    iconSizeDp = if (isEasyMode) 22 else 24,
+                                )
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = if (isEasyMode) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -521,7 +529,9 @@ fun ShowcaseS13FamilyHome(
                 )
             }
 
-            GlueckCard {
+            GlueckCard(
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     ShowcaseTimelineItem(
                         time = "15:18",
@@ -556,8 +566,10 @@ fun ShowcaseS13FamilyHome(
                     Spacer(modifier = Modifier.height(spacing.sm))
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = extended.brandSoft,
-                        modifier = Modifier.fillMaxWidth(),
+                        color = if (isDark) Color(0xFF182D2F) else Color(0xFFEAF8F5),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 100.dp, end = 8.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
@@ -572,7 +584,7 @@ fun ShowcaseS13FamilyHome(
                             )
                             Text(
                                 text = stringResource(R.string.showcase_s13_ai_note),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = GlueckTextStyles.label12Medium.scaledForEasyMode(),
                                 color = extended.onBrandSoft,
                             )
                         }
@@ -625,12 +637,12 @@ fun ShowcaseS13FamilyHome(
                     Spacer(modifier = Modifier.height(spacing.sm))
                     Text(
                         text = "Minh Anh",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.showcase_s13_profile_1_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                 }
@@ -642,14 +654,14 @@ fun ShowcaseS13FamilyHome(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = extended.dangerContainer,
+                        color = if (isDark) Color(0xFF3B2C1B) else Color(0xFFFEF6EE),
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_heart_outline),
                                 contentDescription = null,
-                                tint = extended.onDangerContainer,
+                                tint = if (isDark) Color(0xFFFDB022) else Color(0xFFF79009),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -657,12 +669,12 @@ fun ShowcaseS13FamilyHome(
                     Spacer(modifier = Modifier.height(spacing.sm))
                     Text(
                         text = stringResource(R.string.showcase_s13_profile_2_name),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.showcase_s13_profile_2_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                 }
@@ -672,18 +684,25 @@ fun ShowcaseS13FamilyHome(
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = Color.Transparent,
-                border = BorderStroke(1.dp, extended.cardBorder),
+                border = BorderStroke(1.dp, if (isDark) extended.cardBorder else Color.White),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 104.dp)
                     .clip(MaterialTheme.shapes.medium)
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surface,
-                                extended.statTintPrimary,
-                                extended.bannerWarmTint,
-                            ),
+                            colors = if (isDark) {
+                                listOf(
+                                    Color(0xFF152E2F),
+                                    Color(0xFF1C1C1E),
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFFEAF8F5),
+                                    Color(0xFFFAFDFD),
+                                    Color.White,
+                                )
+                            },
                         ),
                     ),
             ) {
@@ -705,7 +724,7 @@ fun ShowcaseS13FamilyHome(
                         )
                         Text(
                             text = stringResource(R.string.showcase_s13_upcoming_title),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -726,6 +745,8 @@ fun ShowcaseS13FamilyHome(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding() + spacing.md))
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
     }
 }
@@ -758,9 +779,9 @@ private fun ShowcaseTimelineItem(
     ) {
         Text(
             text = time,
-            style = MaterialTheme.typography.labelLarge,
+            style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
             color = if (active) MaterialTheme.colorScheme.onSurface else extended.textMuted,
-            modifier = Modifier.width(46.dp),
+            modifier = Modifier.width(56.dp),
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -807,7 +828,7 @@ private fun ShowcaseTimelineItem(
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = extended.textMuted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -847,7 +868,6 @@ fun ShowcaseS04MedicationSchedule(
                     start = spacing.screenPadding,
                     end = spacing.screenPadding,
                     top = spacing.md,
-                    bottom = innerPadding.calculateBottomPadding() + spacing.md,
                 )
                 .statusBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(11.dp),
@@ -892,8 +912,12 @@ fun ShowcaseS04MedicationSchedule(
                 onSelect = { selectedTab = it },
             )
 
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+
             // Overview card
-            GlueckCard {
+            GlueckCard(
+                contentPadding = PaddingValues(20.dp),
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -919,11 +943,13 @@ fun ShowcaseS04MedicationSchedule(
                         ShowcaseFilterPill(text = stringResource(R.string.showcase_s04_month))
                     }
 
-                    // Shared container with elevated left sub-card + flat right metric
+                    // Shared container with elevated left sub-card + flat right metric (340x160dp, tile 148dp)
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = extended.raisedSurface,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -935,28 +961,28 @@ fun ShowcaseS04MedicationSchedule(
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.surface,
                                 shadowElevation = 1.dp,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 148.dp),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = spacing.md, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.showcase_s04_confirmed),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                         color = extended.textMuted,
                                     )
                                     Text(
                                         text = "14",
-                                        style = MaterialTheme.typography.displayMedium.copy(
-                                            fontWeight = FontWeight.Medium,
-                                        ),
+                                        style = GlueckTextStyles.stat34Medium.scaledForEasyMode(),
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     GlueckStatusBadge(text = "↑ 8%", tone = GlueckBadgeTone.Success)
                                     Text(
                                         text = stringResource(R.string.showcase_s04_vs_last_week),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                                         color = extended.textMuted,
                                     )
                                 }
@@ -964,25 +990,24 @@ fun ShowcaseS04MedicationSchedule(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = spacing.md, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    .heightIn(min = 148.dp)
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.showcase_s04_remaining),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                     color = extended.textMuted,
                                 )
                                 Text(
                                     text = "3",
-                                    style = MaterialTheme.typography.displayMedium.copy(
-                                        fontWeight = FontWeight.Medium,
-                                    ),
+                                    style = GlueckTextStyles.stat34Medium.copy(letterSpacing = (-1.57).sp).scaledForEasyMode(),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 GlueckStatusBadge(text = "↓ 5%", tone = GlueckBadgeTone.Success)
                                 Text(
                                     text = stringResource(R.string.showcase_s04_vs_last_week),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                                     color = extended.textMuted,
                                 )
                             }
@@ -997,21 +1022,35 @@ fun ShowcaseS04MedicationSchedule(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.showcase_s04_weekly_progress),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = stringResource(R.string.showcase_s04_weekly_sub),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                 color = extended.textMuted,
                             )
                         }
-                        GlueckButton(
-                            text = stringResource(R.string.showcase_s04_details),
-                            onClick = {},
-                            variant = GlueckButtonVariant.Secondary,
-                            shape = RoundedCornerShape(999.dp),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, extended.cardBorder),
+                                onClick = {},
+                                modifier = Modifier.size(width = 77.dp, height = 38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = stringResource(R.string.showcase_s04_details),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Row(
@@ -1023,31 +1062,35 @@ fun ShowcaseS04MedicationSchedule(
                                 .weight(0.57f)
                                 .height(10.dp)
                                 .clip(CircleShape)
-                                .background(extended.progressPrimary),
+                                .background(if (isDark) Color(0xFFF5F5F7) else Color(0xFF006B6D)),
                         )
                         Box(
                             modifier = Modifier
                                 .weight(0.31f)
                                 .height(10.dp)
                                 .clip(CircleShape)
-                                .background(extended.progressSecondary),
+                                .background(if (isDark) Color(0xFF8BE2E3) else Color(0xFF28BDBF)),
                         )
                         Box(
                             modifier = Modifier
                                 .weight(0.12f)
                                 .height(10.dp)
                                 .clip(CircleShape)
-                                .background(extended.brandSoft),
+                                .background(if (isDark) Color(0xFF183435) else Color(0xFFCAF0E9)),
                         )
                     }
                 }
             }
 
             // Next up card
-            GlueckCard {
+            GlueckCard(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 16.dp),
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1069,7 +1112,7 @@ fun ShowcaseS04MedicationSchedule(
                         }
                         Text(
                             text = stringResource(R.string.showcase_s04_next_count),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )
                     }
@@ -1168,6 +1211,8 @@ fun ShowcaseS04MedicationSchedule(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding() + spacing.md))
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
     }
 }
@@ -1193,7 +1238,7 @@ private fun ShowcaseFilterPill(
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Icon(
@@ -1222,6 +1267,7 @@ private fun ShowcaseMedDoseRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 80.dp)
             .then(
                 if (highlightedRow) {
                     Modifier
@@ -1231,12 +1277,17 @@ private fun ShowcaseMedDoseRow(
                     Modifier
                 },
             )
-            .padding(horizontal = spacing.sm, vertical = spacing.sm),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (highlightedIcon) {
-            GlueckTealIconBox(iconRes = R.drawable.ic_nav_meds, sizeDp = 60, iconSizeDp = 24)
+            GlueckTealIconBox(
+                iconRes = R.drawable.ic_nav_meds,
+                sizeDp = 60,
+                iconSizeDp = 24,
+                useMesh = true,
+            )
         } else {
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -1257,14 +1308,14 @@ private fun ShowcaseMedDoseRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name,
-                style = MaterialTheme.typography.titleSmall,
+                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = extended.textMuted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1276,7 +1327,7 @@ private fun ShowcaseMedDoseRow(
         ) {
             Text(
                 text = time,
-                style = MaterialTheme.typography.titleSmall,
+                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             GlueckStatusBadge(text = status, tone = tone)
@@ -1288,6 +1339,7 @@ private fun ShowcaseMedDoseRow(
 fun ShowcaseS07HealthLogForm(
     modifier: Modifier = Modifier,
     usePhotoAvatar: Boolean = true,
+    onSave: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -1297,19 +1349,21 @@ fun ShowcaseS07HealthLogForm(
     var diastolic by rememberSaveable { mutableStateOf("80 mmHg") }
     var dateText by rememberSaveable { mutableStateOf("18/12") }
     var timeSlot by rememberSaveable { mutableIntStateOf(0) }
+    var saveFeedbackCount by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .glueckPageBackground()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .imePadding(),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1320,15 +1374,26 @@ fun ShowcaseS07HealthLogForm(
                     iconRes = R.drawable.ic_chevron_left,
                     contentDescription = null,
                 )
-                GlueckButton(
-                    text = stringResource(R.string.showcase_s07_history),
-                    onClick = {},
-                    variant = GlueckButtonVariant.Secondary,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .widthIn(min = 132.dp)
-                        .heightIn(min = 40.dp),
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, extended.cardBorder),
+                        onClick = {},
+                        modifier = Modifier.size(width = 132.dp, height = 40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.showcase_s07_history),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             }
 
             Text(
@@ -1368,67 +1433,69 @@ fun ShowcaseS07HealthLogForm(
                 Column {
                     Text(
                         text = "Nguyễn Minh Anh",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
                         text = stringResource(R.string.showcase_s07_profile_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                 }
             }
 
-            GlueckLabeledInputBox(
-                value = metric,
-                onValueChange = { metric = it },
-                label = stringResource(R.string.showcase_s07_metric_label),
-                pillShape = true,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                GlueckLabeledInputBox(
+                    value = metric,
+                    onValueChange = { metric = it },
+                    label = stringResource(R.string.showcase_s07_metric_label),
+                    pillShape = true,
+                )
 
-            GlueckLabeledInputBox(
-                value = systolic,
-                onValueChange = { systolic = it },
-                label = stringResource(R.string.showcase_s07_systolic_label),
-                leadingPillText = "HA",
-                pillShape = true,
-                trailingBadge = {
-                    GlueckStatusBadge(
-                        text = stringResource(R.string.showcase_s07_entered),
-                        tone = GlueckBadgeTone.Success,
+                GlueckLabeledInputBox(
+                    value = systolic,
+                    onValueChange = { systolic = it },
+                    label = stringResource(R.string.showcase_s07_systolic_label),
+                    leadingPillText = "HA",
+                    pillShape = true,
+                    trailingBadge = {
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.showcase_s07_entered),
+                            tone = GlueckBadgeTone.Success,
+                        )
+                    },
+                )
+
+                GlueckLabeledInputBox(
+                    value = diastolic,
+                    onValueChange = { diastolic = it },
+                    label = stringResource(R.string.showcase_s07_diastolic_label),
+                    pillShape = true,
+                )
+
+                GlueckLabeledInputBox(
+                    value = dateText,
+                    onValueChange = { dateText = it },
+                    label = stringResource(R.string.showcase_s07_date_label),
+                    pillShape = true,
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text(
+                        text = stringResource(R.string.showcase_s07_time_of_day),
+                        style = GlueckTextStyles.label13Medium.scaledForEasyMode(),
+                        color = extended.textSecondary,
                     )
-                },
-            )
-
-            GlueckLabeledInputBox(
-                value = diastolic,
-                onValueChange = { diastolic = it },
-                label = stringResource(R.string.showcase_s07_diastolic_label),
-                pillShape = true,
-            )
-
-            GlueckLabeledInputBox(
-                value = dateText,
-                onValueChange = { dateText = it },
-                label = stringResource(R.string.showcase_s07_date_label),
-                pillShape = true,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text(
-                    text = stringResource(R.string.showcase_s07_time_of_day),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = extended.textSecondary,
-                )
-                GlueckSegmentedTabs(
-                    options = listOf(
-                        stringResource(R.string.showcase_s07_morning),
-                        stringResource(R.string.showcase_s07_noon),
-                        stringResource(R.string.showcase_s07_evening),
-                    ),
-                    selectedIndex = timeSlot,
-                    onSelect = { timeSlot = it },
-                )
+                    GlueckSegmentedTabs(
+                        options = listOf(
+                            stringResource(R.string.showcase_s07_morning),
+                            stringResource(R.string.showcase_s07_noon),
+                            stringResource(R.string.showcase_s07_evening),
+                        ),
+                        selectedIndex = timeSlot,
+                        onSelect = { timeSlot = it },
+                    )
+                }
             }
         }
 
@@ -1439,7 +1506,10 @@ fun ShowcaseS07HealthLogForm(
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
-                onClick = {},
+                onClick = {
+                    saveFeedbackCount++
+                    onSave()
+                },
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,
@@ -1451,7 +1521,7 @@ fun ShowcaseS07HealthLogForm(
             ) {
                 Text(
                     text = stringResource(R.string.showcase_s07_action_save),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(letterSpacing = (-0.33).sp),
                     color = extended.onSaveCta,
                 )
             }
@@ -1493,7 +1563,6 @@ fun ShowcaseS01HealthProfileSample(
                     start = spacing.screenPadding,
                     end = spacing.screenPadding,
                     top = spacing.md,
-                    bottom = innerPadding.calculateBottomPadding() + spacing.md,
                 )
                 .statusBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1522,7 +1591,7 @@ fun ShowcaseS01HealthProfileSample(
                         .fillMaxWidth()
                         .height(150.dp)
                         .clip(MaterialTheme.shapes.large)
-                        .glueckHeroMesh(),
+                        .glueckProfileHeroMesh(),
                 ) {
                     Box(
                         modifier = Modifier
@@ -1572,12 +1641,12 @@ fun ShowcaseS01HealthProfileSample(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Nguyễn Minh Anh",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-1.31).sp),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = stringResource(R.string.showcase_s01_sub),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = extended.textMuted,
                 )
             }
@@ -1604,12 +1673,15 @@ fun ShowcaseS01HealthProfileSample(
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = spacing.sm),
                         ) {
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                style = (if (isSelected) {
+                                    GlueckTextStyles.title15SemiBold
+                                } else {
+                                    GlueckTextStyles.label15Medium
+                                }).scaledForEasyMode(),
                                 color = if (isSelected) MaterialTheme.colorScheme.onSurface else extended.textMuted,
                             )
                         }
@@ -1617,65 +1689,67 @@ fun ShowcaseS01HealthProfileSample(
                 }
             }
 
-            // 2 tinted stat tiles (112dp height)
-            GlueckCard {
+            // 2 tinted stat tiles (112dp height, 6dp card padding -> 124dp total)
+            GlueckCard(
+                contentPadding = PaddingValues(6.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = extended.statTintPrimary,
+                        color = if (isDark) Color(0xFF007678) else extended.statTintPrimary,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 112.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(spacing.md),
+                            modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             Text(
                                 text = stringResource(R.string.showcase_s01_stat_doses),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.textMuted,
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = if (isDark) Color.White.copy(alpha = 0.85f) else extended.textMuted,
                             )
                             Text(
                                 text = "12",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = GlueckTextStyles.stat30Medium.scaledForEasyMode(),
+                                color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = stringResource(R.string.showcase_s01_stat_doses_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.textMuted,
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = if (isDark) Color.White.copy(alpha = 0.80f) else extended.textMuted,
                             )
                         }
                     }
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = extended.statTintSecondary,
+                        color = if (isDark) Color(0xFFF79009) else extended.statTintSecondary,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 112.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(spacing.md),
+                            modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             Text(
                                 text = stringResource(R.string.showcase_s01_stat_logs),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.textMuted,
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = if (isDark) Color.White.copy(alpha = 0.85f) else extended.textMuted,
                             )
                             Text(
                                 text = "10/12",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = GlueckTextStyles.stat30Medium.copy(letterSpacing = (-0.77).sp).scaledForEasyMode(),
+                                color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = stringResource(R.string.showcase_s01_stat_logs_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.textMuted,
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = if (isDark) Color.White.copy(alpha = 0.80f) else extended.textMuted,
                             )
                         }
                     }
@@ -1687,7 +1761,7 @@ fun ShowcaseS01HealthProfileSample(
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
                     Text(
                         text = stringResource(R.string.showcase_s01_section_account),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                     ShowcaseProfileMenuRow(
@@ -1697,15 +1771,13 @@ fun ShowcaseS01HealthProfileSample(
                         iconBg = extended.brandSoft,
                         iconTint = extended.onBrandSoft,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ShowcaseProfileMenuRow(
-                        iconRes = R.drawable.ic_folder,
+                        iconRes = R.drawable.ic_archive,
                         label = stringResource(R.string.showcase_s01_row_doctors),
                         valueText = stringResource(R.string.showcase_s01_row_doctors_val),
-                        iconBg = if (isDark) extended.raisedSurface else extended.inverseCta,
-                        iconTint = if (isDark) MaterialTheme.colorScheme.onSurface else extended.onInverseCta,
+                        iconBg = if (isDark) Color(0xFFF5F5F7) else extended.inverseCta,
+                        iconTint = if (isDark) Color(0xFF1C1C1E) else extended.onInverseCta,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ShowcaseProfileMenuRow(
                         iconRes = R.drawable.ic_shield_check,
                         label = stringResource(R.string.showcase_s01_row_offline),
@@ -1721,17 +1793,16 @@ fun ShowcaseS01HealthProfileSample(
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
                     Text(
                         text = stringResource(R.string.showcase_s01_section_options),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                     ShowcaseProfileMenuRow(
                         iconRes = R.drawable.ic_sliders,
                         label = stringResource(R.string.showcase_s01_row_settings),
                         valueText = null,
-                        iconBg = extended.brandSoft,
-                        iconTint = extended.onBrandSoft,
+                        iconBg = if (isDark) Color(0xFF008C8B) else extended.brandSoft,
+                        iconTint = if (isDark) Color.White else extended.onBrandSoft,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ShowcaseProfileMenuRow(
                         iconRes = R.drawable.ic_globe,
                         label = stringResource(R.string.showcase_s01_row_language),
@@ -1739,7 +1810,6 @@ fun ShowcaseS01HealthProfileSample(
                         iconBg = extended.warningContainer,
                         iconTint = extended.onWarningContainer,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ShowcaseProfileMenuRow(
                         iconRes = R.drawable.ic_help_circle,
                         label = stringResource(R.string.showcase_s01_row_help),
@@ -1773,11 +1843,13 @@ fun ShowcaseS01HealthProfileSample(
                     )
                     Text(
                         text = stringResource(R.string.showcase_s01_logout),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = extended.danger,
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(innerPadding.calculateBottomPadding() + spacing.md))
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
     }
 }
@@ -1814,14 +1886,14 @@ private fun ShowcaseProfileMenuRow(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = GlueckTextStyles.label15Medium.scaledForEasyMode(),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
         if (valueText != null) {
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.bodySmall,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
         }
@@ -1843,6 +1915,7 @@ fun ShowcaseS12EmergencyCard(
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     var allergiesShared by rememberSaveable { mutableStateOf(true) }
     var medsShared by rememberSaveable { mutableStateOf(true) }
     var minimalShare by rememberSaveable { mutableStateOf(false) }
@@ -1855,7 +1928,7 @@ fun ShowcaseS12EmergencyCard(
             .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 12.dp, bottom = spacing.screenPadding)
             .statusBarsPadding()
             .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         GlueckCircleIconButton(
             iconRes = R.drawable.ic_chevron_left,
@@ -1864,15 +1937,15 @@ fun ShowcaseS12EmergencyCard(
 
         Text(
             text = stringResource(R.string.showcase_s12_title),
-            style = MaterialTheme.typography.displaySmall,
+            style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.88).sp),
             color = MaterialTheme.colorScheme.onBackground,
         )
 
         // ICE Card matching Figma 2062:1402 (380x98, 64dp ICE circle)
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = extended.dangerContainer.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, extended.danger.copy(alpha = 0.25f)),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extended.cardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 98.dp),
@@ -1880,22 +1953,24 @@ fun ShowcaseS12EmergencyCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.cardPadding, vertical = 12.dp),
+                    .padding(horizontal = spacing.cardPadding, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.lg),
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = extended.danger,
-                    border = BorderStroke(3.dp, extended.onDanger.copy(alpha = 0.45f)),
+                    color = Color(0xFFD92D20),
+                    border = BorderStroke(
+                        3.dp,
+                        if (isDark) Color(0xFFD92D20).copy(alpha = 0.25f) else Color(0xFFFEE4E2),
+                    ),
                     modifier = Modifier.size(64.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = stringResource(R.string.showcase_s12_sos_label),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = extended.onDanger,
+                            style = GlueckTextStyles.label14Bold.scaledForEasyMode(),
+                            color = Color.White,
                         )
                     }
                 }
@@ -1905,17 +1980,17 @@ fun ShowcaseS12EmergencyCard(
                 ) {
                     Text(
                         text = stringResource(R.string.showcase_s12_sos_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.showcase_s12_sos_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                     Text(
                         text = stringResource(R.string.showcase_s12_ice_updated),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                 }
@@ -1924,12 +1999,12 @@ fun ShowcaseS12EmergencyCard(
 
         Text(
             text = stringResource(R.string.showcase_s12_trusted_title),
-            style = MaterialTheme.typography.labelLarge,
+            style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
             color = extended.textMuted,
         )
 
         GlueckCard {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1943,12 +2018,12 @@ fun ShowcaseS12EmergencyCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.showcase_s12_contact_1_name),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = stringResource(R.string.showcase_s12_contact_1_sub),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )
                     }
@@ -1959,8 +2034,6 @@ fun ShowcaseS12EmergencyCard(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1975,18 +2048,18 @@ fun ShowcaseS12EmergencyCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.showcase_s12_contact_2_name),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = stringResource(R.string.showcase_s12_contact_2_sub),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )
                     }
                     Text(
                         text = stringResource(R.string.showcase_s12_add_contact),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -1995,12 +2068,12 @@ fun ShowcaseS12EmergencyCard(
 
         Text(
             text = stringResource(R.string.showcase_s12_medical_section),
-            style = MaterialTheme.typography.labelLarge,
+            style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
             color = extended.textMuted,
         )
 
         GlueckCard {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShowcaseSafetyToggleRow(
                     iconRes = R.drawable.ic_shield_check,
                     iconBg = extended.brandSoft,
@@ -2010,7 +2083,6 @@ fun ShowcaseS12EmergencyCard(
                     checked = allergiesShared,
                     onCheckedChange = { allergiesShared = it },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ShowcaseSafetyToggleRow(
                     iconRes = R.drawable.ic_lock,
                     iconBg = extended.brandSoft,
@@ -2020,7 +2092,6 @@ fun ShowcaseS12EmergencyCard(
                     checked = medsShared,
                     onCheckedChange = { medsShared = it },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ShowcaseSafetyToggleRow(
                     iconRes = R.drawable.ic_nav_profiles,
                     iconBg = extended.shareAccentContainer,
@@ -2048,7 +2119,9 @@ private fun ShowcaseSafetyToggleRow(
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -2069,12 +2142,12 @@ private fun ShowcaseSafetyToggleRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
         }
