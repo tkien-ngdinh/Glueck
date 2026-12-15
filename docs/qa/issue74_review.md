@@ -1,3 +1,14 @@
+# Rà cuối #74 — cập nhật sau tích hợp main
+
+Theo yêu cầu commit/push/mở PR tiếp theo, đã commit đúng allowlist64 file thành `b3f9cc3` và merge main `cd9f674` thành `57092539cc87bde0b804f8d9fa1e29d01aff6320`. Không có xung đột; giữ cả G1/C19 và G2 startup cleanup. Implementation G1/core khớp main, PR diff không đưa thay đổi G1 của #72 thành feature #74. Chỉ sửa dòng trắng EOF được staged diff check phát hiện, không đổi hành vi.
+
+Kiểm tra mới trên cây tích hợp: **351 JVM / 37 Rules / 22 Android PASS**, fail0/skip0; lint0 errors/78 warnings/1 hint; hai APK PASS,95 task executed. [QA hiện hành](issue74_acceptance.md) thay toàn bộ count/hash/nền trước đó. 319 source gitBlob được đối chiếu để ràng buộc commit QA kế tiếp với source đã thử.
+
+Được phép mở PR có ghi giới hạn; **chưa đủ điều kiện merge**: cold DAV còn FAIL50ms, bytes shared Storage cũ BLOCKED, CI và reviewer cần xác minh trên đúng head PR. Không tự merge hoặc đóng Issue. Cấu hình riêng/dataset/artifact giữ local. Các dòng “chưa commit/main chưa tích hợp” bên dưới là snapshot trước khi người dùng cho phép thao tác, không phải trạng thái hiện tại.
+
+<details>
+<summary>Snapshot rà cuối trước khi được phép commit — gồm allowlist64 file và owner review</summary>
+
 # Rà cuối và chuẩn bị review #74 — 15/12/2026
 
 **Chưa sẵn sàng gửi như PR hoàn tất để nghiệm thu/merge.** Có thể duyệt nội dung draft và phạm vi code; chưa commit, push, tạo PR, yêu cầu reviewer hay gửi comment.
@@ -135,3 +146,6 @@ Document emulator/AVD evidence, cold DAV failure and unrecovered Storage bytes.
 ```
 
 PR dùng `.github/pull_request_template.md`, title cùng dòng đầu commit, có `Closes #74` và reviewer chính @nguyenthanhhauyen. Draft đầy đủ giữ local ở `app/build/issue74-final-review-20261215/PR.md`; chưa gửi GitHub. Các link branch trong draft chỉ hoạt động sau khi được phép push; bằng chứng hiện đọc trực tiếp trong checkout. Checklist CI/approval/base tích hợp chưa được đánh dấu đạt.
+
+
+</details>
