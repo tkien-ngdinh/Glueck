@@ -12,11 +12,13 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
+import com.glueck.app.features.g1_profile_comms.model.PackStatus
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 
 /** What a finished C19 resume attempt means for WorkManager. */
 enum class PackResumeDecision { DONE, RETRY, GIVE_UP }
@@ -24,10 +26,11 @@ enum class PackResumeDecision { DONE, RETRY, GIVE_UP }
 /**
  * Network or temporary errors, and a session that has not been restored yet after a process restart,
  * are retried a few times; anything else (no pack, not the owner, changed sources) ends the job and
- * the user decides on S19.
+ * the user decides on S19. A run that ends without error but leaves the pack incomplete (a part failed its
+ * checksum) is not a success either: it stops and S19 shows what is missing.
  */
-fun decidePackResume(result: Result<Unit>, attempt: Int): PackResumeDecision {
-    val error = result.exceptionOrNull() ?: return PackResumeDecision.DONE
+fun decidePackResume(result: Result<Unit>, attempt: Int, ready: Boolean = true): PackResumeDecision {
+    val error = result.exceptionOrNull() ?: return if (ready) PackResumeDecision.DONE else PackResumeDecision.GIVE_UP
     val transient = (error as? ContractError)?.retryable == true || error is ContractError.Unauthenticated
     return if (transient && attempt < MAX_PACK_ATTEMPTS) PackResumeDecision.RETRY else PackResumeDecision.GIVE_UP
 }
@@ -54,7 +57,10 @@ class OfflinePackDownloadWorker(
         val profileId = inputData.getString(KEY_PROFILE_ID) ?: return Result.failure()
         val packs = EntryPointAccessors.fromApplication(applicationContext, OfflinePackWorkerEntryPoint::class.java)
             .offlinePacks()
-        return when (decidePackResume(packs.resume(profileId), runAttemptCount)) {
+        val result = packs.resume(profileId)
+        val shown = packs.observeReplacement(profileId).first() ?: packs.observePack(profileId).first()
+        val ready = shown?.status == PackStatus.READY
+        return when (decidePackResume(result, runAttemptCount, ready)) {
             PackResumeDecision.DONE -> Result.success()
             PackResumeDecision.RETRY -> Result.retry()
             PackResumeDecision.GIVE_UP -> Result.failure()

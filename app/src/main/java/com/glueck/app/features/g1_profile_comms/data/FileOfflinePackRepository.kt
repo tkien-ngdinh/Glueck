@@ -204,10 +204,15 @@ class FileOfflinePackRepository(
         val started = withContext(io) { loadAll(uid, profileId) } ?: throw ContractError.NotFound()
         val slot = slotOf(uid, profileId, started)
         setStatus(profileId, started, slot, PackStatus.DOWNLOADING)
+        // A part lost to a network or Storage hiccup is not the same as a part that failed its checksum:
+        // the first makes this run fail with a retryable error so callers (WorkManager) try again.
+        var transient: ContractError? = null
         try {
             for (item in started.items.filter { it.status != PackItemStatus.VERIFIED }) {
                 if (!mark(profileId, started, slot, item.documentId, PackItemStatus.DOWNLOADING)) return
-                val bytes = withContext(io) { read(item) }
+                val fetched = withContext(io) { read(item) }
+                val bytes = fetched.bytes
+                if (fetched.error?.retryable == true && transient == null) transient = fetched.error
                 val stored = withContext(io) {
                     synchronized(storeLock) {
                         if (!isCurrent(profileId, started, slot)) return@synchronized false
@@ -244,6 +249,7 @@ class FileOfflinePackRepository(
                 }
             }
         }
+        transient?.let { throw it }
     }
 
     /**
@@ -312,14 +318,18 @@ class FileOfflinePackRepository(
     private fun slotOf(uid: String, profileId: String, pack: OfflinePack) =
         if (cache.value[key(uid, profileId, STAGING)]?.createdAtEpochMillis == pack.createdAtEpochMillis) STAGING else ACTIVE
 
-    /** Null when the part cannot be read or does not match the manifest. */
-    private suspend fun read(item: PackItem): ByteArray? {
+    private class Fetched(val bytes: ByteArray?, val error: ContractError? = null)
+
+    /** No bytes when the part cannot be read or does not match the manifest; [Fetched.error] says why if it was an error. */
+    private suspend fun read(item: PackItem): Fetched {
         val bytes = try {
-            documents.openContent(item.documentId, item.revision).getOrNull()?.use { it.readBytes() }
+            val opened = documents.openContent(item.documentId, item.revision)
+            opened.exceptionOrNull()?.let { return Fetched(null, it as? ContractError ?: ContractError.Retryable()) }
+            opened.getOrThrow().use { it.readBytes() }
         } catch (e: IOException) {
-            null
+            return Fetched(null, ContractError.Network("Download interrupted"))
         }
-        return bytes?.takeIf { sha256(it) == item.checksumSha256 }
+        return if (sha256(bytes) == item.checksumSha256) Fetched(bytes) else Fetched(null)
     }
 
     private suspend fun refreshStale(uid: String, profileId: String): Boolean {

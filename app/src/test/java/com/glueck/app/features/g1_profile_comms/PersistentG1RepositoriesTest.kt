@@ -137,7 +137,9 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
                 return store.openContent(documentId, revision)
             }
         }
-        packRepo(flaky).create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+        // A dropped connection fails the run with a retryable error (WorkManager retries) but keeps the checkpoint.
+        val cut = packRepo(flaky).create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID))
+        assertTrue((cut.exceptionOrNull() as? ContractError)?.retryable == true)
 
         val restarted = packRepo(flaky)
         val partial = restarted.observePack(DEMO_PROFILE_ID).first()!!
@@ -199,7 +201,8 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
                 Result.failure<InputStream>(ContractError.Network("offline"))
         }
         val restarted = packRepo(offline)
-        restarted.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+        val failed = restarted.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).exceptionOrNull()
+        assertTrue(failed is ContractError.Network) // what WorkManager sees: retry, not success
 
         // S19 gets both: the pack in use (still READY, openable) and the unfinished replacement.
         assertEquals(PackStatus.READY, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
@@ -324,6 +327,8 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
     @Test
     fun backgroundResumeRetriesTemporaryFailuresAndStopsOnTheRest() {
         assertEquals(PackResumeDecision.DONE, decidePackResume(Result.success(Unit), 0))
+        // No error but the pack is still incomplete (a checksum failure): not a success.
+        assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.success(Unit), 0, ready = false))
         assertEquals(PackResumeDecision.RETRY, decidePackResume(Result.failure(ContractError.Network()), 0))
         assertEquals(PackResumeDecision.RETRY, decidePackResume(Result.failure(ContractError.Unauthenticated()), 2))
         assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.failure(ContractError.Network()), 6))
