@@ -286,7 +286,13 @@ class FileOfflinePackRepository(
         if (!marker.exists()) return
         val name = marker.readText()
         if (name.isNotBlank() && File(dir, name).isDirectory) {
-            writeAtomically(File(dir, POINTER), name.toByteArray())
+            try {
+                writeAtomically(File(dir, POINTER), name.toByteArray())
+            } catch (e: IOException) {
+                return // Out of space or similar: the working pack and the marker stay; the next load retries.
+            } catch (e: ContractError) {
+                return
+            }
             cache.update { it - key(uid, profileId, ACTIVE) - key(uid, profileId, STAGING) }
             sweep(dir, keep = setOf(name, STAGING, POINTER, SWITCH))
         }

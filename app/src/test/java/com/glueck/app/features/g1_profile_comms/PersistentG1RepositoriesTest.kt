@@ -283,6 +283,31 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
     }
 
     @Test
+    fun theWorkingPackStaysOpenWhileARecoveredSwitchCannotBeWritten() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        now += 1000
+        val packDir = File(root, "c19").walkTopDown().first { it.name == "current" }.parentFile
+        File(packDir, "current.tmp").mkdirs()
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+        File(packDir, "switching").writeText("gen-killed")
+        assertTrue(File(packDir, "staging").renameTo(File(packDir, "gen-killed")))
+
+        // Restart while the pointer still cannot be written: the old pack opens, the marker stays.
+        val stuck = packRepo()
+        val old = stuck.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(1, old.items.size)
+        assertEquals("Glueck demo prescription", String(stuck.open(DEMO_DOCUMENT_ID).getOrThrow()))
+        assertTrue(File(packDir, "switching").exists())
+
+        // Once writing works again the next start finishes the switch.
+        File(packDir, "current.tmp").deleteRecursively()
+        val fixed = packRepo()
+        assertEquals(2, fixed.observePack(DEMO_PROFILE_ID).first()!!.items.size)
+        assertFalse(File(packDir, "switching").exists())
+    }
+
+    @Test
     fun aRepositoryThatWasNeverUsedStillWipesPacksOnSignOut() = runTest(dispatcher) {
         signIn(CareRole.OWNER)
         packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
