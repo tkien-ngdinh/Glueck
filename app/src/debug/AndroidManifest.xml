@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- The Firebase Emulator Suite on the dev machine speaks plain HTTP. Debug builds only. -->
+    <!-- Firebase Emulator runs on the developer host. Android 17 gates that local connection. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application
         android:usesCleartextTraffic="true"
         tools:targetApi="33" />

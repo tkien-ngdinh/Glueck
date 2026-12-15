@@ -1,0 +1,258 @@
+package com.glueck.app.features.g2_medication.data
+
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DavMedicationSource
+import com.glueck.app.core.contracts.MedicationProduct
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.math.BigDecimal
+
+internal enum class G2WriteKind(val scope: CareScope, val action: CareAction = CareAction.WRITE) {
+    IMPORT(CareScope.MEDICATION),
+    SCHEDULE(CareScope.MEDICATION),
+    SCHEDULE_CHANGE(CareScope.MEDICATION),
+    CONFIRM(CareScope.MEDICATION, CareAction.CONFIRM_INTAKE),
+    SNOOZE(CareScope.MEDICATION, CareAction.CONFIRM_INTAKE),
+    PURCHASE(CareScope.HOUSEHOLD_INVENTORY),
+    VACCINATION(CareScope.VACCINATION),
+    VACCINATION_REMINDER(CareScope.VACCINATION),
+    VACCINATION_CHANGE(CareScope.VACCINATION),
+}
+
+internal sealed interface G2WriteCommand {
+    val kind: G2WriteKind
+
+    data class Import(
+        val type: ImportKind,
+        val product: MedicationProduct,
+        val householdId: String?,
+        val evidence: PendingEvidence?,
+        val simulatedOcr: Boolean,
+        val lineId: String = G2_SINGLE_LINE,
+        val evidenceRequestId: String? = null,
+    ) : G2WriteCommand { override val kind = G2WriteKind.IMPORT }
+
+    data class Schedule(
+        val prescriptionId: String,
+        val dueAt: Long,
+        val dose: String?,
+        val allocation: IntakeAllocation?,
+    ) : G2WriteCommand { override val kind = G2WriteKind.SCHEDULE }
+
+    data class ScheduleChange(
+        val occurrenceId: String,
+        val version: Long,
+        val scheduledAt: Long?,
+        val dose: String?,
+    ) : G2WriteCommand { override val kind = G2WriteKind.SCHEDULE_CHANGE }
+
+    data class Intake(
+        val occurrenceId: String,
+        val version: Long,
+        val snooze: Boolean,
+    ) : G2WriteCommand { override val kind = if (snooze) G2WriteKind.SNOOZE else G2WriteKind.CONFIRM }
+
+    data class Purchase(
+        val purchaseId: String,
+        val quantity: BigDecimal,
+        val unit: String,
+        val expiresAt: Long,
+        val batchCode: String? = null,
+    ) : G2WriteCommand { override val kind = G2WriteKind.PURCHASE }
+
+    data class Vaccination(
+        val name: String,
+        val date: Long,
+        val lot: String?,
+        val planned: Boolean,
+        val evidence: PendingEvidence?,
+    ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION }
+
+    data class VaccinationReminder(
+        val planId: String,
+        val version: Long,
+        val dueAt: Long?,
+    ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION_REMINDER }
+
+    data class VaccinationChange(
+        val planId: String,
+        val version: Long,
+        val appointmentAt: Long?,
+        val performedAt: Long?,
+        val cancel: Boolean = false,
+    ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION_CHANGE }
+
+    fun requestIdForExistingEntity(): String? = when (this) {
+        is Intake -> "intake-$occurrenceId-$version"
+        is ScheduleChange -> "intake-$occurrenceId-$version"
+        is Purchase -> "purchase-$purchaseId"
+        is VaccinationReminder -> "reminder-$planId-$version"
+        is VaccinationChange -> "reminder-$planId-$version"
+        else -> null
+    }
+}
+
+internal const val MAX_G2_EVIDENCE_BYTES = 10 * 1024 * 1024
+
+internal data class PendingEvidence(val title: String, val mimeType: String, val bytes: ByteArray) {
+    fun content() = EvidenceInput(title, mimeType, { bytes.inputStream() })
+}
+
+internal object G2CommandCodec {
+    fun encode(command: G2WriteCommand): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeUTF(command.kind.name)
+            when (command) {
+                is G2WriteCommand.Import -> {
+                    out.writeUTF(command.type.name)
+                    out.product(command.product)
+                    out.optional(command.householdId)
+                    out.evidence(command.evidence)
+                    out.writeBoolean(command.simulatedOcr)
+                    // Leave the original byte encoding intact for already journaled single lines.
+                    if (command.lineId != G2_SINGLE_LINE || command.evidenceRequestId != null) {
+                        out.writeUTF(command.lineId)
+                        out.optional(command.evidenceRequestId)
+                    }
+                }
+                is G2WriteCommand.Schedule -> {
+                    out.writeUTF(command.prescriptionId)
+                    out.writeLong(command.dueAt)
+                    out.optional(command.dose)
+                    out.writeBoolean(command.allocation != null)
+                    command.allocation?.let {
+                        out.writeUTF(it.householdId)
+                        out.writeUTF(it.lotId)
+                        out.writeUTF(it.quantity.stripTrailingZeros().toString())
+                        out.writeUTF(it.unit)
+                    }
+                }
+                is G2WriteCommand.ScheduleChange -> {
+                    out.writeUTF(command.occurrenceId)
+                    out.writeLong(command.version)
+                    out.writeBoolean(command.scheduledAt != null)
+                    command.scheduledAt?.let(out::writeLong)
+                    out.optional(command.dose)
+                }
+                is G2WriteCommand.Intake -> {
+                    out.writeUTF(command.occurrenceId)
+                    out.writeLong(command.version)
+                }
+                is G2WriteCommand.Purchase -> {
+                    out.writeUTF(command.purchaseId)
+                    out.writeUTF(command.quantity.stripTrailingZeros().toString())
+                    out.writeUTF(command.unit)
+                    out.writeLong(command.expiresAt)
+                    if (command.batchCode != null) out.writeUTF(command.batchCode)
+                }
+                is G2WriteCommand.Vaccination -> {
+                    out.writeUTF(command.name)
+                    out.writeLong(command.date)
+                    out.optional(command.lot)
+                    out.writeBoolean(command.planned)
+                    out.evidence(command.evidence)
+                }
+                is G2WriteCommand.VaccinationChange -> {
+                    out.writeUTF(command.planId)
+                    out.writeLong(command.version)
+                    out.optional(command.appointmentAt?.toString())
+                    out.optional(command.performedAt?.toString())
+                    out.writeBoolean(command.cancel)
+                }
+                is G2WriteCommand.VaccinationReminder -> {
+                    out.writeUTF(command.planId)
+                    out.writeLong(command.version)
+                    out.writeBoolean(command.dueAt != null)
+                    command.dueAt?.let(out::writeLong)
+                }
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    fun decode(payload: ByteArray): G2WriteCommand = DataInputStream(ByteArrayInputStream(payload)).use { input ->
+        when (val kind = G2WriteKind.valueOf(input.readUTF())) {
+            G2WriteKind.IMPORT -> G2WriteCommand.Import(
+                ImportKind.valueOf(input.readUTF()), input.product(), input.optional(), input.evidence(), input.readBoolean(),
+                lineId = if (input.available() == 0) G2_SINGLE_LINE else input.readUTF(),
+                evidenceRequestId = if (input.available() == 0) null else input.optional(),
+            )
+            G2WriteKind.SCHEDULE -> G2WriteCommand.Schedule(
+                input.readUTF(), input.readLong(), input.optional(),
+                if (input.readBoolean()) IntakeAllocation(input.readUTF(), input.readUTF(), input.readUTF().toBigDecimal(), input.readUTF()) else null,
+            )
+            G2WriteKind.SCHEDULE_CHANGE -> G2WriteCommand.ScheduleChange(
+                input.readUTF(), input.readLong(), if (input.readBoolean()) input.readLong() else null, input.optional(),
+            )
+            G2WriteKind.CONFIRM, G2WriteKind.SNOOZE ->
+                G2WriteCommand.Intake(input.readUTF(), input.readLong(), kind == G2WriteKind.SNOOZE)
+            G2WriteKind.PURCHASE -> G2WriteCommand.Purchase(
+                input.readUTF(), input.readUTF().toBigDecimal(), input.readUTF(), input.readLong(),
+                batchCode = if (input.available() == 0) null else input.readUTF(),
+            )
+            G2WriteKind.VACCINATION -> G2WriteCommand.Vaccination(
+                input.readUTF(), input.readLong(), input.optional(), input.readBoolean(), input.evidence(),
+            )
+            G2WriteKind.VACCINATION_CHANGE -> G2WriteCommand.VaccinationChange(
+                input.readUTF(), input.readLong(), input.optional()?.toLong(), input.optional()?.toLong(), input.readBoolean(),
+            )
+            G2WriteKind.VACCINATION_REMINDER -> G2WriteCommand.VaccinationReminder(
+                input.readUTF(), input.readLong(), if (input.readBoolean()) input.readLong() else null,
+            )
+        }
+    }
+
+    private fun DataOutputStream.optional(value: String?) {
+        writeBoolean(value != null)
+        value?.let(::writeUTF)
+    }
+
+    private fun DataInputStream.optional(): String? = if (readBoolean()) readUTF() else null
+
+    private fun DataOutputStream.product(value: MedicationProduct) {
+        writeUTF(value.displayName)
+        optional(value.strengthText)
+        optional(value.dosageForm)
+        optional(value.activeIngredientText)
+        writeBoolean(value.dav != null)
+        value.dav?.let {
+            writeLong(it.sourceId)
+            writeUTF(it.sourceUrl)
+            writeUTF(it.retrievedAtUtc)
+        }
+    }
+
+    private fun DataInputStream.product(): MedicationProduct {
+        val name = readUTF()
+        val strength = optional()
+        val form = optional()
+        val ingredient = optional()
+        val dav = if (readBoolean()) DavMedicationSource(readLong(), readUTF(), readUTF()) else null
+        return MedicationProduct(name, strength, form, dav, ingredient)
+    }
+
+    private fun DataOutputStream.evidence(value: PendingEvidence?) {
+        writeBoolean(value != null)
+        if (value != null) {
+            if (value.bytes.size !in 1..MAX_G2_EVIDENCE_BYTES) throw ContractError.Conflict()
+            writeUTF(value.title)
+            writeUTF(value.mimeType)
+            writeInt(value.bytes.size)
+            write(value.bytes)
+        }
+    }
+
+    private fun DataInputStream.evidence(): PendingEvidence? {
+        if (!readBoolean()) return null
+        val title = readUTF()
+        val mime = readUTF()
+        val size = readInt()
+        if (size !in 1..MAX_G2_EVIDENCE_BYTES || size > available()) throw ContractError.Conflict()
+        return PendingEvidence(title, mime, ByteArray(size).also(::readFully))
+    }
+}

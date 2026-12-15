@@ -39,7 +39,9 @@ class G2ReminderOwnerTest {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
         val access = G2Access(com.glueck.app.core.data.DataSourceMode.FAKE, auth,
             com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker())
-        val sessions = G2ReminderSessions(auth, registry, owner, scheduler, access, scope)
+        val sessions = G2ReminderSessions(
+            auth, registry, owner, scheduler, access, store, { error("Firebase used in FAKE") }, scope,
+        )
         try {
             sessions.start()
             sessions.start()
@@ -88,6 +90,10 @@ class G2ReminderOwnerTest {
         val owner = G2ReminderOwner(context, auth)
         val scope = owner.claim("profile-self-001", "demo")
         assertTrue(owner.allows(scope.scheduleId))
+        val vaccination = owner.claim("profile-self-001", "vax-plan")
+        assertTrue(vaccination.scheduleId.startsWith("g2/s21/"))
+        assertTrue(owner.allows(vaccination.scheduleId))
+        assertFalse(owner.allows(vaccination.scheduleId + "/invalid"))
         assertFalse(owner.allows("g2/unknown/domain"))
         assertFalse(owner.allows("g3/valid-domain"))
         assertFalse(owner.owns("g3/valid-domain")) // Generic T02a delegates this policy to its consumer.
@@ -96,6 +102,7 @@ class G2ReminderOwnerTest {
         failCommit = true
         try { owner.revoke(); fail("Expected persistence error") } catch (_: com.glueck.app.core.contracts.ContractError.Retryable) {}
         assertFalse(owner.allows(scope.scheduleId))
+        assertFalse(owner.allows(vaccination.scheduleId))
         failCommit = false
         owner.retryRevocation()
         assertFalse(owner.allows(scope.scheduleId))

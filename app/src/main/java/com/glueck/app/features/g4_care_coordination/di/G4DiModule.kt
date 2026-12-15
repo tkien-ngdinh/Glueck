@@ -61,6 +61,10 @@ abstract class G4DiModule {
     abstract fun bindG4CareRepository(impl: FakeG4CareRepository): G4CareRepository
 
     companion object {
+        @Provides
+        fun provideFirestore(clients: com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients):
+            com.google.firebase.firestore.FirebaseFirestore = clients.firestore
+
         /**
          * Provides [AccessChecker] lazily according to [mode] so Firebase is never touched in FAKE mode.
          */

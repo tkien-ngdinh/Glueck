@@ -33,7 +33,7 @@ private const val PREVIEW_TIME = 1_797_000_000_000L
 private fun S03Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyMode: Boolean) =
     G2PreviewPage(R.string.screen_s03_title, easyMode) {
         MedicationImportContent(
-            ImportForm(query = "Demo A", selected = DavCatalogSample.entries.first(), simulatedOcr = true),
+            ImportForm(query = "Demo A", selected = DavCatalogSample.entries.first()),
             ImportActions(),
         )
     }
