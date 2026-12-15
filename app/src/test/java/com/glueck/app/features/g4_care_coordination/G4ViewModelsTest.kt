@@ -2,6 +2,8 @@ package com.glueck.app.features.g4_care_coordination
 
 import androidx.lifecycle.SavedStateHandle
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -10,6 +12,7 @@ import com.glueck.app.features.g4_care_coordination.data.CareAssetStatus
 import com.glueck.app.features.g4_care_coordination.data.CareTaskStatus
 import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.HandoffStatus
 import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
@@ -56,7 +59,9 @@ class G4ViewModelsTest {
     fun `s02 creates decoupled grant, revokes CallPolicy independently, and revokes full grant`() = runTest {
         val fakeNow = 1_765_000_000_000L
         val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
-        val vm = S02AccessSharingViewModel(checker, SavedStateHandle()) { fakeNow }
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val accessRepo = FakeG4AccessManagementRepository(checker)
+        val vm = S02AccessSharingViewModel(accessRepo, checker, auth, SavedStateHandle()) { fakeNow }
 
         vm.onInviteeChanged("uid-aunt-01")
         vm.onPurposeChanged("Weekend care")
@@ -96,16 +101,18 @@ class G4ViewModelsTest {
     fun `s02 two consecutive viewmodels sharing singleton checker preserve both grants and revoke both call policies`() = runTest {
         val fakeNow = 1_765_000_000_000L
         val sharedChecker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val accessRepo = FakeG4AccessManagementRepository(sharedChecker)
 
         // First S02 screen instance creates grant A with CallPolicy
-        val vm1 = S02AccessSharingViewModel(sharedChecker, SavedStateHandle()) { fakeNow }
+        val vm1 = S02AccessSharingViewModel(accessRepo, sharedChecker, auth, SavedStateHandle()) { fakeNow }
         vm1.onInviteeChanged("uid-account-A")
         vm1.onPurposeChanged("Care A")
         vm1.onToggleCallPolicy(true)
         vm1.createGrant()
 
         // Navigate back and open a fresh S02 ViewModel instance -> create grant B with CallPolicy
-        val vm2 = S02AccessSharingViewModel(sharedChecker, SavedStateHandle()) { fakeNow }
+        val vm2 = S02AccessSharingViewModel(accessRepo, sharedChecker, auth, SavedStateHandle()) { fakeNow }
         vm2.onInviteeChanged("uid-account-B")
         vm2.onPurposeChanged("Care B")
         vm2.onToggleCallPolicy(true)
@@ -135,7 +142,9 @@ class G4ViewModelsTest {
     fun `s02 creates independent household inventory grant on householdId without granting profile or other household access`() = runTest {
         val fakeNow = 1_765_000_000_000L
         val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = true)
-        val vm = S02AccessSharingViewModel(checker, SavedStateHandle()) { fakeNow }
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val accessRepo = FakeG4AccessManagementRepository(checker)
+        val vm = S02AccessSharingViewModel(accessRepo, checker, auth, SavedStateHandle()) { fakeNow }
 
         // Enable ONLY household inventory scope on DEFAULT_HOUSEHOLD_ID
         vm.onInviteeChanged("uid-stock-reader-01")
@@ -196,7 +205,8 @@ class G4ViewModelsTest {
     @Test
     fun `s09 advances tasks, acknowledges handoff, and appends immutable addendums`() = runTest {
         val repo = FakeG4CareRepository()
-        val vm = S09CareTasksHandoffViewModel(repo, SavedStateHandle())
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val vm = S09CareTasksHandoffViewModel(repo, auth, SavedStateHandle())
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
 
         vm.advanceTask("task-02")
@@ -350,6 +360,65 @@ class G4ViewModelsTest {
         assertEquals(EngagementStatus.PROPOSED, seededEng?.status)
         assertEquals(ShiftStatus.CLAIMED, repo.observeShifts(FakeAccessChecker.DEFAULT_ENGAGEMENT_ID).first().first { it.shiftId == "shift-01" }.status)
         assertEquals(ReplacementStatus.OPEN, repo.observeReplacement("shift-req-01").first()?.status)
+    }
+
+    @Test
+    fun `c02 and c09 two-account flow grants care scope, blocks out-of-scope, assigns task, handoffs, acknowledges, and denies after revoke`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = false)
+        val accessRepo = FakeG4AccessManagementRepository(checker)
+        val careRepo = FakeG4CareRepository()
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+
+        // 1. Owner signs in and grants ONLY CARE_TASKS_HANDOFF to Family Caregiver
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val s02Vm = S02AccessSharingViewModel(accessRepo, checker, auth, SavedStateHandle()) { fakeNow }
+        s02Vm.onInviteeChanged("fake-family_caregiver-001")
+        s02Vm.onPurposeChanged("Hỗ trợ giao việc & bàn giao C09")
+        s02Vm.onRoleSelected(CareRole.FAMILY_CAREGIVER)
+        s02Vm.onToggleHealthRead(false)
+        s02Vm.onToggleMedicationConfirm(false)
+        s02Vm.onToggleCareTasksHandoff(true)
+        s02Vm.onToggleInventoryScope(false)
+        s02Vm.onToggleCallPolicy(false)
+        s02Vm.createGrant()
+
+        val grant = s02Vm.uiState.value.grants.first { it.granteeAccountId == "fake-family_caregiver-001" }
+
+        // 2. Owner assigns a new care task in S09
+        val s09Vm = S09CareTasksHandoffViewModel(careRepo, auth, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { s09Vm.uiState.collect {} }
+        s09Vm.onNewTaskTitleChanged("Đo huyết áp chiều 16:00")
+        s09Vm.onNewTaskAssigneeChanged("Demo FAMILY_CAREGIVER")
+        s09Vm.onNewTaskTimeChanged("16:00")
+        s09Vm.createTask()
+        assertTrue(s09Vm.uiState.value.tasks.any { it.title == "Đo huyết áp chiều 16:00" })
+
+        // 3. Switch to Family Caregiver -> verify CARE_TASKS_HANDOFF allowed, MEDICATION denied
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+        s02Vm.verifyBackendAccess()
+        assertEquals(true, s02Vm.uiState.value.careTasksAccessAllowed)
+        assertEquals(false, s02Vm.uiState.value.medicationAccessAllowed)
+
+        // 4. Caregiver sends handoff -> Owner acknowledges -> history persists across fresh ViewModel
+        s09Vm.onNewHandoffSummaryChanged("Đã đo huyết áp 124/78 mmHg, tinh thần tốt.")
+        s09Vm.sendNewHandoff()
+        val sentHandoff = s09Vm.uiState.value.handoffs.first()
+
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        s09Vm.acknowledgeHandoff(sentHandoff.handoffId)
+
+        val reopenedS09Vm = S09CareTasksHandoffViewModel(careRepo, auth, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { reopenedS09Vm.uiState.collect {} }
+        val persisted = reopenedS09Vm.uiState.value.handoffs.first { it.handoffId == sentHandoff.handoffId }
+        assertEquals(HandoffStatus.ACKNOWLEDGED, persisted.status)
+        assertEquals("Demo OWNER", persisted.acknowledgedBy)
+
+        // 5. Owner revokes grant -> Caregiver re-checks backend access -> DENIED
+        s02Vm.revokeFullGrant(grant.grantId)
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+        s02Vm.verifyBackendAccess()
+        assertEquals(false, s02Vm.uiState.value.careTasksAccessAllowed)
     }
 }
 

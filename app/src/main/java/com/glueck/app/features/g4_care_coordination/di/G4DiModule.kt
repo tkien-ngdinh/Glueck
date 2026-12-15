@@ -17,6 +17,10 @@ import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FirestoreServerTimeProvider
 import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
+import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.FirestoreG4AccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.FirestoreG4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.G4AccessManagementRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -56,10 +60,6 @@ abstract class G4DiModule {
         impl: FirestoreServerTimeProvider,
     ): ServerTimeProvider
 
-    @Binds
-    @Singleton
-    abstract fun bindG4CareRepository(impl: FakeG4CareRepository): G4CareRepository
-
     companion object {
         /**
          * Provides [AccessChecker] lazily according to [mode] so Firebase is never touched in FAKE mode.
@@ -87,6 +87,34 @@ abstract class G4DiModule {
         ): PushEventRouter = when (mode) {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailablePushEventRouter
+        }
+
+        /**
+         * Provides [G4AccessManagementRepository] lazily according to [mode].
+         */
+        @Provides
+        @Singleton
+        fun provideG4AccessManagementRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeG4AccessManagementRepository>,
+            firestore: Provider<FirestoreG4AccessManagementRepository>,
+        ): G4AccessManagementRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
+        }
+
+        /**
+         * Provides [G4CareRepository] lazily according to [mode] so S09 persists to Firestore in real modes.
+         */
+        @Provides
+        @Singleton
+        fun provideG4CareRepository(
+            mode: DataSourceMode,
+            fake: Provider<FakeG4CareRepository>,
+            firestore: Provider<FirestoreG4CareRepository>,
+        ): G4CareRepository = when (mode) {
+            DataSourceMode.FAKE -> fake.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
         }
     }
 }
