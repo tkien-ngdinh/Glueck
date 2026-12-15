@@ -49,8 +49,9 @@ import kotlinx.coroutines.withContext
  * - Sign-out and account switch wipe every pack on the device (the pack holds medical documents). The
  *   handler is registered when this class is created, which the application does at start-up.
  * - Nothing is written while T01 is changing session ([SessionCleanupRegistry.isTransitioning]).
- * - Download runs in the caller's coroutine (S19 view model); it is not a WorkManager job, so leaving
- *   the screen cancels it and the user resumes from the checkpoint.
+ * - Download runs in the caller's coroutine (S19 view model). [scheduleResume] also queues a WorkManager
+ *   job ([OfflinePackDownloadWorker]) that calls [resume], so a download cut off by leaving the screen,
+ *   a lost network or a killed process continues from the checkpoint once the network is back.
  */
 class FileOfflinePackRepository(
     private val auth: AuthRepository,
@@ -60,6 +61,8 @@ class FileOfflinePackRepository(
     private val cleanupRegistry: SessionCleanupRegistry,
     private val root: File,
     private val io: CoroutineDispatcher,
+    /** Asked to keep a download going in the background; WorkManager in the app, nothing in tests. */
+    private val scheduleResume: (String) -> Unit = {},
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : OfflinePackRepository {
 
@@ -135,6 +138,7 @@ class FileOfflinePackRepository(
                     store(OfflinePack(profileId, owner, clock(), items, PackStatus.DOWNLOADING), STAGING)
                 }
             }
+            scheduleResume(profileId)
             download(profileId)
         }
     }
@@ -145,6 +149,7 @@ class FileOfflinePackRepository(
             withContext(io) { loadAll(owner, profileId) }
             // Files of two source versions are never mixed in one pack.
             if (refreshStale(owner, profileId)) throw ContractError.Conflict(message = "Source documents changed")
+            scheduleResume(profileId)
             download(profileId)
         }
     }

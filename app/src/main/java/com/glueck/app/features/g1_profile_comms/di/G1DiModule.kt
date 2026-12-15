@@ -13,6 +13,7 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
 import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceRepository
 import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
+import com.glueck.app.features.g1_profile_comms.data.OfflinePackDownloadWorker
 import com.glueck.app.features.g1_profile_comms.data.FakeCallLauncher
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
@@ -189,6 +190,7 @@ object G1DiModule {
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> FileOfflinePackRepository(
             auth.get(), access.get(), documents.get(), cipher.get(), cleanup.get(),
             File(context.noBackupFilesDir, "g1/c19"), io,
+            scheduleResume = { OfflinePackDownloadWorker.enqueue(context, it) },
         )
     }
 

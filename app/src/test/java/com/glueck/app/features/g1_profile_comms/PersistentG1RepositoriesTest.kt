@@ -12,6 +12,8 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Co
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_VISIT_NOTE_ID
 import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
+import com.glueck.app.features.g1_profile_comms.data.PackResumeDecision
+import com.glueck.app.features.g1_profile_comms.data.decidePackResume
 import com.glueck.app.features.g1_profile_comms.model.Mood
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
@@ -305,6 +307,29 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
         val fixed = packRepo()
         assertEquals(2, fixed.observePack(DEMO_PROFILE_ID).first()!!.items.size)
         assertFalse(File(packDir, "switching").exists())
+    }
+
+    @Test
+    fun startingOrResumingAPackQueuesTheBackgroundJob() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val queued = mutableListOf<String>()
+        val repo = FileOfflinePackRepository(
+            auth, access, store, cipher, cleanup, File(root, "c19"), dispatcher, { queued += it }, { now },
+        )
+        repo.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        repo.resume(DEMO_PROFILE_ID).getOrThrow()
+        assertEquals(listOf(DEMO_PROFILE_ID, DEMO_PROFILE_ID), queued)
+    }
+
+    @Test
+    fun backgroundResumeRetriesTemporaryFailuresAndStopsOnTheRest() {
+        assertEquals(PackResumeDecision.DONE, decidePackResume(Result.success(Unit), 0))
+        assertEquals(PackResumeDecision.RETRY, decidePackResume(Result.failure(ContractError.Network()), 0))
+        assertEquals(PackResumeDecision.RETRY, decidePackResume(Result.failure(ContractError.Unauthenticated()), 2))
+        assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.failure(ContractError.Network()), 6))
+        assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.failure(ContractError.Forbidden()), 0))
+        assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.failure(ContractError.Conflict()), 0))
+        assertEquals(PackResumeDecision.GIVE_UP, decidePackResume(Result.failure(ContractError.NotFound()), 0))
     }
 
     @Test

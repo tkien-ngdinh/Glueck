@@ -8,7 +8,7 @@ Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo 
 - **C16 thật** (`EncryptedPrivateSpaceRepository`): mỗi ghi chú là một tệp riêng trong `noBackupFilesDir/g1/c16/<hash uid>/`, mã hóa AES-GCM bằng khóa Android Keystore (AAD chứa UID). Mở khóa bằng `BiometricPrompt` (`BIOMETRIC_STRONG` + khóa màn hình từ Android 11; Android 9–10 chỉ sinh trắc). Máy không có sinh trắc/khóa màn hình thì giữ khóa và báo lỗi. FAKE mode vẫn dùng hộp thoại mô phỏng.
   - Đổi tài khoản: ghi chú tách theo UID nên tài khoản khác không liệt kê/giải mã được; đăng xuất **không xóa** ghi chú (chúng chỉ nằm trên máy, xóa sẽ mất dữ liệu người dùng). "Xóa tất cả" xóa vĩnh viễn. Từ chối ghi khi T01 đang chuyển phiên.
 - **C19 thật** (`FileOfflinePackRepository`): manifest mã hóa làm checkpoint + từng phần `.part` mã hóa; tải → kiểm SHA-256 theo manifest → ghi tệp tạm → đổi tên → mới đánh dấu VERIFIED. Kill process/mất mạng giữa chừng: phần đã VERIFIED giữ nguyên, phần còn lại về PENDING; `resume` chỉ tải phần thiếu. Mở bộ chỉ đọc tệp + phiên nên chạy khi tắt mạng; kiểm chủ sở hữu có fallback cục bộ khi lỗi mạng. Đăng xuất/đổi tài khoản xóa toàn bộ bộ ngoại tuyến.
-  - Giới hạn: tải chạy trong coroutine của màn S19, **chưa dùng WorkManager**; rời màn hình sẽ hủy và người dùng bấm tiếp tục.
+  - Tải chạy trong coroutine của S19; đồng thời `OfflinePackDownloadWorker` (WorkManager, unique work theo hồ sơ, cần mạng, backoff, tối đa 6 lần) gọi `resume` để tiếp tục khi rời màn hình, mất mạng hoặc process bị dừng. Nút Tiếp tục thủ công vẫn còn.
 
 ## Sửa theo review của Kiên (vòng 1)
 
@@ -16,7 +16,7 @@ Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo 
 - Handler dọn C19 đăng ký khi app khởi động (`GlueckApplication` tạo repository), không phụ thuộc đã mở S19. Mọi lần ghi/publish bị từ chối khi `isTransitioning`.
 - Thay bộ: bộ mới tải vào thư mục `staging`, chỉ thay bộ đang dùng sau khi mọi phần qua checksum; gián đoạn thì bộ cũ vẫn mở được.
 - C16 `delete()` trả lỗi có thể thử lại nếu tệp vẫn còn.
-- **WorkManager:** chưa làm; giới hạn (tải tiếp bằng nút Tiếp tục trên S19) cần chốt với nhóm.
+- **WorkManager:** đã làm (`OfflinePackDownloadWorker`), không còn là giới hạn.
 
 ## Sửa theo review của Kiên (vòng 2)
 
