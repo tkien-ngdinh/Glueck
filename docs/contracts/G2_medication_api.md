@@ -102,6 +102,10 @@ ViewModel nhận repository nội bộ G2 qua DI. FAKE dùng fixture demo. EMULA
 
 ### Lịch và lô từ #74
 
+Sau review PR #93, tạo lịch đọc occurrence hiện có, prescription và **đúng lot** trong cùng Firestore SDK transaction rồi mới ghi. C02 READ kho (nếu có allocation) và WRITE hồ sơ được kiểm trước callback; callback chỉ đọc/kiểm tra/ghi transaction, có session/cancellation guard, không gọi suspend API hoặc scheduler. Cùng ID/payload trả bản đã có, kể cả sau sửa lịch hoặc lot hết hạn; khác payload trả Conflict. Lịch mới bị từ chối nếu lot đã đổi product/unit hoặc hết hạn sau lần UI đọc. Không đổi schema hay migration Room.
+
+Rules của bút toán kho vẫn yêu cầu WRITE qua các writes đi kèm. Test actual SDK mới cho actor không sở hữu gia đình, MEDICATION READ/CONFIRM_INTAKE và kho chỉ READ: batch/transaction đầy đủ đều denied, không partial write; movement/posting riêng bị denied; PENDING được phép mà không đổi tồn. Chỉ bổ sung WRITE vào cùng grant thì cùng payload post được một lần. Cần owner Rules @doquynh1 review kết quả; chưa nhận owner đã xác nhận.
+
 S04 hiện lập một lượt cho mỗi lịch từ đơn đã xác nhận. Tạo lịch cố định `scheduleId`, `occurrenceId` và `scheduleZoneId = Asia/Ho_Chi_Minh`. Sửa giờ hoặc hướng dẫn tạo version tiếp theo và giữ hai ID. `scheduledAt` là giờ đã đặt của version hiện hành. `dueAt` bằng giờ đó sau khi tạo hoặc sửa và tăng riêng khi hoãn. `scheduleOrigin` giữ giờ và hướng dẫn ban đầu để retry tạo lịch vẫn dùng đúng payload sau khi sửa. Hủy giữ bản ghi `CANCELED`, loại khỏi hàng đợi và tăng version. Bản cũ thiếu múi giờ dùng cùng mặc định.
 
 C04 ghi Firestore trước rồi đối soát với T02a theo version đã lưu. Sửa đổi hoặc hủy dùng cùng khóa lịch và lượt. Lỗi nhắc hiện ở S04, nút thử lại chỉ tải và đối soát từ bản đã lưu. Nhắc quá giờ theo chính sách hiện có của T02a. Thông báo hiện tại mở đúng lượt ở S04 để người dùng xác nhận. Thao tác xác nhận đi cùng đường G2, dù vào S04 bằng thông báo hay điều hướng thường. Việc sửa và hủy yêu cầu `MEDICATION × WRITE`, còn hoãn và xác nhận yêu cầu `MEDICATION × CONFIRM_INTAKE`.

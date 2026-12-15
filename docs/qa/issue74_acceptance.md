@@ -1,5 +1,7 @@
 # Nghiệm thu Issue #74 sau tích hợp main — 15/12/2026
 
+> Biên bản lịch sử của head `207d024`. CI trên head đó sau đó đã SUCCESS; approval vẫn tách riêng. Kết quả cho diff xử lý review #93 được ghi tại [issue74_review93.md](issue74_review93.md), không dùng lại số liệu bên dưới cho code mới.
+
 **AC1–AC3 PASS trên fixture mới; chưa kết luận toàn bộ đạt hoặc đủ điều kiện merge.** Cold DAV còn FAIL 50 ms; bytes chứng từ cũ shared Storage chưa khôi phục và vẫn BLOCKED. CI/approval còn chờ tại thời điểm commit bằng chứng; xem live Checks trên đúng head PR.
 
 ## Commit, môi trường và artifact

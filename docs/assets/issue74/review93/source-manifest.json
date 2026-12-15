@@ -1,0 +1,1602 @@
+[
+  {
+    "path": "app/build.gradle.kts",
+    "sha256": "db0f339512383ccd5fc75da9f6faea975dcc4b5a504da7b789c4cef465b98aa8",
+    "gitBlob": "83beb9fae839f5e5281062c5bf13de43be0faf92"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/navigation/AppNavigationTest.kt",
+    "sha256": "07d359d13d5deb66aa02c6af14566dca2ffdc7c091111038c16e0669e3b67442",
+    "gitBlob": "d12a41cf1e62c8be137b74f94b1eddb5c184f0d9"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/AlarmAcceptanceTest.kt",
+    "sha256": "9b4b8817344790b52fddd1b34b2c15586dfdc81958c31045c4225a44bb13cf41",
+    "gitBlob": "f862c4aee3c19b548e947b9ae2c5e763afd1813c"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/ReminderPendingIntentTest.kt",
+    "sha256": "21c54f0466836b3a722e77b467534e2d0329a7f68f30e84913d444fec9c49c19",
+    "gitBlob": "d82e678cde10e163d2ba09fab81a43da7b6ead5d"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/core/notification/ReminderReceiverTest.kt",
+    "sha256": "24f5a4f93925a99f20f089c25e6f56ca32bcb6d9f9245ebec622f948d9cc5191",
+    "gitBlob": "76c76f8b7ff950d92ca79d55633d3da0d380c7f1"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/DavBenchmark.kt",
+    "sha256": "3963addcb06215c9393752108fdd258b30cfca845840beac8806bcb76b3de991",
+    "gitBlob": "e92c19c7c205dca8797e2c08b36007f2bc02a51b"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/DavCatalogInstrumentedTest.kt",
+    "sha256": "9d085661e93694e3f972d44104ad5291a1de9541d522b36cebb2ff8c78b2c24a",
+    "gitBlob": "eacdf78b671913900c7200476ee5a43632acc394"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/G2ReminderOwnerTest.kt",
+    "sha256": "86973e95f3051a8247eb7515c5883a642f63f85e6883d2f5f99ce56a7fd32736",
+    "gitBlob": "c0f45d9f2eb4b1a255da301ea300fa0d356c6923"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/data/Issue74InstrumentedTest.kt",
+    "sha256": "c0fa9b518ae2ff1c9d39b9fa92b1a2c260d7fc5870531a0579c5ba016f0bcadf",
+    "gitBlob": "f709170ea20cef33539ee0788ddaac25f17801d7"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/DavS03InstrumentedTest.kt",
+    "sha256": "86d53901ac103c2d2380d377e96a9380a6a95b62e4955c96ccb8ce90601fb6d0",
+    "gitBlob": "938ed413288945613a967cece7e6e42afe1b12e5"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/DavS03RetryInstrumentedTest.kt",
+    "sha256": "db1d910929764d727bd4ee84119746e2735940c9b33157760481449f9d8ade2f",
+    "gitBlob": "0a82f5393f035adf1964beb6c2062f0c172cefbd"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/G2AcceptanceScreensTest.kt",
+    "sha256": "993282c3ef06c5b297e03a186b64dcad850025d53f5a3690391c81cab05370e7",
+    "gitBlob": "62ff87e06e23370e332b81d6eff7fb9e0aa2b497"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/Issue74UiMatrixTest.kt",
+    "sha256": "372d1b57374e7cd35ac2649e8281f54508a3b8949d9078ba8c0642a86dae64e5",
+    "gitBlob": "83d1f1c678ed1977713e8bec7eb0140a1de4fe72"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g5_experience_location/SyncConflictDialogTest.kt",
+    "sha256": "03de1acf73ab8fa3faad55bf01cc80a89362b1a61b6af393c127f0aa6a42b3a4",
+    "gitBlob": "e9eb0c1572a529ee677e535df9c10d749c7eb1d0"
+  },
+  {
+    "path": "app/src/androidTest/java/com/glueck/app/features/g5_experience_location/SyncOutboxDaoTest.kt",
+    "sha256": "85318ed147f5f49aa2f2b26039fa5ddfe9f21254427a3572c359f026c9b65cac",
+    "gitBlob": "c7d3e7ea3da97278701dbb287d6aa6dd2efbffe4"
+  },
+  {
+    "path": "app/src/debug/AndroidManifest.xml",
+    "sha256": "2bf2d811129704b98e5e0e3b8243b7923247ab20713e5cd885d65a53a95883f7",
+    "gitBlob": "21d7d01c84ca82bb5021572512faa965351ff58b"
+  },
+  {
+    "path": "app/src/debug/java/com/glueck/app/features/g2_medication/data/Issue74EntryPoint.kt",
+    "sha256": "aa8cdf94211e0656690657511557fd5551e002baeb2c189771e0c6011101e308",
+    "gitBlob": "7df2db12224448212f6e074f428baba7f1232e09"
+  },
+  {
+    "path": "app/src/main/AndroidManifest.xml",
+    "sha256": "efa63e20f3a5d56a82a3470d5d81555096fd2b392eb4599e5cc9ca5cc1aa736e",
+    "gitBlob": "82fc1fa9b814d7a19d26b34d298deab41f5d3c90"
+  },
+  {
+    "path": "app/src/main/assets/mock/care_shifts_sample.json",
+    "sha256": "5e673c9e53b45f06c55d439c127ec25c9b67533dfa0f06b88a24660affc2e830",
+    "gitBlob": "731c4d907dc54c9bb3edbf900ced70a6935c824b"
+  },
+  {
+    "path": "app/src/main/assets/mock/chat_channels_sample.json",
+    "sha256": "3c771fab1c2f3d54222e9c83732467d1c8dc9f1d09fb08440bfaf8bf381a6b8f",
+    "gitBlob": "95b370c9edd1d791ea8e222181c06dbc209abaf2"
+  },
+  {
+    "path": "app/src/main/assets/mock/family_profiles.json",
+    "sha256": "30cebc9348a8ac745884cddd13d4e79781a38e9d6199ab770ed33afe62715ffc",
+    "gitBlob": "c2a66b82d3ad1b9e59210dfd2375c7df20a9a4e4"
+  },
+  {
+    "path": "app/src/main/assets/mock/medications_sample.json",
+    "sha256": "2a18b0fa306f621a235e914461c6d6018e09fa90d56ef53f68f3686106c171df",
+    "gitBlob": "8f8b6e49cc1578c1f34a904ca5f823c5df4bd9d3"
+  },
+  {
+    "path": "app/src/main/assets/mock/who_maternal_child.json",
+    "sha256": "eb918efd63bdf9f76561480496bf660adb9ecdefb88ec42ad5b764577c8f9807",
+    "gitBlob": "55e353878e944bb07c3efdf01aea4dd3cb97f058"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/GlueckApp.kt",
+    "sha256": "6cda8c89e0d42976b8e5519537c9c365227553a20ea70cd5cd6e002db0126951",
+    "gitBlob": "410dc4ac8ab21160a556b37116a70ae3a75a0fc5"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/GlueckApplication.kt",
+    "sha256": "e1adec37ce3a6cf40cf0ff18539e483fbc070f0e5230a321b425afd1322ae12f",
+    "gitBlob": "27b2b36bcc20051604d4364de4c07e569c07ea31"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/MainActivity.kt",
+    "sha256": "cd4529747e832fbd741598ad6670452b2a67c6d0c5fa7166236581fb86234f2b",
+    "gitBlob": "c0c69a9aecf8c9631c62d4dccee94dd59ce791ac"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/AuthRepository.kt",
+    "sha256": "af7c4f0c0fc6cfe6f87c04e94f7a10ae8b98ec1fe4c0b12354ce168e2977ca61",
+    "gitBlob": "779e1f17ed8dfbe4b2a4261fdc3e8e18a8ba551d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/CareRole.kt",
+    "sha256": "d4c5017879055d78801d8c9f4fae395f6dd72812b2e7e9bb18edc15e519ec3cf",
+    "gitBlob": "e7aac758869e545ce2eb7ce47e1f2719b1f53b4d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/FakeAuthRepository.kt",
+    "sha256": "a419b669b47016ca12696abae90882cc80fb616c4b560205ef5490c2d8acdf80",
+    "gitBlob": "cbe9fbab8ab1e30eeb05beef47836282f9dcb317"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/FirebaseAuthRepository.kt",
+    "sha256": "aa2abc644eee51b18e51290dac350beee24bbc7b92ea6d5c9bb5eea3b9b65732",
+    "gitBlob": "b1b99fd3ac639b9b38b7bfb54ec8a831a221cead"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/SessionCleanupRegistry.kt",
+    "sha256": "26b53b2959bde779497448b20924e9aca402f8940d87470dc77f900e4739faf9",
+    "gitBlob": "8bf8d3d093ce6c2a8429eea9cae553d26987d071"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/auth/UserSession.kt",
+    "sha256": "15b3d4b7c246fdaae0beb7caa31a39807c7197be56bc46f3f2b9e51b52aedeb2",
+    "gitBlob": "838c34bc26b781300bc5f4366c9b11f787fe45c4"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/AccessChecker.kt",
+    "sha256": "85ca6b4e1150285d485e73bd90d2836cefbe9687ed15e6eb88eeb2e8a46570a7",
+    "gitBlob": "7e73899aa29ae4c5e4a8f92a098890d1d5395dc2"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/CallLauncher.kt",
+    "sha256": "573b75472a06528dbd1c2a743550d1a32591534bc769f753138051cb5f450057",
+    "gitBlob": "6330b0a27d30e30ed4d99de67a64e20e7e1245ef"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/ContractError.kt",
+    "sha256": "3cb87fbed65f439abca31bfe1af36b26bc7f434ae4f6782447baba7386040711",
+    "gitBlob": "94140c057d43351310766831773c1fd98dae1a17"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/G2MedicationContracts.kt",
+    "sha256": "ab9354e6e5f1ca5103b73fcd0188eaa0628ed511739fe13fc02ef5786cf36482",
+    "gitBlob": "f302123b988d8ec703d7150a7df76dae4aed7704"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/G3HealthContracts.kt",
+    "sha256": "556c63b26b7a7f84f5304b857c959975103f1e9ccfaccb5a49cad124e27ee247",
+    "gitBlob": "7fdbf748e8ad65847ef3aafca13dcf01662189cd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/LocalReminderScheduler.kt",
+    "sha256": "3cd9fff650ead64e263f3cd9c3afb8d0c6794beb325483d68ac7c93b35fa09d8",
+    "gitBlob": "d3b63d5767b8cf9c34a8cb60cdd470914f86977b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/LocationShareContract.kt",
+    "sha256": "918aa945208df1b55911513529436d0fd0012f9145007f1ed7adb4c753d35673",
+    "gitBlob": "634ada32e396964fb04280032b1ac58a5d2f6ded"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/ProfileDocumentContracts.kt",
+    "sha256": "1fdf9a48f6bc441491110716893066ba4e5239c05592fe2d21c5e78d8d13f150",
+    "gitBlob": "5a2fec279b8a970d412aae39cdb7d3cca8d5a9ff"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/PushEventRouter.kt",
+    "sha256": "fdde1483945783326bebb7402a4d00875a24c460eb61d1bfc76ab3dafb6fe9b6",
+    "gitBlob": "c75eb4c31d6f38f45f72c7cebc36ea8c16a5c825"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/contracts/SyncContracts.kt",
+    "sha256": "21c9422701ed6e1cca4932c3b16eb15b3f9c8b2b5133f8af2c32dee87c65ee85",
+    "gitBlob": "69c2a097577b8fbdf18102daa08f10416ca7b6b7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/data/AppLanguagePreference.kt",
+    "sha256": "bf7638208e6376a52dbec50b3ccf086dc428464cee8ebbdbf7040b0cc10fd9be",
+    "gitBlob": "f25b422bbae29d672e707523637f39192b2217f7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/data/DataSourceMode.kt",
+    "sha256": "7ab203eb21faf107073e04e257289463a6437f0710097c37d413b5894bbe3c42",
+    "gitBlob": "0dd9e2b05ca81e01394e12ca24a15f3dfb8ed274"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/data/EasyModeManager.kt",
+    "sha256": "fd9dd088d60a6e5fa2950f00c0f7e58b471a67275c3024acf3435aac25603637",
+    "gitBlob": "31a4b9f1fe33c08782eccd51b041a7c5224ec309"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/data/LanguageManager.kt",
+    "sha256": "80bbd38a7b421d2a5bd83439742978bf162212ae56c6ce8d37041a77d7f43d8d",
+    "gitBlob": "72c87063cb6273ec7174ae777d3829a2f363b4c1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/database/GlueckDatabase.kt",
+    "sha256": "5193c765542f0b0991b9c0b3e88897ea7642c6eb866c9a7dc7f61acb3ddf77a6",
+    "gitBlob": "c65e2c922db06b3a2e203c516c2628865db3f386"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/designsystem/Color.kt",
+    "sha256": "74e5cf9559467cc09d5f0415f9a82ec49904fe17188253c9411944e0ed98c612",
+    "gitBlob": "dc790a6b66182039e7c78591218b358380584e61"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/designsystem/Shape.kt",
+    "sha256": "4d0e448ba94398b47d4445c65d82156b4acff27ff2f39ff24ecf117c994ad51a",
+    "gitBlob": "dbfc37caf8006669b3cc4bbfecdc193334309f79"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/designsystem/Spacing.kt",
+    "sha256": "9b5250d4fade21eb1e12cbfcc986623e4e4030b49ebffeed3b233d378e485ad9",
+    "gitBlob": "763619899af94af77e7f6fc19d042e05b76f065b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/designsystem/Theme.kt",
+    "sha256": "a1ae3ce63298d9f6eedf4f384a25ccb451da6dfffade6b8e9250e9394ed5b70a",
+    "gitBlob": "7d607d72d884a37088d0dce121e4df9236840ea3"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/designsystem/Type.kt",
+    "sha256": "9a73795367f580dec6c3d38826da85a390e65d6a5a354430d5ccc50abe125029",
+    "gitBlob": "dc75ac5e9020872bb15d5a9c56817d91d4b00d84"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/di/CoreBindingsModule.kt",
+    "sha256": "3e9ddc7935bc1fa45f909313ab9175f3fe8a89ff7cf55572f755e6ff1b35cc70",
+    "gitBlob": "9e52c9fef397ed0c3fb392abaf08588da52d4f40"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/di/DatabaseModule.kt",
+    "sha256": "3083ce9513256f72b7c2eb5878dc36aff8c5be38bb4e8ed5a6fce503dbfc01a6",
+    "gitBlob": "62f256415b3124591be6a0dbed25e496f63890fd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/AppNavHost.kt",
+    "sha256": "134564f47c627322b1986bc4627ca831c6acf5d03f5b44338be88b04d8c30058",
+    "gitBlob": "da12d10d28d4bad9c55c8257494823fc0504f8e0"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/AppRoute.kt",
+    "sha256": "093043e1514077b245497f40a7ba07077c33b3da94cb9527b8ed9be32cf41c45",
+    "gitBlob": "c658c6e605119c85abae94e0b2228c0c0bf62cc4"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/MockJsonParser.kt",
+    "sha256": "539ce7ef1e83f65a873a77a4ab485cf86b43eddb14b09b06532c89d65e3fd568",
+    "gitBlob": "e352c7bb419b1f93006e167083fccdfde62b7e94"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/MockSeedLoader.kt",
+    "sha256": "3efaf28e4c485a482305b142ec3902bad6aa9cc916795525118d84a006631044",
+    "gitBlob": "99db0e42a40f376820e90bb72d80bd667ed9f9b6"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/NavigationHelpers.kt",
+    "sha256": "8629c5b5145842425786628cd802caf20f1639988904817a1ac69100b28af946",
+    "gitBlob": "7c490847b0f2144f4713bfd111fe72f55e4afbee"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/navigation/ScreenRoutePlaceholder.kt",
+    "sha256": "80aa2be6732568934b2b606b6b2b29dc3216c7e149ca5d2b3ca7ebf264422d8d",
+    "gitBlob": "f4f076f2cc1c952fe070cb0e1ed4323ac1332f10"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/AndroidExactAlarmPermission.kt",
+    "sha256": "4e439c69ec75132984865e50c911724df01c027d7dc2caf2ab6e0304a2306e1c",
+    "gitBlob": "b800345f641159e2fc216e7eb1a581cb4058356a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/AndroidReminderAlarms.kt",
+    "sha256": "d460a3293356af05458dfe2459fffc383ad11ce4b3a3ef961482b4f94df5eb23",
+    "gitBlob": "e9d370bf35ad372b880e6bfe810a837400b80c8a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/BootCompletedReceiver.kt",
+    "sha256": "cfca7fb229e967466b508e1f9d250f83c80404136104bd23fb64254363302e74",
+    "gitBlob": "f958924658f339200fd6b1c282165880758166f4"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/PushPayloadSanitizer.kt",
+    "sha256": "40c1899c9ec3d16a689a62d28435c5d41ff97ad2f743a6da423559413ba7b5d3",
+    "gitBlob": "a398610913fd07eaad41ed5b11d7d3b6e5ae808b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderNotifications.kt",
+    "sha256": "30c21b0cd2186edcb001125e3c5dd3109dd703242e11af31dab5762e57997ac7",
+    "gitBlob": "45dcf3b7598507066d95e0006e04994e5065e99d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReceiver.kt",
+    "sha256": "9166144c5fc131e0fdd3313a91ed47bad63a2cd6f58879aae10b5819991aaf2b",
+    "gitBlob": "4ceb5a1da4bf3a6b5308a77f7e04942fece3a683"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReconcileDispatcher.kt",
+    "sha256": "23694db926bccae7b868a787eb2f19f41b0211fe1a402f1f9ffdacd8967fd80b",
+    "gitBlob": "6e06bc58f68bc1d3d5960441243409567fb00868"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/ReminderReconcileRunner.kt",
+    "sha256": "eaf30f07541c2cf740f0acb553940041a163c3b70c3174ade65275aa145f061d",
+    "gitBlob": "45c7a32441dda377d9f2a3b5cc4467aee7d83435"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/notification/TimeChangeReceiver.kt",
+    "sha256": "ebca559197572967b8ac996b616e89479e16fe26faa3a98a37cd0f78d5c6c153",
+    "gitBlob": "97411b8995d8125651605c523f1bc8fe0c951310"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/DesignSystemShowcase.kt",
+    "sha256": "46154c47120f0cd7b0110e3838c719475943ebc3357ceb4f3f8bd9c2635ab8fa",
+    "gitBlob": "91e115436d0f4a4367adc8689e6460526434151d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/DisclaimerBanner.kt",
+    "sha256": "c0451bb88f1f2bbd7f95d7ea7d63df2cb1c1efe6ec1398a286acf6f5fdecb9a1",
+    "gitBlob": "1679a387d13e58b108b7f15fc76e0f64cf979542"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckBottomBar.kt",
+    "sha256": "bf17be9a38f03df2e0546c4c371e1813aa1496983842990187894a0eaa3889f6",
+    "gitBlob": "af16f53f35d48124dcf2f80e97d74431ac9c71d6"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckButton.kt",
+    "sha256": "1a9fd77651064b6fee046d94a839c42768774d40bb6a66e3a12466cb17613821",
+    "gitBlob": "94d4bc60968c1f5fb78659370d04d17fd7409020"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckCard.kt",
+    "sha256": "16937bf61314cb2d953b52678066e139ed4f566500faf72963a69abde01f2574",
+    "gitBlob": "e1c78efa6cad731b23137ea795598005ec2e684e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckEffects.kt",
+    "sha256": "8b9e227ca747170773d73726d0225f5bdaf321f08e008d80b538ff0669f4ec1b",
+    "gitBlob": "6ed3ba1540d42e5b698c47ccba9bc988f6473b5d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckGradientBackground.kt",
+    "sha256": "6ca695127c14873abd86041063fd8a7182456771a58fa6b13b456272e7a11b6e",
+    "gitBlob": "4418e9cd68fd0577382a2ef98b2b242d810aadfc"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckStatusBadge.kt",
+    "sha256": "a6bb64fb0f40a7835593e5c4ec8fd53af4ec8c7b322d22633a1e9f4c9c432a8b",
+    "gitBlob": "56c083744d1902c6bda970c73fd203976e4ca1dd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/GlueckTextField.kt",
+    "sha256": "172c82ff915a44edc59583e0ee3fd62eef09fb466445d31d4247baa4da8c2b5e",
+    "gitBlob": "d4c00215d84751d69e5f56f80c00cbba102cc2b4"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/LanguagePickerDialog.kt",
+    "sha256": "6c4c163c39e3ce2ec8f872e0d9585a4fa8cd626cf6e6dfdc84e30d17a584b030",
+    "gitBlob": "ad0718367e095ea438a8a96e68af259d82d60131"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/ModulePlaceholderScreen.kt",
+    "sha256": "c174ba1e870176bd73bebf1dd69b634ff77ba296ff59565b0265645cc76cff20",
+    "gitBlob": "51ec79d6147d612d8fddc522068028e3e49f4e5e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/SyncConflictDialog.kt",
+    "sha256": "503aa93891b51e1da88cd64b26f18e9021a26c7e5d73ec5c12f84742461f0970",
+    "gitBlob": "e603e98f3970b6673bbc56cea420234bc96fd5bb"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/UiState.kt",
+    "sha256": "bfb2f318227909501df90712f80f1b3d9b2f8c1a3e3a12f218a981c7d40f2937",
+    "gitBlob": "203af07ffdc7c39f761976061707eecb9328f757"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/core/ui/UiStateHost.kt",
+    "sha256": "fc4829f58754d93b4088282d633dbd0d91804c3134fc51ab57faea8cb2f15e6d",
+    "gitBlob": "1f78ef31337183947f3364231ca2911d00daaf4a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/AesGcmCipher.kt",
+    "sha256": "ee37cfca63937e9bb47785e6ac08fecf81053bc151f24b6fd50961e5a824cb3e",
+    "gitBlob": "88d9c89394775dd2572c84ab7279c12e0b477825"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/DemoSeed.kt",
+    "sha256": "da2a1c13a41dc85c94402b902ed1b85ab9027e364f8ff5aae15739d4701c4b3a",
+    "gitBlob": "9f67cd63394de5f68c1ac077fdf696b1deab0a1e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/EncryptedPrivateSpaceRepository.kt",
+    "sha256": "124280e3643ba417ad7b2c04445dfa927e3de18e10b5831ddfdb541980149516",
+    "gitBlob": "3d7023ab4b46347c073c803943983fbfd372ef55"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeCallLauncher.kt",
+    "sha256": "9ea8627bc5b3c31f2c8a4c3e7e6ebe9ca72866cb1c46da8b2f980639a0cfd3dd",
+    "gitBlob": "a5ae19311c2d9df790bb92f331b7169b5a797636"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeChannelAccessChecker.kt",
+    "sha256": "401a600f67934572a0a8aae181e7e5a4fca3fc8c9efea77de9fb0540e548d14f",
+    "gitBlob": "65644bba3555860e003fe2d89dae290a7d1e52da"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeContactDirectory.kt",
+    "sha256": "9733173639867005d6ed211dc2fe2a3272396e1ee8968a65f0a4cff61838edef",
+    "gitBlob": "bec8df906823a8ba02d4ad26b712c327cb168c40"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeG1DataSource.kt",
+    "sha256": "0288547f6ed16951f5e8c9660c04a1714f527bb9b8dee5e23534fae2ebae09ce",
+    "gitBlob": "09329831737fe0df41dd3e8bafc29bdfabc5ef5e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeG1Simulator.kt",
+    "sha256": "9663a4851d86a3eb33005b6447405a956e781d9ceb651acdde21f9e5a004533f",
+    "gitBlob": "bbd5b5b32e6e185099d06c2f390a71a8892c1ec3"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeHelpRequestRepository.kt",
+    "sha256": "571ca1d518b6d25dbcce3440646ded5589a29fd5d1da877a1152e0d683f016f8",
+    "gitBlob": "8a251606a1223e55b6d6477c5bb9abd00489e84c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeOfflinePackRepository.kt",
+    "sha256": "75d0e1ffb5ab98a1e3b78f6cac00231d864762baf7f9bf9d0bc91e90138d6d88",
+    "gitBlob": "60a9453c5b487708e4ef0da2e3dae052cccd1dce"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakePrivateSpaceRepository.kt",
+    "sha256": "f2f6ea330231773d1a1ce47c4dac587aabf3c7312c0d474916c2dfbef05efc54",
+    "gitBlob": "c43adaf5fb2c1ec0c9d63c7f8c3da386d19753ff"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FakeProfileDocumentStore.kt",
+    "sha256": "0b7499e575bf394f7a759bba35f1201e360aabd91ad26a6c769d52e1a15845e2",
+    "gitBlob": "ab21b911035ab53a08ebde1f7ed22b64c506a002"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FileOfflinePackRepository.kt",
+    "sha256": "0ae96011a63aea97d4a9c69993dd5932214ea0cb47558c8dd264f6d4e4f02ecd",
+    "gitBlob": "d1b0b1e1e0d68cf39b220248adaadd85312cdd7c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/FirestoreProfileDocumentRepository.kt",
+    "sha256": "2011898d7faa5899b1652ce15d9a4ef9d28fe28bfd020792a3f30cd5969d3a64",
+    "gitBlob": "10eac2086aaf02b772a01e68fa8e04c214e3d1fe"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/OfflinePackDownloadWorker.kt",
+    "sha256": "80902094ba15611c9fe47f3920764ea606f436e27c457114173a02f4b1b4e0d3",
+    "gitBlob": "4395442b29c96ec51eaae169ea7c226ed7353429"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/UnavailableCallLauncher.kt",
+    "sha256": "487493af96d64e1b420fa311be2e8ba2a1a1b63b7f08f5468c2ed372ec1eebb6",
+    "gitBlob": "d3a5308ff4cb2ad1af24b925460ac65cf10cbb6d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/UnavailableG1Sources.kt",
+    "sha256": "045bd6b99d298af9c0dc97fc21d28036fd157f631ef4a3eb91b02fc4c4cb9f07",
+    "gitBlob": "5cf60cd21eb868861dbf1df36d057ffbef749a10"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/data/UnavailableProfileDocumentSource.kt",
+    "sha256": "2e4245e4b9823f5fad9df46f9a2e37ba36de1fb24f9ebe750b9d4c545955a838",
+    "gitBlob": "4934278d6c575fb42144d2a6ee39fa9442d914b8"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/di/G1DiModule.kt",
+    "sha256": "13b3fe547363a972bea614d9a4cf12ad00767fc34fbb89417e723bd7fee2411a",
+    "gitBlob": "f9c8539d5b3ecfcb8485c8741c6c38d0dc522c79"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/model/G1Models.kt",
+    "sha256": "fe2deb4423b57305a91ee1496cf1af957c465c307964bce29c2e117ea2527405",
+    "gitBlob": "48007289eaaf270c373c8943af9ebca5994da900"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/G1NavGraph.kt",
+    "sha256": "a928e9369d5b6f6e5e408ff82b7df6f2e1b803741ddac9e713add6188bb764e9",
+    "gitBlob": "6ef686408aba374a6540f21914080f9b5ec2f6bf"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/call/ActiveCallHolder.kt",
+    "sha256": "37af7bff4bc298988c211c18faf15da9f2e232d0cc9e22b4325352ae999c8328",
+    "gitBlob": "18741fdbbb05f1c6e64efd32683a4894696dda8a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/call/CallScreen.kt",
+    "sha256": "3180240b551765c40c4956a8d9083543fdfbde3c6cb96fa62ea5d6eebcf9fd3e",
+    "gitBlob": "184c5bbbc159bc7e0d5105b2b403ec98ffc3bc81"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/call/CallViewModel.kt",
+    "sha256": "ae2feab06c90433b4c12a70478c6486f7213db6a647e0fbe6288453622b0eece",
+    "gitBlob": "3b473edc1dad2cf08528029d3c69fc4594d23e83"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/common/DemoContent.kt",
+    "sha256": "41b393034273dd1e9f674c217c1be6d32a3886b8bf7cb23f494d682375b49559",
+    "gitBlob": "02fda391fc36b673cbf901bbbcf9a2a262b20bda"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/common/G1Components.kt",
+    "sha256": "89378d479e73418d9a07e016a7e56d19e72bc1517b61e689efbf5acc6cfeda28",
+    "gitBlob": "bcebd3330a73dcc13be4f737a0d6b08efdb915a1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/common/G1Errors.kt",
+    "sha256": "6912da1acfa4a2788f5d7769a10df7d98171f38f53dacdf2ea4db77ffe150a08",
+    "gitBlob": "9b7d87859e111af1a26246194a308cc0b68554c1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/help/HelpScreen.kt",
+    "sha256": "d75f849c15a088bf6dabf47526f0f640e59ea10e74beea505c950f2741f659d8",
+    "gitBlob": "cde2501b1653ef0524efeee48e2207f380165fd1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/help/HelpViewModel.kt",
+    "sha256": "3e46cebd4901e06008b7a7fa6ade78ff1bbdbfcf97f4671317633f3e4bad7ae4",
+    "gitBlob": "9e30dfa188a5008769a5b278e3e209047824bd80"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/home/G1HomeScreen.kt",
+    "sha256": "7f5f104ea1d6cfb149789f7229dab1bc093bc3b365a3479c912754945c3b755f",
+    "gitBlob": "e18700939dc25a6c1172b041265f2b7dc8e3088c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/home/G1HomeViewModel.kt",
+    "sha256": "fd6ac6613fafae44c791bde3e3c81eb4c13f88134c42e99eec88f275461503f5",
+    "gitBlob": "9329c5f6061277755f33a476687256d002982b27"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/offline/OfflinePackScreen.kt",
+    "sha256": "41fa2ea526e040dd251dcd7dbb770f843f95e97cb2a25e1baa55a7b0ec45c37f",
+    "gitBlob": "6fcf7188dc51a46ce2ce253cd676993500d2bd8a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/offline/OfflinePackViewModel.kt",
+    "sha256": "3ff73dd8a74189b39fb7d4df0cfaf7311c4e21aaeb56b6edbb1592db45784fc4",
+    "gitBlob": "b98caf273a665bc37be6f22f723cc20f2e130792"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/offline/PackItemDialog.kt",
+    "sha256": "f1a11311ea13cae6953e3709f6097aaa9de260e2004105cabea0327df2397907",
+    "gitBlob": "52f8d87a95005526ec21ac70321c939d9db9664e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/privacy/DeviceAuth.kt",
+    "sha256": "879fb0e8fe6ea8ff96532c48e9dc251c45718f29eb333aba3621f4efa503a6dc",
+    "gitBlob": "2c3270651e3d330bff3ff75bc989a88f430f4892"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/privacy/PrivateSpaceScreen.kt",
+    "sha256": "e91a7967ebcb8243cbae8ab7019d812c9c02e6a41bd2804f3a85624ab65bff1f",
+    "gitBlob": "ca375041c1e37e3cc9f6a44b14bfa03e3671408b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/privacy/PrivateSpaceViewModel.kt",
+    "sha256": "40b294c519d3869e0304c8d9327b5a52c59955d230a4f87e22b3d02f3709fd08",
+    "gitBlob": "5182b1e4ea4eff42a77c3ab69d86adc26eb80db7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/profile/ProfileScreen.kt",
+    "sha256": "4024c5a9ca877e69454a37f95f0a723695e875c65091becebae5d0a6dda90c4e",
+    "gitBlob": "6ea501af2b7ab6637a5a6caec25391fda916940c"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g1_profile_comms/ui/profile/ProfileViewModel.kt",
+    "sha256": "f38cc6befd70c345c531b76123168a6fb9c6b1acedd67f95f943bb3901ff7697",
+    "gitBlob": "0234003f1e79956a0c8069d775c3327068abe60f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderScheduler.kt",
+    "sha256": "16282834a469ec46e51baaa3a8b2ac227e3a01053dbc5c53605307dd3fdbc3ae",
+    "gitBlob": "29eee053717b1321b1558bd280da20db526ec43f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/C03CameraFiles.kt",
+    "sha256": "ce4d85b4428abcdb6caf929b7561a82e5a1872affe681b2d1501b757056c0547",
+    "gitBlob": "55cfda0927a67218f5637d1abacc39acbda3b800"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/CertificatePreview.kt",
+    "sha256": "f0e43b2bfff86b50de108f1f9fa3af7773e8634d965a0b591f33c6223adf0666",
+    "gitBlob": "47e0e1c8334a688743639d3147f6162b64306a9a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavCatalogDao.kt",
+    "sha256": "cbf90e551bff6d72ed345b91dc05e2fc6a6d0630de3aecdeebab4a892b9a4c82",
+    "gitBlob": "54c05be8b1301995d7c5756a9a525e0815dcb240"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavCatalogRepository.kt",
+    "sha256": "74f6cc2a716b86520460aae1e40f9205de0141f57ce8509bc64d8eda31f1b823",
+    "gitBlob": "f7a2692a1f8085fd8d4d56ac0a7d42b8d33deaed"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/DavSearchQuery.kt",
+    "sha256": "a9bc6544c908f7267daff93565f3cf43063f650462a9daeae48649737ba01962",
+    "gitBlob": "60e7307d08bf684bc06f28d34cdf624b9619bc44"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FakeG2DataSource.kt",
+    "sha256": "8557b4220c081b13c3f3ba42829a53ad8a6b3006e4c89157ab459182774f060e",
+    "gitBlob": "98dc970b573b5ddc0328cbb18a38bcb3a1c5ed8d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FakeG2MedicationReadApi.kt",
+    "sha256": "adb58c3e647d94b49330220d622d0267ccba812a18b711d840536effddad2543",
+    "gitBlob": "012db0bb155a03877fb09f083903a3e2c2b6fa19"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FakeLocalReminderScheduler.kt",
+    "sha256": "ea21c7aa6ab0c9e1ae118f933edc9141a2ba52d0a84142a09baa3decf284cb05",
+    "gitBlob": "5bf3c8dba997bb7afc3508b70ca03af3917036f3"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FirestoreG2ReadApi.kt",
+    "sha256": "f16edf62d440ee1b54225ba34e6b6fa3c4cdbfa44d0f3fad60d6045631c2ca5b",
+    "gitBlob": "7bb42c3f135b60b38738e27043fcc9ca072514c4"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/FirestoreG2Store.kt",
+    "sha256": "f1a07672052a0416aa507075fb783a1861922651916411d999515c7ccbb3af64",
+    "gitBlob": "dff7d94befc466403fc0dabf2618d7dcb6a53779"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2Access.kt",
+    "sha256": "c729a915fbd2c1747db4c08617bef557b8e937c42bb51b8f6ab3742cddeea355",
+    "gitBlob": "0c452dd79b7e1905fff06ad14cf6849a412092de"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2Evidence.kt",
+    "sha256": "4317469a9b30872dacb45fe4e13ca65d356b838931da203c1b8cef1bebb5bd9d",
+    "gitBlob": "ad8a48b8f460a2593d7036ca27d1f9d5920ea8e9"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2FakeModels.kt",
+    "sha256": "cb696986d63b25794482954f2fdb1c54a71733d6a7eb138b5ce94cbc3ad44255",
+    "gitBlob": "3d96507c15e9d1318d9009a8f5f9337e91a0da6f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2FirestoreFields.kt",
+    "sha256": "1db5af34b24e16ebd9cd39792f0f7be1f59534e8696164851195cb18becfe967",
+    "gitBlob": "635de87319024c9c695cca7fd767e305e1ed5960"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2PendingStore.kt",
+    "sha256": "aae50d259c007acbfb31aa55daf08fa3d4ccf013286e4e293d611e2a6441813e",
+    "gitBlob": "f6b89cbc196cf1955c76c8b9b509f3d0add8cc7a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2PendingWrites.kt",
+    "sha256": "752a72073847cbe08703fcc1a84a610f4969462238158520390e92c2a58f3713",
+    "gitBlob": "c15dabcdc640f0f3dbbc69172d7b7355b970c8fc"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderOwner.kt",
+    "sha256": "569b5432e127b15a6d1f30955911b25a5ac1b3001b183f371e09fab68a2f7110",
+    "gitBlob": "2947dbb1f7916a0370f1dd2ce5b9cf6c9aeee9b7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2ReminderSessions.kt",
+    "sha256": "fc79e3d6aadf3100ed81e001f8f14953f698eb3e795eeb15e1bcfdb1e29ad0b1",
+    "gitBlob": "52fdfa1ca0dab111fd001e33b89e4ec8b41bb6bb"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2Repository.kt",
+    "sha256": "ce3175ece1a77b0936a60e5d0fd7a416a72c03f4fe4fbcaf9992d8f3ddaa551b",
+    "gitBlob": "2bd716095c579556c6525b43a4d638409a8996b6"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2SavedModels.kt",
+    "sha256": "db295dd5bd25b5b27821080b898460e8611bc6cb7cbe264508a3baa73ad9c1b8",
+    "gitBlob": "8c56212a6d14b78dca46b2b815a21449c4001072"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2SavedReminders.kt",
+    "sha256": "14f1d6bf19d16413bc119f00bedfac2af7e0dffc8db5beac57dffa537d379450",
+    "gitBlob": "0e133249ba3e08e01f98c89cedc6a2026fe99c4d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2SessionScope.kt",
+    "sha256": "9d7562c09f37e63b6eec8c4b6e6ea59a944d4cb93d0a374f38f0c5d68aaaec98",
+    "gitBlob": "878d50cbb77b59609065002ca34c4d40c9b4fb83"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/G2WriteCommand.kt",
+    "sha256": "0326ce7a611ab9abd55f5d5e1b93036b45d236752495719d9555601ff5ea35ea",
+    "gitBlob": "156ec51f21ed348b2b94bb178a38a54b792d6b3a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/LocalReminderStore.kt",
+    "sha256": "679d47d2d8067e51ee4fd986c14f9f3a9a70c9b0c98742dd0cf6fa830cd5653c",
+    "gitBlob": "8e18088aa2498f9e60ba0f1ec8d5f5a804712ec7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/MedicationOcr.kt",
+    "sha256": "d43bd0ba5d10b8f2ba017d585b4aa9ed70d418d7d2b41e5c6993697405b9d20e",
+    "gitBlob": "37934f163522293334306e94bd72cae0926f871b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/data/ReminderScheduleRules.kt",
+    "sha256": "e94d34b4a16f210032453cd8d24f17190e1197c95648a4e28a88b25980093b58",
+    "gitBlob": "e840dd85725b7c6ee1e6547b8249b132bb7706fd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/di/G2DiModule.kt",
+    "sha256": "8360654fd1a9e135042eddb331f2e76a9debc9e2a085311b223b088b9a73eb52",
+    "gitBlob": "d08ad74aac7b3e807bc417d797b4d0d39102f7aa"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/C03Review.kt",
+    "sha256": "46382dfa33ab8f2995b713295667024bb37a7542a154a51abe9997f4bbab623c",
+    "gitBlob": "138d2e1a2265356f998081d56ef78a009b17b939"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2Components.kt",
+    "sha256": "c45e6dd289e69f0733bd12fd44b4cbaba2b4fd02bf1d01b52e23256398fbf0d4",
+    "gitBlob": "d610ce96ec3d836ccbd64adf597ea8a66b48d6a8"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2MedicationPlaceholderScreen.kt",
+    "sha256": "2bad19fe7a69835f6b13194fb4fa6c9b2a6d42d8917b870369689517d85da7d0",
+    "gitBlob": "32510031597b268186e4fb2611ec4e125e5eeed0"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt",
+    "sha256": "135b0fc2e3860b1667bcc6513b2e46a85ad045ecf08647d2524d5c9ee53ed78f",
+    "gitBlob": "9603da4d9fa760d60664557037087e36d46db882"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2Previews.kt",
+    "sha256": "589567c12568512fbd3273fad83d8be98f6ab6b3b314e934cb9c6162d2998a7e",
+    "gitBlob": "587171e06c0db7c2ed599214a5a4bdef2fb7bf6a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2SavedForms.kt",
+    "sha256": "3d7ce86e28e85ffaf1df93e6b0e4ec02c33cc6402092ccd5026810937a630e2d",
+    "gitBlob": "77f7b13a359b5e043a4118ca9d1d6bdd4af35b91"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2ViewModels.kt",
+    "sha256": "93a76af2ad19318a7a262f91c52eac7404d7b99f6da25369896fc9a249a21eca",
+    "gitBlob": "3c34e6be048fe467baec4a0cdd27f9a9392bd278"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationImportScreen.kt",
+    "sha256": "8708d5d27f6550ee7e28cf8be6efc2590d8d4a24100d42a2d1d009bfbf2f9cec",
+    "gitBlob": "2f081f0d8e018e4b0eed6f4ee8c205c9620fe7a8"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationImportViewModel.kt",
+    "sha256": "a6cfcc969ab22d9bb800ab75553ec56f6c59409836e49eb1ea8a2a179237686e",
+    "gitBlob": "c699227281d4b5516ad69f41b5287d6a4bd19dc5"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationRecordScreens.kt",
+    "sha256": "55839b2be6fe4acc2830f7b056f66b51f376bb9040112464829c5d7dcd278e5a",
+    "gitBlob": "f2de87f40bb4de7e8ac162db59b89099ff1e77ec"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/MedicationScheduleScreens.kt",
+    "sha256": "8cc757e9e7ef117544f05a1e3111dc8c88895d5798f54a994bc80dfe8b135d92",
+    "gitBlob": "92e7859677256b394e4fea6b6c0d906b4434ac7d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g2_medication/ui/S04ReminderPermissions.kt",
+    "sha256": "a3e9412c180b53d4f53276e80f38c5cd978cd6f5f7f263431502dd7baa846b01",
+    "gitBlob": "ed12826657c6b0bb10640964c749daab711f2a18"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3DataSource.kt",
+    "sha256": "9fff37f32e39f655ca5d42f6716c499c1aa2b610139f66ed66a99cb4dd2191ee",
+    "gitBlob": "ec8c7812dc74f388bd6e3325898f6d777a2ea484"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3HealthReadApi.kt",
+    "sha256": "00c46b641e487b232ea5337db31e82c669cc63a4629454c2ca9b720e96a5ad47",
+    "gitBlob": "390f607ab830ae67134dc7e8013746c962897cfe"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/data/VisitPreview.kt",
+    "sha256": "6c7b613b25c809fdfc45c193706486199e035aef5db9e6c62d35a6a0af928501",
+    "gitBlob": "a79386c5ee47efbc252342f8aaac5b0a1515e84f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/di/G3DiModule.kt",
+    "sha256": "3d4c45a09f7d50cf5017ec236fc96f2116858c4b2e5bab3d93f66e39a08943e2",
+    "gitBlob": "a9348b4ec5eef3379d6c28a5d61a4de1bd2bbfd1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/ChatScreen.kt",
+    "sha256": "824e38e3c91ae41e1f7147c6e3af0060f59e4dd76b86841a4673ce14e8b44f41",
+    "gitBlob": "fe54518fa47f0209a73c96425a73e6a871092318"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3Components.kt",
+    "sha256": "4e3e83db071e199e44aab86827e16a308da74ae6ed7e6c5a64d63db81770c5d9",
+    "gitBlob": "31e6922fbb2d7ad0e2b24ec7149ec621f454d3a8"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3NavGraph.kt",
+    "sha256": "f6795648a54524426d8e12993311acf36d3e8835db9a95109a1933fd61bc279a",
+    "gitBlob": "52a25559c49e81e11c47bace5346a3e45b04162e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/TrackingScreens.kt",
+    "sha256": "796b1a0d20b1312d4fccf876bc487dfe51c3602a444935434343efadedafc654",
+    "gitBlob": "c317e4db84108f856d36c55964f7e0a178096156"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/VisitScreen.kt",
+    "sha256": "a1837994501168c8443625aee7642e36f7afdb5582112f22e19ebce094440dbd",
+    "gitBlob": "16bf2614ad331abb5680496d0d36df78ab1515bd"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/viewmodel/ChatViewModel.kt",
+    "sha256": "8f3c607579609709ef23d5163b1449de806229cfb1a871b30e9704ca35b5e6f2",
+    "gitBlob": "1cf590e1d536ccc4c0ec0418c3eb8bca63f3c62f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/viewmodel/G3SessionViewModel.kt",
+    "sha256": "e8750551864a62c94958b1b9c1267181bb41b242177550d0653c1059ff38738b",
+    "gitBlob": "3bdd0c3d626271ee2476d7d7570b379fd8fe6a77"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/viewmodel/TrackingViewModels.kt",
+    "sha256": "318d264af5da27c08c55863b806b9b9bc185afdb0e9caf160d71aed293d85944",
+    "gitBlob": "e11bc3afde1663d723246f3f5cc1db695bed5e8d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g3_tracking_chat/viewmodel/VisitViewModel.kt",
+    "sha256": "6212dbe1a4644c8689c4919c960ee640fbde90b7ff54a00107f6d22ff831b717",
+    "gitBlob": "2702ecfa3cc83e3bbfee4bbc97048a94665fdec1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/FakeAccessChecker.kt",
+    "sha256": "65027af0848546dac7586b280d3eeea95d994742eb030b232e9f10393598eb6d",
+    "gitBlob": "1ce3b2af979b76ff06e3904cffb79d9af105d487"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/FakeG4DataSource.kt",
+    "sha256": "562b85b212f514fa53e8f6f885a4664e1e93e4b8202a119fbe4d32a8d88cce3e",
+    "gitBlob": "3eb83b989987ef6b2b4b3f5183a3d2efef01768b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/FakePushEventRouter.kt",
+    "sha256": "1ef8fcbeaa56734223cdca8e1847ca1f1ee368e8a9f9eca36b7ee6e009306429",
+    "gitBlob": "f064629a56628f92755a813a4ab44aa7073b85c0"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/FirestoreAccessChecker.kt",
+    "sha256": "0e8f102675cbee453d87ce2bbcdf66041235dab655460210fcc0d417d2b99c0c",
+    "gitBlob": "9d37cd1fbc92c117b3d30324a8259fb203e611f6"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/FirestoreServerTimeProvider.kt",
+    "sha256": "b017fa26a4136e8749d655bc09afefb546634bab1d8f6ef92a41feb539dea32e",
+    "gitBlob": "48abab0342a5978ade13f984fa4866915ba87bad"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/G4CareRepository.kt",
+    "sha256": "a5e9fc226327947bf31c44c3d3ea5e7b7c849360cf537021e890173c68d3ee92",
+    "gitBlob": "a5d7986eb0b8b608d8a9f18a18c4551ec47b794d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/data/G4FakeModels.kt",
+    "sha256": "3418df5e31352535fcf2a5f044f621842653ed69c0f0bb51292d56b4d9f6bf65",
+    "gitBlob": "13ac327ce493fcce3fbe30a3851986ef8a68222d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/di/G4DiModule.kt",
+    "sha256": "1b20f0ff94fc0d53c021fd5d9c22f8ff7b18e1d2dd7d5fed4bb13298cd228c77",
+    "gitBlob": "f8ebd1abd2b9b2df5aa7f95680387a92c4c6f002"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/G4CareCoordinationPlaceholderScreen.kt",
+    "sha256": "a08398d896a16db5ff882eb415decefbe4bbc74636c404a89dd488327d52ac9c",
+    "gitBlob": "c142a79d06925e40d1e93b0841519d46c85295ec"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/G4NavigationGraph.kt",
+    "sha256": "b5a9bf231203d0ef5755786dcc15eb950ce88dc296d25768e9b76d3d322ad959",
+    "gitBlob": "5cbe920af2315ddd75da456af91fefe36671242b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/G4SharedComponents.kt",
+    "sha256": "b8f60b60972e5e4fcfd492572cb4e73fb377a022db41d097134c0fad6a8155a5",
+    "gitBlob": "33675233cda91d92462cc33d46c7aae155e8f543"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/G4ViewModels.kt",
+    "sha256": "f76d3649f922919cc918a861db07c439c472c031e56f7d79fbcd2b48efba279e",
+    "gitBlob": "5a2f043918e65cae3659923f9d44528c0369144e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/S02AccessSharingScreen.kt",
+    "sha256": "d53c0501b07334477ce992d137aaea123293b387fe7258424434a93c5b327177",
+    "gitBlob": "960bd66d72ede2c8383fdee7a4f91591121703a1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/S09CareTasksHandoffScreen.kt",
+    "sha256": "0e7a1bfafd90fc6d19e724765f1f2b956f7f05f3fb1e37438b0a2111acf3e808",
+    "gitBlob": "b11be93222947015c10a297647ada0f51c4c2aa1"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/S10SupportShiftsScreen.kt",
+    "sha256": "bb24f55e679375788f98e966a8aecb4f6ffb0146bb022bb7b761e65b17d1fda7",
+    "gitBlob": "4a1045d22089f4edde47efdedd00844a0c19536d"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/S22SharedAssetsScreen.kt",
+    "sha256": "6953e171715a1ae7b76c72b0f710ed1cdf5cefa0c507b8886db54574c9727da8",
+    "gitBlob": "c0533051884ed621b0581f513ff74f7384df65a8"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g4_care_coordination/ui/S23ShiftReplacementScreen.kt",
+    "sha256": "36c6c03adb5f3a603965f293a18e42ce0858febec1a7f972a5fcd43f508c50fe",
+    "gitBlob": "ea72ed27a74160867941275e6d2c2b0348bb1c36"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/data/FakeG5DataSource.kt",
+    "sha256": "6970b26601439bd1409fac1be12bccb0f7c430419ddac63225a9344eb61abecc",
+    "gitBlob": "5aa448bff511330a7a4668aba33acbe571f335e2"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/data/FakeG5Repositories.kt",
+    "sha256": "f995e5f424b9f03207d015fed6500f14842f683008c895b24414fef63ec6a1cf",
+    "gitBlob": "1198b3f37d512083830c8337405761fadb2e7922"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/data/FakeLocationShareContract.kt",
+    "sha256": "3eca5eceb4f6f72997bc3f26fecae85032bb5a0fa412585faa403d2e6de596b5",
+    "gitBlob": "906abbcc66afacafe8b810ba5035ee667d722d61"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/data/FakeSyncEngine.kt",
+    "sha256": "67895eea1897aeb8393c3393f6ff890bf7b216cf4d24d5ee30e2dbecbacca262",
+    "gitBlob": "0738eac4db3614aa7a5699c22dc390d57195fe55"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/data/UnavailableG5Sources.kt",
+    "sha256": "ea0c9911749cfed60c50d19609d8152fe4ae7d07ac1cbdbfd07630e1869933e6",
+    "gitBlob": "cf64c1267f6f9be06d540a6b63c4561320d2f49f"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/di/G5DiModule.kt",
+    "sha256": "456a4c11233cfa1643f765c287d51c61236a3f7a492e8d5e7db76652ca0b2673",
+    "gitBlob": "fcc0086db8ae65f041310328c1ee0a238e20c560"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/model/G5Models.kt",
+    "sha256": "68168a3bed38e9df8ce5e0600a478ad584b58c764361423774687fea72a32c8b",
+    "gitBlob": "1b9977a878f2583c176de82907af145e8786d011"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/sync/SyncOutboxWorker.kt",
+    "sha256": "49761dd9ec2380bd53412d7164bfb76212b9c38458208160a563d17418abf7c0",
+    "gitBlob": "654144de4a5a7166ecc62d836fbdbfaa05f9758e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/G5NavGraph.kt",
+    "sha256": "478dc2aebbc05d044600cb06dd2859a597aba02b9d5ac57eff5bca42688ea343",
+    "gitBlob": "1521df656b35c0466c4a3d29cc0839fa35a52229"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/assistant/AssistantScreen.kt",
+    "sha256": "b33b92ff22b58c32e437f704aaa60bcaed63c636ade00515e5fb3bc6ca60bc7e",
+    "gitBlob": "bdd9f9e99e96c21dd760810d22ca2333700f1a60"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/assistant/AssistantViewModel.kt",
+    "sha256": "e6eeba268783db9fad7ff573b8a51031960a05fff4aec66bda01c448912dc61a",
+    "gitBlob": "975916a6adb9699221133e1bccd24696212e360e"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/common/G5Components.kt",
+    "sha256": "3ef8e364107653448f072e51e321915a103c3e2d5bcdf492ab2453a88dce580a",
+    "gitBlob": "5555b990016ee21b61699a5ad2c4456a4683b1b3"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/common/G5Errors.kt",
+    "sha256": "a056c0b51c48a8209e7fdc2b19828edec0f70bb8f6340800761af7d4349f4c90",
+    "gitBlob": "44c36c83a5553270e2ea60afa646636beea05cac"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/emergency/EmergencyCardScreen.kt",
+    "sha256": "63dc487c84780eed392726f6b90e5fa090b48180967a9f8df5956cce961f8b26",
+    "gitBlob": "287d72b490c09ef5cfd8ea6e9733a1e37578839a"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/emergency/EmergencyCardViewModel.kt",
+    "sha256": "382ff991e65b4445d46e8d440332261d227668fb8dfcc8b1eff2904333a05d76",
+    "gitBlob": "4bf5a75f806bac8a33c07e7fc681d43d1f4ae969"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeScreen.kt",
+    "sha256": "d64c9139ec9382bef11db531628a8427b219aa678eed716ca122d58506c7c850",
+    "gitBlob": "b2e598255517bc5bb857b4cdaec4a2f8522cee21"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeViewModel.kt",
+    "sha256": "35ff8d56ae74de908925066f605af72ff4facf8e55d336c08435bacb09a28300",
+    "gitBlob": "db18498bc5967738e432800d654c64e92fd1cbdc"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/location/LocationSharingScreen.kt",
+    "sha256": "d3d048ce707b2c9c5321e1ca7218ed32426d4f00ef809f3d4d780326a4c2bcc7",
+    "gitBlob": "7b97223320dfaeddd56cc0c0c80af86f0625dc01"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/location/LocationSharingViewModel.kt",
+    "sha256": "199710741981ea1ab9bd25f66f5ac01ba85507452220dd284ab56dc9464c33ac",
+    "gitBlob": "3700a4e24f919145cc707608119c8d974c4ad93b"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/reading/TrustedReadingScreen.kt",
+    "sha256": "8f8a0bd9385ac1a69030092fd7e4c16a6416d998ce1add917e487ede5c26d0d4",
+    "gitBlob": "330c0c67b6ff4ff01786767aa21b789182ad8ab7"
+  },
+  {
+    "path": "app/src/main/java/com/glueck/app/features/g5_experience_location/ui/reading/TrustedReadingViewModel.kt",
+    "sha256": "55ad47e6c1ddcf2127f10095bc60c3084abd89b920f4b44fec6c9d0554b325b9",
+    "gitBlob": "bb79001c15183c29cf889f2cbc6390de24f8fe3f"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_check.xml",
+    "sha256": "c6f26c4a3cc4da07365e548923c80d79a72928842b998aae1f1e5d190ef73020",
+    "gitBlob": "3211f1fa42a93f62ad6280afb879537f95439e4b"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_globe.xml",
+    "sha256": "c9087c4e6ab5b31f6d0063a45fdc4b9f200cd522f42065b678e4fdbe7431278e",
+    "gitBlob": "22e748a67baa9ae81dce27919c7942e0fc28e4c7"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_launcher_background.xml",
+    "sha256": "38381d0d0a64770d992c98e5b5e492555690af40e2fc6ee59e5a1c2a7c0fdcde",
+    "gitBlob": "07d5da9cbf141911847041df5d7b87f0dd5ef9d4"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_launcher_foreground.xml",
+    "sha256": "6e3c1bb64d9bec079cf0030d867c58b064d2fb19ca6c5a691543c43134f64a2a",
+    "gitBlob": "2b068d11462a4b96669193de13a711a3a36220a0"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_care.xml",
+    "sha256": "1192ad9366852c2cac8d6d47d0f9ab16cb0bc83ddbb0c7faf63524cbfa7758be",
+    "gitBlob": "46d4ba88ef1ede64009cb6e463072841b519d903"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_care_filled.xml",
+    "sha256": "81e17cbab0636b43a5dcb651e03344d634536c379b6329e5be42876fa5e143a1",
+    "gitBlob": "2b43d44b030d7c608a1e0774e8e5d0379e3eac3a"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_home.xml",
+    "sha256": "964b70c3e444d6a900aead2f75d48c3ec3548e17c6405a9da5b8c52194214fb4",
+    "gitBlob": "cd2dafbe959e023d30fa932ffb5e075fffcc3617"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_home_filled.xml",
+    "sha256": "524886e2c723dc36c5cf87984346aed3db0240c7f8f0d8fb1f266f9240846bd2",
+    "gitBlob": "89588abeca32beb4c7ee1edaf577955c99dad25b"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_meds.xml",
+    "sha256": "7a33d012ce38f62b3e5df895040cd527f4cc64ecef555c6a46f248518b3c64f9",
+    "gitBlob": "30f09314232524cd6ac312cd715fe7c5055a1415"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_meds_filled.xml",
+    "sha256": "39c4e178c8f07d921ad4b5474ac1a7c29477dbbe39f58585a7920336b37bda87",
+    "gitBlob": "fd929939c765bdb8e094ae5bbf30271827d55b43"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_profiles.xml",
+    "sha256": "c59a2532f79dcd5f0f5b5b9391549fee786d9a7327591a015df9f251c33fb5e1",
+    "gitBlob": "05f8091c28a769f3fb032f245f8b30bd0d3ac312"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_profiles_filled.xml",
+    "sha256": "9cb7113a1dae809ff06bf6e2982a9f9ce37c2ab37adabce7f3df2a9aca899ccc",
+    "gitBlob": "5722bbf56b60167dc72d7e8ba25c3021d9f6e40e"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_tracking.xml",
+    "sha256": "8f2280157631a1396467b1641e1b0c0d4ca26cbde5bef8b1ca1523f40bbd6b55",
+    "gitBlob": "b2c2f99577a6e86df301e6180c483a6388c2310b"
+  },
+  {
+    "path": "app/src/main/res/drawable/ic_nav_tracking_filled.xml",
+    "sha256": "413cf3834025e08241069c8efdee021fbf55929393393ec1a566fccc936ede08",
+    "gitBlob": "057d9db52964fc78729ccabb3352008615cd96bc"
+  },
+  {
+    "path": "app/src/main/res/font/plus_jakarta_sans_bold.ttf",
+    "sha256": "71af7a0aac7db1b7e30cd389d7aabdabb44b5b5553d470ddd5aa25c0537c8108",
+    "gitBlob": "0ff3da5bf5a5bd6ad513a9d9c7ae19061d3200b7"
+  },
+  {
+    "path": "app/src/main/res/font/plus_jakarta_sans_medium.ttf",
+    "sha256": "00ec347136c7f6d904fa8c54decba898cc2c74c17388e62fa4388433de8be226",
+    "gitBlob": "f72e9c8bfe5c6f65c1c1de2f82760b51bea22e6b"
+  },
+  {
+    "path": "app/src/main/res/font/plus_jakarta_sans_regular.ttf",
+    "sha256": "ca6ef907028d1d1808870967d7b7ddcf68c0f33552d15d7f0c6c7d6ae97e7571",
+    "gitBlob": "a68ad8d68c2e9c7467227f234771a25a705c0a04"
+  },
+  {
+    "path": "app/src/main/res/font/plus_jakarta_sans_semibold.ttf",
+    "sha256": "bbaa1d21ce4839070547b1cc06d5db2a56f520abe90278d971665b3f6dca6851",
+    "gitBlob": "e675450ffffa1d0484f8c539e788f571eb2aecb5"
+  },
+  {
+    "path": "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "sha256": "e7c073fbec1a51a73f678b266a1cb207aa6468e3ea1504d24f43591f31d2b7c5",
+    "gitBlob": "6f3b755bf50c6b03d8714a9c6184705e6a08389f"
+  },
+  {
+    "path": "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+    "sha256": "e7c073fbec1a51a73f678b266a1cb207aa6468e3ea1504d24f43591f31d2b7c5",
+    "gitBlob": "6f3b755bf50c6b03d8714a9c6184705e6a08389f"
+  },
+  {
+    "path": "app/src/main/res/mipmap-hdpi/ic_launcher.webp",
+    "sha256": "dd00996198640ed28fbc09cdcd7a3807cf8707f3eb255b659634da3ca6a6ff01",
+    "gitBlob": "c209e78ecd372343283f4157dcfd918ec5165bb3"
+  },
+  {
+    "path": "app/src/main/res/mipmap-hdpi/ic_launcher_round.webp",
+    "sha256": "1ed73f5341a69d3b41c7e02e126803f50cc8c3284adf4bbb737f0c93577aef07",
+    "gitBlob": "b2dfe3d1ba5cf3ee31b3ecc1ced89044a1f3b7a9"
+  },
+  {
+    "path": "app/src/main/res/mipmap-mdpi/ic_launcher.webp",
+    "sha256": "846219e6f72fe9a6c104ca8919cbee36a101e7d2ff8da9da67b689a5888f060d",
+    "gitBlob": "4f0f1d64e58ba64d180ce43ee13bf9a17835fbca"
+  },
+  {
+    "path": "app/src/main/res/mipmap-mdpi/ic_launcher_round.webp",
+    "sha256": "4e2c58b91de01130e6479e00cbbaaf6e77cd961dd2c8e303cf13cd077fa92632",
+    "gitBlob": "62b611da081676d42f6c3f78a2c91e7bcedddedb"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xhdpi/ic_launcher.webp",
+    "sha256": "398340dad816fc9a6338cb151a8cf1e45b926f9bfb70628b24c4bd2523cc94d4",
+    "gitBlob": "948a3070fe34c611c42c0d3ad3013a0dce358be0"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp",
+    "sha256": "91b490aef86574901137f0a252272e1f1add99c1ad709e0696ed68929b88d261",
+    "gitBlob": "1b9a6956b3acdc11f40ce2bb3f6efbd845cc243f"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xxhdpi/ic_launcher.webp",
+    "sha256": "58ae87fa0c5b5d1562d27fd648d2c061553fe20e3ed570bde588162d01ea7a27",
+    "gitBlob": "28d4b77f9f036a47549d47db79c16788749dca10"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp",
+    "sha256": "3009fad079f5772f30ecd767f98924367fbe0f81c30048d672d4fda2d5ca7d12",
+    "gitBlob": "9287f5083623b375139afb391af71cc533a7dd37"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
+    "sha256": "f98fef5bc3bfe5b65692c40ad1cbae2bec4faf9f1b249c397626740db71b62d8",
+    "gitBlob": "aa7d6427e6fa1074b79ccd52ef67ac15c5637e85"
+  },
+  {
+    "path": "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp",
+    "sha256": "5faf033745c8c882c43bb1b372d4e4a5890caec63d9892a2e756c954108b85dc",
+    "gitBlob": "9126ae37cbc3587421d6889eadd1d91fbf1994d4"
+  },
+  {
+    "path": "app/src/main/res/values-en/strings.xml",
+    "sha256": "5b1b63827aed347f990d4bd74057af11d82478c591cab342c26a1ac040f55daa",
+    "gitBlob": "174777c1ac73142d76c2505f40983b9252318677"
+  },
+  {
+    "path": "app/src/main/res/values/colors.xml",
+    "sha256": "5170854b649dcfcf5cc9044f8d03c90d3a3cdbec7bba77006fb93e45a3b4b7e6",
+    "gitBlob": "545704f2fe372a0e15a1fc9be7d5ba0023053a67"
+  },
+  {
+    "path": "app/src/main/res/values/strings.xml",
+    "sha256": "5194aacd6d4522bd467c720ee8453fb4c1a018952c9e03145dc1e4bddae60b6c",
+    "gitBlob": "c95ec7b9a28c70617428a440f8212a297656dcc9"
+  },
+  {
+    "path": "app/src/main/res/values/themes.xml",
+    "sha256": "33c04ac7ba5a09c7ea72f707f4d8a9857f098c94ace06fa132db821b1e7b5c6b",
+    "gitBlob": "63933b63be15bfea3229cf3636059c06e2f566e6"
+  },
+  {
+    "path": "app/src/main/res/xml/backup_rules.xml",
+    "sha256": "facaaef2162be6dd86544a819278042729ed481c38933a410651b81424da7ea7",
+    "gitBlob": "4df925582478cf0d469c4cff9a4bb50859f3230a"
+  },
+  {
+    "path": "app/src/main/res/xml/c03_photo_paths.xml",
+    "sha256": "1931c35ee5238765d2cc0b5be054c7136edae2e382be27cde44dc1d711068e95",
+    "gitBlob": "97a34791bd6fb0d370ad421e52df7a7f123795a4"
+  },
+  {
+    "path": "app/src/main/res/xml/data_extraction_rules.xml",
+    "sha256": "940f48fb2ba4d9ec5a55671126796fefa71661c0a5d7b434dc1e9be23da41690",
+    "gitBlob": "9ee9997b0b4726e57c27b2f7b21462b604ff8a88"
+  },
+  {
+    "path": "app/src/main/res/xml/locales_config.xml",
+    "sha256": "c783a4efe5c116a221c49f85f977dc3f2cd48bb49f2db1c3cbb990e1604dc1bd",
+    "gitBlob": "b97a2bd733932382e04e48e7b3b61a5916db67c7"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/AuthSessionLifecycleTest.kt",
+    "sha256": "ef1193c7b96521b92e35703d0b0c215f6f2cb1d3781ed06d0a07e1d5242f0a34",
+    "gitBlob": "c7b43add7ce8659e490c261f4cf0b1654db40b34"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/FirebaseAuthRepositoryTest.kt",
+    "sha256": "70c9b40fb9d90b25b5245dacc138f0dae6240536a50d2a419d037f691d4ddd32",
+    "gitBlob": "acca21df9e4e6b60858f5aac52079a8d04127098"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/GlueckSkeletonTest.kt",
+    "sha256": "f48c2044d160323afb9e0c414d8c337ad77676c97e264efab7e8240c642a45d1",
+    "gitBlob": "598b81840fbf2bad8bd31fa7c52b39d0666b93bf"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/core/designsystem/DesignSystemContrastTest.kt",
+    "sha256": "02b609f8b547c3d743d6372891b1dcba382b098e2cc970e2ad3482d0389fa855",
+    "gitBlob": "a341835e5da2b474479b91b70fb890564e1c1319"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/core/designsystem/DesignSystemTypographyTest.kt",
+    "sha256": "61ae4d973ae2f432326a655729f388bb006e8cd26177cbb2d2d305757b376605",
+    "gitBlob": "a5b8ad8464631c8466de979cfd63581e1ebc2e65"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/core/navigation/AppRouteTest.kt",
+    "sha256": "889ed5549a76f7ae1c8af19e6b8487f4b32f97c5b71641091dca871d64eddc26",
+    "gitBlob": "febbcb7c1d3ce3d8e1c0cda376c00bde3518f32c"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/core/navigation/MockSeedDataTest.kt",
+    "sha256": "ee058bd0f8d11cb668e6c7efd36f78235285e15048e03d7c29b357bfe687c05f",
+    "gitBlob": "9d9ff3283c0066a03bb67ae8659395e60a5c9f22"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/core/notification/ReminderReconcileDispatcherTest.kt",
+    "sha256": "f1b553884022455a0229ffcb9869a86c94d18cc5034e0fa007db18c3cfb59b5e",
+    "gitBlob": "33ae0d64bd7b0b07df89d05ab5b0a12c4b5bc294"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/FakeCallLauncherTest.kt",
+    "sha256": "87367a537315907ce4b33c4f46527807bd14eed1fd937d8164a6dae167b3ba29",
+    "gitBlob": "82f152f34d2260ab6f41913ae1567fc409f34c47"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/FakeProfileDocumentStoreTest.kt",
+    "sha256": "c1bf9716e5b7fcea52ddd0d06f74ca6daebb504cbf5564ab74895bc4dfc69c29",
+    "gitBlob": "01eec2f1574bba6dc2875e40c42dac3bb4d1f204"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/FirestoreProfileDocumentRepositoryTest.kt",
+    "sha256": "6006ab76ca00387a601f4b02e093986c5d89026c962da7b07ed498901abbbcd1",
+    "gitBlob": "82b2894fa944c6d53a23732e4ba30565fd24a4ad"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/InMemoryProfileDocumentRemote.kt",
+    "sha256": "bd475e032632ac10ace41f835785ce8a55031148da8fa656d33461099a217e70",
+    "gitBlob": "2ccbf849c442b4635d9e7344b4beb254a12920ba"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/PersistentG1RepositoriesTest.kt",
+    "sha256": "364995c8a3c2ca5b0b1a94fd42e29869dbe8e41aefb02ce3b99e50f4307de2a7",
+    "gitBlob": "8f52db0241418c6f7b206affddd84a4c304a49ca"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/CallViewModelTest.kt",
+    "sha256": "1c531977d360caa8884b90bdb353ac146c5ab19d078b2a7fa97da660d68920a6",
+    "gitBlob": "7658d0d46cb04af90ac0517221d25b116bb6b167"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/DemoContentTest.kt",
+    "sha256": "1a14bd67d504c8c6755977b3561bbcf5f273191abe7c65a65fe995ae1e7d6600",
+    "gitBlob": "3e1f507a13a641b84c3814654524836ca090975f"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/G1HomeViewModelTest.kt",
+    "sha256": "761817e3a503eace4b3421fcd8adf92f9cded407dd4e48790481ac73042074e5",
+    "gitBlob": "a6d7e4f02c557559adda0f321636600a063b80c3"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/G1ViewModelFixture.kt",
+    "sha256": "1566a4213bc0151dac87734a42d89e14243421e80faeda199a80299e4b477e8b",
+    "gitBlob": "aa27c05368f29c22d7bfdfe166e0ce9bbc897d08"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/HelpViewModelTest.kt",
+    "sha256": "1e58270437ccee2da2d1d45282a2a591fac6b74ff003e6666747185f14750625",
+    "gitBlob": "0ac7b5513ee35ebf15d8910241f443d19c5a7e1d"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/OfflinePackViewModelTest.kt",
+    "sha256": "ad4bed61f58cd8fb598071b1b55a634b6ce696eedba653ac0110e11b10ef95ec",
+    "gitBlob": "a9192d8f20b503fe5fb3b3445fa36efd2a9bde95"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/PrivateSpaceViewModelTest.kt",
+    "sha256": "d2fd05337666e212de1a1ebf926821fe7d2471754470dd4f18f64b9d875195a1",
+    "gitBlob": "f44e92c38dac221eb6e52483aaf390bd0376d243"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g1_profile_comms/ui/ProfileViewModelTest.kt",
+    "sha256": "1ee2cd3b2ef0534d37288441622b4f7829e5724a87dc31f2364af4efc80561a1",
+    "gitBlob": "c784f794162c470b8e1e6fdf039430631e668659"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/FakeLocalReminderSchedulerTest.kt",
+    "sha256": "ca3a89d3108394a7d092bc1500af07bca9e95b070ac6f3d356d7b4a5e81b2c6a",
+    "gitBlob": "ef072e72d4c8dc76cbe7820ddf8d395119107408"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/AndroidLocalReminderSchedulerTest.kt",
+    "sha256": "8fd92041742982a0d9a6d312527dbb3116f79f273e170779d6b119ea6a86d99e",
+    "gitBlob": "3ec9c27bf7d6bb8e8ee52d7c6c6fdc51d9ca2eb4"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/DavSearchQueryTest.kt",
+    "sha256": "eaae69ca6d5c038d3541d9cd4a5c25603773ef02ca957c20e4bb8a6cdfa15f92",
+    "gitBlob": "06a1306d2648c4c08ccfdecc1cb74cee0307205e"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/FakeG2MedicationReadApiTest.kt",
+    "sha256": "f4c38583b3fea8d91354051d9293bff3d3600c1d80b58f4c77c1f2c85f289102",
+    "gitBlob": "9708072766cf902139969dd9c7c2060bf5b2075c"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/G2AccessTest.kt",
+    "sha256": "a8accafdd8442e3d83b05634acb6dd6d8795c55ad115483d315015cfeb39561d",
+    "gitBlob": "8635faed6fb0a61b4413c6ed5c0717ae1d94ed4a"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/data/G2PendingWritesTest.kt",
+    "sha256": "2f0c0a40ffe0318d548fd0b76d4794f1e4c232e05c2ebfa53f47226c5e55fb72",
+    "gitBlob": "f4dbc7c17ad299261b031e46f583b8f7fbd50c6f"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g2_medication/ui/G2ViewModelTest.kt",
+    "sha256": "00381a10e54aeb6ab9a9c6b91831ebef20bbc1a0ce7a815856e14ba6c0399a82",
+    "gitBlob": "40fb3f8285e02c3b99e1152238344fbc3454c7c8"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g3_tracking_chat/G3ViewModelTest.kt",
+    "sha256": "b3d2799726bd71770c413898c1d82dc1eac3331450f4234242c30d60358adb23",
+    "gitBlob": "2f9bae3c829fb2102dc18ab84fe69ed89223a6c4"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3HealthReadApiTest.kt",
+    "sha256": "b78c321c11c0943a9733b623e13f56b1c005826d0a6fe139c1fdea4319fada2f",
+    "gitBlob": "16415701b752b7bbe77bd9edc54a2d85aaa1da7d"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g4_care_coordination/AccessCheckerTest.kt",
+    "sha256": "eab5bfafc7ed4c3dd94683c8f5b34b4b1a96992cf0fca6484350b42dd5820ae0",
+    "gitBlob": "2a79b3a21e8b8f3aedf1e841e9d7b585562c2d17"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g4_care_coordination/FirestoreAccessCheckerTest.kt",
+    "sha256": "8e106b59bc5754f8e5c7030673022b772cfc8d927b8d2ade46e32128339c38ab",
+    "gitBlob": "a71e26f3cb17c56c28bada41b31626a4fc3482ab"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g4_care_coordination/G4ViewModelsTest.kt",
+    "sha256": "3a6f84360444efa2bc9626cd51946657a996f66247bd489f67bd9c453132ce79",
+    "gitBlob": "1b9248b27185a146709a2301dc01f5d1472a4391"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g4_care_coordination/PushEventRouterTest.kt",
+    "sha256": "cbf6abdbcfbe534ba59335a4e16c0b9d96ea6eef175bf8b2e93fb87c13639676",
+    "gitBlob": "cefa1a9fd90fd30c0b8a0aa35342b98b31e72789"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/FakeLocationShareContractTest.kt",
+    "sha256": "049c298a35a98bf76018422f9757df9cf513844bc8f150e7ebd129f4074e37cd",
+    "gitBlob": "5a2c3ed901636665cb9c3b7d8283c60a31c62cae"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/FakeSyncEngineTest.kt",
+    "sha256": "2ff2bd25c08cbfce169f83f24065f0363fec1bd9b1f99574fabbadec5686c005",
+    "gitBlob": "b256233e28eaece1899479d1b1598e8a3b6c2890"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/ui/AssistantViewModelTest.kt",
+    "sha256": "05ff7be9045fc277b8322d431cb4f7a03d4cd00d01192f0f4f707868824587bc",
+    "gitBlob": "aa87704dc8efbd3fdde37f630ae6e157f5ec5e29"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/ui/EmergencyCardViewModelTest.kt",
+    "sha256": "291f515c24361f4380c447e000c42d23185e315c2396d7dafeafd297a7aeec7c",
+    "gitBlob": "7bbed57b7388ef31b60e2adfd220a1c2f7129ee6"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/ui/G5ViewModelFixture.kt",
+    "sha256": "3bbbb90d044572bb6dbb181db110ffe533c73050f2993f5cfa7a19a44133a1bb",
+    "gitBlob": "a50d7098753cb3170e046855a9709c8a2e20c0a2"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/ui/LocationSharingViewModelTest.kt",
+    "sha256": "207f128de726a51b2d347de21555e3d32c8fef9005cc9a41fce9c59028da1432",
+    "gitBlob": "f4110c0037b97b9d1ec833c67ecc708b50352d61"
+  },
+  {
+    "path": "app/src/test/java/com/glueck/app/features/g5_experience_location/ui/TrustedReadingViewModelTest.kt",
+    "sha256": "d67bae93ea0160b778c5ebb1e2f35f05f265f8ca59efdd3feede6aab08654f51",
+    "gitBlob": "4f026ff0bbe5652171c92e00932506358efd312c"
+  },
+  {
+    "path": "app/src/test/python/test_build_dav_catalog.py",
+    "sha256": "f3dbd02cd1da4e7eb805572eecf40e13f360b59a73d2c3c2075f9e2d126ce3b6",
+    "gitBlob": "3d1161f37527c9d98da9dfc8a7f189703b61085d"
+  },
+  {
+    "path": "app/src/test/python/test_dav_snapshot.py",
+    "sha256": "ac676a97b03e94d237694ae53ce9531e38d4464a0a7ad8ab7fca03bdfd4a53f3",
+    "gitBlob": "1aa918eb229bc8e43ec5252bf88741eb4b6bd0e9"
+  },
+  {
+    "path": "app/src/test/python/test_provision_dav_catalog.py",
+    "sha256": "6896db130811187c969e98f8749076c6fc8748c894069b605dc7444eda386cb5",
+    "gitBlob": "87390afc4cd460ee1368ca8b1efb59f79d5387c7"
+  },
+  {
+    "path": "build.gradle.kts",
+    "sha256": "078c125513a2a1018e9e29ed06e7583974da076b0c93ce27dc58f004fd4a6a5d",
+    "gitBlob": "fb830792a1cf653cd9becddd0b07e53013b083af"
+  },
+  {
+    "path": "docs/contracts/C01_profile_document.md",
+    "sha256": "9472441d0a2a4fe8267c401f88fb089aa5d55d3b294a59cdc007018837739af5",
+    "gitBlob": "bfe110b2e0779bcb1477e8732a0a7df19ca9b123"
+  },
+  {
+    "path": "docs/contracts/C02_access_checker.md",
+    "sha256": "cde8f32fddb87e29e0e970f4ee964c28eb4e4228dd89dd6cd93b22ada3e1f1a9",
+    "gitBlob": "0ae0868e6603cd71efdb9e27861de25f0701a49b"
+  },
+  {
+    "path": "docs/contracts/C11_call_launcher.md",
+    "sha256": "44734f223b16b0a22d2499b52e288d8c6a49f0787cc81e2a4cc25beeef4ff7b3",
+    "gitBlob": "a61496340e7fc32bfdca1701308e76853a1cf976"
+  },
+  {
+    "path": "docs/contracts/C24_location_share.md",
+    "sha256": "c5ed213c43a2f519c0023a57617326bb17267d36536b8f7e6488b7291a458c69",
+    "gitBlob": "6f2d98680d89e80d6066f8032eb6f63c507356c8"
+  },
+  {
+    "path": "docs/contracts/G2_medication_api.md",
+    "sha256": "133264b99bd18d6888d2c7f1066e9c377ba8bd0a347f5d25ec1d68b31ac69720",
+    "gitBlob": "161fe0eca9b04429e4cb7758322baf236e92552f"
+  },
+  {
+    "path": "docs/contracts/G3_health_report_api.md",
+    "sha256": "859d9a6acf988025794845cbe9039ee78bb43329bc32309306473107f85f4b1a",
+    "gitBlob": "a0b410491fc10eeb7908adc1ef9063d22f19d435"
+  },
+  {
+    "path": "docs/contracts/OVERVIEW.md",
+    "sha256": "d243e1202392e93ed6c581c96467b9cb110d337fcbc5c3945e5cf7ae67256068",
+    "gitBlob": "8018cacd938fce6bcd6d96de4cd0f14aebb7bdc3"
+  },
+  {
+    "path": "docs/contracts/T01_auth_session.md",
+    "sha256": "2c09789adb8ad8993b769b1b3158404ec345918663192e4e2fadebb24529e470",
+    "gitBlob": "89b28e2497603e6bd133d94c37b2894f74d11233"
+  },
+  {
+    "path": "docs/contracts/T02a_local_scheduler.md",
+    "sha256": "ab2ed5674a9d2503e9745e93e43141821621d878020f22190d89e244c22bd57a",
+    "gitBlob": "99aa01c3c6b5fa5e47981766e5c69418c5aa08ce"
+  },
+  {
+    "path": "docs/contracts/T02b_push_router.md",
+    "sha256": "21fa21b127c2e341cf57ab4afcc739923f58ed4b148824d72231703bc2658c4b",
+    "gitBlob": "4be426fab57fb6d4d1a48dce351d23829f12424a"
+  },
+  {
+    "path": "docs/contracts/T03_sync_core.md",
+    "sha256": "1ed2f587ea101de7fb44abe8b3824a02f4f5340d239d9a120a0163c4a9037a0c",
+    "gitBlob": "d6dfedfd9cdc1e4f4dc050d989b9c829c22c4f0f"
+  },
+  {
+    "path": "docs/contracts/_TEMPLATE.md",
+    "sha256": "d6ed6f6d84b202403b06c17a4c725c1995857838695b39707a328a885922cc09",
+    "gitBlob": "bc30e3d9f5aed23bd61c3b0574e18175fb346db2"
+  },
+  {
+    "path": "firebase/firebase.json",
+    "sha256": "d916c4dab6ae8adb0a12ae32255a589c8a91080fe082805ef2feda7b4ab46254",
+    "gitBlob": "abcba5e74b944a7e7e8b4d30f94529848cee5c4c"
+  },
+  {
+    "path": "firebase/firestore.rules",
+    "sha256": "8ae5ab4baceb9f898802bc48086312bff6c09ef86122aae4faaef5fd719a0b44",
+    "gitBlob": "0ebcda23da31e1b3137e638a451f136346ab88e5"
+  },
+  {
+    "path": "firebase/package-lock.json",
+    "sha256": "2dcbc345f6c4b207a7c0b29620d948226bda057a6ffd65194137616d577aa52b",
+    "gitBlob": "bd86e42fec7eb565a29015b7c3ab036561da60c9"
+  },
+  {
+    "path": "firebase/package.json",
+    "sha256": "079a988c247a390e332f0e2b4e73bdb1345713897569e3ad4c04a184bcb72ab7",
+    "gitBlob": "3efd36858dec1880ff08383df09883e9d1fb957f"
+  },
+  {
+    "path": "firebase/storage.rules",
+    "sha256": "c795ab9a2e1c9743f3d10bb01258f9831f7d38838c87c6c8fc70273f15507b68",
+    "gitBlob": "88bb3b7744b7bd30d4ab3f570d98a8ff88a74b65"
+  },
+  {
+    "path": "firebase/tests/c01.rules.test.mjs",
+    "sha256": "2c8a965bd0f88d91a96596eddcf20d75516fc9d9acae63bfa657f2be6754d71e",
+    "gitBlob": "dbf9114d33cf8fc601500ecfba085b5ed6ecc0bb"
+  },
+  {
+    "path": "firebase/tests/firestore.rules.test.mjs",
+    "sha256": "e4da0b60157a8a4ce0b75626a8c0c198928b81d3c013486025e9b2bc1b687006",
+    "gitBlob": "9c731854320c0e93ddd0656dc7f77047e4959450"
+  },
+  {
+    "path": "firebase/tests/g2.rules.test.mjs",
+    "sha256": "a9ffdbfc08e811b2cbb5c6fcb2d58429fc0ff0f993b65cabaae03db1a930d0f6",
+    "gitBlob": "3841da339451527f57d346befe7553f03eaf7e92"
+  },
+  {
+    "path": "firebase/tests/storage.rules.test.mjs",
+    "sha256": "69643f15b29ca8f34d9c4bd24a20d9ad67ad60d78bd09e37f3d02b4b63dc2554",
+    "gitBlob": "4be15b7d24e2376c7ec1a85adb03ac5863140878"
+  },
+  {
+    "path": "gradle/libs.versions.toml",
+    "sha256": "7ee9afc8d36f60273314debb6357f9fee6bbecee98834b83d7947ceba210a208",
+    "gitBlob": "14fd629461cf1212c5788741617f25ec947b88c5"
+  },
+  {
+    "path": "gradle/wrapper/gradle-wrapper.properties",
+    "sha256": "3d4e508082a21c29b828b52bd0cf268399a77031bca25a9ce7c69d13f0560e6b",
+    "gitBlob": "99ea17a06c39658f5ae176e65fd844950318ea4f"
+  },
+  {
+    "path": "settings.gradle.kts",
+    "sha256": "e3885320d137f8250347a6377d0fce9a7ffa462fd868fb8e575bf9664e1c4f13",
+    "gitBlob": "76ac0636f44916e491132256fb2d52c207e00dad"
+  }
+]

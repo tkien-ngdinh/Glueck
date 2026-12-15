@@ -61,7 +61,9 @@ abstract class G4DiModule {
     abstract fun bindG4CareRepository(impl: FakeG4CareRepository): G4CareRepository
 
     companion object {
+        // Shared SDK export: reuse G4's mode-configured app, never initialize a second G2 client.
         @Provides
+        @Singleton
         fun provideFirestore(clients: com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients):
             com.google.firebase.firestore.FirebaseFirestore = clients.firestore
 

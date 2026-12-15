@@ -98,6 +98,51 @@ class Issue74InstrumentedTest {
     private val entry by lazy { EntryPointAccessors.fromApplication(context, Issue74EntryPoint::class.java) }
 
     @Test
+    fun davPhaseProfileIncludesPreparationAndColdTotal() = runBlocking<Unit> {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("issue74") == "true")
+        withContext(Dispatchers.IO) {
+            val rows = List(5) { sample ->
+                val phases = mutableMapOf<String, Long>()
+                val start = System.nanoTime()
+                val dao = DavCatalogDao(context.filesDir.resolve("dav_catalog.sqlite"),
+                    context.filesDir.resolve("dav_catalog.sqlite.sha256")) { stage, nanos ->
+                    phases[stage] = phases.getOrDefault(stage, 0L) + nanos
+                }
+                val prepareStart = System.nanoTime()
+                dao.prepare()
+                val prepareNs = System.nanoTime() - prepareStart
+                val searchStart = System.nanoTime()
+                assertEquals(23235L, dao.search("cefixime 200mg").first().sourceId)
+                val searchNs = System.nanoTime() - searchStart
+                val totalNs = System.nanoTime() - start
+                org.json.JSONObject().apply {
+                    put("sample", sample)
+                    put("prepareMs", prepareNs / 1_000_000.0)
+                    put("searchAfterPrepareMs", searchNs / 1_000_000.0)
+                    put("coldTotalMs", totalNs / 1_000_000.0)
+                    phases.forEach { (stage, nanos) -> put(stage + "Ms", nanos / 1_000_000.0) }
+                }
+            }
+            suspend fun sharedLookup(): Double {
+                val start = System.nanoTime()
+                entry.dav().prepare()
+                assertEquals(23235L, entry.dav().searchTopFive("cefixime 200mg").first().sourceId)
+                return (System.nanoTime() - start) / 1_000_000.0
+            }
+            val sharedFirst = sharedLookup()
+            val sharedWarm = List(5) { sharedLookup() }
+            val profile = org.json.JSONObject().put("samples", org.json.JSONArray(rows))
+                .put("sharedFirstPrepareAndSearchMs", sharedFirst)
+                .put("sharedWarmPrepareAndSearchMs", org.json.JSONArray(sharedWarm))
+                .put("osCachePreserved", true).put("thresholdMs", 50)
+            val name = if (InstrumentationRegistry.getArguments().getString("davProfile") == "baseline")
+                "issue74-dav-phases-baseline.json" else "issue74-dav-phases-final.json"
+            context.cacheDir.resolve(name).writeText(profile.toString())
+            android.util.Log.i("Issue74Acceptance", "DAV phases " + profile.toString())
+        }
+    }
+
+    @Test
     fun davColdAndWarmAcceptanceSample() = runBlocking<Unit> {
         assumeTrue(InstrumentationRegistry.getArguments().getString("issue74") == "true")
         val query = "cefixime 200mg"
@@ -537,6 +582,74 @@ class Issue74InstrumentedTest {
     }
 
     @Test
+    fun g2BindingsShareConfiguredFirestoreAndAuthentication() = runBlocking {
+        withOwner { profile, _ ->
+            val db = entry.firestore()
+            val auth = FirebaseAuth.getInstance()
+            assertSame(db, entry.firestore())
+            assertSame(auth.app, db.app)
+            assertEquals(auth.app.options.projectId, db.app.options.projectId)
+            assertEquals(BuildConfig.FIREBASE_EMULATOR_HOST + ":8080", db.firestoreSettings.host)
+            assertFalse(db.firestoreSettings.isSslEnabled)
+            assertTrue(entry.repository() is FirestoreG2Repository)
+            assertTrue(entry.medication() is FirestoreG2ReadApi)
+            assertSame(entry.medication(), entry.stock())
+            assertEquals(auth.currentUser!!.uid, db.collection("profiles").document(profile)
+                .get(com.google.firebase.firestore.Source.SERVER).await().getString("ownerAccountId"))
+            entry.store().saveImport(MedicationImport("di-rx", profile, ImportKind.PRESCRIPTION,
+                MedicationProduct("Synthetic DI round trip", null, null, null), null, null, false))
+            assertEquals("di-rx", entry.store().prescriptions(profile).single().id)
+        }
+    }
+
+    @Test
+    fun createIntakeRacesAndRechecksChangedOrExpiredLots() = runBlocking {
+        withOwner { profile, household ->
+            val store = entry.store()
+            val product = MedicationProduct("Synthetic schedule transaction", null, null, null)
+            store.saveImport(MedicationImport("tx-rx", profile, ImportKind.PRESCRIPTION, product, null, null, false))
+            store.saveImport(MedicationImport("tx-bill", profile, ImportKind.RECEIPT, product, null, null, false, household))
+            store.postPurchase(household, "tx-bill", BigDecimal("2"), "unit", System.currentTimeMillis() + 86_400_000L, "TX")
+            val link = IntakeAllocation(household, "lot-tx-bill", BigDecimal.ONE, "unit")
+            val initial = ScheduleInput("same-id", "tx-rx", System.currentTimeMillis() + 300_000L, "Reviewed", link)
+            coroutineScope { List(2) { async { store.createIntake(profile, initial) } }.forEach { it.await() } }
+            assertEquals(1, store.intakes(profile).size)
+            val competing = listOf("first", "second").map { dose -> initial.copy(id = "different-payload", doseText = dose) }
+            val results = coroutineScope {
+                competing.map { value -> async { g2Result { store.createIntake(profile, value) } } }.map { it.await() }
+            }
+            assertEquals(1, results.count { it.isSuccess })
+            assertEquals(1, results.count { it.exceptionOrNull() is ContractError.Conflict })
+            assertEquals(2, store.intakes(profile).size)
+            assertTrue(g2Result { store.createIntake(profile, initial.copy(doseText = "Changed")) }
+                .exceptionOrNull() is ContractError.Conflict)
+
+            // A legitimate competing intake changes this exact lot; replay still cannot overwrite the schedule.
+            store.confirm(profile, initial.id, 1L)
+            store.createIntake(profile, initial)
+            assertEquals(2L, store.intake(profile, initial.id).occurrence.scheduleVersion)
+            assertEquals(BigDecimal.ONE, store.lots(household).single().quantity)
+            assertEquals(1, countMovements(household))
+
+            // Simulate the lot changing after the UI read. Only the isolated emulator fixture is edited.
+            val cached = store.lots(household).single()
+            assertEquals("unit", cached.unit)
+            fixtureLotUpdate(household, cached.lotId, mapOf("unit" to "box"))
+            assertTrue(g2Result { store.createIntake(profile, initial.copy(id = "changed-unit")) }
+                .exceptionOrNull() is ContractError.Conflict)
+            fixtureLotUpdate(household, cached.lotId, mapOf("unit" to "unit", "product" to MedicationProduct("Different", null, null, null).fields()))
+            assertTrue(g2Result { store.createIntake(profile, initial.copy(id = "changed-product")) }
+                .exceptionOrNull() is ContractError.Conflict)
+            fixtureLotUpdate(household, cached.lotId, mapOf("product" to product.fields(), "expiresAt" to System.currentTimeMillis() - 1L))
+            assertTrue(g2Result { store.createIntake(profile, initial.copy(id = "expired-lot")) }
+                .exceptionOrNull() is ContractError.Conflict)
+            store.createIntake(profile, initial) // An acknowledged ID is still a replay after the lot expires.
+            assertEquals(2, store.intakes(profile).size)
+            assertEquals(1, countMovements(household))
+        }
+    }
+
+    @Test
     fun c04PermissionDegraded() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("issue74Permissions") == "true")
         withOwner { profile, _ ->
@@ -593,7 +706,7 @@ class Issue74InstrumentedTest {
                 vaccinationSource("recovery-record"), CareScope.VACCINATION,
                 DocumentType.VACCINATION_CERTIFICATE, evidenceImage("Synthetic restart certificate", Color.RED))
             store.saveVaccination(profile, VaccinationDraft("recovery-record", "Synthetic restart record",
-                System.currentTimeMillis(), null, false), DocumentRevisionRef(proof.documentId, proof.revision))
+                System.currentTimeMillis() - 86_400_000L, null, false), DocumentRevisionRef(proof.documentId, proof.revision))
             val vaxTimeout = object : G2Repository by real {
                 override suspend fun changeVaccination(profileId: String, command: G2WriteCommand.VaccinationChange) {
                     real.changeVaccination(profileId, command)
@@ -812,6 +925,40 @@ class Issue74InstrumentedTest {
         val run = InstrumentationRegistry.getArguments().getString("issue74Run") ?: return "g2"
         require(run.matches(Regex("[a-z0-9-]{1,40}")))
         return "g2-i74-$run"
+    }
+
+    private suspend fun fixtureLotUpdate(household: String, lot: String, fields: Map<String, Any?>) = withContext(Dispatchers.IO) {
+        check(BuildConfig.USE_FIREBASE_EMULATOR && household.startsWith(fixtureNamespace() + "-household-"))
+        check(BuildConfig.FIREBASE_EMULATOR_HOST == "127.0.0.1") // Test driver reverses 8080 to its private instance.
+        fun wire(value: Any?): org.json.JSONObject = when (value) {
+            null -> org.json.JSONObject().put("nullValue", org.json.JSONObject.NULL)
+            is String -> org.json.JSONObject().put("stringValue", value)
+            is Long -> org.json.JSONObject().put("integerValue", value.toString())
+            is Map<*, *> -> org.json.JSONObject().put("mapValue", org.json.JSONObject().put("fields",
+                org.json.JSONObject().apply { value.forEach { (key, item) -> put(key as String, wire(item)) } }))
+            else -> error("Unsupported synthetic fixture value")
+        }
+        val project = requireNotNull(entry.firestore().app.options.projectId)
+        val mask = fields.keys.joinToString("&") { "updateMask.fieldPaths=$it" }
+        val endpoint = "http://127.0.0.1:8080/v1/projects/$project/databases/(default)/documents/households/$household/inventory/$lot?$mask"
+        val connection = java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection
+        try {
+            connection.requestMethod = "PATCH"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("Authorization", "Bearer owner") // Emulator-only fixture administration.
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+            val payload = org.json.JSONObject().put("fields", org.json.JSONObject().apply {
+                fields.forEach { (key, value) -> put(key, wire(value)) }
+            }).toString().toByteArray()
+            connection.outputStream.use { it.write(payload) }
+            check(connection.responseCode in 200..299) { "Synthetic lot update failed: ${connection.responseCode}" }
+            connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+        Unit
     }
 
     private suspend fun withOwner(retainSession: Boolean = false, work: suspend (String, String) -> Unit) = withTimeout(90_000L) {

@@ -196,6 +196,83 @@ test("C04 confirmation without household rights records the intake with stock pe
   await assertSucceeds(updateDoc(access("caregiver", intake), recordedIntake("caregiver", "PENDING")));
 });
 
+for (const transport of ["batch", "transaction"]) {
+  test(`C04/C05 READ-only household grant cannot post inventory via ${transport}`, async () => {
+    const uid = "caregiver"; // Neither profile nor household owner; profile READ + CONFIRM_INTAKE.
+    const allocation = { household: household[1], lot: "lot-bill", quantity: "1.25", quantityMicros: amount, unit: "unit" };
+    const pendingPath = [...profile, "medication_intakes", "pending-control"];
+    await environment.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await grant(db, uid, "HOUSEHOLD", household[1], { HOUSEHOLD_INVENTORY: ["READ"] });
+      assert.notEqual((await getDoc(doc(db, ...household))).data().ownerAccountId, uid);
+    });
+    await assertSucceeds(setDoc(access("stock", lot), newLot()));
+    await assertSucceeds(setDoc(access("owner", intake), plannedIntake(allocation)));
+    await assertSucceeds(setDoc(access("owner", pendingPath), {
+      ...plannedIntake(allocation), scheduleId: "pending-control", occurrenceId: "pending-control",
+    }));
+    const db = environment.authenticatedContext(uid).firestore();
+    const rowRef = doc(db, ...intake), lotRef = doc(db, ...lot);
+    assert.equal((await assertSucceeds(getDoc(lotRef))).data().quantityMicros, 5000000);
+    assert.equal((await assertSucceeds(getDoc(rowRef))).data().version, 1);
+    const movementRef = doc(db, ...movement), postingRef = doc(db, ...proofPath("intake"));
+    const movementData = {
+      g2Kind: "intakeMovement", lot: "lot-bill", quantity: "1.25", unit: "unit", changedAt: Date.now(),
+      amountMicros: amount, beforeMicros: 5000000, afterMicros: 3750000,
+    };
+    const postingData = { profileId: profile[1], occurrenceId: "intake" };
+    const recorded = recordedIntake(uid, "POSTED");
+    const writes = target => {
+      target.update(lotRef, { quantity: "3.75", quantityMicros: 3750000, lastMovementId: movementRef.id });
+      target.set(movementRef, movementData);
+      target.set(postingRef, postingData);
+      target.update(rowRef, recorded);
+    };
+    const apply = () => transport === "batch" ? (() => {
+      const batch = writeBatch(db); writes(batch); return batch.commit();
+    })() : runTransaction(db, async transaction => {
+      // Both reads must succeed under the READ-only grants; no denied posting read masks the test.
+      await transaction.get(rowRef);
+      await transaction.get(lotRef);
+      writes(transaction);
+    });
+    const denied = async promise => {
+      const error = await assertFails(promise);
+      assert.equal(error.code, "permission-denied");
+    };
+    const assertUntouched = () => environment.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      assert.equal((await getDoc(doc(admin, ...intake))).data().version, 1);
+      assert.equal((await getDoc(doc(admin, ...lot))).data().quantityMicros, 5000000);
+      assert.equal((await getDoc(doc(admin, ...movement))).exists(), false);
+      assert.equal((await getDoc(doc(admin, ...proofPath("intake")))).exists(), false);
+    });
+    await denied(apply());
+    await assertUntouched();
+    await denied(setDoc(movementRef, movementData));
+    await denied(setDoc(postingRef, postingData));
+    const incomplete = writeBatch(db);
+    incomplete.set(movementRef, movementData);
+    incomplete.set(postingRef, postingData);
+    await denied(incomplete.commit());
+    await assertUntouched();
+
+    await assertSucceeds(updateDoc(doc(db, ...pendingPath), recordedIntake(uid, "PENDING")));
+    assert.equal((await getDoc(doc(db, ...pendingPath))).data().stockPosting, "PENDING");
+    await assertUntouched();
+
+    // Same actor, same documents and byte-for-byte same write payload. Only add household WRITE.
+    await environment.withSecurityRulesDisabled(context => grant(
+      context.firestore(), uid, "HOUSEHOLD", household[1], { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] },
+    ));
+    await assertSucceeds(apply());
+    await denied(apply()); // Raw replay cannot create a second posting/decrement.
+    assert.equal((await getDoc(lotRef)).data().quantityMicros, 3750000);
+    assert.equal((await getDoc(rowRef)).data().version, 2);
+    assert.equal((await inventoryMovements()).size, 1);
+  });
+}
+
 test("C04 schedule changes require WRITE while snooze and confirmation retain CONFIRM_INTAKE", async () => {
   await environment.withSecurityRulesDisabled(async (context) => {
     await grant(context.firestore(), "writer", "PROFILE", profile[1], { MEDICATION: ["READ", "WRITE"] });

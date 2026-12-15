@@ -105,39 +105,53 @@ internal class FirestoreG2Store @Inject constructor(
                 G2_KIND to INTAKE, "prescriptionId" to input.prescriptionId, "doseText" to input.doseText,
                 "allocation" to input.allocation?.fields(), "scheduledAt" to input.dueAt,
             )
-            val current = ref.get(Source.SERVER).await()
-            if (current.exists()) {
-                if (!current.matches(identity, scheduleIdentity = true)) throw ContractError.Conflict()
-                return@authorized
-            }
-
-            val now = System.currentTimeMillis()
-            requireFutureTime(input.dueAt, now)
             val allocation = input.allocation
             if (allocation != null && (allocation.quantity.g2Micros()?.let { it > 0 } != true ||
                     allocation.unit.isBlank() || !validDocumentId(allocation.lotId))
             ) throw ContractError.Conflict()
-            val prescription = prescriptionCollection(profileId).document(input.prescriptionId).get(Source.SERVER).await()
-            if (prescription.getString(G2_KIND) != PRESCRIPTION) throw ContractError.NotFound()
-            val source = prescription.prescription()
             if (allocation != null) {
-                val stock = lots(allocation.householdId).find { it.lotId == allocation.lotId }
-                if (stock == null || stock.expiresAtEpochMillis <= now || stock.unit != allocation.unit ||
-                    !sameProduct(source.product, stock.product)
-                ) {
-                    throw ContractError.Conflict()
-                }
+                // C02 is suspend work: resolve it before the retryable SDK callback.
+                access.require(allocation.householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
             }
-            create(
-                ref,
-                identity + mapOf(
+            val prescriptionRef = prescriptionCollection(profileId).document(input.prescriptionId)
+            val lotRef = allocation?.let { inventory(it.householdId).document(it.lotId) }
+            val job = currentCoroutineContext()[Job]
+            access.requireCurrentSession(session)
+            db.runTransaction { txn ->
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                val current = txn.get(ref)
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                if (current.exists()) {
+                    if (!current.matches(identity, scheduleIdentity = true)) throw ContractError.Conflict()
+                    // Replay must remain valid after a schedule edit or the linked lot expires.
+                    return@runTransaction
+                }
+                val prescription = txn.get(prescriptionRef)
+                val stock = lotRef?.let(txn::get)
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                if (prescription.getString(G2_KIND) != PRESCRIPTION) throw ContractError.NotFound()
+                val source = prescription.prescription()
+                val now = System.currentTimeMillis()
+                requireFutureTime(input.dueAt, now)
+                if (allocation != null) {
+                    if (stock?.getString(G2_KIND) != LOT) throw ContractError.Conflict()
+                    val lot = stock.lot()
+                    if (lot.expiresAtEpochMillis <= now || lot.unit != allocation.unit ||
+                        !sameProduct(source.product, lot.product)
+                    ) throw ContractError.Conflict()
+                }
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                txn.set(ref, identity + mapOf(
                     "sourceAt" to source.savedAt, "product" to source.product.fields(), "medicationId" to source.id,
                     "scheduleId" to input.id, "occurrenceId" to input.id, "scheduleZoneId" to SCHEDULE_ZONE,
                     "dueAt" to input.dueAt, "version" to 1L,
-                    "status" to MedicationOccurrenceStatus.SCHEDULED.name, "changedAt" to now,
-                ),
-                session, legacyMissing = setOf("medicationId", "scheduleId", "occurrenceId", "scheduleZoneId"),
-            )
+                    "status" to MedicationOccurrenceStatus.SCHEDULED.name, "changedAt" to now, "savedAt" to now,
+                ))
+            }.await()
         }
     }
 
