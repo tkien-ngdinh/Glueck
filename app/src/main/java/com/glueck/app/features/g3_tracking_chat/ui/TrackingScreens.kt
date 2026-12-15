@@ -14,6 +14,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,20 +30,56 @@ import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
+import com.glueck.app.features.g3_tracking_chat.data.HealthReading
+import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
+import com.glueck.app.features.g3_tracking_chat.data.validReading
 import com.glueck.app.features.g3_tracking_chat.viewmodel.GoalsViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.HealthJournalViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.MaternalChildViewModel
+import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingState
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    HealthJournalContent(state, back, vm::select, vm::setPeriod) { metric, value ->
+        vm.add(metric, value)
+        Result.success(Unit)
+    }
+}
+
+@Composable
+internal fun HealthJournalPage(
+    readings: List<HealthReading>,
+    today: Long,
+    back: () -> Unit,
+    add: suspend (HealthMetric, Double) -> Result<Unit>,
+) {
+    var metric by rememberSaveable { mutableStateOf(HealthMetric.Weight) }
+    var period by rememberSaveable { mutableStateOf(7) }
+    val state = remember(readings, metric, period, today) {
+        val from = (today - period + 1) * DAY_MILLIS
+        TrackingState(metric, period, readings.filter { it.metric == metric && it.at >= from }.sortedBy { it.at })
+    }
+    HealthJournalContent(state, back, { metric = it }, { period = it }, add)
+}
+
+@Composable
+private fun HealthJournalContent(
+    state: TrackingState,
+    back: () -> Unit,
+    select: (HealthMetric) -> Unit,
+    setPeriod: (Int) -> Unit,
+    add: suspend (HealthMetric, Double) -> Result<Unit>,
+) {
     var editing by rememberSaveable { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     val unit = stringResource(state.metric.unit)
     val label = stringResource(state.metric.label)
     G3Page(stringResource(R.string.g3_journal), back) {
         Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.xs)) {
-            G3Choices(HealthMetric.entries, { it == state.metric }, { stringResource(it.label) }, vm::select)
-            G3Choices(listOf(7, 14), { it == state.days }, { stringResource(R.string.g3_n_days, it) }, vm::setPeriod)
+            G3Choices(HealthMetric.entries, { it == state.metric }, { stringResource(it.label) }, select)
+            G3Choices(listOf(7, 14), { it == state.days }, { stringResource(R.string.g3_n_days, it) }, setPeriod)
         }
         G3Section(label) {
             val readings = state.readings
@@ -85,17 +123,18 @@ internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = h
     }
     if (editing) {
         var value by rememberSaveable { mutableStateOf("") }
-        var invalid by rememberSaveable { mutableStateOf(false) }
+        var error by remember { mutableStateOf<Int?>(null) }
+        var saving by remember { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { editing = false },
+            onDismissRequest = { if (!saving) editing = false },
             title = { Text(stringResource(R.string.g3_add_reading)) },
             text = {
                 GlueckTextField(
                     value, {
                         value = it
-                        invalid = false
+                        error = null
                     }, stringResource(R.string.g3_value_unit, label, unit),
-                    errorMessage = if (invalid) stringResource(R.string.g3_invalid_reading) else null,
+                    errorMessage = error?.let { stringResource(it) },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (state.metric == HealthMetric.Steps) KeyboardType.Number else KeyboardType.Decimal,
                     ),
@@ -104,11 +143,20 @@ internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = h
             confirmButton = {
                 GlueckButton(stringResource(R.string.g3_save), {
                     val number = value.trim().replace(',', '.').toDoubleOrNull()
-                    if (number != null && vm.add(state.metric, number)) editing = false else invalid = true
-                })
+                    if (number == null || !validReading(state.metric, number)) {
+                        error = R.string.g3_invalid_reading
+                    } else if (!saving) {
+                        saving = true
+                        coroutineScope.launch {
+                            add(state.metric, number).onSuccess { editing = false }
+                                .onFailure { error = g3LiveError(it) }
+                            saving = false
+                        }
+                    }
+                }, enabled = !saving)
             },
             dismissButton = {
-                TextButton(onClick = { editing = false }) { Text(stringResource(R.string.action_close)) }
+                TextButton(onClick = { editing = false }, enabled = !saving) { Text(stringResource(R.string.action_close)) }
             },
         )
     }

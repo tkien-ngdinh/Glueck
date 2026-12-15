@@ -157,13 +157,21 @@ internal fun G3Number(number: Number): String = NumberFormat.getNumberInstance(L
     .format(number)
 
 @Composable
-internal fun G3Plot(points: List<Double>, xValues: List<Long>, description: String) {
+internal fun G3Plot(
+    points: List<Double>,
+    xValues: List<Long>,
+    description: String,
+    references: List<List<Pair<Long, Double>>> = emptyList(),
+) {
     if (points.isEmpty()) return
     val ink = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val latest = MaterialTheme.colorScheme.surface
-    val min = points.min()
-    val max = points.max()
+    val referencePoints = references.flatten()
+    val values = points + referencePoints.map { it.second }
+    val min = values.min()
+    val max = values.max()
+    val domain = xValues + referencePoints.map { it.first }
     val pad = 0.15 * (max - min).coerceAtLeast(1.0)
     val low = (min - pad).coerceAtLeast(0.0)
     val high = max + pad
@@ -194,13 +202,24 @@ internal fun G3Plot(points: List<Double>, xValues: List<Long>, description: Stri
                 val y = inset + usableHeight * line / 2
                 drawLine(grid, Offset(0f, y), Offset(size.width, y))
             }
-            val xSpan = (xValues.last() - xValues.first()).coerceAtLeast(1)
-            val coordinates = points.mapIndexed { index, value ->
-                val progress = if (points.size == 1) 0.5f else (xValues[index] - xValues.first()).toFloat() / xSpan
+            val firstX = domain.min()
+            val xSpan = domain.max() - firstX
+            fun point(xValue: Long, value: Double): Offset {
+                val progress = if (xSpan == 0L) 0.5f else (xValue - firstX).toFloat() / xSpan
                 val x = inset + (size.width - 2 * inset) * progress
                 val y = inset + usableHeight * ((high - value) / (high - low)).toFloat()
-                Offset(x, y)
+                return Offset(x, y)
             }
+            references.forEach { reference ->
+                reference.zipWithNext().forEach { (start, end) ->
+                    drawLine(
+                        grid, point(start.first, start.second), point(end.first, end.second),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())),
+                    )
+                }
+            }
+            val coordinates = points.mapIndexed { index, value -> point(xValues[index], value) }
             coordinates.zipWithNext().forEach { (start, end) ->
                 drawLine(ink, start, end, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
             }
