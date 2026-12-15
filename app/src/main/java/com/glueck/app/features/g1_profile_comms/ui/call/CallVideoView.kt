@@ -1,0 +1,57 @@
+package com.glueck.app.features.g1_profile_comms.ui.call
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.glueck.app.features.g1_profile_comms.data.CallVideo
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.VideoTrack
+
+/** The other person full width, yourself in the corner. Only drawn while the room exists. */
+@Composable
+internal fun CallVideoView(video: CallVideo) {
+    val room = video.room ?: return
+    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
+        TrackView(room, video.remote, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
+        TrackView(
+            room,
+            video.local,
+            Modifier.align(Alignment.BottomEnd).padding(8.dp).size(width = 96.dp, height = 128.dp),
+            mirror = true,
+        )
+    }
+}
+
+@Composable
+private fun TrackView(room: Room, track: VideoTrack?, modifier: Modifier, mirror: Boolean = false) {
+    var renderer by remember { mutableStateOf<TextureViewRenderer?>(null) }
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            TextureViewRenderer(context).also {
+                room.initVideoRenderer(it)
+                it.setMirror(mirror)
+                renderer = it
+            }
+        },
+        onRelease = { it.release() },
+    )
+    DisposableEffect(track, renderer) {
+        val view = renderer
+        if (track != null && view != null) track.addRenderer(view)
+        onDispose { if (track != null && view != null) track.removeRenderer(view) }
+    }
+}

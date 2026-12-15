@@ -13,6 +13,8 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.FakeCallLauncher
+import com.glueck.app.features.g1_profile_comms.data.FirebaseCallLauncher
+import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
 import com.glueck.app.features.g1_profile_comms.di.G1DiModule
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_CARE_RECIPIENT as RECIPIENT
@@ -370,12 +372,12 @@ class FakeCallLauncherTest {
     @Test
     fun realModesNeverFallBackToFakeCalls() = runTest {
         val unused = Provider<FakeCallLauncher> { error("Fake must not be created") }
+        val real = FirebaseCallLauncher(auth, FakeCallRemote(), NoopCallMedia, cleanup)
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
-            val calls = G1DiModule.provideCallLauncher(mode, unused)
-            assertFailure<ContractError.NotFound>(calls.createCall(request(FAMILY)))
+            assertSame(real, G1DiModule.provideCallLauncher(mode, unused) { real })
         }
         val fake = fixture().calls
-        assertSame(fake, G1DiModule.provideCallLauncher(DataSourceMode.FAKE) { fake })
+        assertSame(fake, G1DiModule.provideCallLauncher(DataSourceMode.FAKE, { fake }) { error("Real must not be created") })
     }
 
     private suspend fun signIn(role: CareRole) {

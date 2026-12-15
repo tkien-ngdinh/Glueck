@@ -11,3 +11,14 @@ export const healthz = onRequest({ region: "asia-southeast1" }, (_req, res) => {
     timestampUtc: new Date().toISOString(),
   });
 });
+
+// C11 calls (G1, #82). Callable names are the public API the app uses.
+export {
+  createCallFn as createCall,
+  acceptCallFn as acceptCall,
+  endCallFn as endCall,
+  reportCallMediaFn as reportCallMedia,
+  getCallTokenFn as getCallToken,
+  onCallPolicyChangedFn as onCallPolicyChanged,
+  sweepRingingCallsFn as sweepRingingCalls,
+} from "./g1_rtc/calls";

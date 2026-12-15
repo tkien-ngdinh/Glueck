@@ -98,6 +98,8 @@ abstract class G1ViewModelFixture {
 
     protected fun callViewModel(callId: String = "call-01") = CallViewModel(
         SavedStateHandle(mapOf("callId" to callId)), auth, calls, contacts, simulator, activeCall,
+        com.glueck.app.features.g1_profile_comms.data.NoopCallMedia,
+        com.glueck.app.features.g1_profile_comms.data.FakeIncomingCalls,
     )
 
     protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace)

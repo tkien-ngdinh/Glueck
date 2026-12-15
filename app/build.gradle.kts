@@ -92,6 +92,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
+    implementation(libs.firebase.functions)
+    implementation(libs.livekit.android)
     implementation("com.google.firebase:firebase-auth")
 
     testImplementation(libs.junit)

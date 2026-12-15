@@ -11,6 +11,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
@@ -56,6 +57,15 @@ class G4FirebaseClients @Inject constructor(
         }
     }
 
+    /** Cloud Functions of the C11 calls (#82); same region as `functions/src/g1_rtc/calls.ts`. */
+    val functions: FirebaseFunctions by lazy {
+        FirebaseFunctions.getInstance(firebaseApp, FUNCTIONS_REGION).also { fn ->
+            if (mode == DataSourceMode.EMULATOR) {
+                runCatching { fn.useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, FUNCTIONS_EMULATOR_PORT) }
+            }
+        }
+    }
+
     val firebaseAuth: FirebaseAuth by lazy {
         FirebaseAuth.getInstance(firebaseApp).also { auth ->
             if (mode == DataSourceMode.EMULATOR) {
@@ -86,6 +96,8 @@ class G4FirebaseClients @Inject constructor(
         const val FIRESTORE_EMULATOR_PORT = 8080
         const val AUTH_EMULATOR_PORT = 9099
         const val STORAGE_EMULATOR_PORT = 9199
+        const val FUNCTIONS_EMULATOR_PORT = 5001
+        const val FUNCTIONS_REGION = "asia-southeast1"
         const val EMULATOR_PROJECT_ID = "glueck-app-60a0d"
         const val EMULATOR_APP_ID = "1:000000000000:android:glueckemulator"
         const val EMULATOR_STORAGE_BUCKET = "$EMULATOR_PROJECT_ID.appspot.com"
