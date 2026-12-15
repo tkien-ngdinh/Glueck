@@ -1391,8 +1391,8 @@
   },
   {
     "path": "app/src/test/java/com/glueck/app/features/g2_medication/ui/G2ViewModelTest.kt",
-    "sha256": "00381a10e54aeb6ab9a9c6b91831ebef20bbc1a0ce7a815856e14ba6c0399a82",
-    "gitBlob": "40fb3f8285e02c3b99e1152238344fbc3454c7c8"
+    "sha256": "75a028164c7fa3ffd65e5961f2d154b831840888b4f81b0ce80f2224f4a94e94",
+    "gitBlob": "8a004a9a9513e377c3c20ac991beac3aab129f2a"
   },
   {
     "path": "app/src/test/java/com/glueck/app/features/g3_tracking_chat/G3ViewModelTest.kt",

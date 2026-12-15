@@ -55,7 +55,7 @@ Runtime app Auth9296/Firestore8186/Storage9396, project local `glueck-app-60a0d`
 
 | Kiểm tra | Kết quả mới | Log local dưới `app/build/issue74-review-20261215/` |
 | --- | --- | --- |
-| JVM wrapper/JDK21 | **PASS351/351**, fail0/skip0; buộc chạy lại task JVM | `gradle-verified.txt`, XML `app/build/test-results/testDebugUnitTest/` |
+| JVM wrapper/JDK21 | **PASS351/351**, fail0/skip0; buộc chạy lại task JVM | `gradle-ci-fix.txt`, XML `app/build/test-results/testDebugUnitTest/` |
 | lintDebug | **PASS**, 0errors/79warnings/1hint | `gradle-ui-final.txt`, SARIF/HTML |
 | assembleDebug và assembleDebugAndroidTest | **PASS**; testAPK được build lại sau thay đổi harness | `gradle-verified.txt`, `gradle-ui-final.txt` |
 | Rules actual SDK | **PASS39/39**, 7suites, fail0/skip0; gồm2case READ-only mới | `rules-final.txt` |
@@ -128,3 +128,12 @@ Các hash được đối chiếu bản cài AVD. TestAPK cuối chỉ thay harn
 **NOT RUN:** FIREBASE production, API khác/máy thật, system Camera/Photo Picker walkthrough thủ công, bộ OCR30ảnh, PDF nhiều trang, full physical reboot/benchmark Doze. Activity-result fixture cấp ảnh synthetic nhưng ML Kit OCR thực chạy trên thiết bị. Không biến các giới hạn này thành PASS hay yêu cầu mới nếu Issue không bắt buộc. Không full T03, lịch lặp, tự chuyển đơn vị/phác đồ hay stock-pending reconciliation mới.
 
 **Phạm vi commit:** chỉ các file review đã rà và QA/ảnh synthetic; giữ local `gradle/gradle-daemon-jvm.properties`, `local.properties.properties`, catalog/sidecar, dataset, logs/build/crash/AVD/Emulator. Không force-push, không thay reviewer, không merge/đóng Issue. FAIL/BLOCKED và owner/reviewer chưa xác nhận vẫn được giữ rõ khi gửi review lại.
+
+
+## CI follow-up trên head6baccced
+
+[Android CI49555968617](https://github.com/tkien-ngdinh/Glueck/actions/runs/49555968617) **FAIL:364tests/1fail** tại `confirmedPhotoRowsReplayAcrossAnImporterAndSkipNeverWrites`. Main#58 được checkout cùng PR nên CI có13test G3 thêm; không dùng count364 thay count351 local. Đây là assertion fixture đọc kết quả ngay sau `runCurrent()` trong khi Fake C01 hash nội dung trên real Dispatchers.IO. Ca chạy riêng trên Windows PASS trước sửa, không coi lần pass đó chứng minh không có lỗi timing.
+
+Sửa **chỉ JVM test**: đợi `form.first { !it.saving }` ở ba lượt save/retry trước các assert ID/evidence/no-write cho dòng bỏ qua. Không thêm sleep, bỏ assertion hoặc sửa G1/production. Rerun đầy đủ wrapper/JDK21 bốn target sau sửa: **351/351 JVM PASS,fail0/skip0; lintDebug/assembleDebug/assembleDebugAndroidTest PASS**, log `gradle-ci-fix.txt`. Source manifest320blob đã cập nhật cho test mới.
+
+Android/Rules receipts phía trên thuộc production và Android-test sources **không đổi** từ6baccced; không gọi đó là lượt chạy thiết bị mới sau sửa JVM fixture. Hai APK đã cài được lưu riêng trong build local và đối chiếu hash trước/sau. Hash artifact build sau sửa và việc khớp artifact cài được ghi riêng trong `buildAfterCiFix` của inventory, không giả nhận đã cài APK mới. Head cuối và CI rerun được gắn bằng link trong PR description sau push; không lấy CI207d024 hoặc lần CI thất bại làm PASS.

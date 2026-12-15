@@ -424,6 +424,7 @@ class G2ViewModelTest {
         first.save()
         first.save()
         runCurrent()
+        first.form.first { !it.saving } // C01's content hashing uses real Dispatchers.IO.
         val pendingId = received.single().id
         assertTrue(pendingId.endsWith("-line-1"))
         assertTrue(first.form.value.saved == null)
@@ -432,6 +433,7 @@ class G2ViewModelTest {
         runCurrent()
         reopened.retryPending()
         runCurrent()
+        reopened.form.first { !it.saving }
         assertEquals(pendingId, requireNotNull(reopened.form.value.saved).id)
         assertEquals(2, received.size)
         assertEquals(received[0].evidence, received[1].evidence)
@@ -444,6 +446,7 @@ class G2ViewModelTest {
         reopened.useOcrLine(3)
         reopened.save()
         runCurrent()
+        reopened.form.first { !it.saving }
         assertEquals(3, received.size)
         assertEquals("line-3", received.last().lineId)
         assertEquals(received.first().evidence, received.last().evidence)
