@@ -5,7 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
+import android.os.ProxyFileDescriptorCallback
+import android.os.storage.StorageManager
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +33,6 @@ import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.features.g1_profile_comms.ui.common.demoText
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,7 +85,7 @@ private fun renderPages(context: Context, mime: String, bytes: ByteArray?): List
     return try {
         when {
             mime.startsWith("image/") -> listOfNotNull(decodeImage(bytes))
-            mime == "application/pdf" -> renderPdf(context, bytes)
+            mime == "application/pdf" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> renderPdf(context, bytes)
             else -> emptyList()
         }
     } catch (e: IOException) {
@@ -101,14 +106,28 @@ private fun decodeImage(bytes: ByteArray): Bitmap? {
 }
 
 /**
- * PdfRenderer needs a seekable file. The plain bytes touch the app cache only for the render, then the
- * file is deleted; nothing is kept once the pages are bitmaps.
+ * PdfRenderer needs a seekable descriptor. A proxy descriptor serves it straight from memory, so the
+ * plain PDF is never written to disk (no file survives a killed process). Android 7 has no proxy
+ * descriptors; there the PDF is not previewed rather than written out.
  */
+@RequiresApi(Build.VERSION_CODES.O)
 private fun renderPdf(context: Context, bytes: ByteArray): List<Bitmap> {
-    val temp = File.createTempFile("c19-view", ".pdf", context.cacheDir)
+    val thread = HandlerThread("c19-pdf").apply { start() }
     try {
-        temp.writeBytes(bytes)
-        ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        val storage = context.getSystemService(StorageManager::class.java)
+        val callback = object : ProxyFileDescriptorCallback() {
+            override fun onGetSize(): Long = bytes.size.toLong()
+
+            override fun onRead(offset: Long, size: Int, data: ByteArray): Int {
+                if (offset >= bytes.size) return 0
+                val count = minOf(size.toLong(), bytes.size - offset).toInt()
+                System.arraycopy(bytes, offset.toInt(), data, 0, count)
+                return count
+            }
+
+            override fun onRelease() = Unit
+        }
+        storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, Handler(thread.looper)).use { fd ->
             PdfRenderer(fd).use { renderer ->
                 return List(minOf(renderer.pageCount, MAX_PDF_PAGES)) { index ->
                     renderer.openPage(index).use { page ->
@@ -126,6 +145,6 @@ private fun renderPdf(context: Context, bytes: ByteArray): List<Bitmap> {
             }
         }
     } finally {
-        temp.delete()
+        thread.quitSafely()
     }
 }

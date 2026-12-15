@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.offline
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,16 @@ fun OfflinePackRoute(
     G1Screen(titleRes = GlueckScreen.S19OfflinePacks.titleRes, onBack = onBack) {
         Notice(message)
         G1StateHost(state, viewModel::retry, R.string.g1_s19_empty) { content ->
-            content.pack?.let { PackCard(it, viewModel) { confirmDelete = true } }
+            val replacement = content.replacement
+            content.pack?.let {
+                // While a newer pack is being built, Resume acts on that one, so it sits on its card.
+                PackCard(it, viewModel, R.string.g1_s19_pack, showResume = replacement == null, showDelete = true) {
+                    confirmDelete = true
+                }
+            }
+            replacement?.let {
+                PackCard(it, viewModel, R.string.g1_s19_replacement, showResume = true, showDelete = false) {}
+            }
 
             val sourcesError = content.sourcesError
             if (sourcesError != null) {
@@ -126,9 +136,16 @@ fun OfflinePackRoute(
 }
 
 @Composable
-private fun PackCard(pack: OfflinePack, viewModel: OfflinePackViewModel, onDelete: () -> Unit) {
+private fun PackCard(
+    pack: OfflinePack,
+    viewModel: OfflinePackViewModel,
+    @StringRes title: Int,
+    showResume: Boolean,
+    showDelete: Boolean,
+    onDelete: () -> Unit,
+) {
     CardColumn {
-        SectionTitle(R.string.g1_s19_pack)
+        SectionTitle(title)
         GlueckStatusBadge(
             text = stringResource(
                 when (pack.status) {
@@ -178,14 +195,16 @@ private fun PackCard(pack: OfflinePack, viewModel: OfflinePackViewModel, onDelet
             }
         }
         ActionRow {
-            if (pack.status == PackStatus.INCOMPLETE) {
+            if (showResume && pack.status == PackStatus.INCOMPLETE) {
                 GlueckButton(text = stringResource(R.string.g1_s19_resume), onClick = viewModel::resume)
             }
-            GlueckButton(
-                text = stringResource(R.string.g1_s19_delete),
-                onClick = onDelete,
-                variant = GlueckButtonVariant.Danger,
-            )
+            if (showDelete) {
+                GlueckButton(
+                    text = stringResource(R.string.g1_s19_delete),
+                    onClick = onDelete,
+                    variant = GlueckButtonVariant.Danger,
+                )
+            }
         }
     }
 }

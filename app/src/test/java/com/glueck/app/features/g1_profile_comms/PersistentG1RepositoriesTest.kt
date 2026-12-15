@@ -41,8 +41,17 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
 
     private fun notes() = EncryptedPrivateSpaceRepository(auth, cleanup, cipher, File(root, "c16"))
 
+    private var now = 1_800_000_000_000L
+
     private fun packRepo(sources: DocumentRepository = store) =
-        FileOfflinePackRepository(auth, access, sources, cipher, cleanup, File(root, "c19"), dispatcher)
+        FileOfflinePackRepository(auth, access, sources, cipher, cleanup, File(root, "c19"), dispatcher) { now }
+
+    /** The part of [documentId] as the pack shows it, for opening by exact identity. */
+    private suspend fun FileOfflinePackRepository.itemOf(documentId: String) =
+        (observePack(DEMO_PROFILE_ID).first()?.items.orEmpty() + observeReplacement(DEMO_PROFILE_ID).first()?.items.orEmpty())
+            .first { it.documentId == documentId }
+
+    private suspend fun FileOfflinePackRepository.open(documentId: String) = openItem(DEMO_PROFILE_ID, itemOf(documentId))
 
     // region C16
 
@@ -111,7 +120,7 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
         val restarted = packRepo(offline)
         val pack = restarted.observePack(DEMO_PROFILE_ID).first()!!
         assertEquals(PackStatus.READY, pack.status)
-        assertEquals("Glueck demo prescription", String(restarted.openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).getOrThrow()))
+        assertEquals("Glueck demo prescription", String(restarted.open(DEMO_DOCUMENT_ID).getOrThrow()))
     }
 
     @Test
@@ -152,7 +161,7 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
         val pack = repo.observePack(DEMO_PROFILE_ID).first()!!
         assertEquals(PackStatus.INCOMPLETE, pack.status)
         assertTrue(pack.items.all { it.status == PackItemStatus.FAILED })
-        assertTrue(repo.openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).exceptionOrNull() is ContractError.NotFound)
+        assertTrue(repo.openItem(DEMO_PROFILE_ID, pack.items.first()).exceptionOrNull() is ContractError.NotFound)
     }
 
     @Test
@@ -190,11 +199,12 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
         val restarted = packRepo(offline)
         restarted.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
 
-        // The unfinished replacement is what S19 shows, but the old part still opens.
-        assertEquals(PackStatus.INCOMPLETE, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+        // S19 gets both: the pack in use (still READY, openable) and the unfinished replacement.
+        assertEquals(PackStatus.READY, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+        assertEquals(PackStatus.INCOMPLETE, restarted.observeReplacement(DEMO_PROFILE_ID).first()!!.status)
         assertEquals(
             "Glueck demo prescription",
-            String(packRepo(offline).openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).getOrThrow()),
+            String(packRepo(offline).let { it.open(DEMO_DOCUMENT_ID) }.getOrThrow()),
         )
 
         // Resuming online completes it and it becomes the working pack.
@@ -203,7 +213,49 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
         val ready = online.observePack(DEMO_PROFILE_ID).first()!!
         assertEquals(PackStatus.READY, ready.status)
         assertEquals(2, ready.items.size)
+        assertNull(online.observeReplacement(DEMO_PROFILE_ID).first())
         assertFalse(File(root, "c19").walkTopDown().any { it.name == "staging" })
+    }
+
+    @Test
+    fun openingUsesTheExactRevisionTheUserChose() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val repo = packRepo()
+        repo.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        val v1 = repo.itemOf(DEMO_DOCUMENT_ID)
+        store.replaceContent(
+            DEMO_DOCUMENT_ID, 1, "text/plain", DocumentContentSource { ByteArrayInputStream("v2".toByteArray()) },
+        ).getOrThrow()
+
+        now += 1000
+        val restarted = packRepo()
+        restarted.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        val v2 = restarted.itemOf(DEMO_DOCUMENT_ID)
+
+        assertTrue(v1.revision != v2.revision)
+        assertEquals("v2", String(restarted.openItem(DEMO_PROFILE_ID, v2).getOrThrow()))
+        // The old version is gone after the switch: it is refused, not answered with the new bytes.
+        assertTrue(restarted.openItem(DEMO_PROFILE_ID, v1).exceptionOrNull() is ContractError.NotFound)
+    }
+
+    @Test
+    fun aFailedSwitchKeepsBothPacksUsable() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+
+        now += 1000
+        // A directory where the pointer's temp file goes makes the final step of the switch fail.
+        val packDir = File(root, "c19").walkTopDown().first { it.name == "current" }.parentFile
+        File(packDir, "current.tmp").mkdirs()
+
+        val repo = packRepo()
+        repo.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+
+        val restarted = packRepo()
+        assertEquals(PackStatus.READY, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+        assertEquals(1, restarted.observePack(DEMO_PROFILE_ID).first()!!.items.size)
+        assertEquals(PackStatus.READY, restarted.observeReplacement(DEMO_PROFILE_ID).first()!!.status)
+        assertEquals("Glueck demo prescription", String(restarted.open(DEMO_DOCUMENT_ID).getOrThrow()))
     }
 
     @Test

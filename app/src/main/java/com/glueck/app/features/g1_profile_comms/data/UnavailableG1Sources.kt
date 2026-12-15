@@ -11,6 +11,7 @@ import com.glueck.app.features.g1_profile_comms.model.HelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.model.Mood
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
 import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
+import com.glueck.app.features.g1_profile_comms.model.PackItem
 import com.glueck.app.features.g1_profile_comms.model.PrivateNote
 import com.glueck.app.features.g1_profile_comms.model.PrivateSpaceRepository
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +48,7 @@ internal object UnavailableOfflinePackRepository : OfflinePackRepository {
     override suspend fun create(profileId: String, documentIds: Set<String>) = unavailable<Unit>()
     override suspend fun resume(profileId: String) = unavailable<Unit>()
     override suspend fun checkFreshness(profileId: String) = unavailable<Unit>()
-    override suspend fun openItem(profileId: String, documentId: String) = unavailable<ByteArray>()
+    override suspend fun openItem(profileId: String, item: PackItem) = unavailable<ByteArray>()
     override suspend fun delete(profileId: String) = unavailable<Unit>()
 }
 

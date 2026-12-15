@@ -34,6 +34,8 @@ data class OfflinePackContent(
     val profileId: String,
     val documents: List<MedicalDocument>,
     val pack: OfflinePack?,
+    /** A newer pack being built while [pack] is still in use. */
+    val replacement: OfflinePack? = null,
     /** Set when the sources cannot be listed: no new pack then, but the stored one still opens. */
     @param:StringRes val sourcesError: Int? = null,
 )
@@ -124,7 +126,7 @@ class OfflinePackViewModel @Inject constructor(
     fun open(item: PackItem) {
         val content = content() ?: return
         viewModelScope.launch {
-            packs.openItem(content.profileId, item.documentId)
+            packs.openItem(content.profileId, item)
                 .onSuccess {
                     _opened.value = OfflineItemView(item, String(it).takeIf { item.mimeType.startsWith("text/") }, it)
                 }
@@ -173,13 +175,13 @@ class OfflinePackViewModel @Inject constructor(
         val sourcesError = listed.exceptionOrNull()?.let { errorMessageRes(it) }
         // A failed freshness check (offline) must not hide the pack.
         packs.checkFreshness(profileId)
-        packs.observePack(profileId)
+        combine(packs.observePack(profileId), packs.observeReplacement(profileId)) { pack, replacement -> pack to replacement }
             .catch { _state.value = UiState.Error(errorMessageRes(it)) }
-            .collect { pack ->
+            .collect { (pack, replacement) ->
                 _state.value = when {
                     pack == null && sourcesError != null -> UiState.Error(sourcesError)
                     pack == null && sources.isEmpty() -> UiState.Empty
-                    else -> UiState.Success(OfflinePackContent(profileId, sources, pack, sourcesError))
+                    else -> UiState.Success(OfflinePackContent(profileId, sources, pack, replacement, sourcesError))
                 }
             }
     }

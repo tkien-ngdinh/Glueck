@@ -84,13 +84,18 @@ class FileOfflinePackRepository(
         }
     }
 
-    override fun observePack(profileId: String): Flow<OfflinePack?> = flow {
+    override fun observePack(profileId: String): Flow<OfflinePack?> = observe(profileId) { active, staging -> active ?: staging }
+
+    override fun observeReplacement(profileId: String): Flow<OfflinePack?> =
+        observe(profileId) { active, staging -> staging.takeIf { active != null } }
+
+    private fun observe(profileId: String, pick: (OfflinePack?, OfflinePack?) -> OfflinePack?): Flow<OfflinePack?> = flow {
         val uid = auth.currentSession.value.uid
         if (uid.isNotBlank()) loadAll(uid, profileId)
         emitAll(
             combine(cache, auth.currentSession) { all, session ->
                 if (session.isSignedIn) {
-                    all[key(session.uid, profileId, STAGING)] ?: all[key(session.uid, profileId, ACTIVE)]
+                    pick(all[key(session.uid, profileId, ACTIVE)], all[key(session.uid, profileId, STAGING)])
                 } else {
                     null
                 }
@@ -151,22 +156,24 @@ class FileOfflinePackRepository(
         Unit
     }
 
-    override suspend fun openItem(profileId: String, documentId: String): Result<ByteArray> = guarded {
+    override suspend fun openItem(profileId: String, item: PackItem): Result<ByteArray> = guarded {
         // Opening works offline: it relies on the session and the files, not on C01 or C02.
         val uid = signedInUid()
         withContext(io) {
             loadAll(uid, profileId)
             synchronized(storeLock) {
-                // The pack being built shows first; a part it has not verified yet opens from the working one.
+                // Exactly the part the user chose (document + revision + checksum); never a different version.
                 val plain = listOf(STAGING, ACTIVE).firstNotNullOfOrNull { slot ->
                     val pack = cache.value[key(uid, profileId, slot)] ?: return@firstNotNullOfOrNull null
-                    val item = pack.items.firstOrNull { it.documentId == documentId && it.status == PackItemStatus.VERIFIED }
-                        ?: return@firstNotNullOfOrNull null
-                    val file = partFile(uid, profileId, documentId, slot)
+                    val stored = pack.items.firstOrNull {
+                        it.documentId == item.documentId && it.revision == item.revision &&
+                            it.checksumSha256 == item.checksumSha256 && it.status == PackItemStatus.VERIFIED
+                    } ?: return@firstNotNullOfOrNull null
+                    val file = partFile(uid, profileId, item.documentId, slot)
                     if (!file.exists()) return@firstNotNullOfOrNull null
                     try {
-                        cipher.decrypt(file.readBytes(), partContext(uid, profileId, documentId))
-                            .takeIf { sha256(it) == item.checksumSha256 }
+                        cipher.decrypt(file.readBytes(), partContext(uid, profileId, item.documentId))
+                            .takeIf { sha256(it) == stored.checksumSha256 }
                     } catch (e: GeneralSecurityException) {
                         null
                     }
@@ -221,20 +228,49 @@ class FileOfflinePackRepository(
                         val ready = items.all { it.status == PackItemStatus.VERIFIED }
                         val next = pack.copy(items = items, status = if (ready) PackStatus.READY else PackStatus.INCOMPLETE)
                         store(next, slot)
-                        if (ready && slot == STAGING) promote(uid, profileId)
+                        if (ready && slot == STAGING) {
+                            try {
+                                promote(uid, profileId)
+                            } catch (e: IOException) {
+                                // Stays a verified replacement beside the old pack; the next load retries the switch.
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    /** Makes the fully verified staging pack the working one. Call under [storeLock]. */
+    /**
+     * Makes the fully verified staging pack the working one. The old pack is never touched until the new
+     * one is in place: the directory is renamed to its own name, the `current` pointer is replaced in one
+     * step, and only then is the old directory removed. Any failure leaves the old pack and the staging
+     * pack as they were. Call under [storeLock].
+     */
     private fun promote(uid: String, profileId: String) {
         val staging = cache.value[key(uid, profileId, STAGING)] ?: return
-        val active = slotDir(uid, profileId, ACTIVE)
-        if (active.exists() && !active.deleteRecursively()) throw IOException("Old pack could not be removed")
-        if (!slotDir(uid, profileId, STAGING).renameTo(active)) throw IOException("Pack could not be switched")
+        val dir = packDir(uid, profileId)
+        val oldName = activeName(uid, profileId)
+        var newName = "gen-${staging.createdAtEpochMillis}"
+        var attempt = 0
+        while (File(dir, newName).exists()) newName = "gen-${staging.createdAtEpochMillis}-${++attempt}"
+        val stagingDir = slotDir(uid, profileId, STAGING)
+        val target = File(dir, newName)
+        if (!stagingDir.renameTo(target)) throw IOException("Pack could not be switched")
+        try {
+            writeAtomically(File(dir, POINTER), newName.toByteArray())
+        } catch (e: Exception) {
+            target.renameTo(stagingDir)
+            throw e
+        }
         cache.update { it - key(uid, profileId, STAGING) - key(uid, profileId, ACTIVE) + (key(uid, profileId, ACTIVE) to staging) }
+        sweep(dir, keep = setOf(newName, STAGING, POINTER))
+        if (oldName != newName) File(dir, oldName).deleteRecursively()
+    }
+
+    /** Removes what an interrupted switch left behind. */
+    private fun sweep(dir: File, keep: Set<String>) {
+        dir.listFiles().orEmpty().filter { it.name !in keep && !it.name.endsWith(".tmp") }.forEach { it.deleteRecursively() }
     }
 
     private fun slotOf(uid: String, profileId: String, pack: OfflinePack) =
@@ -292,8 +328,13 @@ class FileOfflinePackRepository(
         val active = loadFromDisk(uid, profileId, ACTIVE)
         // A restart right after the last part was verified: finish the switch.
         if (staging != null && staging.status == PackStatus.READY && !cleanupRegistry.isTransitioning) {
-            promote(uid, profileId)
-            return cache.value[key(uid, profileId, ACTIVE)]
+            // If the switch fails the verified staging pack and the old one both stay usable.
+            try {
+                promote(uid, profileId)
+                return cache.value[key(uid, profileId, ACTIVE)]
+            } catch (e: IOException) {
+                return active ?: staging
+            }
         }
         staging ?: active
     }
@@ -398,7 +439,12 @@ class FileOfflinePackRepository(
     }
 
     private fun packDir(uid: String, profileId: String) = File(File(root, hash(uid)), hash(profileId))
-    private fun slotDir(uid: String, profileId: String, slot: String) = File(packDir(uid, profileId), slot)
+    /** Directory name of the working pack: what `current` points to, or the first-generation name. */
+    private fun activeName(uid: String, profileId: String): String =
+        File(packDir(uid, profileId), POINTER).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() } ?: ACTIVE
+
+    private fun slotDir(uid: String, profileId: String, slot: String) =
+        File(packDir(uid, profileId), if (slot == ACTIVE) activeName(uid, profileId) else slot)
     private fun manifestFile(uid: String, profileId: String, slot: String) = File(slotDir(uid, profileId, slot), "manifest")
     private fun partFile(uid: String, profileId: String, documentId: String, slot: String) =
         File(slotDir(uid, profileId, slot), hash(documentId) + ".part")
@@ -424,6 +470,7 @@ class FileOfflinePackRepository(
         const val FORMAT = 1
         const val ACTIVE = "active"
         const val STAGING = "staging"
+        const val POINTER = "current"
 
         fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex()
 

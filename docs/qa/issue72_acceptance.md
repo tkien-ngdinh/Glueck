@@ -18,6 +18,13 @@ Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo 
 - C16 `delete()` trả lỗi có thể thử lại nếu tệp vẫn còn.
 - **WorkManager:** chưa làm; giới hạn (tải tiếp bằng nút Tiếp tục trên S19) cần chốt với nhóm.
 
+## Sửa theo review của Kiên (vòng 2)
+
+- S19 hiện riêng bộ đang dùng (còn nút mở) và thẻ "bộ mới đang chuẩn bị"; `observeReplacement` cấp dữ liệu thẻ thứ hai.
+- `openItem(profileId, item)` mở đúng phần theo document + revision + checksum của mục được bấm; không còn fallback sang phiên bản khác.
+- Đổi bộ không xóa bộ cũ trước: đổi tên staging sang thư mục `gen-*`, thay con trỏ `current` nguyên tử, rồi mới dọn bộ cũ; lỗi giữa chừng giữ cả hai bộ, lần tải sau thử đổi lại.
+- PDF dựng qua `ProxyFileDescriptorCallback` (bộ nhớ), không ghi bản rõ ra đĩa; Android 7 không xem trước PDF.
+
 ## Unit test (chạy `./gradlew :app:testDebugUnitTest`, toàn bộ xanh)
 
 `PersistentG1RepositoriesTest`: ghi chú sống sau khởi động lại và không lưu plain text; tài khoản khác không thấy; xóa tất cả giữ consent; không ghi khi chuyển phiên; bộ ngoại tuyến mở được khi mất mạng sau khởi động lại; tải dang dở rồi resume chỉ tải phần thiếu; checksum sai không bao giờ VERIFIED; revision mới → STALE và chặn resume; đăng xuất xóa tệp; chỉ owner được chuẩn bị.
