@@ -2,9 +2,9 @@ package com.glueck.app.core.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 
 @Immutable
@@ -55,11 +56,13 @@ data class GlueckNavItem(
     val unselectedIcon: ImageVector,
     @param:DrawableRes val iconRes: Int? = null,
     @param:DrawableRes val selectedIconRes: Int? = iconRes,
+    val iconSizeDp: Int = 24,
 )
 
 /**
- * Floating Pill Bottom Bar with soft shadow, filled active Lucide icons,
- * close label spacing, and Option A Radial Glow indicator.
+ * Floating bottom navigation bar:
+ * - Light Mode: translucent teal/cyan liquid glass surface with specular rim and frosted active pill.
+ * - Dark Mode: Figma-matched dark metallic gradient with cyan border, bright outline icons, and 32dp meds icon.
  */
 @Composable
 fun GlueckBottomBar(
@@ -69,22 +72,59 @@ fun GlueckBottomBar(
     modifier: Modifier = Modifier,
     showLabels: Boolean = false,
 ) {
-    val extended = GlueckTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val capsuleShape = RoundedCornerShape(36.dp)
 
-    val navSurfaceBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF191B21),
-            Color(0xFF121418),
-            Color(0xFF0C0D10),
-        ),
-    )
-    val navBorderBrush = Brush.horizontalGradient(
-        colors = listOf(
-            Color(0xFF54CBC6),
-            Color(0xFF213233),
-            Color(0xFF46BCB7),
-        ),
-    )
+    val containerBgModifier = if (isDark) {
+        val navSurfaceBrush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF191B21),
+                Color(0xFF121418),
+                Color(0xFF0C0D10),
+            ),
+        )
+        val navBorderBrush = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFF54CBC6),
+                Color(0xFF213233),
+                Color(0xFF46BCB7),
+            ),
+        )
+        Modifier
+            .background(navSurfaceBrush, capsuleShape)
+            .border(1.dp, navBorderBrush, capsuleShape)
+    } else {
+        val glassVerticalBrush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xD6FFFFFF),
+                Color(0xBAEAF8F5),
+                Color(0xC2D7F4F2),
+            ),
+        )
+        val glassCyanSheen = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0x2849C8C3),
+                Color(0x148BE2E3),
+                Color(0x28006B6D),
+            ),
+        )
+        val glassTopSpecular = Brush.verticalGradient(
+            0.0f to Color(0x66FFFFFF),
+            0.35f to Color.Transparent,
+        )
+        val glassBorderBrush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xF2FFFFFF),
+                Color(0x6649C8C3),
+                Color(0xAAFFFFFF),
+            ),
+        )
+        Modifier
+            .background(glassVerticalBrush, capsuleShape)
+            .background(glassCyanSheen, capsuleShape)
+            .background(glassTopSpecular, capsuleShape)
+            .border(1.dp, glassBorderBrush, capsuleShape)
+    }
 
     Box(
         modifier = modifier
@@ -93,20 +133,19 @@ fun GlueckBottomBar(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(36.dp),
+            shape = capsuleShape,
             color = Color.Transparent,
-            border = BorderStroke(1.dp, navBorderBrush),
-            shadowElevation = 6.dp,
+            shadowElevation = if (isDark) 6.dp else 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 372.dp)
-                .heightIn(min = 72.dp)
-                .clip(RoundedCornerShape(36.dp))
-                .background(navSurfaceBrush),
+                .heightIn(min = 72.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(capsuleShape)
+                    .then(containerBgModifier)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -116,6 +155,7 @@ fun GlueckBottomBar(
                     GlueckNavBarItem(
                         item = item,
                         isSelected = isSelected,
+                        isDark = isDark,
                         showLabels = showLabels,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
@@ -134,6 +174,7 @@ fun GlueckBottomBar(
 private fun GlueckNavBarItem(
     item: GlueckNavItem,
     isSelected: Boolean,
+    isDark: Boolean,
     showLabels: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -142,32 +183,65 @@ private fun GlueckNavBarItem(
     val spacing = GlueckTheme.spacing
     val interactionSource = remember { MutableInteractionSource() }
 
-    val glowAlpha by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        label = "navGlowAlpha",
-    )
-    val unselectedNavTint = Color(0xFFB4B4BB)
+    val targetTint = if (isDark) {
+        if (isSelected) Color.White else extended.navIconUnselected
+    } else {
+        if (isSelected) extended.onNavGlow else extended.navIconUnselected
+    }
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) Color.White else unselectedNavTint,
+        targetValue = targetTint,
         label = "navIconTint",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) Color.White else unselectedNavTint,
+        targetValue = targetTint,
         label = "navLabelColor",
     )
 
     val pillShape = RoundedCornerShape(28.dp)
-    Surface(
-        shape = pillShape,
-        color = if (isSelected && !showLabels) Color(0xFF3A3B40) else Color.Transparent,
-        border = if (isSelected && !showLabels) {
-            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    val pillModifier = if (isSelected) {
+        if (isDark) {
+            val darkPillBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF3E4046),
+                    Color(0xFF1D1F24),
+                ),
+            )
+            val darkPillBorder = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.26f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            )
+            Modifier
+                .background(darkPillBrush, pillShape)
+                .border(1.dp, darkPillBorder, pillShape)
         } else {
-            null
-        },
+            val lightPillBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xF2FFFFFF),
+                    Color(0xB8C5EFEF),
+                ),
+            )
+            val lightPillBorder = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White,
+                    Color(0x8849C8C3),
+                ),
+            )
+            Modifier
+                .background(lightPillBrush, pillShape)
+                .border(1.dp, lightPillBorder, pillShape)
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = if (showLabels) spacing.minTouchTarget else 56.dp)
             .clip(pillShape)
+            .then(pillModifier)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -186,25 +260,27 @@ private fun GlueckNavBarItem(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(36.dp)
-                    .glueckRadialGlow(alpha = glowAlpha, glowRadius = 28.dp),
+                modifier = Modifier.size(36.dp),
             ) {
-                val iconSize = if (isSelected) 24.dp else 22.dp
-                val activeRes = if (isSelected) (item.selectedIconRes ?: item.iconRes) else item.iconRes
-                if (activeRes != null) {
+                val resolvedIconSize = if (item.iconRes == R.drawable.ic_nav_meds && item.iconSizeDp == 24) {
+                    32.dp
+                } else {
+                    item.iconSizeDp.dp
+                }
+                val outlineRes = item.iconRes
+                if (outlineRes != null) {
                     Icon(
-                        painter = painterResource(activeRes),
+                        painter = painterResource(outlineRes),
                         contentDescription = item.label,
                         tint = iconTint,
-                        modifier = Modifier.size(iconSize),
+                        modifier = Modifier.size(resolvedIconSize),
                     )
                 } else {
                     Icon(
-                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                        imageVector = item.unselectedIcon,
                         contentDescription = item.label,
                         tint = iconTint,
-                        modifier = Modifier.size(iconSize),
+                        modifier = Modifier.size(resolvedIconSize),
                     )
                 }
             }

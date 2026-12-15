@@ -50,10 +50,18 @@ class DesignSystemContrastTest {
     @Test
     fun `extended semantic color pairs meet WCAG AA 4_5 to 1 in light and dark`() {
         listOf(
-            "LightExtendedColors" to (GlueckLightExtendedColors to GlueckLightColorScheme.surface),
-            "DarkExtendedColors" to (GlueckDarkExtendedColors to GlueckDarkColorScheme.surface),
-        ).forEach { (label, pair) ->
-            val (ext, surface) = pair
+            "LightExtendedColors" to Triple(
+                GlueckLightExtendedColors,
+                GlueckLightColorScheme.surface,
+                GlueckLightColorScheme.onSurface,
+            ),
+            "DarkExtendedColors" to Triple(
+                GlueckDarkExtendedColors,
+                GlueckDarkColorScheme.surface,
+                GlueckDarkColorScheme.onSurface,
+            ),
+        ).forEach { (label, triple) ->
+            val (ext, surface, onSurface) = triple
             val pairs = listOf(
                 "success / onSuccess" to (ext.onSuccess to ext.success),
                 "successContainer / onSuccessContainer" to (ext.onSuccessContainer to ext.successContainer),
@@ -67,6 +75,10 @@ class DesignSystemContrastTest {
                 "brandSoft / onBrandSoft" to (ext.onBrandSoft to ext.brandSoft),
                 "navPillSurface / onNavGlow" to (ext.onNavGlow to ext.navPillSurface),
                 "navPillSurface / navIconUnselected" to (ext.navIconUnselected to ext.navPillSurface),
+                "statTintPrimary / onSurface" to (onSurface to ext.statTintPrimary),
+                "statTintSecondary / onSurface" to (onSurface to ext.statTintSecondary),
+                "statTintPrimary / textSecondary" to (ext.textSecondary to ext.statTintPrimary),
+                "statTintSecondary / textSecondary" to (ext.textSecondary to ext.statTintSecondary),
                 "heroGradientStart / onHeroGradient" to (ext.onHeroGradient to ext.heroGradientStart),
                 "heroBadgeSurface / heroBadgeText" to (ext.heroBadgeText to ext.heroBadgeSurface),
                 "surface / textSecondary" to (ext.textSecondary to surface),

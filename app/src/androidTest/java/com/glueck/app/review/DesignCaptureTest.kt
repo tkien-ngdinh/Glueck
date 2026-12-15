@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.ShowcaseS01HealthProfileSample
@@ -83,6 +84,55 @@ class DesignCaptureTest {
         }
     }
 
+    private fun captureS07KeyboardAndSave(easy: Boolean) {
+        lateinit var view: View
+        var saved = false
+        compose.setContent {
+            val host = LocalView.current
+            SideEffect { view = host }
+            GlueckTheme(darkTheme = false, easyMode = easy) {
+                ShowcaseS07HealthLogForm(onSave = { saved = true })
+            }
+        }
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "review89").apply {
+            mkdirs()
+        }
+        val suffix = if (easy) "easy" else "normal"
+        compose.waitForIdle()
+        val systolicField = compose.onNodeWithTag("s07_systolic_input", useUnmergedTree = true)
+        systolicField.performClick()
+        compose.waitForIdle()
+        Thread.sleep(500)
+        systolicField.performTextReplacement("125 mmHg")
+        compose.waitForIdle()
+        Thread.sleep(700)
+
+        val windowBmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        if (windowBmp != null) {
+            File(dir, "vi_S07_ime_light_$suffix.png").outputStream().use {
+                windowBmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            windowBmp.recycle()
+        } else {
+            compose.runOnIdle {
+                val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bmp))
+                File(dir, "vi_S07_ime_light_$suffix.png").outputStream().use {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                bmp.recycle()
+            }
+        }
+
+        compose.onNodeWithText("125 mmHg", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Lưu chỉ số", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        check(saved) { "Expected S07 Lưu chỉ số callback to fire after IME input (easy=$easy)" }
+    }
+
+    @Test fun s07KeyboardAndSaveLight() = captureS07KeyboardAndSave(easy = false)
+    @Test fun s07KeyboardAndSaveEasy() = captureS07KeyboardAndSave(easy = true)
     @Test fun s01DarkNormal() = capture("S01", dark = true, easy = false)
     @Test fun s01LightNormal() = capture("S01", dark = false, easy = false)
     @Test fun s04DarkNormal() = capture("S04", dark = true, easy = false)

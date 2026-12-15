@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTheme
 
@@ -22,13 +23,13 @@ import com.glueck.app.core.designsystem.GlueckTheme
 @Composable
 fun GlueckCard(
     modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.medium,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentPadding: PaddingValues = PaddingValues(GlueckTheme.spacing.cardPadding),
+    border: BorderStroke? = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder)
-
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         Surface(
@@ -40,7 +41,7 @@ fun GlueckCard(
                     interactionSource = interactionSource,
                     pressedScale = GlueckMotionTokens.CardPressedScale,
                 ),
-            shape = MaterialTheme.shapes.medium,
+            shape = shape,
             color = containerColor,
             border = border,
             tonalElevation = 0.dp,
@@ -53,7 +54,7 @@ fun GlueckCard(
     } else {
         Surface(
             modifier = modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
+            shape = shape,
             color = containerColor,
             border = border,
             tonalElevation = 0.dp,

@@ -38,6 +38,7 @@ fun GlueckSegmentedTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    compactLabelSize: Boolean = false,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -77,11 +78,12 @@ fun GlueckSegmentedTabs(
                     ) {
                         Text(
                             text = label,
-                            style = (if (isSelected) {
-                                GlueckTextStyles.title15SemiBold
-                            } else {
-                                GlueckTextStyles.label15Medium
-                            }).scaledForEasyMode(),
+                            style = when {
+                                compactLabelSize && isSelected -> MaterialTheme.typography.labelLarge
+                                compactLabelSize -> GlueckTextStyles.label14Medium
+                                isSelected -> GlueckTextStyles.title15SemiBold
+                                else -> GlueckTextStyles.label15Medium
+                            }.scaledForEasyMode(),
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
