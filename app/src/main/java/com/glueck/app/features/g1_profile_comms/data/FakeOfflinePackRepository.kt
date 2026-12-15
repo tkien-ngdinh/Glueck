@@ -123,15 +123,19 @@ class FakeOfflinePackRepository internal constructor(
         Unit
     }
 
-    override suspend fun openItem(profileId: String, documentId: String): Result<ByteArray> = guarded {
+    override suspend fun openItem(profileId: String, item: PackItem): Result<ByteArray> = guarded {
+        val documentId = item.documentId
         // Opening works offline: it relies on the session and the pack, not on C01 or C02.
         val uid = auth.currentSession.value.uid
         val (pack, sealed) = synchronized(storeLock) {
             packs.value[profileId] to contents[profileId to documentId]
         }
         if (pack == null || pack.ownerAccountId != uid) throw ContractError.Forbidden()
-        val item = pack.items.firstOrNull { it.documentId == documentId && it.status == PackItemStatus.VERIFIED }
-        if (item == null || sealed == null) throw ContractError.NotFound()
+        val stored = pack.items.firstOrNull {
+            it.documentId == documentId && it.revision == item.revision && it.checksumSha256 == item.checksumSha256 &&
+                it.status == PackItemStatus.VERIFIED
+        }
+        if (stored == null || sealed == null) throw ContractError.NotFound()
         cipher.decrypt(sealed, "$uid/$profileId/$documentId")
     }
 

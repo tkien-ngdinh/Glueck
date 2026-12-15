@@ -185,6 +185,8 @@
     <string name="g1_account_view_only">Người chỉ xem</string>
     <string name="g1_revision_by">Bản %1$d · %2$s · %3$s</string>
     <string name="g1_by_at">%1$s · %2$s</string>
+    <string name="g1_s19_replacement">Bộ mới đang chuẩn bị (bộ đang dùng vẫn mở được)</string>
+    <string name="g1_s19_rendering">Đang dựng nội dung…</string>
     <string name="g1_no_preview">Chưa xem trước được định dạng %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
     <string name="g1_home_session">Phiên demo</string>
@@ -273,6 +275,10 @@
     <string name="g1_s16_auth_title">Xác thực (mô phỏng)</string>
     <string name="g1_s16_auth_body">Bản demo chưa gọi sinh trắc của máy. Xác nhận để mở, Hủy để giữ khóa.</string>
     <string name="g1_s16_auth_confirm">Xác nhận</string>
+    <string name="g1_s16_auth_unavailable">Thiết bị chưa đặt khóa màn hình hoặc sinh trắc nên không mở được ghi chú riêng.</string>
+    <string name="g1_s16_biometric_title">Mở ghi chú riêng</string>
+    <string name="g1_s16_biometric_subtitle">Xác thực để xem ghi chú của bạn</string>
+    <string name="g1_s16_biometric_cancel">Hủy</string>
     <string name="g1_s16_auth_cancelled">Chưa xác thực. Vẫn đang khóa.</string>
     <string name="g1_s16_new_note">Ghi chú mới</string>
     <string name="g1_s16_edit_note">Sửa ghi chú</string>

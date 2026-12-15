@@ -4,6 +4,7 @@ import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallSessionSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /*
  * G1-internal models and data sources for S11, S16, S18 and S19. Nothing here is shared with other
@@ -35,6 +36,9 @@ data class PrivateNote(
 
 /** Notes of the signed-in account only. No other package or account can read them. */
 interface PrivateSpaceRepository {
+    /** True when opening the notes needs the device's biometric or screen lock (real modes). */
+    val requiresDeviceAuth: Boolean get() = false
+
     suspend fun notes(): Result<List<PrivateNote>>
 
     /** Saving the same [noteId] again replaces the note. */
@@ -142,7 +146,11 @@ data class OfflinePack(
 
 /** One offline pack per profile, for the profile owner only. */
 interface OfflinePackRepository {
+    /** The pack the user can open now; while the first pack is still downloading, that one. */
     fun observePack(profileId: String): Flow<OfflinePack?>
+
+    /** A newer pack being built while [observePack] still emits the one in use; null otherwise. */
+    fun observeReplacement(profileId: String): Flow<OfflinePack?> = flowOf(null)
 
     /** Fails with Forbidden unless the signed-in account owns the profile. */
     suspend fun requireOwner(profileId: String): Result<Unit>
@@ -156,8 +164,11 @@ interface OfflinePackRepository {
     /** Marks the pack stale when a source document has a newer revision. */
     suspend fun checkFreshness(profileId: String): Result<Unit>
 
-    /** Reads a verified part without touching the source. */
-    suspend fun openItem(profileId: String, documentId: String): Result<ByteArray>
+    /**
+     * Reads the verified part that matches [item] exactly (document, revision and checksum), from
+     * whichever pack holds it, without touching the source. NotFound if no pack holds that exact part.
+     */
+    suspend fun openItem(profileId: String, item: PackItem): Result<ByteArray>
 
     suspend fun delete(profileId: String): Result<Unit>
 
