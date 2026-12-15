@@ -2,7 +2,6 @@ package com.glueck.app.core.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 
 @Immutable
@@ -62,7 +60,7 @@ data class GlueckNavItem(
 /**
  * Floating bottom navigation bar:
  * - Light Mode: translucent teal/cyan liquid glass surface with specular rim and frosted active pill.
- * - Dark Mode: Figma-matched dark metallic gradient with cyan border, bright outline icons, and 32dp meds icon.
+ * - Dark Mode: dark metallic gradient with cyan border and bright outline icons.
  */
 @Composable
 fun GlueckBottomBar(
@@ -159,7 +157,7 @@ fun GlueckBottomBar(
                         showLabels = showLabels,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
-                            Modifier.width(100.dp)
+                            Modifier.width(88.dp)
                         } else {
                             Modifier.weight(1f)
                         },
@@ -262,11 +260,7 @@ private fun GlueckNavBarItem(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(36.dp),
             ) {
-                val resolvedIconSize = if (item.iconRes == R.drawable.ic_nav_meds && item.iconSizeDp == 24) {
-                    32.dp
-                } else {
-                    item.iconSizeDp.dp
-                }
+                val resolvedIconSize = item.iconSizeDp.dp
                 val outlineRes = item.iconRes
                 if (outlineRes != null) {
                     Icon(

@@ -66,11 +66,11 @@ Giữ nguyên tên role dưới đây trên mọi màn hình để `GlueckTheme(
 
 ## 3. Quy Ước Asset & Icon Dùng Chung
 
-* **Bộ icon chuẩn:** **Lucide Icons** (nét viền bo tròn `1.8–2px`, `24dp` viewport) ưu tiên cho icon điều hướng & hệ thống; có thể dùng `Icons.Rounded.*` của Material Icons Extended cho các icon thao tác chuẩn Android khi cần. Với **thanh điều hướng đáy (`GlueckBottomBar`)**, dùng thống nhất bộ **outline** (`ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds` cỡ `32.dp`, `ic_nav_tracking`, `ic_nav_care` cỡ `24.dp`) ở cả trạng thái chọn và chưa chọn (khớp `2062:2391–2410`; giữ `*_filled` chỉ làm thuộc tính fallback tương thích ngược ở `AppRoute`). Riêng artwork đa sắc không nhận tint đặt trực tiếp (ví dụ `ic_calendar_clock_art.xml` ở ô `Lịch khám`). **Cấm dùng emoji** làm icon trạng thái/nút bấm.
+* **Bộ icon chuẩn:** **Lucide Icons** (nét viền bo tròn `1.8–2px`, `24dp` viewport) ưu tiên cho icon điều hướng & hệ thống; có thể dùng `Icons.Rounded.*` của Material Icons Extended cho các icon thao tác chuẩn Android khi cần. Với **thanh điều hướng đáy (`GlueckBottomBar`)**, dùng thống nhất bộ **outline** (`ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds`, `ic_nav_tracking`, `ic_nav_care`, đều cỡ `24.dp`) ở cả trạng thái chọn và chưa chọn (khớp `2062:2391–2410`; giữ `*_filled` chỉ làm thuộc tính fallback tương thích ngược ở `AppRoute`). Riêng artwork đa sắc không nhận tint đặt trực tiếp (ví dụ `ic_calendar_clock_art.xml` ở ô `Lịch khám`). **Cấm dùng emoji** làm icon trạng thái/nút bấm.
 * **Nơi lưu trữ & đặt tên:** Toàn bộ vector tự thêm đặt tại `app/src/main/res/drawable/ic_<tên>.xml` (chỉ chữ thường và `_`).
 * **Màu sắc:** Icon đơn sắc không hardcode màu trong XML khác ngoài nét vẽ `#FFFFFFFF` (`tint` luôn lấy từ `LocalContentColor` hoặc `GlueckTheme.colors` / `MaterialTheme.colorScheme.*` khi gọi `Icon(...)`). Artwork nhiều tông màu (như `ic_calendar_clock_art.xml`) hiển thị bằng `Image(...)` không truyền `tint`.
 * **Icon thống nhất cho các hành động lặp lại xuyên suốt app:**
-  - **Điều hướng đáy (outline):** `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds` (`32.dp`), `ic_nav_tracking`, `ic_nav_care`.
+  - **Điều hướng đáy (outline):** `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds`, `ic_nav_tracking`, `ic_nav_care`.
   - **Hành động & Thẻ dùng chung:** `ic_bell`, `ic_chat`, `ic_search`, `ic_sparkle`, `ic_chevron_left`, `ic_chevron_right`, `ic_arrow_right`, `ic_arrow_up_right`, `ic_calendar`, `ic_calendar_clock_art`, `ic_camera`, `ic_briefcase`, `ic_heart_outline`, `ic_vault_box`, `ic_sliders_horizontal`, `ic_shield_outline`, `ic_shield_check`, `ic_lock`, `ic_help_circle`, `ic_logout`.
   - **Ngôn ngữ / Cài đặt:** `ic_globe`, `ic_sliders_horizontal`.
   - **Xác nhận / Hoàn thành:** `ic_check` hoặc `Icons.Rounded.Check`.
@@ -126,7 +126,7 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 
 | Vai trò UI | Asset / Component trong repo | Nguồn Figma (`2Vbh4lukNRRKH7iwZkuGGT`) | Vị trí sử dụng trong Compose |
 | :--- | :--- | :--- | :--- |
-| **Thanh điều hướng đáy (5 tab)** | `GlueckBottomBar` + outline `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds` (`32.dp`), `ic_nav_tracking`, `ic_nav_care` | `Icons & art` (`11:18`, `11:30`, `11:21`, `11:38`) + `2062:2391–2410` | `GlueckBottomBar.kt`, `AppRoute.kt` |
+| **Thanh điều hướng đáy (5 tab)** | `GlueckBottomBar` + outline `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds`, `ic_nav_tracking`, `ic_nav_care` | `Icons & art` (`11:18`, `11:30`, `11:21`, `11:38`) + `2062:2391–2410` | `GlueckBottomBar.kt`, `AppRoute.kt` |
 | **Thông báo / Trò chuyện / Tìm kiếm / Cài đặt** | `ic_bell`, `ic_chat`, `ic_search`, `ic_sliders_horizontal` | `Icons & art` (`11:34`, `11:8`) + `S13` (`2062:1615`), `S01` (`2062:445`) | `DesignSystemShowcase.kt` (`ShowcaseS13FamilyHome`, `ShowcaseS04MedicationSchedule`, `ShowcaseS01HealthProfileSample`) |
 | **Trợ lý AI / Gợi ý** | `ic_sparkle` | `Icons & art` (`11:12`) + `S13` (`2062:1615`) | `DesignSystemShowcase.kt` (`ShowcaseS13FamilyHome`) |
 | **Quay lại / Điều hướng tiếp / Mở rộng** | `ic_chevron_left`, `ic_chevron_right`, `ic_arrow_right`, `ic_arrow_up_right` | `Icons & art` (`11:2`, `11:5`) + `S01`/`S07`/`S12`/`S13` | `DesignSystemShowcase.kt` (`ShowcaseS07HealthLogForm`, `ShowcaseS13FamilyHome`, `ShowcaseS01HealthProfileSample`, `ShowcaseS12EmergencyCard`) |
@@ -192,8 +192,8 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 - **Trạng thái phụ thiếu ảnh đại diện trên `S07` (Compose fallback state):**
   - `ShowcaseS07MissingAvatarSample` mô phỏng trạng thái người dùng chưa tải ảnh đại diện (`GlueckAvatar(initials = "MA", avatarRes = null)`) — đây là **sai khác trạng thái có chủ đích** trong Compose. Hiện cặp frame Figma riêng cho `S07_empty` Sáng/Tối chưa có PNG tách riêng trong repo (cần xuất từ Figma Editor do Figma MCP chế độ View bị giới hạn tạo node mới).
 - **Quyết định thiết kế thanh điều hướng `GlueckBottomBar` theo Light vs Dark:**
-  - **Light Mode (Quyết định thiết kế mới áp dụng cho app shell & toàn bộ G1–G5):** Sử dụng bề mặt **Liquid Glass** trong mờ (`navPillSurface = Teal50`, gradient kính mờ 3 điểm dừng `#D6FFFFFF → #BAEAF8F5 → #C2D7F4F2` kết hợp ánh cyan `#49C8C3`/`#8BE2E3` và viền sáng mảnh ở cạnh trên) để nội dung cuộn bên dưới còn thoáng thấy nhẹ qua thanh đáy; pill chọn `100×56dp` dùng lớp kính nhấn sáng (`#F2FFFFFF → #B8C5EFEF`) và icon tint `Cyan700` (`#006B6D`), tab chưa chọn dùng `Slate700` (`#344054`).
-  - **Dark Mode (Bám 100% Figma `2062:2387..2410`):** Giữ nền kim loại tối `#191B21 → #121418 → #0C0D10`, viền ngang cyan `#54CBC6 → #213233 → #46BCB7`, pill chọn `100×56dp` gradient dọc `#3E4046 → #1D1F24` viền highlight trắng, toàn bộ 5 tab dùng icon outline sáng (`ic_nav_meds` cỡ `32.dp`, các tab còn lại `24.dp`, không dùng quầng glow cyan).
+  - **Light Mode (Quyết định thiết kế mới áp dụng cho app shell & toàn bộ G1–G5):** Sử dụng bề mặt **Liquid Glass** trong mờ (`navPillSurface = Teal50`, gradient kính mờ 3 điểm dừng `#D6FFFFFF → #BAEAF8F5 → #C2D7F4F2` kết hợp ánh cyan `#49C8C3`/`#8BE2E3` và viền sáng mảnh ở cạnh trên) để nội dung cuộn bên dưới còn thoáng thấy nhẹ qua thanh đáy; pill chọn `88×56dp` dùng lớp kính nhấn sáng (`#F2FFFFFF → #B8C5EFEF`) và icon tint `Cyan700` (`#006B6D`), tab chưa chọn dùng `Slate700` (`#344054`).
+  - **Dark Mode (Màu và hiệu ứng từ Figma `2062:2387..2410`):** Giữ nền kim loại tối `#191B21 → #121418 → #0C0D10`, viền ngang cyan `#54CBC6 → #213233 → #46BCB7`, pill chọn `88×56dp` gradient dọc `#3E4046 → #1D1F24` viền highlight trắng, cả 5 tab dùng icon outline sáng 24 dp. Theo quyết định chốt PR #89, cả hai theme dùng pill 88×56 dp và glyph thuốc cùng cỡ với bốn tab kia.
 - **Quy ước card không viền vs có viền theo layer Figma:**
   - `GlueckCard(border = null)` dùng cho các khối chỉ có fill trong Figma (S13 search, thẻ Gia đình/Thuốc, 3 tile nhanh, timeline, hồ sơ gia đình, banner cuối; S04 Tổng quan/Lượt tiếp theo/Đã qua; S01 Thống kê/Hồ sơ/Tùy chọn/Đăng xuất; S07 nút `Lịch sử`; S12 card Liên hệ & Chia sẻ).
   - Giữ viền `1.dp` cho các thành phần được Figma chỉ định stroke: Hero ring (`2062:2097`, `2062:465`), nút `Hỏi` (`2062:2085`), 4 ô nhập + pill `HA` + camera badge S07 (`2062:1332`, `1346..1373`), thẻ khẩn cấp ICE (`2062:1519` viền hồng/đỏ), pill lọc & nút `Chi tiết`/`Xem cả lịch` & badge liều S04 (`2062:982`, `1025`, `1180`, `1066`, `1087`), badge timeline S13 (`2062:2271`), và tab đang chọn (`S01`).
@@ -218,7 +218,7 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 | :--- | :--- | :--- | :--- |
 | **Brand mark (S13 header)** | `GlueckTealIconBox(..., useBrandMark = true)` + `ic_nav_tracking` | `2062:2036–2038` | Lucide outline (`MIT`) trên nền mesh riêng (tách khỏi hero `S01`) + wordmark `Fredoka SemiBold 24sp`. |
 | **Header S13 / S04 / S01** | `ic_bell`, `ic_chat`, `ic_search`, `ic_sliders_horizontal` | `2062:2046`, `2062:2055`, `2062:445` | Lucide icons (`MIT`). Thay `ic_sliders` (dọc) bằng `ic_sliders_horizontal.xml` để khớp hai thanh trượt ngang ở `2062:445`; nút tròn không viền ngoài. |
-| **Thanh đáy 5 tab** | `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds` (`32.dp`), `ic_nav_tracking`, `ic_nav_care` | `2062:2391–2410` (S13) / `2062:619–642` (S01) / `2062:1189–1212` (S04) | Lucide / custom outline (`MIT`). Thống nhất dùng nét **outline** cho cả 5 tab (bỏ `*_filled` & bỏ quầng cyan); `ic_nav_meds` cỡ `32.dp`, 4 tab kia `24.dp`. Light dùng **Liquid Glass** mới; Dark bám gradient tối + viền cyan Figma. |
+| **Thanh đáy 5 tab** | `ic_nav_home`, `ic_nav_profiles`, `ic_nav_meds`, `ic_nav_tracking`, `ic_nav_care` | `2062:2391–2410` (S13) / `2062:619–642` (S01) / `2062:1189–1212` (S04) | Lucide / custom outline (`MIT`). Thống nhất dùng nét **outline** cho cả 5 tab (bỏ `*_filled` & bỏ quầng cyan); cả 5 icon cỡ `24.dp` và pill chọn `88×56dp`. Light dùng **Liquid Glass** mới; Dark bám gradient tối + viền cyan Figma. |
 | **Thẻ Chăm sóc S13** | `ic_nav_profiles` (`Gia đình`), `ic_nav_meds` (`Thuốc`) | `2062:2162`, `2062:2187` | Thay `ic_family_users` bằng glyph 1 người (`ic_nav_profiles`) cho khớp `2062:2162`; bo icon box `20.dp`, gradient diagonal teal riêng từng thẻ. |
 | **3 ô nhanh S13** | `ic_nav_care` (`Bàn giao`), `ic_nav_tracking` (`Nhật ký`), `ic_calendar_clock_art` (`Lịch khám`) | `2062:2208`, `2062:2222`, `2062:2236` | `Bàn giao`/`Nhật ký` dùng tint gradient riêng (`16.dp` corner). `Lịch khám` tạo mới `ic_calendar_clock_art.xml` hai tông màu (đầu `#006B6D`, thân `#CAF0E9`, đồng hồ trắng + kim `#006B6D`) giống `2062:2236`, render qua `Image` không tint. |
 | **Icon liều thuốc S04** | `GlueckTealIconBox(ic_nav_meds, useDoseMesh = true)` | `2062:1053`, `2062:1074`, `2062:1093` | Tạo `glueckDoseIconMesh()` riêng cho liều A/B (`60×60`, bo `18.dp`, gradient navy-teal → aqua, không highlight sáng chói), liều thường dùng nền phẳng `raisedSurface` không viền. |
@@ -230,38 +230,9 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
   - Tab riêng `S01` (`Tổng quan / Hồ sơ / Tài liệu`) → `ShowcaseS01HealthProfileSample` (chỉ tab đang chọn có nền pill trắng/tối kèm viền `1.dp`).
   - `GlueckStatusBadge` → hỗ trợ `GlueckBadgeTone.Teal` (viền cyan `49C8C3` ở Dark / `AEE8DE` ở Light cho S04 liều/trend & S13 timeline), `bordered = false` (`Hồ sơ`, `Hôm nay`, `Đã nhập`), `leadingDotColor` (`Đang làm`), và `textStyle = GlueckTextStyles.badge11Bold` (11 Bold).
   - CTA Sáng / Tối (`saveCtaSurface`) → Nút `Lưu chỉ số` ở `S07` (`#101828` Sáng / `#006B6D` Tối, chữ trắng).
-  - `GlueckBottomBar(..., showLabels = false)` → Thanh đáy nổi `372×72dp` trên `S13`, `S04`, `S01` (pill chọn `100×56dp`, giữ `contentDescription` cho TalkBack; Sáng dùng Liquid Glass, Tối bám Figma).
+  - `GlueckBottomBar(..., showLabels = false)` → Thanh đáy nổi `372×72dp` trên `S13`, `S04`, `S01` (pill chọn `88×56dp`, giữ `contentDescription` cho TalkBack; Sáng dùng Liquid Glass, Tối bám Figma).
   - `GlueckSwitch` → 3 công tắc `44×26dp` trên `S12` (bật `#0B1218` Sáng / `#10B981` Tối, thumb tắt trắng, canh `Alignment.CenterEnd` ở chế độ chuẩn `48dp`).
 
-### Quy trình tái hiện, xuất ảnh, overlay/diff & tiêu chí đạt chuẩn (`G1–G5`)
+### Quy trình tái hiện, xuất ảnh, overlay/diff và tiêu chí đạt chuẩn
 
-- **Cấu hình thiết bị & fixture cố định để mọi người chạy lại cùng kích thước:**
-  - **Emulator / AVD chuẩn:** `Pixel_7_Pro` (**API 37**, Google APIs Play Store `x86_64`, `1080 × 2400 px`, `420 dpi` ≈ `412 × 915 dp`).
-  - **Cấu hình hệ thống:** `fontScale = 1.0`, `locale = vi-VN`, không bật debug chrome/banner.
-  - **Theme & Dữ liệu fixture:** Chạy đủ `Light / Dark` × `Normal / EasyMode` + IME typing test S07 (`vi_S07_ime_light_normal.png`, `vi_S07_ime_light_easy.png`) trên fixture cố định trong `DesignCaptureTest.kt` (không phụ thuộc mạng/Firebase).
-- **Lệnh chạy end-to-end 1 bước (từ checkout sạch → build → test → cài → chạy AVD → kéo PNG an toàn → xuất overlay/diff & `index.html`):**
-```powershell
-# Chạy toàn bộ 5 màn Sáng/Tối (hỗ trợ cả Windows PowerShell 5.1 & PowerShell 7+)
-powershell -ExecutionPolicy Bypass -File scripts/run_visual_review.ps1 -Serial emulator-5554
-
-# Lọc nhanh 1 màn/theme hoặc so hồi quy với thư mục Android baseline đã duyệt:
-powershell -ExecutionPolicy Bypass -File scripts/run_visual_review.ps1 -Serial emulator-5554 -Screens S07,S13 -Themes dark -SkipBuild -BaselineDir build/baseline/android
-
-# Hoặc chạy trực tiếp script Python trên bộ PNG đã có (ví dụ màn G1–G5 mới):
-python scripts/visual_review.py --screens S01,S04,S07,S12,S13 --themes light,dark --android-dir build/review89/android --figma-dir docs/assets/figma --out-dir build/review89/diff
-```
-- **Cách script tách crop, đọc overlay/diff & bảo toàn binary PNG:**
-  - `run_visual_review.ps1` truyền `-s <serial>` cho **mọi** lệnh `adb` và dùng `[System.Diagnostics.Process]` chép byte trực tiếp từ `StandardOutput.BaseStream` để không bị lỗi mã hóa UTF-16 của PowerShell làm hỏng file PNG.
-  - `visual_review.py` tự scale `1080×2400 → 412×915`. Với màn dài hơn viewport có `GlueckBottomBar` (`S01`, `S04`, `S13`), script **tách riêng 3 vùng** thay vì đè thanh đáy Android lên giữa ảnh Figma: `top` (`0..780dp`), `nav` (`104dp` cuối màn) và `scroll` (`915dp` cuối frame so với ảnh `_scroll`). Xuất bảng `Figma | Android | Overlay 50% | Diff 3×` vào `build/review89/diff/index.html`.
-- **Xử lý Insets, Cuộn & Sai khác có chủ đích:**
-  - Mọi màn đặt `statusBarsPadding()` trước `padding(top = 9.dp)` để mép trên khớp `y = 52dp` ở `420 dpi`; màn dài đặt `glueckPageBackground()` lên cột nội dung cuộn để quầng sáng đáy chỉ xuất hiện ở đáy thực sự của trang; `scroll_bottom_anchor` nằm cuối cột sau `Spacer(innerPadding.calculateBottomPadding() + spacing.md)`.
-  - Ngưỡng `1–2 dp` chỉ áp dụng cho sai số làm tròn biên; mọi sai khác lớn hơn phải soi từng thành phần (padding, tracking, line-box, màu sắc).
-  - **Sai khác có chủ đích được phép (phải ghi rõ trong PR):** dấu `·` chuyển thành `-` theo quy tắc chuỗi hiện tại; `EasyMode` tăng cỡ chữ & vùng chạm tối thiểu `56.dp`; Light `GlueckBottomBar` dùng **Liquid Glass** mới (trong khi Dark bám Figma); `ShowcaseS07MissingAvatarSample` là trạng thái phụ thiếu avatar của `S07`.
-- **Trạng thái Regression / CI & Tiêu chí Pass:**
-  - **Lưu ý hiện trạng CI:** Repository **chưa bật automated screenshot regression trong GitHub Actions CI**; hiện tại test `DesignCaptureTest` tự kiểm tra xuất file, click nút `"Lưu chỉ số"` sau khi nhập `"125 mmHg"` ở S07 và cuộn tới `scroll_bottom_anchor`, còn việc đối chiếu ảnh khớp Figma / Baseline thực hiện cục bộ qua `scripts/run_visual_review.ps1`.
-  - Sau khi Kiên (`@tkien-ngdinh`) duyệt SHA cuối cùng, lưu lại `build/review89/android/` làm thư mục baseline chuẩn trên máy và truyền `-BaselineDir` ở các PR `G1–G5` để kiểm hồi quy tự động.
-
-### Checklist mở PR UI (`G1–G5`)
-- Chạy `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` đạt `BUILD SUCCESSFUL`, 0 lỗi lint.
-- Đảm bảo mọi chuỗi UI mới có đủ bản dịch VI (`res/values/strings.xml`) và EN (`res/values-en/strings.xml`).
-- Chạy `scripts/run_visual_review.ps1 -Serial <serial>` và đính kèm ảnh chụp Figma, ảnh Android (`Light / Dark` × `Normal / EasyMode`, ảnh bàn phím IME/EasyMode, ảnh cuộn đáy `_scroll`) cùng các ảnh tách vùng `top / nav / scroll / full` từ `build/review89/diff/` trong mô tả PR để Kiên review.
+[Hướng dẫn triển khai và nghiệm thu UI](UI_VISUAL_REVIEW.md) có lệnh chạy AVD, cách đăng ký route thật, vòng sửa theo overlay và các bước reviewer phải chạy lại trước khi duyệt.

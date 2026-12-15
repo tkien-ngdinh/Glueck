@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.ShowcaseS01HealthProfileSample
@@ -102,39 +104,35 @@ class DesignCaptureTest {
         val systolicField = compose.onNodeWithTag("s07_systolic_input", useUnmergedTree = true)
         systolicField.performClick()
         compose.waitForIdle()
-        Thread.sleep(500)
         systolicField.performTextReplacement("125 mmHg")
-        compose.waitForIdle()
-        Thread.sleep(700)
-
-        val windowBmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        if (windowBmp != null) {
-            File(dir, "vi_S07_ime_light_$suffix.png").outputStream().use {
-                windowBmp.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
-            windowBmp.recycle()
-        } else {
+        compose.waitUntil(timeoutMillis = 10_000) {
             compose.runOnIdle {
-                val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                view.draw(Canvas(bmp))
-                File(dir, "vi_S07_ime_light_$suffix.png").outputStream().use {
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
-                }
-                bmp.recycle()
+                ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
             }
         }
-
         compose.onNodeWithText("125 mmHg", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Lưu chỉ số", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .performClick()
+        val saveButton = compose.onNodeWithText("Lưu chỉ số", useUnmergedTree = true).assertIsDisplayed()
+        val windowBmp = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+            "Could not capture the system keyboard"
+        }
+        try {
+            File(dir, "vi_S07_ime_light_$suffix.png").outputStream().use {
+                check(windowBmp.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            windowBmp.recycle()
+        }
+
+        saveButton.performClick()
         check(saved) { "Expected S07 Lưu chỉ số callback to fire after IME input (easy=$easy)" }
     }
 
     @Test fun s07KeyboardAndSaveLight() = captureS07KeyboardAndSave(easy = false)
     @Test fun s07KeyboardAndSaveEasy() = captureS07KeyboardAndSave(easy = true)
     @Test fun s01DarkNormal() = capture("S01", dark = true, easy = false)
+    @Test fun s01DarkEasy() = capture("S01", dark = true, easy = true)
     @Test fun s01LightNormal() = capture("S01", dark = false, easy = false)
+    @Test fun s01LightEasy() = capture("S01", dark = false, easy = true)
     @Test fun s04DarkNormal() = capture("S04", dark = true, easy = false)
     @Test fun s04DarkEasy() = capture("S04", dark = true, easy = true)
     @Test fun s04LightNormal() = capture("S04", dark = false, easy = false)
@@ -146,7 +144,9 @@ class DesignCaptureTest {
     @Test fun s07MissingAvatarLight() = capture("S07_empty", dark = false, easy = false)
     @Test fun s07MissingAvatarDark() = capture("S07_empty", dark = true, easy = false)
     @Test fun s12DarkNormal() = capture("S12", dark = true, easy = false)
+    @Test fun s12DarkEasy() = capture("S12", dark = true, easy = true)
     @Test fun s12LightNormal() = capture("S12", dark = false, easy = false)
+    @Test fun s12LightEasy() = capture("S12", dark = false, easy = true)
     @Test fun s13DarkNormal() = capture("S13", dark = true, easy = false)
     @Test fun s13DarkEasy() = capture("S13", dark = true, easy = true)
     @Test fun s13LightNormal() = capture("S13", dark = false, easy = false)

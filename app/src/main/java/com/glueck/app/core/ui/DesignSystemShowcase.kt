@@ -601,7 +601,6 @@ fun ShowcaseS13FamilyHome(
                         subtitle = stringResource(R.string.showcase_s13_tl_1_sub),
                         badge = stringResource(R.string.showcase_s13_tl_1_badge),
                         tone = GlueckBadgeTone.Teal,
-                        leadingDotColor = Color(0xFF17B26A),
                         active = true,
                         showTopLine = false,
                         showBottomLine = true,
@@ -1059,7 +1058,6 @@ private fun ShowcaseTimelineItem(
     active: Boolean,
     showTopLine: Boolean,
     showBottomLine: Boolean,
-    leadingDotColor: Color? = null,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -1067,13 +1065,13 @@ private fun ShowcaseTimelineItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .heightIn(min = if (active) 62.dp else 52.dp)
+            .height(IntrinsicSize.Min)
             .background(
                 color = if (active) extended.raisedSurface else Color.Transparent,
                 shape = MaterialTheme.shapes.small,
             )
-            .padding(horizontal = 8.dp, vertical = if (active) 10.dp else 6.dp),
+            .padding(horizontal = 10.dp, vertical = if (active) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1085,7 +1083,7 @@ private fun ShowcaseTimelineItem(
                 GlueckTextStyles.label13SemiBold
             }).scaledForEasyMode(),
             color = if (active) MaterialTheme.colorScheme.onSurface else extended.textMuted,
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.width(44.dp),
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1094,7 +1092,7 @@ private fun ShowcaseTimelineItem(
             Box(
                 modifier = Modifier
                     .width(2.dp)
-                    .weight(1f)
+                    .weight(if (active) 0.45f else 1f)
                     .background(if (showTopLine) extended.borderStrong else Color.Transparent),
             )
             Box(
@@ -1103,7 +1101,9 @@ private fun ShowcaseTimelineItem(
                     .clip(CircleShape)
                     .then(
                         if (active) {
-                            Modifier.background(MaterialTheme.colorScheme.primary)
+                            Modifier
+                                .background(extended.onHeroGradient)
+                                .border(2.dp, extended.onBrandSoft, CircleShape)
                         } else {
                             Modifier
                                 .background(MaterialTheme.colorScheme.surface)
@@ -1141,7 +1141,9 @@ private fun ShowcaseTimelineItem(
         GlueckStatusBadge(
             text = badge,
             tone = tone,
-            leadingDotColor = leadingDotColor,
+            textStyle = GlueckTextStyles.badge11Bold.scaledForEasyMode(),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(8.dp),
         )
     }
 }
@@ -1354,8 +1356,8 @@ fun ShowcaseS04MedicationSchedule(
                             )
                         }
                         Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+                            contentAlignment = Alignment.TopCenter,
+                            modifier = Modifier.height(spacing.minTouchTarget),
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
@@ -1693,7 +1695,12 @@ private fun ShowcaseMedDoseRow(
                 style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            GlueckStatusBadge(text = status, tone = tone)
+            GlueckStatusBadge(
+                text = status,
+                tone = tone,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+            )
         }
     }
 }
@@ -1817,8 +1824,8 @@ fun ShowcaseS07HealthLogForm(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Form block -> 21dp label + 8dp gap + 52dp box + 13dp spacing = exact 94dp pitch (y=281/375/469/563/656)
-            Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            // Keep the four fields on the Figma cadence and give the segmented selector its own gap.
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlueckLabeledInputBox(
                     value = metric,
                     onValueChange = { metric = it },
@@ -1857,7 +1864,10 @@ fun ShowcaseS07HealthLogForm(
                     pillShape = true,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     Text(
                         text = stringResource(R.string.showcase_s07_time_of_day),
                         style = GlueckTextStyles.label13Medium.scaledForEasyMode(),
@@ -2150,7 +2160,7 @@ fun ShowcaseS01HealthProfileSample(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(13.dp))
 
             // Group 1: Hồ sơ (264dp height, borderless) -> y=604..868
             GlueckCard(
@@ -2519,7 +2529,7 @@ fun ShowcaseS12EmergencyCard(
         GlueckCard(
             modifier = Modifier.heightIn(min = 223.dp),
             shape = RoundedCornerShape(26.dp),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 17.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 21.dp, top = 18.dp, bottom = 19.dp),
             border = null,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(21.dp)) {

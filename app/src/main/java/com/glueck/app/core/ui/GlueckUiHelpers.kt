@@ -165,15 +165,15 @@ fun Modifier.glueckHeroMesh(cornerRadius: Dp = 30.dp, showRing: Boolean = true):
             center = leftTealCenter,
             radius = (w * 0.495f).coerceAtLeast(1f),
         )
-        val topRightCenter = Offset(w * 0.960f, h * 0.020f)
+        val topRightCenter = Offset(w * 0.905f, h * 0.015f)
         val topRightMint = Brush.radialGradient(
             colorStops = arrayOf(
                 0.0f to Color(0xFFAEE8DE).copy(alpha = 0.91f),
-                0.62f to Color(0xFFAEE8DE).copy(alpha = 0.36f),
+                0.62f to Color(0xFFAEE8DE).copy(alpha = 0.45f),
                 1.0f to Color.Transparent,
             ),
             center = topRightCenter,
-            radius = (w * 0.403f).coerceAtLeast(1f),
+            radius = (w * 0.47f).coerceAtLeast(1f),
         )
         val topLeftCenter = Offset(w * 0.080f, h * 0.047f)
         val topLeftAnchor = Brush.radialGradient(
@@ -204,7 +204,7 @@ fun Modifier.glueckHeroMesh(cornerRadius: Dp = 30.dp, showRing: Boolean = true):
             withTransform({
                 scale(
                     scaleX = 1f,
-                    scaleY = (0.467f * h) / (0.403f * w).coerceAtLeast(1f),
+                    scaleY = (0.52f * h) / (0.47f * w).coerceAtLeast(1f),
                     pivot = topRightCenter,
                 )
             }) {
@@ -397,11 +397,10 @@ fun Modifier.glueckBrandMarkMesh(cornerRadius: Dp = 14.dp): Modifier = composed 
 /**
  * S04 Dose icon mesh gradient matching Figma 2062:1053 / 2062:1074.
  */
-fun Modifier.glueckDoseIconMesh(cornerRadius: Dp = 18.dp): Modifier = composed {
+fun Modifier.glueckDoseIconMesh(): Modifier = composed {
     drawWithCache {
         val w = size.width
         val h = size.height
-        val rPx = cornerRadius.toPx()
         val baseLinear = Brush.linearGradient(
             colors = listOf(
                 Color(0xFF12285C),
@@ -417,7 +416,7 @@ fun Modifier.glueckDoseIconMesh(cornerRadius: Dp = 18.dp): Modifier = composed {
                 Color(0xFF42B5B6).copy(alpha = 0.45f),
                 Color.Transparent,
             ),
-            center = Offset(w * 0.92f, h * 0.95f),
+            center = Offset(w * 0.70f, h * 1.04f),
             radius = w * 0.78f,
         )
         val topLeftNavy = Brush.radialGradient(
@@ -428,23 +427,10 @@ fun Modifier.glueckDoseIconMesh(cornerRadius: Dp = 18.dp): Modifier = composed {
             center = Offset(w * 0.08f, h * 0.08f),
             radius = w * 0.65f,
         )
-        val ringBrush = Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF3E6A8E),
-                Color(0xFF7DD8D9),
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(w, h),
-        )
         onDrawBehind {
             drawRect(brush = baseLinear)
             drawRect(brush = bottomRightAqua)
             drawRect(brush = topLeftNavy)
-            drawRoundRect(
-                brush = ringBrush,
-                cornerRadius = CornerRadius(rPx, rPx),
-                style = Stroke(width = 1.dp.toPx()),
-            )
         }
     }
 }
@@ -571,7 +557,7 @@ fun GlueckTealIconBox(
     val shape = RoundedCornerShape(cornerRadiusDp)
     val bgModifier = when {
         useBrandMark -> Modifier.glueckBrandMarkMesh(cornerRadius = cornerRadiusDp)
-        useDoseMesh -> Modifier.glueckDoseIconMesh(cornerRadius = cornerRadiusDp)
+        useDoseMesh -> Modifier.glueckDoseIconMesh()
         useMesh -> Modifier.glueckProfileHeroMesh(cornerRadius = cornerRadiusDp)
         gradientColors != null -> Modifier.background(
             Brush.linearGradient(

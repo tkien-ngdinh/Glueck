@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -51,6 +52,7 @@ fun GlueckStatusBadge(
         horizontal = GlueckTheme.spacing.md,
         vertical = GlueckTheme.spacing.xs,
     ),
+    shape: Shape = RoundedCornerShape(999.dp),
 ) {
     val extended = GlueckTheme.colors
     val spacing = GlueckTheme.spacing
@@ -91,7 +93,7 @@ fun GlueckStatusBadge(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
+        shape = shape,
         color = containerColor,
         contentColor = contentColor,
         border = if (bordered) BorderStroke(1.dp, borderColor) else null,
