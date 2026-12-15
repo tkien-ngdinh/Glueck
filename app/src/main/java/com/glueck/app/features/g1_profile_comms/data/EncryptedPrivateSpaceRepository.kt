@@ -55,7 +55,9 @@ class EncryptedPrivateSpaceRepository(
     override suspend fun delete(noteId: String): Result<Unit> = asAccount { uid ->
         synchronized(lock) {
             requireSameSession(uid)
-            File(accountDir(uid), fileName(noteId)).delete()
+            val file = File(accountDir(uid), fileName(noteId))
+            // Already gone is fine; still there after delete() would bring the note back in the list.
+            if (file.exists() && !file.delete() && file.exists()) throw ContractError.Retryable("Could not delete the note")
         }
         Unit
     }

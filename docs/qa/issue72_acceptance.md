@@ -10,6 +10,14 @@ Trạng thái: **mã và unit test xong; bằng chứng trên thiết bị demo 
 - **C19 thật** (`FileOfflinePackRepository`): manifest mã hóa làm checkpoint + từng phần `.part` mã hóa; tải → kiểm SHA-256 theo manifest → ghi tệp tạm → đổi tên → mới đánh dấu VERIFIED. Kill process/mất mạng giữa chừng: phần đã VERIFIED giữ nguyên, phần còn lại về PENDING; `resume` chỉ tải phần thiếu. Mở bộ chỉ đọc tệp + phiên nên chạy khi tắt mạng; kiểm chủ sở hữu có fallback cục bộ khi lỗi mạng. Đăng xuất/đổi tài khoản xóa toàn bộ bộ ngoại tuyến.
   - Giới hạn: tải chạy trong coroutine của màn S19, **chưa dùng WorkManager**; rời màn hình sẽ hủy và người dùng bấm tiếp tục.
 
+## Sửa theo review của Kiên (vòng 1)
+
+- S19 xem được nội dung ảnh (`image/*`) và PDF (tối đa 10 trang) từ bytes đã xác minh, offline. PDF được ghi tạm vào cache chỉ để dựng trang rồi xóa ngay.
+- Handler dọn C19 đăng ký khi app khởi động (`GlueckApplication` tạo repository), không phụ thuộc đã mở S19. Mọi lần ghi/publish bị từ chối khi `isTransitioning`.
+- Thay bộ: bộ mới tải vào thư mục `staging`, chỉ thay bộ đang dùng sau khi mọi phần qua checksum; gián đoạn thì bộ cũ vẫn mở được.
+- C16 `delete()` trả lỗi có thể thử lại nếu tệp vẫn còn.
+- **WorkManager:** chưa làm; giới hạn (tải tiếp bằng nút Tiếp tục trên S19) cần chốt với nhóm.
+
 ## Unit test (chạy `./gradlew :app:testDebugUnitTest`, toàn bộ xanh)
 
 `PersistentG1RepositoriesTest`: ghi chú sống sau khởi động lại và không lưu plain text; tài khoản khác không thấy; xóa tất cả giữ consent; không ghi khi chuyển phiên; bộ ngoại tuyến mở được khi mất mạng sau khởi động lại; tải dang dở rồi resume chỉ tải phần thiếu; checksum sai không bao giờ VERIFIED; revision mới → STALE và chặn resume; đăng xuất xóa tệp; chỉ owner được chuẩn bị.

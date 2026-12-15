@@ -44,7 +44,11 @@ import kotlinx.coroutines.withContext
  *   therefore leaves verified parts untouched and everything else PENDING, so [resume] only fetches
  *   what is missing and never repeats a verified part.
  * - [openItem] reads files and the session only: it works with the network off.
- * - Sign-out and account switch wipe every pack on the device (the pack holds medical documents).
+ * - A new pack is built in a separate "staging" directory and replaces the working one only after every
+ *   part has passed its checksum, so an interrupted replacement never costs the user the pack that opens.
+ * - Sign-out and account switch wipe every pack on the device (the pack holds medical documents). The
+ *   handler is registered when this class is created, which the application does at start-up.
+ * - Nothing is written while T01 is changing session ([SessionCleanupRegistry.isTransitioning]).
  * - Download runs in the caller's coroutine (S19 view model); it is not a WorkManager job, so leaving
  *   the screen cancels it and the user resumes from the checkpoint.
  */
@@ -53,7 +57,7 @@ class FileOfflinePackRepository(
     private val access: AccessChecker,
     private val documents: DocumentRepository,
     private val cipher: AesGcmCipher,
-    cleanupRegistry: SessionCleanupRegistry,
+    private val cleanupRegistry: SessionCleanupRegistry,
     private val root: File,
     private val io: CoroutineDispatcher,
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -82,10 +86,14 @@ class FileOfflinePackRepository(
 
     override fun observePack(profileId: String): Flow<OfflinePack?> = flow {
         val uid = auth.currentSession.value.uid
-        if (uid.isNotBlank()) loadFromDisk(uid, profileId)
+        if (uid.isNotBlank()) loadAll(uid, profileId)
         emitAll(
             combine(cache, auth.currentSession) { all, session ->
-                if (session.isSignedIn) all[key(session.uid, profileId)] else null
+                if (session.isSignedIn) {
+                    all[key(session.uid, profileId, STAGING)] ?: all[key(session.uid, profileId, ACTIVE)]
+                } else {
+                    null
+                }
             }.distinctUntilChanged(),
         )
     }.flowOn(io)
@@ -113,9 +121,13 @@ class FileOfflinePackRepository(
             }
             withContext(io) {
                 synchronized(storeLock) {
-                    if (auth.currentSession.value.uid != owner) throw ContractError.Forbidden("Session changed")
-                    packDir(owner, profileId).deleteRecursively()
-                    store(OfflinePack(profileId, owner, clock(), items, PackStatus.DOWNLOADING))
+                    if (auth.currentSession.value.uid != owner || cleanupRegistry.isTransitioning) {
+                        throw ContractError.Forbidden("Session changed")
+                    }
+                    // Only an unfinished earlier attempt is dropped; the working pack stays until replaced.
+                    slotDir(owner, profileId, STAGING).deleteRecursively()
+                    cache.update { it - key(owner, profileId, STAGING) }
+                    store(OfflinePack(profileId, owner, clock(), items, PackStatus.DOWNLOADING), STAGING)
                 }
             }
             download(profileId)
@@ -125,7 +137,7 @@ class FileOfflinePackRepository(
     override suspend fun resume(profileId: String): Result<Unit> = guarded {
         downloadLock.withLock {
             val owner = ownerId(profileId)
-            withContext(io) { loadFromDisk(owner, profileId) }
+            withContext(io) { loadAll(owner, profileId) }
             // Files of two source versions are never mixed in one pack.
             if (refreshStale(owner, profileId)) throw ContractError.Conflict(message = "Source documents changed")
             download(profileId)
@@ -134,7 +146,7 @@ class FileOfflinePackRepository(
 
     override suspend fun checkFreshness(profileId: String): Result<Unit> = guarded {
         val owner = ownerId(profileId)
-        withContext(io) { loadFromDisk(owner, profileId) }
+        withContext(io) { loadAll(owner, profileId) }
         refreshStale(owner, profileId)
         Unit
     }
@@ -143,20 +155,23 @@ class FileOfflinePackRepository(
         // Opening works offline: it relies on the session and the files, not on C01 or C02.
         val uid = signedInUid()
         withContext(io) {
-            loadFromDisk(uid, profileId)
+            loadAll(uid, profileId)
             synchronized(storeLock) {
-                val pack = cache.value[key(uid, profileId)] ?: throw ContractError.NotFound()
-                val item = pack.items.firstOrNull { it.documentId == documentId && it.status == PackItemStatus.VERIFIED }
-                    ?: throw ContractError.NotFound()
-                val file = partFile(uid, profileId, documentId)
-                if (!file.exists()) throw ContractError.NotFound()
-                val plain = try {
-                    cipher.decrypt(file.readBytes(), partContext(uid, profileId, documentId))
-                } catch (e: GeneralSecurityException) {
-                    throw ContractError.NotFound("Part is damaged")
+                // The pack being built shows first; a part it has not verified yet opens from the working one.
+                val plain = listOf(STAGING, ACTIVE).firstNotNullOfOrNull { slot ->
+                    val pack = cache.value[key(uid, profileId, slot)] ?: return@firstNotNullOfOrNull null
+                    val item = pack.items.firstOrNull { it.documentId == documentId && it.status == PackItemStatus.VERIFIED }
+                        ?: return@firstNotNullOfOrNull null
+                    val file = partFile(uid, profileId, documentId, slot)
+                    if (!file.exists()) return@firstNotNullOfOrNull null
+                    try {
+                        cipher.decrypt(file.readBytes(), partContext(uid, profileId, documentId))
+                            .takeIf { sha256(it) == item.checksumSha256 }
+                    } catch (e: GeneralSecurityException) {
+                        null
+                    }
                 }
-                if (sha256(plain) != item.checksumSha256) throw ContractError.NotFound("Part is damaged")
-                plain
+                plain ?: throw ContractError.NotFound()
             }
         }
     }
@@ -166,45 +181,64 @@ class FileOfflinePackRepository(
         withContext(io) {
             synchronized(storeLock) {
                 packDir(uid, profileId).deleteRecursively()
-                cache.update { it - key(uid, profileId) }
+                cache.update { it - key(uid, profileId, ACTIVE) - key(uid, profileId, STAGING) }
             }
         }
     }
 
+    /** Fills in the parts of the pack being worked on; the staging pack when there is one. */
     private suspend fun download(profileId: String) {
         val uid = signedInUid()
-        val started = withContext(io) { loadFromDisk(uid, profileId) } ?: throw ContractError.NotFound()
-        setStatus(profileId, started, PackStatus.DOWNLOADING)
+        val started = withContext(io) { loadAll(uid, profileId) } ?: throw ContractError.NotFound()
+        val slot = slotOf(uid, profileId, started)
+        setStatus(profileId, started, slot, PackStatus.DOWNLOADING)
         try {
             for (item in started.items.filter { it.status != PackItemStatus.VERIFIED }) {
-                if (!mark(profileId, started, item.documentId, PackItemStatus.DOWNLOADING)) return
+                if (!mark(profileId, started, slot, item.documentId, PackItemStatus.DOWNLOADING)) return
                 val bytes = withContext(io) { read(item) }
                 val stored = withContext(io) {
                     synchronized(storeLock) {
-                        if (!isCurrent(profileId, started)) return@synchronized false
-                        if (bytes != null) writePart(uid, profileId, item.documentId, bytes)
+                        if (!isCurrent(profileId, started, slot)) return@synchronized false
+                        if (bytes != null) writePart(uid, profileId, item.documentId, bytes, slot)
                         true
                     }
                 }
                 if (!stored) return
-                mark(profileId, started, item.documentId, if (bytes != null) PackItemStatus.VERIFIED else PackItemStatus.FAILED)
+                mark(
+                    profileId, started, slot, item.documentId,
+                    if (bytes != null) PackItemStatus.VERIFIED else PackItemStatus.FAILED,
+                )
             }
         } finally {
             // Also runs when the download is cancelled, so no part stays "downloading".
             withContext(NonCancellable + io) {
                 synchronized(storeLock) {
-                    val pack = cache.value[key(uid, profileId)]
-                    if (pack != null && isCurrent(profileId, started)) {
+                    val pack = cache.value[key(uid, profileId, slot)]
+                    if (pack != null && isCurrent(profileId, started, slot)) {
                         val items = pack.items.map {
                             if (it.status == PackItemStatus.DOWNLOADING) it.copy(status = PackItemStatus.PENDING) else it
                         }
                         val ready = items.all { it.status == PackItemStatus.VERIFIED }
-                        store(pack.copy(items = items, status = if (ready) PackStatus.READY else PackStatus.INCOMPLETE))
+                        val next = pack.copy(items = items, status = if (ready) PackStatus.READY else PackStatus.INCOMPLETE)
+                        store(next, slot)
+                        if (ready && slot == STAGING) promote(uid, profileId)
                     }
                 }
             }
         }
     }
+
+    /** Makes the fully verified staging pack the working one. Call under [storeLock]. */
+    private fun promote(uid: String, profileId: String) {
+        val staging = cache.value[key(uid, profileId, STAGING)] ?: return
+        val active = slotDir(uid, profileId, ACTIVE)
+        if (active.exists() && !active.deleteRecursively()) throw IOException("Old pack could not be removed")
+        if (!slotDir(uid, profileId, STAGING).renameTo(active)) throw IOException("Pack could not be switched")
+        cache.update { it - key(uid, profileId, STAGING) - key(uid, profileId, ACTIVE) + (key(uid, profileId, ACTIVE) to staging) }
+    }
+
+    private fun slotOf(uid: String, profileId: String, pack: OfflinePack) =
+        if (cache.value[key(uid, profileId, STAGING)]?.createdAtEpochMillis == pack.createdAtEpochMillis) STAGING else ACTIVE
 
     /** Null when the part cannot be read or does not match the manifest. */
     private suspend fun read(item: PackItem): ByteArray? {
@@ -217,46 +251,60 @@ class FileOfflinePackRepository(
     }
 
     private suspend fun refreshStale(uid: String, profileId: String): Boolean {
-        val pack = cache.value[key(uid, profileId)] ?: return false
+        val pack = cache.value[key(uid, profileId, STAGING)] ?: cache.value[key(uid, profileId, ACTIVE)] ?: return false
         val latest = documents.documents(DocumentQuery(profileId)).getOrThrow().associate { it.documentId to it.revision }
         val stale = pack.items.any { latest[it.documentId] != it.revision }
-        if (stale) setStatus(profileId, pack, PackStatus.STALE)
+        if (stale) setStatus(profileId, pack, slotOf(uid, profileId, pack), PackStatus.STALE)
         return stale
     }
 
-    private fun setStatus(profileId: String, of: OfflinePack, status: PackStatus) = synchronized(storeLock) {
-        val pack = cache.value[key(of.ownerAccountId, profileId)]
-        if (pack != null && pack.createdAtEpochMillis == of.createdAtEpochMillis) store(pack.copy(status = status))
+    private fun setStatus(profileId: String, of: OfflinePack, slot: String, status: PackStatus) = synchronized(storeLock) {
+        val pack = cache.value[key(of.ownerAccountId, profileId, slot)]
+        if (pack != null && pack.createdAtEpochMillis == of.createdAtEpochMillis && !cleanupRegistry.isTransitioning) {
+            store(pack.copy(status = status), slot)
+        }
     }
 
-    private fun mark(profileId: String, of: OfflinePack, documentId: String, status: PackItemStatus): Boolean =
+    private fun mark(profileId: String, of: OfflinePack, slot: String, documentId: String, status: PackItemStatus): Boolean =
         synchronized(storeLock) {
-            val pack = cache.value[key(of.ownerAccountId, profileId)]
-            if (pack == null || !isCurrent(profileId, of)) return@synchronized false
-            store(pack.copy(items = pack.items.map { if (it.documentId == documentId) it.copy(status = status) else it }))
+            val pack = cache.value[key(of.ownerAccountId, profileId, slot)]
+            if (pack == null || !isCurrent(profileId, of, slot)) return@synchronized false
+            store(pack.copy(items = pack.items.map { if (it.documentId == documentId) it.copy(status = status) else it }), slot)
             true
         }
 
-    /** False once the pack was deleted, replaced or wiped by sign-out. */
-    private fun isCurrent(profileId: String, of: OfflinePack): Boolean =
-        cache.value[key(of.ownerAccountId, profileId)]?.let {
+    /** False once the pack was deleted, replaced or wiped, or while T01 is closing the session. */
+    private fun isCurrent(profileId: String, of: OfflinePack, slot: String): Boolean =
+        !cleanupRegistry.isTransitioning && cache.value[key(of.ownerAccountId, profileId, slot)]?.let {
             it.createdAtEpochMillis == of.createdAtEpochMillis && auth.currentSession.value.uid == of.ownerAccountId
         } == true
 
     /** Writes the manifest (checkpoint) and publishes the pack. Call under [storeLock]. */
-    private fun store(pack: OfflinePack) {
+    private fun store(pack: OfflinePack, slot: String) {
         val bytes = cipher.encrypt(encode(pack), manifestContext(pack.ownerAccountId, pack.profileId))
-        writeAtomically(manifestFile(pack.ownerAccountId, pack.profileId), bytes)
-        cache.update { it + (key(pack.ownerAccountId, pack.profileId) to pack) }
+        writeAtomically(manifestFile(pack.ownerAccountId, pack.profileId, slot), bytes)
+        cache.update { it + (key(pack.ownerAccountId, pack.profileId, slot) to pack) }
+    }
+
+    /** Loads both packs of the profile and returns the one to show (staging first). */
+    private fun loadAll(uid: String, profileId: String): OfflinePack? = synchronized(storeLock) {
+        val staging = loadFromDisk(uid, profileId, STAGING)
+        val active = loadFromDisk(uid, profileId, ACTIVE)
+        // A restart right after the last part was verified: finish the switch.
+        if (staging != null && staging.status == PackStatus.READY && !cleanupRegistry.isTransitioning) {
+            promote(uid, profileId)
+            return cache.value[key(uid, profileId, ACTIVE)]
+        }
+        staging ?: active
     }
 
     /**
-     * Brings the pack of ([uid], [profileId]) into [cache] after a restart. A part that was still
-     * downloading when the process died goes back to PENDING; a verified part whose file is gone too.
+     * Brings one pack into [cache] after a restart. A part that was still downloading when the process
+     * died goes back to PENDING; a verified part whose file is gone too.
      */
-    private fun loadFromDisk(uid: String, profileId: String): OfflinePack? = synchronized(storeLock) {
-        cache.value[key(uid, profileId)]?.let { return it }
-        val file = manifestFile(uid, profileId)
+    private fun loadFromDisk(uid: String, profileId: String, slot: String): OfflinePack? = synchronized(storeLock) {
+        cache.value[key(uid, profileId, slot)]?.let { return it }
+        val file = manifestFile(uid, profileId, slot)
         if (!file.exists()) return null
         val pack = try {
             decode(cipher.decrypt(file.readBytes(), manifestContext(uid, profileId)), uid, profileId)
@@ -267,7 +315,7 @@ class FileOfflinePackRepository(
         } ?: return null
         val items = pack.items.map {
             when {
-                it.status == PackItemStatus.VERIFIED && !partFile(uid, profileId, it.documentId).exists() ->
+                it.status == PackItemStatus.VERIFIED && !partFile(uid, profileId, it.documentId, slot).exists() ->
                     it.copy(status = PackItemStatus.PENDING)
                 it.status == PackItemStatus.DOWNLOADING -> it.copy(status = PackItemStatus.PENDING)
                 else -> it
@@ -278,12 +326,12 @@ class FileOfflinePackRepository(
             items.all { it.status == PackItemStatus.VERIFIED } -> PackStatus.READY
             else -> PackStatus.INCOMPLETE
         }
-        pack.copy(items = items, status = status).also { cache.update { all -> all + (key(uid, profileId) to it) } }
+        pack.copy(items = items, status = status).also { cache.update { all -> all + (key(uid, profileId, slot) to it) } }
     }
 
-    private fun writePart(uid: String, profileId: String, documentId: String, bytes: ByteArray) {
+    private fun writePart(uid: String, profileId: String, documentId: String, bytes: ByteArray, slot: String) {
         val sealed = cipher.encrypt(bytes, partContext(uid, profileId, documentId))
-        writeAtomically(partFile(uid, profileId, documentId), sealed)
+        writeAtomically(partFile(uid, profileId, documentId, slot), sealed)
     }
 
     private fun writeAtomically(target: File, bytes: ByteArray) {
@@ -336,7 +384,7 @@ class FileOfflinePackRepository(
             }
         } catch (e: ContractError) {
             // No network: a pack that was only ever stored for this owner stays usable.
-            if (e.retryable && withContext(io) { manifestFile(uid, profileId).exists() }) return uid
+            if (e.retryable && withContext(io) { hasStoredPack(uid, profileId) }) return uid
             throw e
         }
         if (!owns) throw ContractError.Forbidden("Only the profile owner can prepare an offline pack")
@@ -350,13 +398,16 @@ class FileOfflinePackRepository(
     }
 
     private fun packDir(uid: String, profileId: String) = File(File(root, hash(uid)), hash(profileId))
-    private fun manifestFile(uid: String, profileId: String) = File(packDir(uid, profileId), "manifest")
-    private fun partFile(uid: String, profileId: String, documentId: String) =
-        File(packDir(uid, profileId), hash(documentId) + ".part")
+    private fun slotDir(uid: String, profileId: String, slot: String) = File(packDir(uid, profileId), slot)
+    private fun manifestFile(uid: String, profileId: String, slot: String) = File(slotDir(uid, profileId, slot), "manifest")
+    private fun partFile(uid: String, profileId: String, documentId: String, slot: String) =
+        File(slotDir(uid, profileId, slot), hash(documentId) + ".part")
+    private fun hasStoredPack(uid: String, profileId: String) =
+        manifestFile(uid, profileId, ACTIVE).exists() || manifestFile(uid, profileId, STAGING).exists()
 
     private fun manifestContext(uid: String, profileId: String) = "c19/manifest/$uid/$profileId"
     private fun partContext(uid: String, profileId: String, documentId: String) = "c19/part/$uid/$profileId/$documentId"
-    private fun key(uid: String, profileId: String) = "$uid/$profileId"
+    private fun key(uid: String, profileId: String, slot: String) = "$uid/$profileId/$slot"
 
     private inline fun <T> guarded(block: () -> T): Result<T> =
         try {
@@ -371,6 +422,8 @@ class FileOfflinePackRepository(
 
     private companion object {
         const val FORMAT = 1
+        const val ACTIVE = "active"
+        const val STAGING = "staging"
 
         fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex()
 

@@ -179,6 +179,53 @@ class PersistentG1RepositoriesTest : G1ViewModelFixture() {
     }
 
     @Test
+    fun aFailedReplacementKeepsTheWorkingPackOpenable() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+
+        val offline = object : DocumentRepository by store {
+            override suspend fun openContent(documentId: String, revision: Long?) =
+                Result.failure<InputStream>(ContractError.Network("offline"))
+        }
+        val restarted = packRepo(offline)
+        restarted.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID, DEMO_VISIT_NOTE_ID)).getOrThrow()
+
+        // The unfinished replacement is what S19 shows, but the old part still opens.
+        assertEquals(PackStatus.INCOMPLETE, restarted.observePack(DEMO_PROFILE_ID).first()!!.status)
+        assertEquals(
+            "Glueck demo prescription",
+            String(packRepo(offline).openItem(DEMO_PROFILE_ID, DEMO_DOCUMENT_ID).getOrThrow()),
+        )
+
+        // Resuming online completes it and it becomes the working pack.
+        val online = packRepo()
+        online.resume(DEMO_PROFILE_ID).getOrThrow()
+        val ready = online.observePack(DEMO_PROFILE_ID).first()!!
+        assertEquals(PackStatus.READY, ready.status)
+        assertEquals(2, ready.items.size)
+        assertFalse(File(root, "c19").walkTopDown().any { it.name == "staging" })
+    }
+
+    @Test
+    fun aRepositoryThatWasNeverUsedStillWipesPacksOnSignOut() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        packRepo().create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).getOrThrow()
+        packRepo() // a new process: created at start-up, no call made on it
+        auth.signOut()
+        assertFalse(File(root, "c19").exists())
+    }
+
+    @Test
+    fun nothingIsStoredWhileTheSessionIsChanging() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val repo = packRepo()
+        cleanup.duringTransition {
+            assertTrue(repo.create(DEMO_PROFILE_ID, setOf(DEMO_DOCUMENT_ID)).exceptionOrNull() is ContractError.Forbidden)
+        }
+        assertFalse(File(root, "c19").exists())
+    }
+
+    @Test
     fun onlyTheOwnerMayPrepare() = runTest(dispatcher) {
         signIn(CareRole.FAMILY_CAREGIVER)
         assertTrue(packRepo().requireOwner(DEMO_PROFILE_ID).exceptionOrNull() is ContractError.Forbidden)

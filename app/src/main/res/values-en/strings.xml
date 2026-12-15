@@ -185,6 +185,7 @@
     <string name="g1_account_view_only">Viewer</string>
     <string name="g1_revision_by">Revision %1$d · %2$s · %3$s</string>
     <string name="g1_by_at">%1$s · %2$s</string>
+    <string name="g1_s19_rendering">Rendering…</string>
     <string name="g1_no_preview">No preview for %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
     <string name="g1_home_session">Demo session</string>

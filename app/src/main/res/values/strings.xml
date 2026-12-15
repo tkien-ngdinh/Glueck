@@ -185,6 +185,7 @@
     <string name="g1_account_view_only">Người chỉ xem</string>
     <string name="g1_revision_by">Bản %1$d · %2$s · %3$s</string>
     <string name="g1_by_at">%1$s · %2$s</string>
+    <string name="g1_s19_rendering">Đang dựng nội dung…</string>
     <string name="g1_no_preview">Chưa xem trước được định dạng %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
     <string name="g1_home_session">Phiên demo</string>

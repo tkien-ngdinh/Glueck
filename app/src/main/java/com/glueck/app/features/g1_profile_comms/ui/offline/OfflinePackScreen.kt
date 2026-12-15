@@ -26,7 +26,6 @@ import com.glueck.app.features.g1_profile_comms.ui.common.G1Screen
 import com.glueck.app.features.g1_profile_comms.ui.common.G1StateHost
 import com.glueck.app.features.g1_profile_comms.ui.common.Notice
 import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
-import com.glueck.app.features.g1_profile_comms.ui.common.TextDialog
 import com.glueck.app.features.g1_profile_comms.ui.common.ToggleRow
 import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
@@ -102,11 +101,9 @@ fun OfflinePackRoute(
     }
 
     opened?.let { view ->
-        TextDialog(
-            title = demoText(view.item.documentId, view.item.title),
+        PackItemDialog(
+            view = view,
             lines = listOf(
-                view.text?.let { demoText(view.item.documentId, it) }
-                    ?: stringResource(R.string.g1_no_preview, view.item.mimeType),
                 stringResource(R.string.g1_s19_snapshot_note, view.item.revision),
                 stringResource(R.string.g1_checksum, view.item.checksumSha256.take(16)),
             ),

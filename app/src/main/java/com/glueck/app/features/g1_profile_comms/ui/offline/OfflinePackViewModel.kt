@@ -38,7 +38,8 @@ data class OfflinePackContent(
     @param:StringRes val sourcesError: Int? = null,
 )
 
-data class OfflineItemView(val item: PackItem, val text: String?)
+/** [bytes] are the verified content read from the pack; the screen renders images and PDFs from them. */
+class OfflineItemView(val item: PackItem, val text: String?, val bytes: ByteArray? = null)
 
 /** S19. Shows the pack of the T01 `activeProfileId`, only to its owner. */
 @HiltViewModel
@@ -125,7 +126,7 @@ class OfflinePackViewModel @Inject constructor(
         viewModelScope.launch {
             packs.openItem(content.profileId, item.documentId)
                 .onSuccess {
-                    _opened.value = OfflineItemView(item, String(it).takeIf { item.mimeType.startsWith("text/") })
+                    _opened.value = OfflineItemView(item, String(it).takeIf { item.mimeType.startsWith("text/") }, it)
                 }
                 .onFailure { _message.value = errorMessageRes(it) }
         }
