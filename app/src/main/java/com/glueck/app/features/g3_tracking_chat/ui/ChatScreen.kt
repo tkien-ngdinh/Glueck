@@ -275,7 +275,7 @@ private fun LocationMessage(message: ChatItem.Location, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun TextMessage(message: ChatItem.Text) {
+internal fun TextMessage(message: ChatItem.Text, showDemoContact: Boolean = true) {
     val spacing = GlueckTheme.spacing
     val colors = MaterialTheme.colorScheme
     val color = if (message.outgoing) colors.primaryContainer else colors.surfaceContainer
@@ -285,7 +285,7 @@ private fun TextMessage(message: ChatItem.Text) {
         horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        if (!message.outgoing) G3Note(stringResource(R.string.g3_chat_contact))
+        if (!message.outgoing && showDemoContact) G3Note(stringResource(R.string.g3_chat_contact))
         Box(Modifier.widthIn(max = 300.dp).background(color, MaterialTheme.shapes.medium).padding(spacing.md)) {
             Text(
                 message.sampleText?.let { stringResource(it) } ?: message.text,

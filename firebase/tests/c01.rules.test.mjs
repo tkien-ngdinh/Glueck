@@ -34,7 +34,7 @@ let testEnv;
 
 before(async () => {
   testEnv = await initializeTestEnvironment({
-    projectId: "glueck-app-60a0d",
+    projectId: process.env.FIREBASE_TEST_PROJECT_ID ?? "glueck-app-60a0d",
     firestore: { rules: read("firestore.rules"), ...endpoint("FIRESTORE_EMULATOR_HOST", 8080) },
     storage: { rules: read("storage.rules"), ...endpoint("FIREBASE_STORAGE_EMULATOR_HOST", 9199) },
   });
@@ -209,6 +209,15 @@ describe("G1 C01 rules (#55): documents", () => {
 });
 
 describe("G1 C01 rules (#55): revisions and engagements", () => {
+  it("finishes the first upload without changing its content metadata", async () => {
+    const owner = testEnv.authenticatedContext("uid-owner").firestore();
+    const at = doc(owner, "profiles", PROFILE, "documents", "first-upload");
+    const uploading = revision(1, { status: "UPLOADING" });
+    await seed(["profiles", PROFILE], { ownerAccountId: "uid-owner" });
+    await assertSucceeds(setDoc(at, documentData("first-upload", "VACCINATION", { revisions: [uploading] })));
+    await assertFails(updateDoc(at, { revisions: [revision(1, { checksumSha256: "different" })] }));
+    await assertSucceeds(updateDoc(at, { revisions: [revision(1)] }));
+  });
   it("keeps every older revision unchanged and limits upload status steps", async () => {
     await seedProfileAndGrants();
     await seedDocument("rx-1", "MEDICATION");

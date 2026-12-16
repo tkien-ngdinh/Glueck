@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="7" failures="0" errors="0" skipped="0" time="0.000" timestamp="2026-12-15T06:04:00" hostname="localhost">
+  <testsuite name="com.glueck.app.features.g5_experience_location.FirestoreEmulatorSyncTest" tests="1" failures="0" errors="0" skipped="0" time="4.173" timestamp="2026-12-15T06:04:00" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="offlineEnqueue_syncsIdempotentlyToFirestoreEmulator_andHandlesConflictWithDialog" classname="com.glueck.app.features.g5_experience_location.FirestoreEmulatorSyncTest" time="4.173" />
+  </testsuite>
+  <testsuite name="com.glueck.app.features.g5_experience_location.SyncConflictDialogTest" tests="2" failures="0" errors="0" skipped="0" time="7.170" timestamp="2026-12-15T06:04:00" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="resolvingState_disablesOtherActionButtons" classname="com.glueck.app.features.g5_experience_location.SyncConflictDialogTest" time="2.023" />
+    <testcase name="displaysLocalServerAndBase_andInvokesCallbacks" classname="com.glueck.app.features.g5_experience_location.SyncConflictDialogTest" time="5.147" />
+  </testsuite>
+  <testsuite name="com.glueck.app.features.g5_experience_location.SyncOutboxDaoTest" tests="2" failures="0" errors="0" skipped="0" time="0.037" timestamp="2026-12-15T06:04:00" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="updateAndQueryByStatus_persistsConflictAndServerPayload" classname="com.glueck.app.features.g5_experience_location.SyncOutboxDaoTest" time="0.017" />
+    <testcase name="insertIfAbsent_ignoresDuplicateOperationId" classname="com.glueck.app.features.g5_experience_location.SyncOutboxDaoTest" time="0.020" />
+  </testsuite>
+  <testsuite name="com.glueck.app.features.g5_experience_location.SyncOutboxWorkManagerTest" tests="2" failures="0" errors="0" skipped="0" time="6.404" timestamp="2026-12-15T06:04:00" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5554" />
+    </properties>
+    <testcase name="roomEngine_enqueuesUniqueWorkAndDeduplicatesOperationId" classname="com.glueck.app.features.g5_experience_location.SyncOutboxWorkManagerTest" time="2.908" />
+    <testcase name="roomConflict_surfacesSyncConflictDialogAndResolvesKeepLocal" classname="com.glueck.app.features.g5_experience_location.SyncOutboxWorkManagerTest" time="3.496" />
+  </testsuite>
+</testsuites>

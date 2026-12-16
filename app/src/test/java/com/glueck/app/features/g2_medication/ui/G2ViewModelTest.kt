@@ -25,6 +25,8 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g2_medication.data.C03Image
+import com.glueck.app.features.g2_medication.data.MedicationImport
 import com.glueck.app.features.g2_medication.data.ChangeKind
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
@@ -33,6 +35,14 @@ import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
 import com.glueck.app.features.g2_medication.data.DavCatalogDrug
 import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.EvidenceInput
+import com.glueck.app.features.g2_medication.data.FakeG2Repository
+import com.glueck.app.features.g2_medication.data.G2Clock
+import com.glueck.app.features.g2_medication.data.G2PendingStore
+import com.glueck.app.features.g2_medication.data.G2PendingWrite
+import com.glueck.app.features.g2_medication.data.G2PendingWrites
+import com.glueck.app.features.g2_medication.data.G2Repository
+import com.glueck.app.features.g2_medication.data.G2WriteKind
+import com.glueck.app.features.g2_medication.data.G2WriteScope
 import com.glueck.app.features.g2_medication.data.FakeG2DataSource
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 import com.glueck.app.features.g2_medication.data.FakeLocalReminderScheduler
@@ -94,7 +104,7 @@ class G2ViewModelTest {
         owner()
         val noGrants = FakeAccessChecker(clock = { now }, seedDefaults = false)
         val deniedAccess = G2Access(DataSourceMode.FAKE, auth, noGrants)
-        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, source).track()
+        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, repository(deniedAccess), writes(deniedAccess)).track()
         runCurrent()
 
         assertTrue(source.lots(DEMO_HOUSEHOLD_ID).isSuccess)
@@ -120,7 +130,7 @@ class G2ViewModelTest {
                 return scheduler.reconcile(snapshot)
             }
         }
-        val viewModel = MedicationTodayViewModel(profileState, access, source, flakyScheduler).track()
+        val viewModel = MedicationTodayViewModel(profileState, access, repository(scheduler = flakyScheduler), flakyScheduler, writes(repository = repository(scheduler = flakyScheduler))).track()
         runCurrent()
         assertEquals(1, viewModel.screen.value.data().rows.size)
         assertEquals(1, attempts)
@@ -141,7 +151,7 @@ class G2ViewModelTest {
         // Use the same default C02 seed as a signed-in owner in the FAKE app.
         val today = today().track()
         val anotherToday = today().track()
-        val cabinet = HouseholdInventoryViewModel(stockState, access, source).track()
+        val cabinet = HouseholdInventoryViewModel(stockState, access, repository(), writes()).track()
         runCurrent()
 
         val occurrence = today.screen.value.data().rows.single().occurrence
@@ -304,7 +314,147 @@ class G2ViewModelTest {
     }
 
     @Test
-    fun mockOcrReceiptDoesNotCreateAnyOccurrenceReminderOrActiveMedicine() = runVmTest {
+    fun parserKeepsSourceAndTreatsPurchaseQuantityAsOutsideTheQuery() {
+        val lines = c03Lines(listOf("", "  1. DÉMO A 250 mg × 2 hộp ", "Uống sau ăn", "DÉMO A"))
+        assertEquals(listOf("line-1", "line-2", "line-3"), lines.map(C03Line::id))
+        assertEquals("1. DÉMO A 250 mg × 2 hộp", lines.first().originalText)
+        assertEquals("DÉMO A 250 mg", c03Query(lines.first().text))
+        assertEquals("Uống sau ăn", c03Query(lines[1].text))
+        assertEquals("DÉMO A", c03Query(lines.last().text))
+        assertEquals("DÉMO A X 100 mg", c03Query("DÉMO A X 100 mg"))
+    }
+
+    @Test
+    fun ocrFailureAndEmptyAreRetryableAndDeniedUrisCanBeReplaced() = runVmTest {
+        owner()
+        var attempt = 0
+        val viewModel = importer(scan = {
+            attempt++
+            when (attempt) {
+                1 -> error("OCR failed")
+                2 -> emptyList()
+                else -> listOf("DÉMO A")
+            }
+        }).track()
+        runCurrent()
+        viewModel.pickAttachment(EvidenceInput("revoked", "image/png", DocumentContentSource {
+            throw SecurityException()
+        }))
+        runCurrent()
+        assertEquals(UiState.Error(R.string.g2_photo_denied), viewModel.form.value.ocr)
+        assertEquals(0, attempt)
+
+        viewModel.pickAttachment(sampleEvidence())
+        runCurrent()
+        assertEquals(UiState.Error(R.string.g2_ocr_failed), viewModel.form.value.ocr)
+        viewModel.retryOcr()
+        runCurrent()
+        assertEquals(UiState.Empty, viewModel.form.value.ocr)
+        viewModel.retryOcr()
+        runCurrent()
+        assertEquals(UiState.Success(Unit), viewModel.form.value.ocr)
+        assertEquals("DÉMO A", viewModel.form.value.lines.single().originalText)
+        assertEquals(null, viewModel.form.value.saved)
+    }
+
+    @Test
+    fun readOnlyMedicationGrantCannotOpenImageOrConfirmImport() = runVmTest {
+        owner()
+        val uid = auth.currentSession.value.uid
+        val scoped = FakeAccessChecker(clock = { now }, seedDefaults = false)
+        scoped.upsertGrant(ProfileGrant(
+            grantId = "c03-read-only", profileId = DEMO_PROFILE_ID, ownerAccountId = uid, granteeAccountId = uid,
+            role = CareRole.VIEW_ONLY, purpose = "C03 read-only test",
+            scopes = mapOf(CareScope.MEDICATION to setOf(CareAction.READ)), callPolicy = null,
+            status = GrantStatus.ACTIVE, effectiveFromEpochMillis = now,
+            expiresAtEpochMillis = null, revision = 1L, updatedAtEpochMillis = now,
+        ))
+        val limitedAccess = G2Access(DataSourceMode.FAKE, auth, scoped)
+        val viewModel = MedicationImportViewModel(
+            profileState, limitedAccess, writes(limitedAccess), {}, { emptyList() },
+            prepareImage = { error("A denied image must never be opened") }, scanImage = { emptyList() },
+        ).track()
+        runCurrent()
+        assertEquals(UiState.Success(false), viewModel.screen.value)
+        assertNull(viewModel.startCamera())
+        var opened = false
+        viewModel.pickAttachment(EvidenceInput("test image", "image/png", DocumentContentSource {
+            opened = true
+            byteArrayOf(1).inputStream()
+        }))
+        runCurrent()
+        assertTrue(!opened)
+        assertEquals(UiState.Error(R.string.g2_access_denied), viewModel.form.value.ocr)
+        viewModel.setName("Synthetic manual product")
+        viewModel.save()
+        runCurrent()
+        assertNull(viewModel.form.value.saved)
+    }
+
+    @Test
+    fun confirmedPhotoRowsReplayAcrossAnImporterAndSkipNeverWrites() = runVmTest {
+        owner()
+        val savedRows = FakeG2DataSource()
+        val received = mutableListOf<MedicationImport>()
+        var fail = true
+        val repository = object : G2Repository by repository() {
+            override suspend fun saveImport(entry: MedicationImport) {
+                received += entry
+                savedRows.saveImport(entry)
+                if (fail) {
+                    fail = false
+                    throw ContractError.Network()
+                }
+            }
+        }
+        val sharedWrites = writes(repository = repository)
+        val source = listOf("1. First scanned name", "2. Not a medicine", "3. Second scanned name")
+        val first = importer(scan = { source }, search = { emptyList() }, pendingWrites = sharedWrites).track()
+        runCurrent()
+        first.pickAttachment(sampleEvidence())
+        runCurrent()
+        first.save()
+        assertTrue(received.isEmpty())
+        first.useOcrLine(1)
+        first.editOcrLine("Reviewed first")
+        assertEquals(source.first(), first.form.value.currentLine?.originalText)
+        advanceTimeBy(DAV_SEARCH_DEBOUNCE_MILLIS)
+        runCurrent()
+        assertEquals(UiState.Empty, first.form.value.lookup)
+        first.save()
+        first.save()
+        runCurrent()
+        first.form.first { !it.saving } // C01's content hashing uses real Dispatchers.IO.
+        val pendingId = received.single().id
+        assertTrue(pendingId.endsWith("-line-1"))
+        assertTrue(first.form.value.saved == null)
+
+        val reopened = importer(scan = { source }, pendingWrites = sharedWrites).track()
+        runCurrent()
+        reopened.retryPending()
+        runCurrent()
+        reopened.form.first { !it.saving }
+        assertEquals(pendingId, requireNotNull(reopened.form.value.saved).id)
+        assertEquals(2, received.size)
+        assertEquals(received[0].evidence, received[1].evidence)
+        reopened.reset()
+        reopened.pickAttachment(sampleEvidence())
+        runCurrent()
+        reopened.useOcrLine(2)
+        reopened.skipOcrLine()
+        assertEquals(C03ReviewStatus.SKIPPED, reopened.form.value.lines[1].status)
+        reopened.useOcrLine(3)
+        reopened.save()
+        runCurrent()
+        reopened.form.first { !it.saving }
+        assertEquals(3, received.size)
+        assertEquals("line-3", received.last().lineId)
+        assertEquals(received.first().evidence, received.last().evidence)
+        assertTrue(received.none { it.lineId == "line-2" })
+    }
+
+    @Test
+    fun confirmedReceiptDoesNotCreateAnyOccurrenceReminderOrActiveMedicine() = runVmTest {
         owner()
         today().track()
         val viewModel = importer().track()
@@ -314,7 +464,6 @@ class G2ViewModelTest {
         val reminders = scheduler.currentSchedules().getOrThrow()
 
         viewModel.setKind(ImportKind.RECEIPT)
-        viewModel.simulateOcr()
         assertEquals("", viewModel.form.value.query)
         assertNull(viewModel.form.value.lookup)
         viewModel.setName("Reviewed receipt item")
@@ -324,7 +473,7 @@ class G2ViewModelTest {
         val saved = requireNotNull(viewModel.form.value.saved)
         assertEquals(ImportKind.RECEIPT, saved.kind)
         assertEquals("Reviewed receipt item", saved.product.displayName)
-        assertTrue(saved.simulatedOcr)
+        assertTrue(!saved.simulatedOcr)
         assertNull(saved.product.dav)
         assertEquals(intakes, source.openIntakes(DEMO_PROFILE_ID, 0L, Long.MAX_VALUE).getOrThrow())
         assertEquals(active, source.currentMedications(DEMO_PROFILE_ID).getOrThrow())
@@ -369,7 +518,7 @@ class G2ViewModelTest {
     @Test
     fun vaccinationCertificateLinksToRecordedDoseAndNotTheAppointment() = runVmTest {
         owner()
-        val viewModel = VaccinationLogViewModel(profileState, access, evidence, G2Clock { now }).track()
+        val viewModel = VaccinationLogViewModel(profileState, access, evidence, repository(), writes()).track()
         runCurrent()
         val before = viewModel.screen.value.data()
         assertEquals(demoVaccinations(now), before.log)
@@ -396,9 +545,9 @@ class G2ViewModelTest {
     @Test
     fun nonFakeModeDoesNotExposeDemoVaccination() = runVmTest {
         owner()
-        val viewModel = VaccinationLogViewModel(
-            profileState, G2Access(DataSourceMode.EMULATOR, auth, checker), evidence,
-        ).track()
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val viewModel = VaccinationLogViewModel(profileState, realMode, evidence,
+            repository(realMode), writes(realMode)).track()
         runCurrent()
 
         assertEquals(UiState.Error(R.string.g2_unavailable), viewModel.screen.value)
@@ -436,11 +585,35 @@ class G2ViewModelTest {
         }
     }
 
-    private fun today() = MedicationTodayViewModel(profileState, access, source, scheduler)
+    private fun today() = MedicationTodayViewModel(profileState, access, repository(), scheduler, writes())
+
+    private fun repository(
+        access: G2Access = this.access,
+        scheduler: LocalReminderScheduler = this.scheduler,
+    ) = FakeG2Repository(FakeG2DataSource(), source, evidence, scheduler, access, G2Clock { now })
+
+    private fun writes(access: G2Access = this.access, repository: G2Repository = repository(access)): G2PendingWrites {
+        val memory = object : G2PendingStore {
+            private val entries = mutableMapOf<Pair<G2WriteScope, String>, G2PendingWrite>()
+            override fun list(scope: G2WriteScope, kinds: Set<G2WriteKind>) =
+                entries.filter { (key, write) -> key.first == scope && write.kind in kinds }.values.toList()
+            override fun put(scope: G2WriteScope, write: G2PendingWrite) {
+                entries[scope to write.id] = write
+            }
+            override fun remove(scope: G2WriteScope, write: G2PendingWrite) {
+                entries.remove(scope to write.id)
+            }
+            override fun clear() = entries.clear()
+        }
+        return G2PendingWrites(access, repository, evidence, memory, cleanup, dispatcher)
+    }
     private fun importer(
         prepare: suspend () -> Unit = {},
         search: suspend (String) -> List<DavCatalogDrug> = { FakeG2DataSource().search(it) },
-    ) = MedicationImportViewModel(profileState, access, FakeG2DataSource(), evidence, prepare, search)
+        scan: (suspend (C03Image) -> List<String>)? = null,
+        pendingWrites: G2PendingWrites = writes(),
+    ) = MedicationImportViewModel(profileState, access, pendingWrites, prepare, search,
+        prepareImage = scan?.let { { bytes -> C03Image(bytes, null, "synthetic-image") } }, scanImage = scan)
     private fun sampleEvidence() = EvidenceInput("demo.jpg", "image/jpeg", DocumentContentSource {
         byteArrayOf(1, 2, 3).inputStream()
     })

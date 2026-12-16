@@ -1,6 +1,7 @@
 package com.glueck.app.features.g2_medication.data
 
 import android.os.Build
+import android.os.Looper
 import android.util.Log
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,9 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertFalse
@@ -67,21 +66,24 @@ class DavCatalogInstrumentedTest {
             invalid.writeText("0".repeat(64))
             val missing = DavCatalogDao(File(context.cacheDir, "missing-" + invalid.name), sidecar)
             assertTrue(assertThrows(IllegalArgumentException::class.java) { missing.prepare() }.message!!.contains("missing"))
-            val bad = DavCatalogDao(catalog, invalid)
+            val phases = mutableListOf<String>()
+            val bad = DavCatalogDao(catalog, invalid) { stage, _ -> phases.add(stage) }
             assertTrue(assertThrows(IllegalArgumentException::class.java) { bad.search("cephalothin") }.message!!.contains("mismatch"))
+            assertFalse("Checksum failure must prevent database opening", "open" in phases)
         } finally {
             invalid.delete()
         }
 
-        val repository = DavCatalogRepository(G2DiModule.provideDavCatalogDao(context))
+        val stages = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val repository = DavCatalogRepository(DavCatalogDao(catalog, sidecar) { stage, _ ->
+            assertFalse("Catalog work must run off the main thread", Thread.currentThread() == Looper.getMainLooper().thread)
+            stages.add(stage)
+        })
         withContext(Dispatchers.Main) {
-            val preparation = async(start = CoroutineStart.UNDISPATCHED) { repository.prepare() }
-            assertFalse("Verification must suspend the main-thread caller", preparation.isCompleted)
-            preparation.await()
-            val lookup = async(start = CoroutineStart.UNDISPATCHED) { repository.searchTopFive("cephalothin 2000mg") }
-            assertFalse("Lookup must suspend the main-thread caller", lookup.isCompleted)
-            assertEquals(65588L, lookup.await().first().sourceId)
+            repository.prepare()
+            assertEquals(65588L, repository.searchTopFive("cephalothin 2000mg").first().sourceId)
         }
+        assertTrue("Verification and query must both be observed", stages.containsAll(listOf("checksum", "query")))
     }
 
     @Test fun guardedCatalogSupportsSpacesAndRejectsConcurrentProvisioning() = runBlocking<Unit> {

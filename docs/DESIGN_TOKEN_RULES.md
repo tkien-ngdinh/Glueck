@@ -83,8 +83,8 @@ Tầng này ánh xạ Primitive sang ý nghĩa sử dụng cho **Light Mode**, *
 Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/BottomBar, `UiStateHost`, `DisclaimerBanner`...):
 
 1. **100% Consume Semantic Tokens (Jetpack Compose Adapter):**
-   - Màu sắc lấy từ `MaterialTheme.colorScheme` / `GlueckTheme.colors`; kiểu chữ từ `MaterialTheme.typography`; bo góc từ `MaterialTheme.shapes`.
-   - Spacing, radius phụ, kích thước vùng chạm, opacity, motion cung cấp qua `CompositionLocal` (ví dụ `LocalGlueckSpacing`, `GlueckTheme.spacing`) — không hardcode `dp`/`sp` lẻ.
+   - Màu sắc lấy từ `MaterialTheme.colorScheme` / `GlueckTheme.colors`; kiểu chữ từ `MaterialTheme.typography` và `GlueckTextStyles` (line-box `100%` với `includeFontPadding = false`); bo góc từ `MaterialTheme.shapes`.
+   - Spacing, radius phụ, kích thước vùng chạm, opacity, motion cung cấp qua `CompositionLocal` (ví dụ `LocalGlueckSpacing`, `GlueckTheme.spacing`) — không hardcode `dp`/`sp` lẻ. Ngưỡng sai số `1–2 dp` chỉ dùng cho làm tròn biên; sai khác lớn hơn phải đối chiếu từng thành phần theo `docs/DESIGN_SYSTEM.md`.
 2. **Đủ Trạng Thái Tương Tác (Interactive States):**
    Mọi thành phần tương tác phải xử lý rõ các trạng thái cần thiết, không nhập nhằng giữa các trạng thái:
    - **Default / Pressed / Focused:** Dùng ripple & focus system chuẩn của Material 3 (`clickable`, `focusable`).
@@ -116,3 +116,22 @@ Khi xây dựng các component dùng chung (Button, Card, Input, Badge, TopBar/B
 - [ ] Đã loại bỏ hoàn toàn emoji và dấu chấm nối chữ (`·`) khỏi UI text/component (dùng Vector/Material Icon và ` - `) chưa?
 - [ ] Đã kiểm tra hiển thị ở cả **Light Mode**, **Dark Mode**, **EasyMode** và màn hẹp (`320–360dp`) chưa?
 - [ ] Component dùng chung đã kiểm tra **vùng chạm (≥ 48.dp / ≥ 56.dp)**, **độ tương phản chữ (≥ 4.5:1) / viền (≥ 3:1)** và **`contentDescription` từ `strings.xml`** chưa?
+
+---
+
+## 6. Quy Tắc Đối Chiếu Hình Ảnh & Mesh Gradient Figma (`28:106`)
+
+1. **Nguồn ảnh tham chiếu bắt buộc (`docs/assets/figma/`):**
+   - Trước khi dựng bất kỳ màn nào (`S01–S25` hoặc `APP-*`), thành viên và AI agent **bắt buộc mở và đối chiếu ảnh tham chiếu** trong `docs/assets/figma/` (`S01_light/dark.png`..`S19_light/dark.png` cho G1, `G2_board.png` cho G2, `G3_board.png` cho G3, `G4_board.png` cho G4, `G5_board.png` + `S13_light/dark.png` cho G5, `APP_board.png` + `APP-SPLASH_light.png` cho 14 màn chung) để dựng giống 100% bố cục, màu sắc, khoảng cách và thành phần UI.
+2. **Mesh Gradient đa lớp vs Gradient đơn & Thanh đáy (`GlueckUiHelpers.kt`, `GlueckBottomBar.kt`):**
+   - **Logo thương hiệu Glueck (`44.dp`, `2062:2036–2038`), Hero Card S13 (`2062:2091–2104`), Hero Card S01 (`2062:452–466`), Icon liều S04 (`2062:1053/1074`), nút `Hỏi` (`S13`):** Dùng **hàm mesh gradient chuyên biệt** (`glueckBrandMarkMesh`, `glueckHeroMesh`, `glueckProfileHeroMesh`, `glueckDoseIconMesh`, `glueckAskMesh`) thay cho gradient tuyến tính 2 màu, giữ đúng viền `Highlight` / `Ring` từng node Figma.
+   - **Icon box chức năng (`Gia đình`, `Thuốc`, `Bàn giao`, `Nhật ký`, `Việc sắp tới`):** Dùng `GlueckTealIconBox` với bộ màu diagonal teal riêng (`2062:2162`, `2187`, `2208`, `2222`); `Lịch khám` (`2062:2236`) dùng artwork 2 tông màu `ic_calendar_clock_art.xml` không tint.
+   - **Thanh điều hướng đáy `GlueckBottomBar`:** **Light Mode** áp dụng chuẩn **Liquid Glass** mới (trong mờ ánh cyan/teal, icon `Cyan700` / `Slate700`), **Dark Mode** giữ đúng nền kim loại tối + viền cyan + pill gradient Figma; cả 2 theme đều dùng nét **outline** (24 dp cho cả 5 icon, pill chọn 88×56 dp, không phát quầng glow cyan).
+   - **Chữ & Badge trên vùng sáng của Hero Card:** Giờ hẹn góc phải (`15:10 – 15:30`) dùng `heroBadgeText` (`Cyan975`), pill `Đã xác nhận` / `Hồ sơ chính` dùng nền `heroBadgeSurface` (`Teal100`) + chữ `heroBadgeText`.
+3. **Kích thước & Viền chuẩn theo frame Figma (`412dp × 915dp`):**
+   - Nút tròn trên TopBar (`GlueckCircleIconButton` cho `Bell`, `Chat`, `Search`, `Sliders`, `Back`) đồng bộ **không viền ngoài** (`bordered = false`, `44.dp` hoặc `48.dp` cho nút Back, tự bọc vùng chạm `48.dp`/`56.dp`); `GlueckCard(border = null)` dùng cho thẻ chỉ có fill trong Figma.
+   - `GlueckSegmentedTabs`: khung ngoài cao `52.dp` (`padding = 4.dp`), pill chọn bên trong cao `44.dp` (`56.dp` ở `EasyMode`).
+   - Form nhập liệu (`S07`): Nhãn đặt **phía trên** ô nhập cao `52.dp` (khoảng cách nhãn–ô `12.dp`, pitch hàng `94.dp`, tracking giá trị `0.sp`, bo pill); pill mã đơn vị (`HA`) rộng `48.dp × 52.dp` + khe `11.dp` đưa mép trái ô giá trị về `x = 75.dp`; nút CTA chính dưới đáy (`Lưu chỉ số`) cao `54.dp`, bo tròn pill (`GlueckButtonVariant.Inverse`).
+   - Avatar màn hồ sơ (`S01`): `100.dp × 100.dp` viền `4.dp` nổi đè lên Hero banner `150.dp` (bên dưới hàng stat giữ bộ màu WCAG AA `statTintPrimary` `#172C2F` / `statTintSecondary` `#3B2C1B` ở Dark). Avatar màn form (`S07`): `72.dp × 72.dp` kèm nút camera `32.dp`.
+
+Trình tự chạy lại và đăng ký màn mới nằm trong [Hướng dẫn triển khai và nghiệm thu UI](UI_VISUAL_REVIEW.md).

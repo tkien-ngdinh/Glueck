@@ -161,7 +161,8 @@ service cloud.firestore {
             && newR[oldR.size()].status == 'UPLOADING')
         || (oldR.size() >= 1
             && newR.size() == oldR.size()
-            && newR[0:oldR.size() - 1] == oldR[0:oldR.size() - 1]
+            // The first revision has an empty prefix. Rules rejects a [0:0] slice.
+            && (oldR.size() == 1 || newR[0:oldR.size() - 1] == oldR[0:oldR.size() - 1])
             && latestRevisionStatusStep(oldR[oldR.size() - 1], newR[oldR.size() - 1]));
     }
 
@@ -174,6 +175,244 @@ service cloud.firestore {
         && n.recordedAtEpochMillis == o.recordedAtEpochMillis
         && ((o.status == 'UPLOADING' && n.status in ['AVAILABLE', 'FAILED'])
             || (o.status == 'FAILED' && n.status in ['AVAILABLE', 'UPLOADING']));
+    }
+
+    function g2Product(product) {
+      return product is map && product.keys().hasOnly([
+          'name', 'strength', 'form', 'ingredient', 'davId', 'davUrl', 'davRetrievedAt'
+        ]) && product.name is string && product.name.size() > 0
+        && (product.get('strength', null) == null || product.strength is string)
+        && (product.get('form', null) == null || product.form is string)
+        && (product.get('ingredient', null) == null || product.ingredient is string)
+        && ((product.get('davId', null) == null && product.get('davUrl', null) == null
+              && product.get('davRetrievedAt', null) == null)
+            || (product.davId is int && product.davUrl is string && product.davRetrievedAt is string));
+    }
+
+    function g2Evidence(profileId, proof, type, scope, link) {
+      let doc = get(/databases/$(database)/documents/profiles/$(profileId)/documents/$(proof.id)).data;
+      return proof.keys().hasOnly(['id', 'revision']) && proof.revision is int && proof.revision > 0
+        && doc.targetId == profileId && doc.type == type && doc.scope == scope
+        && link in doc.links && proof.revision <= doc.revisions.size()
+        && doc.revisions[proof.revision - 1].revision == proof.revision
+        && doc.revisions[proof.revision - 1].status == 'AVAILABLE';
+    }
+
+    function g2IsIntake(data) {
+      return data.get('g2Kind', '') == 'intake';
+    }
+
+    function g2Micros(value) {
+      return value is int && value >= 0 && value <= 900000000000000;
+    }
+
+    function g2DecimalMatches(text, micros) {
+      return text is string && text.matches('[0-9]+([.][0-9]{1,6})?')
+        && g2Micros(micros) && float(text) == micros / 1000000.0;
+    }
+
+    function g2Allocation(allocation) {
+      return allocation == null || (allocation is map &&
+        allocation.keys().hasOnly(['household', 'lot', 'quantity', 'quantityMicros', 'unit']) &&
+        allocation.household is string && allocation.lot is string &&
+        allocation.unit is string && allocation.unit.size() > 0 &&
+        allocation.quantityMicros > 0 && g2DecimalMatches(allocation.quantity, allocation.quantityMicros));
+    }
+
+    function g2InventoryPath(householdId, id) {
+      return /databases/$(database)/documents/households/$(householdId)/inventory/$(id);
+    }
+
+    function g2ImportLine(id, data) {
+      return data.requestId == id && data.lineId is string &&
+        (id.matches('photo-.*')
+          ? data.lineId.matches('line-([1-9]|[1-4][0-9]|50)') && id.matches('photo-[0-9a-f]{64}-' + data.lineId)
+          : data.lineId == 'line-1');
+    }
+
+    function g2PrescriptionCreation(profileId, id, data) {
+      return data.keys().hasOnly(['g2Kind', 'product', 'certificate', 'requestId', 'lineId', 'savedAt'])
+        && g2ImportLine(id, data) && data.savedAt is int
+        && g2Product(data.product)
+        && (data.certificate == null || g2Evidence(
+            profileId, data.certificate, 'PRESCRIPTION', 'MEDICATION', 'PRESCRIPTION|' + id));
+    }
+
+    function g2ReceiptCreation(profileId, id, data) {
+      let draft = getAfter(g2InventoryPath(data.householdId, id)).data;
+      return data.keys().hasOnly(['g2Kind', 'product', 'certificate', 'requestId', 'lineId', 'savedAt', 'householdId'])
+        && g2ImportLine(id, data) && data.savedAt is int
+        && (isHouseholdOwner(data.householdId)
+            || hasHouseholdScopeAction(data.householdId, 'HOUSEHOLD_INVENTORY', 'WRITE'))
+        && draft.g2Kind == 'purchaseDraft' && draft.product == data.product && g2Product(data.product)
+        && (data.certificate == null || g2Evidence(
+            profileId, data.certificate, 'PURCHASE_RECEIPT', 'MEDICATION', 'STOCK_RECEIPT|' + id));
+    }
+
+    function g2IntakeCreation(profileId, id, data) {
+      let source = /databases/$(database)/documents/profiles/$(profileId)/medications/$(data.prescriptionId);
+      return data.keys().hasOnly([
+          'g2Kind', 'prescriptionId', 'sourceAt', 'product', 'doseText', 'allocation',
+          'medicationId', 'scheduleId', 'occurrenceId', 'scheduledAt', 'dueAt', 'version', 'status', 'changedAt', 'savedAt',
+          'scheduleZoneId'
+        ])
+        && data.status == 'SCHEDULED' && data.version == 1
+        && data.medicationId == data.prescriptionId && data.scheduleId == id && data.occurrenceId == id
+        && data.get('scheduleZoneId', 'Asia/Ho_Chi_Minh') == 'Asia/Ho_Chi_Minh'
+        && data.scheduledAt == data.dueAt && g2FutureReminder(data.dueAt)
+        && data.savedAt is int && data.changedAt is int
+        && (data.doseText == null || data.doseText is string) && g2Allocation(data.allocation)
+        && exists(source) && get(source).data.g2Kind == 'prescription'
+        && get(source).data.product == data.product && get(source).data.savedAt == data.sourceAt;
+    }
+
+    function g2VaccinationHistory(old, next) {
+      let history = old.get('history', []);
+      let prior = next.history[next.history.size() - 1];
+      return next.history.size() == history.size() + 1 && next.history == history.concat([prior])
+        && prior.keys().hasOnly(['version', 'appointmentAt', 'reminderAt', 'changedAt'])
+        && prior.version == old.version && prior.appointmentAt == old.get('appointmentAt', old.date)
+        && prior.reminderAt == old.get('reminderAt', null) && prior.changedAt is int;
+    }
+
+    function g2VaccinationChange(old, next) {
+      return next.diff(old).affectedKeys().hasOnly([
+          'version', 'status', 'appointmentAt', 'performedAt', 'reminderAt', 'history'
+        ])
+        && next.reminderAt == null && g2VaccinationHistory(old, next)
+        && ((next.status == 'ACTIVE' && next.performedAt == null && g2FutureReminder(next.appointmentAt))
+            || (next.status == 'CANCELED' && next.performedAt == null
+                && next.appointmentAt == old.get('appointmentAt', old.date))
+            || (next.status == 'COMPLETED' && next.performedAt is int
+                && next.performedAt > 0 && next.performedAt <= request.time.toMillis()
+                && next.appointmentAt == old.get('appointmentAt', old.date)));
+    }
+
+    function g2FutureReminder(at) {
+      return at is int && at > request.time.toMillis() && at <= 9223372036851175807;
+    }
+
+    function g2ScheduleChange(old, next) {
+      let changed = next.diff(old).affectedKeys();
+      return old.status in ['SCHEDULED', 'SNOOZED'] && next.version == old.version + 1
+        && next.changedAt is int
+        && ((next.status == 'CANCELED' && changed.hasOnly(['version', 'status', 'changedAt']))
+            || (next.status == 'SCHEDULED' && changed.hasOnly([
+                  'version', 'status', 'changedAt', 'scheduledAt', 'dueAt', 'doseText', 'scheduleOrigin'
+                ])
+                && next.scheduledAt == next.dueAt && g2FutureReminder(next.dueAt)
+                && (next.doseText == null || next.doseText is string)
+                && next.scheduleOrigin == old.get('scheduleOrigin', {
+                  'scheduledAt': old.scheduledAt, 'doseText': old.doseText
+                })));
+    }
+
+    function g2SameProduct(left, right) {
+      return (left.get('davId', null) == null && right.get('davId', null) == null)
+        ? left == right : left.get('davId', null) == right.get('davId', null);
+    }
+
+    function g2PostingPath(householdId, movementId) {
+      return /databases/$(database)/documents/households/$(householdId)/g2_intake_postings/$(movementId);
+    }
+
+    function g2PostingCreation(householdId, movementId, data) {
+      let intake = /databases/$(database)/documents/profiles/$(data.profileId)/medication_intakes/$(data.occurrenceId);
+      let next = getAfter(intake).data;
+      return data.keys().hasOnly(['profileId', 'occurrenceId'])
+        && movementId == 'movement-' + data.occurrenceId
+        && get(intake).data.status in ['SCHEDULED', 'SNOOZED']
+        && next.status == 'RECORDED' && next.stockPosting == 'POSTED'
+        && next.allocation.household == householdId && next.movementId == movementId;
+    }
+
+    function g2AppliedMovement(profileId, id, allocation, next) {
+      let path = g2InventoryPath(allocation.household, 'movement-' + id);
+      let movement = getAfter(path).data;
+      let lot = getAfter(g2InventoryPath(allocation.household, allocation.lot)).data;
+      return next.movementId == 'movement-' + id && !exists(path)
+        && getAfter(g2PostingPath(allocation.household, next.movementId)).data.profileId == profileId
+        // The paired writes enforce a valid household WRITE grant for the same actor.
+        && (isHouseholdOwner(allocation.household)
+            || 'READ' in get(householdGrantPath(allocation.household, currentUid())).data.scopes.HOUSEHOLD_INVENTORY)
+        && g2SameProduct(lot.product, next.product)
+        && movement.g2Kind == 'intakeMovement' && movement.lot == allocation.lot
+        && movement.unit == allocation.unit
+        && (allocation.get('quantityMicros', null) == null
+              ? g2DecimalMatches(allocation.quantity, movement.amountMicros)
+              : movement.amountMicros == allocation.quantityMicros)
+        && lot.lastMovementId == next.movementId;
+    }
+
+    function g2IntakeUpdate(profileId, id, old, next) {
+      let changed = next.diff(old).affectedKeys();
+      return old.status in ['SCHEDULED', 'SNOOZED'] && next.version == old.version + 1
+        && next.changedAt is int
+        && ((next.status == 'SNOOZED' && g2FutureReminder(next.dueAt) && next.dueAt >= old.dueAt + 600000
+              && changed.hasOnly(['version', 'status', 'dueAt', 'changedAt']))
+            || (next.status == 'RECORDED' && next.dueAt == old.dueAt
+                && changed.hasOnly([
+                  'version', 'status', 'changedAt', 'recordedAt', 'recordedBy', 'selfReported',
+                  'stockDeducted', 'stockPosting', 'movementId'
+                ])
+                && next.recordedAt is int && next.recordedBy == currentUid()
+                && next.selfReported == isProfileOwner(profileId)
+                && ((next.stockPosting == 'POSTED' && next.stockDeducted == true
+                      && old.allocation != null && g2AppliedMovement(profileId, id, old.allocation, next))
+                    || (next.stockDeducted == false && next.movementId == null
+                        && next.stockPosting == (old.allocation == null ? 'UNLINKED' : 'PENDING')))));
+    }
+
+    function g2LotPayload(data) {
+      return data.keys().hasOnly([
+          'g2Kind', 'product', 'purchaseId', 'quantity', 'initialQuantity', 'unit', 'expiresAt', 'savedAt', 'changedAt',
+          'quantityMicros', 'initialQuantityMicros', 'lastMovementId', 'batchCode'
+        ]) && (data.get('batchCode', null) == null
+          || (data.batchCode is string && data.batchCode.size() > 0 && data.batchCode.size() <= 80))
+        && g2Product(data.product) && data.expiresAt is int && data.unit is string && data.unit.size() > 0
+        && g2DecimalMatches(data.quantity, data.quantityMicros) && data.changedAt is int;
+    }
+
+    function g2InventoryCreate(householdId, id, data) {
+      let kind = data.get('g2Kind', '');
+      return kind == '' || (kind == 'purchaseDraft'
+          && data.keys().hasOnly(['g2Kind', 'product', 'savedAt', 'requestId', 'lineId', 'requestProof'])
+          && g2Product(data.product) && g2ImportLine(id, data)
+          && data.requestProof is string && data.requestProof.matches('[0-9a-f]{64}') && data.savedAt is int)
+        || (kind == 'lot' && g2LotPayload(data) && id == 'lot-' + data.purchaseId
+          && data.quantityMicros > 0 && data.initialQuantityMicros == data.quantityMicros
+          && data.initialQuantity == data.quantity && !('lastMovementId' in data)
+          && data.expiresAt > request.time.toMillis()
+          && get(g2InventoryPath(householdId, data.purchaseId)).data.g2Kind == 'purchaseDraft'
+          && get(g2InventoryPath(householdId, data.purchaseId)).data.product == data.product)
+        || (kind == 'intakeMovement' && g2MovementCreates(householdId, id, data));
+    }
+
+    function g2MovementCreates(householdId, id, movement) {
+      let path = g2InventoryPath(householdId, movement.lot);
+      let old = get(path).data;
+      let next = getAfter(path).data;
+      let posting = g2PostingPath(householdId, id);
+      return !exists(posting) && 'movement-' + getAfter(posting).data.occurrenceId == id
+        && movement.keys().hasOnly([
+          'g2Kind', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros'
+        ]) && movement.changedAt is int
+        && old.g2Kind == 'lot' && next.g2Kind == 'lot' && old.expiresAt > request.time.toMillis()
+        && movement.unit == old.unit && g2DecimalMatches(old.quantity, movement.beforeMicros)
+        && movement.beforeMicros == old.get('quantityMicros', movement.beforeMicros)
+        && g2DecimalMatches(movement.quantity, movement.amountMicros) && movement.amountMicros > 0
+        && g2Micros(movement.afterMicros) && movement.afterMicros == movement.beforeMicros - movement.amountMicros
+        && next.quantityMicros == movement.afterMicros && g2DecimalMatches(next.quantity, movement.afterMicros)
+        && next.lastMovementId == id;
+    }
+
+    function g2LotUpdate(householdId, id, old, next) {
+      let movementPath = g2InventoryPath(householdId, next.lastMovementId);
+      return next.changedAt is int && next.diff(old).affectedKeys().hasOnly([
+          'quantity', 'quantityMicros', 'changedAt', 'lastMovementId'
+        ])
+        && !exists(movementPath) && getAfter(movementPath).data.g2Kind == 'intakeMovement'
+        && getAfter(movementPath).data.lot == id;
     }
 
     function hasValidGrantTargetAndScopes(grantId, data) {
@@ -380,17 +619,66 @@ service cloud.firestore {
       match /medications/{medId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE');
+        allow create: if (
+            request.resource.data.get('g2Kind', '') in ['prescription', 'receiptImport']
+            && (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+            && (request.resource.data.g2Kind == 'prescription'
+                ? g2PrescriptionCreation(profileId, medId, request.resource.data)
+                : g2ReceiptCreation(profileId, medId, request.resource.data))
+          ) || (request.resource.data.get('g2Kind', '') == ''
+            && (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')));
+        allow update: if resource.data.get('g2Kind', '') == '' && request.resource.data.get('g2Kind', '') == ''
+          && (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE'));
         allow delete: if false;
       }
 
       match /medication_intakes/{intakeId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')
-          || hasProfileScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE');
+        allow create: if (g2IsIntake(request.resource.data)
+            && (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+            && g2IntakeCreation(profileId, intakeId, request.resource.data))
+          || (!g2IsIntake(request.resource.data)
+              && (isProfileOwner(profileId)
+                  || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')
+                  || hasProfileScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE')));
+        allow update: if g2IsIntake(resource.data) && g2IsIntake(request.resource.data)
+          && (request.resource.data.status in ['RECORDED', 'SNOOZED']
+              ? (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'CONFIRM_INTAKE', null))
+                && g2IntakeUpdate(profileId, intakeId, resource.data, request.resource.data)
+              : (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+                && g2ScheduleChange(resource.data, request.resource.data));
+        allow update: if resource.data.get('g2Kind', '') == '' && request.resource.data.get('g2Kind', '') == ''
+          && (isProfileOwner(profileId)
+              || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')
+              || hasProfileScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE'));
+        allow delete: if false;
+      }
+
+      match /vaccinations/{recordId} {
+        allow read: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'VACCINATION', 'READ');
+        allow create: if (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'VACCINATION', 'WRITE', null))
+          && request.resource.data.keys().hasOnly([
+            'g2Kind', 'name', 'date', 'planned', 'lot', 'certificate', 'version', 'savedAt'
+          ])
+          && request.resource.data.g2Kind == 'vaccination'
+          && request.resource.data.version == 1 && request.resource.data.planned is bool
+          && request.resource.data.date is int && request.resource.data.date > 0
+          && (request.resource.data.planned || request.resource.data.date <= request.time.toMillis())
+          && request.resource.data.name is string && request.resource.data.name.size() > 0
+          && (request.resource.data.get('certificate', null) == null
+              ? true
+              : g2Evidence(profileId, request.resource.data.certificate,
+                  'VACCINATION_CERTIFICATE', 'VACCINATION', 'VACCINATION|' + recordId));
+        allow update: if (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'VACCINATION', 'WRITE', null))
+          && resource.data.g2Kind == 'vaccination' && resource.data.planned == true
+          && resource.data.get('status', 'ACTIVE') == 'ACTIVE'
+          && request.resource.data.version == resource.data.version + 1
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reminderAt', 'version', 'history'])
+                && (!('history' in request.resource.data) || g2VaccinationHistory(resource.data, request.resource.data))
+                && (request.resource.data.reminderAt == null || g2FutureReminder(request.resource.data.reminderAt)))
+              || g2VaccinationChange(resource.data, request.resource.data));
         allow delete: if false;
       }
 
@@ -545,11 +833,24 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // Transaction-only proof. Inventory clients cannot resolve a movement to a profile.
+      match /g2_intake_postings/{movementId} {
+        allow create: if isSignedIn() && g2PostingCreation(householdId, movementId, request.resource.data);
+        allow read, update, delete: if false;
+      }
+
       match /inventory/{itemId} {
         allow read: if isHouseholdOwner(householdId)
           || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'READ');
-        allow create, update: if isHouseholdOwner(householdId)
-          || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'WRITE');
+        allow create: if (isHouseholdOwner(householdId)
+            || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'WRITE'))
+          && g2InventoryCreate(householdId, itemId, request.resource.data);
+        allow update: if resource.data.get('g2Kind', '') == '' && request.resource.data.get('g2Kind', '') == ''
+          && (isHouseholdOwner(householdId) || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'WRITE'));
+        // A typed lot can only change with a new movement in the same commit. The movement create
+        // verifies this actor's household WRITE grant and the exact before/after balances.
+        allow update: if isSignedIn() && resource.data.get('g2Kind', '') == 'lot'
+          && g2LotUpdate(householdId, itemId, resource.data, request.resource.data);
         allow delete: if false;
       }
 

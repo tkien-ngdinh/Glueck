@@ -24,11 +24,11 @@ let testEnv;
 
 before(async () => {
   testEnv = await initializeTestEnvironment({
-    projectId: "glueck-app-60a0d",
+    projectId: process.env.FIREBASE_TEST_PROJECT_ID ?? "glueck-app-60a0d",
     firestore: {
       rules: readFileSync(RULES_PATH, "utf8"),
-      host: "127.0.0.1",
-      port: 8080,
+      host: (process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[0],
+      port: Number((process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":")[1]),
     },
   });
 });

@@ -2,14 +2,9 @@ package com.glueck.app.features.g2_medication.di
 
 import android.content.Context
 import android.system.Os
-import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.CabinetStockQuery
-import com.glueck.app.core.contracts.CabinetStockSnapshot
-import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.LocalReminderScheduleSource
 import com.glueck.app.core.contracts.LocalReminderScheduler
-import com.glueck.app.core.contracts.MedicationOccurrence
-import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.notification.AndroidReminderAlarms
@@ -17,6 +12,12 @@ import com.glueck.app.core.notification.ReminderDelivery
 import com.glueck.app.features.g2_medication.data.AndroidLocalReminderScheduler
 import com.glueck.app.features.g2_medication.data.DavCatalogDao
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
+import com.glueck.app.features.g2_medication.data.FirestoreG2ReadApi
+import com.glueck.app.features.g2_medication.data.EncryptedG2PendingStore
+import com.glueck.app.features.g2_medication.data.FakeG2Repository
+import com.glueck.app.features.g2_medication.data.FirestoreG2Repository
+import com.glueck.app.features.g2_medication.data.G2PendingStore
+import com.glueck.app.features.g2_medication.data.G2Repository
 import com.glueck.app.features.g2_medication.data.LocalReminderStore
 import com.glueck.app.features.g2_medication.data.G2ReminderOwner
 import dagger.Module
@@ -40,9 +41,10 @@ object G2DiModule {
     fun provideMedicationSummaryProvider(
         mode: DataSourceMode,
         fake: Provider<FakeG2MedicationReadApi>,
+        real: Provider<FirestoreG2ReadApi>,
     ): MedicationSummaryProvider = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableMedicationReadApi
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides
@@ -50,9 +52,10 @@ object G2DiModule {
     fun provideCabinetStockQuery(
         mode: DataSourceMode,
         fake: Provider<FakeG2MedicationReadApi>,
+        real: Provider<FirestoreG2ReadApi>,
     ): CabinetStockQuery = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableMedicationReadApi
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides
@@ -67,6 +70,19 @@ object G2DiModule {
 @Module
 @InstallIn(SingletonComponent::class)
 internal object G2ReminderDiModule {
+    @Provides
+    @Singleton
+    fun provideG2Repository(
+        mode: DataSourceMode,
+        fake: Provider<FakeG2Repository>,
+        real: Provider<FirestoreG2Repository>,
+    ): G2Repository = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
+    }
+
+    @Provides
+    fun provideG2PendingStore(store: EncryptedG2PendingStore): G2PendingStore = store
     @Provides
     @Singleton
     @com.glueck.app.features.g2_medication.data.G2SessionScope
@@ -98,25 +114,4 @@ internal object G2ReminderDiModule {
 
     @Provides
     fun provideReminderDelivery(scheduler: AndroidLocalReminderScheduler): ReminderDelivery = scheduler
-}
-
-private object UnavailableMedicationReadApi : MedicationSummaryProvider, CabinetStockQuery {
-    override suspend fun currentMedications(profileId: String): Result<MedicationSnapshot<ActiveMedication>> =
-        unavailable()
-
-    override suspend fun upcomingIntakes(
-        profileId: String,
-        untilExclusiveEpochMillis: Long,
-    ): Result<MedicationSnapshot<MedicationOccurrence>> = unavailable()
-
-    override suspend fun openIntakes(
-        profileId: String,
-        fromInclusiveEpochMillis: Long,
-        untilExclusiveEpochMillis: Long,
-    ): Result<MedicationSnapshot<MedicationOccurrence>> = unavailable()
-
-    override suspend fun stock(householdId: String): Result<CabinetStockSnapshot> = unavailable()
-
-    private fun <T> unavailable(): Result<T> =
-        Result.failure(ContractError.NotFound("G2 medication read source is not configured"))
 }

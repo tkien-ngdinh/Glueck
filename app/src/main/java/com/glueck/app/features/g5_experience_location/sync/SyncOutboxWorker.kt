@@ -14,8 +14,33 @@ import com.glueck.app.core.contracts.SyncEngine
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Abstraction over WorkManager scheduling so [RoomWorkManagerSyncEngine] can be
+ * unit-tested on the JVM without requiring Android Context.
+ */
+interface OutboxSyncScheduler {
+    fun scheduleSync()
+    fun cancelPendingSync()
+}
+
+@Singleton
+class WorkManagerOutboxSyncScheduler @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) : OutboxSyncScheduler {
+    override fun scheduleSync() {
+        SyncWorkScheduler.enqueueSync(context)
+    }
+
+    override fun cancelPendingSync() {
+        SyncWorkScheduler.cancelSync(context)
+    }
+}
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -82,5 +107,9 @@ object SyncWorkScheduler {
             ExistingWorkPolicy.KEEP,
             request,
         )
+    }
+
+    fun cancelSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_SYNC_WORK_NAME)
     }
 }

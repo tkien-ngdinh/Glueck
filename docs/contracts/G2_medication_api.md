@@ -3,7 +3,7 @@
 - **Provider** · Tân, G2
 - **Consumer** · C06 (G3), C12–C14 (G5), C19 (G1)
 - **Issue** · [#37](https://github.com/tkien-ngdinh/Glueck/issues/37)
-- **Trạng thái** · Chữ ký và Fake có thể dùng để tích hợp ở chế độ FAKE. Chờ Diệp và Quỳnh xác nhận, cùng binding dữ liệu thật và kiểm thử CI.
+- **Trạng thái** · Chữ ký dùng chung cho FAKE và bản đọc Firestore của #74. Xem kết quả local và phạm vi triển khai trong [nghiệm thu #74](../qa/issue74_acceptance.md).
 
 ## Chữ ký và quyền đọc
 
@@ -51,7 +51,7 @@ Các interface và DTO nằm trong `core/contracts/G2MedicationContracts.kt`. G2
 | Hồ sơ yêu cầu không trùng hồ sơ đang mở hoặc chưa chọn hồ sơ | `ContractError.Forbidden` |
 | Thiếu grant đúng UID/đích, hoặc grant đã thu hồi | `ContractError.Forbidden`. ID ngoài quyền phản hồi giống nhau dù có dữ liệu hay không |
 | Grant đúng UID/đích đã hết hạn | `ContractError.Expired` tại `now >= expiresAtEpochMillis`. Grant đã thu hồi vẫn là `Forbidden` |
-| `EMULATOR` hoặc `FIREBASE` trong #37 | `ContractError.NotFound` cho nguồn G2 chưa được cấu hình |
+| `EMULATOR` hoặc `FIREBASE` mất kết nối máy chủ | `ContractError.Network`; lượt đọc mới cần dữ liệu máy chủ |
 
 Đây là các lượt đọc snapshot. Fake lấy phiên hiện hành và kiểm quyền lại mỗi lần; trước khi trả dữ liệu, Fake kiểm lại UID với cả hai API và hồ sơ đang mở với API thuốc. Consumer quan sát `currentSession` theo UID và hồ sơ, xóa bản hiển thị cũ và hủy lượt tải cũ khi phạm vi đổi. Khi đổi kho đã chọn, consumer cũng xóa dữ liệu kho cũ và tải đúng ID mới. Sau khi tích hợp C02, consumer cần xóa dữ liệu tương ứng khi quyền đổi và xác minh lại quyền trước khi hiển thị hay xuất dữ liệu cho người được chia sẻ.
 
@@ -76,12 +76,60 @@ val alerts = stock.map { snapshot ->
 
 C06 lấy thuốc hiện hành và nguồn cho phần tổng quan PDF. Truy vấn lịch sử theo ngày và điều kiện xuất/chia sẻ thuộc Report API và tích hợp sau. C19 có thể dùng bản chiếu thuốc khi chuẩn bị tổng hợp cho hồ sơ của chính chủ. C01/C02 và C19 vẫn kiểm ownership, điều kiện lưu ngoại tuyến và dọn bộ đã lưu khi phiên đổi.
 
-## Fake và điểm nối cần xác nhận
+## Binding từ #74
+
+- `EMULATOR` và `FIREBASE` dùng Firestore và C02. Thuốc hiện hành lấy từ đơn đã lưu mà người dùng đã xác nhận dùng khi lập lịch. Cả hai truy vấn occurrence chỉ gồm lượt còn mở, giữ version và nguồn đã lưu. Metadata bản chiếu hồ sơ lấy từ version và thời điểm thay đổi của các lượt.
+- Đọc kho kiểm quyền theo ID gia đình. Bản chiếu gồm lô còn hạn đã chốt, giữ nguyên lượng thập phân và đơn vị do người dùng xác nhận. Không có ngưỡng vẫn giữ `null`. Nháp mua và bút toán nằm ngoài DTO kho.
+- Kho hoặc hồ sơ chưa có dữ liệu G2 trả danh sách rỗng sau khi kiểm quyền. Các client có thể dùng lại chữ ký và mã lỗi hiện có.
+
+### Lưu dữ liệu G2 từ #74
+
+ViewModel nhận repository nội bộ G2 qua DI. FAKE dùng fixture demo. EMULATOR và FIREBASE đọc bản đã lưu từ máy chủ Firestore, với cùng schema và C02. Các provider đọc công khai giữ nguyên chữ ký, giá trị null, nguồn DAV và quy tắc revision. Mất kết nối hoặc mất quyền được trả dưới dạng lỗi contract.
+
+| Nguồn | Khóa và dữ liệu đã lưu |
+| --- | --- |
+| `profiles/{profileId}/medications/{requestId}` | Một dòng nhập đã xác nhận, `lineId` ổn định, loại `prescription` hoặc `receiptImport`, sản phẩm với trường DAV nguyên văn và tham chiếu C01 nếu có. Với đơn, `medicationId = requestId`. Hóa đơn ghim revision trong hồ sơ và tạo một nháp cùng ID ở kho đã chọn. |
+| `profiles/{profileId}/medication_intakes/{occurrenceId}` | Một lịch một lượt hiện dùng chung ID cho `scheduleId`, `occurrenceId` và bản ghi xác nhận. ID giữ nguyên qua hoãn và xác nhận. Lệnh xác nhận/hoãn dùng ID lượt + version kỳ vọng. Kết quả giữ người xác nhận và trạng thái kho trong hồ sơ. |
+| `households/{householdId}/inventory/{id}` | Nháp hóa đơn dùng ID yêu cầu, lô dùng `lot-{requestId}`, bút toán dùng `movement-{occurrenceId}` với occurrence UUID của ứng dụng. Kho giữ sản phẩm và số lượng theo đơn vị đã chọn, mã bút toán opaque và bằng chứng retry dạng băm. Hồ sơ, UID người dùng thuốc, chi tiết liều, ID/revision C01 và liên kết chứng từ nằm ngoài dữ liệu kho. |
+| `profiles/{profileId}/vaccinations/{recordId}` | Bản ghi thực hiện ghim `DocumentRevisionRef`. Lịch hẹn có ngày và giờ nhắc riêng. Lệnh sửa/tắt nhắc dùng ID hẹn + version và chỉ thay dữ liệu nhắc. |
+
+- Nhập tay một dòng giữ `line-1` với UUID riêng. Ảnh dùng mã băm từ hồ sơ, loại chứng từ và bytes ảnh làm khóa nhóm. Mỗi dòng dùng `photo-{hash}-line-{n}` với thứ tự OCR từ 1 đến 50. Chọn lại cùng bytes và xác nhận cùng dòng sẽ dùng lại ID. Sửa payload đã ghi với cùng ID trả `Conflict`. Ảnh khác hoặc tệp đã qua biên tập được xem là nguồn mới.
+- C01 tải ảnh bằng ID `g2-evidence-photo-{hash}` và liên kết từng dòng bằng `SourceRef` riêng. Các dòng chung ảnh dùng chung ID và revision. Lệnh cũ vẫn dùng ID chứng từ theo request đã lưu. Sau khi C01 xác nhận và liên kết, G2 mới ghi bản xác nhận. Rules kiểm đúng hồ sơ, loại, liên kết và revision `AVAILABLE`. Khi Firestore gián đoạn sau bước C01, retry tiếp tục bằng cùng ID và bytes. C01 và Firestore có ranh giới giao dịch riêng, nên chứng từ đã tải có thể vẫn tồn tại nếu lệnh G2 bị bỏ hoặc mất quyền.
+- Xác nhận một lượt đọc và ghi occurrence, lô và bút toán trong một giao dịch Firestore. Rules kiểm cân bằng số nguyên, đơn vị, hạn dùng và bút toán mới đi cùng thay đổi số dư. Kho giữ lượng tối đa sáu chữ số thập phân trong đúng đơn vị, không làm tròn hoặc quy đổi. Khi phân bổ không thể ghi kho, hồ sơ ghi `PENDING` và giữ số dư. `UNLINKED` là lượt không liên kết kho. Lượt `POSTED` ghim khóa bút toán. Đối soát bù cho `PENDING` thuộc bước sau. Quyền ghi kho cho phép nghiệp vụ kho trong phạm vi gia đình. Rules yêu cầu hồ sơ có cặp ghi kho hợp lệ trước khi đánh dấu `POSTED`.
+- Quyền `MEDICATION` và `VACCINATION` lấy từ hồ sơ. Kho lấy `HOUSEHOLD_INVENTORY` theo gia đình. Xác nhận hóa đơn cần cả hai quyền ghi tương ứng. Giao dịch SDK cần quyền đọc các bản ghi nó kiểm tra, và ứng dụng kiểm đúng action cho thao tác ghi. Nhắc T02a đối soát sau commit theo version đã lưu. Nếu đăng ký nhắc lỗi, mở lại màn để đối soát lại.
+- Ứng dụng ghi lệnh đã xác nhận vào vùng app-private ngoài backup bằng Android Keystore và `AtomicFile`, theo chế độ, UID, loại quyền và ID đích. Lệnh chứa payload/ảnh cần retry nhưng nằm riêng với bản chiếu đã đồng bộ. Có thể thử lại từ màn G2 sau khi app mở lại. ID trùng với nội dung bất tương thích trả `Conflict`. Nháp màn hình chưa xác nhận nằm trong phiên UI. T01 hủy tác vụ và hủy khóa journal khi logout/đổi tài khoản. Đổi hồ sơ hủy lượt đang chạy và cách ly dữ liệu của hồ sơ cũ. Khi C02 thu hồi hoặc hết hạn, ứng dụng hủy tác vụ hoặc loại dữ liệu theo phạm vi đã kiểm tra. Logout không đảo ngược ghi đã gửi đến Firestore.
+- Dùng lại GlueckDatabase và T03 ở các phạm vi hiện có. Journal G2 chỉ phục vụ retry của lệnh đã xác nhận và có ảnh C01, chưa có đồng bộ nền, lịch lặp hay tự tính lịch tiêm. Các bản ghi cũ thiếu trường định danh bổ sung được đọc bằng ID document tương đương.
+
+### Lịch và lô từ #74
+
+Sau review PR #93, tạo lịch đọc occurrence hiện có, prescription và **đúng lot** trong cùng Firestore SDK transaction rồi mới ghi. C02 READ kho (nếu có allocation) và WRITE hồ sơ được kiểm trước callback; callback chỉ đọc/kiểm tra/ghi transaction, có session/cancellation guard, không gọi suspend API hoặc scheduler. Cùng ID/payload trả bản đã có, kể cả sau sửa lịch hoặc lot hết hạn; khác payload trả Conflict. Lịch mới bị từ chối nếu lot đã đổi product/unit hoặc hết hạn sau lần UI đọc. Không đổi schema hay migration Room.
+
+Rules của bút toán kho vẫn yêu cầu WRITE qua các writes đi kèm. Test actual SDK mới cho actor không sở hữu gia đình, MEDICATION READ/CONFIRM_INTAKE và kho chỉ READ: batch/transaction đầy đủ đều denied, không partial write; movement/posting riêng bị denied; PENDING được phép mà không đổi tồn. Chỉ bổ sung WRITE vào cùng grant thì cùng payload post được một lần. Cần owner Rules @doquynh1 review kết quả; chưa nhận owner đã xác nhận.
+
+S04 hiện lập một lượt cho mỗi lịch từ đơn đã xác nhận. Tạo lịch cố định `scheduleId`, `occurrenceId` và `scheduleZoneId = Asia/Ho_Chi_Minh`. Sửa giờ hoặc hướng dẫn tạo version tiếp theo và giữ hai ID. `scheduledAt` là giờ đã đặt của version hiện hành. `dueAt` bằng giờ đó sau khi tạo hoặc sửa và tăng riêng khi hoãn. `scheduleOrigin` giữ giờ và hướng dẫn ban đầu để retry tạo lịch vẫn dùng đúng payload sau khi sửa. Hủy giữ bản ghi `CANCELED`, loại khỏi hàng đợi và tăng version. Bản cũ thiếu múi giờ dùng cùng mặc định.
+
+C04 ghi Firestore trước rồi đối soát với T02a theo version đã lưu. Sửa đổi hoặc hủy dùng cùng khóa lịch và lượt. Lỗi nhắc hiện ở S04, nút thử lại chỉ tải và đối soát từ bản đã lưu. Nhắc quá giờ theo chính sách hiện có của T02a. Thông báo hiện tại mở đúng lượt ở S04 để người dùng xác nhận. Thao tác xác nhận đi cùng đường G2, dù vào S04 bằng thông báo hay điều hướng thường. Việc sửa và hủy yêu cầu `MEDICATION × WRITE`, còn hoãn và xác nhận yêu cầu `MEDICATION × CONFIRM_INTAKE`.
+
+C05 giữ thuốc từ đúng dòng `PurchaseDraft`. Người dùng xác nhận số lô trên bao bì, lượng dương, đơn vị và hạn dùng. Mã lô nội bộ vẫn là `lot-{requestId}` để gửi lại không cộng tồn. `batchCode` là trường mới trên lô. Bản ghi và lệnh cũ có thể thiếu trường này. Hạn dùng lấy cuối ngày được chọn theo múi giờ lịch. Nhập liệu chấp nhận dấu phẩy hoặc dấu chấm làm dấu thập phân, với tối đa sáu chữ số lẻ. Firestore Rules kiểm số dư bằng số nguyên theo đơn vị kho đã chọn.
+
+Khi xác nhận một lượt, transaction kiểm version và ràng buộc bút toán theo occurrence. Nếu thiếu quyền kho, lô hoặc đơn vị chưa khớp, lô hết hạn hay hết tồn thì lần uống hợp lệ vẫn được lưu. S04 hiện `PENDING` hoặc `UNLINKED` để thông báo chờ đối soát. Quyền kho chỉ thấy bản ghi kho và bút toán theo mã lô. Ghi nhận và người xác nhận nằm ở hồ sơ. Mỗi bút toán đi cùng biến động số dư trong một commit, với quyền `HOUSEHOLD_INVENTORY × READ/WRITE` khi ghi xuất từ lần uống. Commit đồng thời tạo bản ghi `households/{householdId}/g2_intake_postings/{movementId}` với `profileId` và `occurrenceId`. Rules dùng liên kết này để xác minh occurrence chuyển sang `RECORDED` trong cùng commit. Client không được đọc bản ghi liên kết, kể cả người có quyền kho.
+
+### Vòng đời C21 từ #74
+
+C21 lưu ở `profiles/{profileId}/vaccinations/{id}`. `planned` và `date` giữ loại nguồn và ngày ban đầu. Kế hoạch bổ sung `appointmentAt`, `performedAt` và `status` với ACTIVE, COMPLETED hoặc CANCELED. Dữ liệu cũ dùng ngày nguồn làm ngày hẹn và mặc định ACTIVE. Hoàn thành là xác nhận tự khai của người dùng, giữ ngày hẹn riêng. Bản ghi chưa có chứng từ hiện nhãn thiếu chứng từ.
+
+Đổi ngày hẹn, hoãn bằng ngày hẹn mới, hoàn thành hoặc hủy dùng transaction kiểm version. Mỗi thay đổi và lần đặt/tắt nhắc ghi `history` với version, ngày hẹn và giờ nhắc trước đó. Đổi ngày hẹn tắt giờ nhắc cũ để người dùng chủ động chọn giờ mới. Trạng thái cuối giữ lịch sử và từ chối nhắc mới. Gửi lại cùng lệnh và version giữ kết quả. Sửa payload bằng cùng ID xung đột. Journal mã hóa giữ lệnh qua process death theo tài khoản/hồ sơ. Mọi nhắc đối soát sau transaction với T02a.
+
+Chứng từ dùng scope hồ sơ VACCINATION, loại VACCINATION_CERTIFICATE, nguồn VACCINATION theo ID bản ghi. ID chứng từ `g2-evidence-{requestId}` được cố định trước upload. Retry sau lỗi link dùng lại ID và bytes của journal. Bản ghi ghim DocumentRevisionRef. Khi mở, C01 kiểm quyền và trả bytes bằng openContent với đúng revision đã lưu. G2 đóng InputStream và báo lỗi khi thiếu tài liệu, revision hoặc quyền. Luồng này dùng scope hồ sơ mà C01 hỗ trợ.
+
+Nhắc mới dùng `g2/s21/{generation}/{profileId}/vax-{id}`. S04 giữ namespace cũ. G2 còn đọc namespace S04/vax của dữ liệu cũ và hủy target cũ theo ID bền khi đối soát sang S21, kể cả khi nhắc đã phát hoặc danh sách đăng ký trong tiến trình mới đang trống. Parser từ chối G2 không nhận diện hoặc thừa đoạn đường dẫn. Target kiểm VACCINATION READ, phiên, enrollment, trạng thái ACTIVE, đúng version, giờ nhắc và dữ liệu máy chủ trước khi mở S21. Cleanup account/generation dùng chung G2. Chủ Rules @doquynh1 và chủ điều hướng @tkien-ngdinh, @bicdiep cần review.
+
+## Fake và các điểm tích hợp của #37
 
 - `FAKE` dùng dữ liệu tổng hợp trong bộ nhớ và cấp quyền theo hai bảng UID/đích độc lập. Tài khoản demo OWNER đọc được `profile-self-001` và `household-demo-001`. FAMILY_CAREGIVER chỉ đọc thuốc khi chọn `profile-self-001`. VIEW_ONLY chỉ đọc kho `household-demo-001`. Fixture có một thuốc thiếu hàm lượng/dạng/liều và một occurrence đến hạn sau một giờ kể từ lúc tạo Fake. Unit test cấp fixture và đồng hồ riêng, chạy được khi chưa provision catalog DAV.
 - Diệp (C12) xác nhận ID nguồn, revision, nhãn trường thiếu và cách chọn lần dùng đã ghi gần nhất đủ cho ICE. Diệp (C13) xác nhận cửa sổ, thời điểm hoãn, khóa `occurrenceId` và metadata đủ cho hàng đợi/widget. Widget cần áp dụng quy tắc chỉ chủ hồ sơ và ẩn chi tiết mặc định của C13. Diệp (C14) xác nhận ID lịch/lần, version và trạng thái đủ để chọn mục tiêu khi trùng giờ. Việc xác nhận đã uống cần API riêng và kiểm quyền lúc thực thi.
 - Quỳnh (C02) xác nhận cách nối `AccessChecker` cho luồng đọc thuốc theo hồ sơ và luồng đọc kho theo `householdId`, nguồn UID tin cậy, TTL, thu hồi và tín hiệu `AccessChanged`. Đối chiếu bản dự thảo thấy hai hàng riêng `MEDICATION × READ` và `HOUSEHOLD_INVENTORY × READ`. Tích hợp chờ chữ ký và ma trận C02 được merge. [PR #43](https://github.com/tkien-ngdinh/Glueck/pull/43)
-- G2-API chưa tích hợp `AccessChecker` C02. Hết hạn (TTL) và thu hồi mới được kiểm thử bằng fixture Fake. Hành vi TTL, thu hồi và `AccessChanged` qua C02 thật, cùng Security Rules và backend production, vẫn chờ kiểm chứng.
+- Ở mốc #37, TTL và thu hồi được kiểm thử bằng fixture Fake. Kết quả của adapter C02 và Firestore sau tích hợp thuộc nghiệm thu #74.
 
 ## Kết quả kiểm tra local trước chỉnh sửa review ngày 05/12/2026
 
