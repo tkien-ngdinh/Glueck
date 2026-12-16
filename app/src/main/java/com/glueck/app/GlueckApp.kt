@@ -49,6 +49,8 @@ import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
@@ -62,6 +64,8 @@ import com.glueck.app.core.ui.LanguagePickerDialog
 fun GlueckApp(
     languageManager: LanguageManager,
     easyModeManager: EasyModeManager,
+    authRepository: AuthRepository,
+    dataSourceMode: DataSourceMode,
     modifier: Modifier = Modifier,
     reminderTarget: StateFlow<G2ReminderTarget?>? = null,
     onReminderOpened: (G2ReminderTarget) -> Unit = {},
@@ -84,14 +88,20 @@ fun GlueckApp(
     }
 
     GlueckTheme(easyMode = easyMode) {
-        GlueckShell(
-            languagePreference = languagePreference,
-            onSelectLanguage = languageManager::selectLanguage,
-            easyMode = easyMode,
-            onToggleEasyMode = easyModeManager::setEasyMode,
-            modifier = modifier,
-            navController = navController,
-        )
+        GlueckLaunchGate(
+            auth = authRepository,
+            dataSourceMode = dataSourceMode,
+            forceEnterApp = target != null,
+        ) {
+            GlueckShell(
+                languagePreference = languagePreference,
+                onSelectLanguage = languageManager::selectLanguage,
+                easyMode = easyMode,
+                onToggleEasyMode = easyModeManager::setEasyMode,
+                modifier = modifier,
+                navController = navController,
+            )
+        }
     }
 }
 

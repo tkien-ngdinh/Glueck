@@ -28,6 +28,7 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.ShowcaseS07HealthLogForm
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
@@ -37,15 +38,72 @@ import com.glueck.app.features.g3_tracking_chat.viewmodel.GoalsViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.HealthJournalViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.MaternalChildViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingState
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    HealthJournalContent(state, back, vm::select, vm::setPeriod) { metric, value ->
-        vm.add(metric, value)
-        Result.success(Unit)
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
+    if (showingHistory) {
+        HealthJournalContent(state, { showingHistory = false }, vm::select, vm::setPeriod) { metric, value ->
+            if (vm.add(metric, value)) Result.success(Unit)
+            else Result.failure(IllegalArgumentException("Invalid health reading"))
+        }
+    } else {
+        HealthJournalEntryForm(
+            back = back,
+            onHistory = {
+                vm.select(HealthMetric.BloodPressureSystolic)
+                showingHistory = true
+            },
+        ) { systolic, diastolic, at ->
+            if (vm.addBloodPressure(systolic, diastolic, at)) Result.success(Unit)
+            else Result.failure(IllegalArgumentException("Invalid blood pressure"))
+        }
     }
+}
+
+@Composable
+internal fun HealthJournalEntryForm(
+    back: () -> Unit,
+    onHistory: () -> Unit,
+    save: suspend (systolic: Int, diastolic: Int, at: Long) -> Result<Unit>,
+) {
+    val scope = rememberCoroutineScope()
+    var saving by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<Int?>(null) }
+    ShowcaseS07HealthLogForm(
+        onBack = back,
+        onHistory = onHistory,
+        saveEnabled = !saving,
+        errorMessage = error?.let { stringResource(it) },
+        onSaveValues = { systolic, diastolic, date, timeSlot ->
+            if (!saving) {
+                saving = true
+                error = null
+                val at = healthReadingEpochMillis(date, timeSlot)
+                scope.launch {
+                    save(systolic, diastolic, at).onFailure { error = g3LiveError(it) }
+                    saving = false
+                }
+            }
+        },
+    )
+}
+
+private fun healthReadingEpochMillis(date: String, timeSlot: Int): Long {
+    val year = Calendar.getInstance().get(Calendar.YEAR)
+    val hour = listOf(8, 13, 20).getOrElse(timeSlot) { 8 }
+    return runCatching {
+        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).apply {
+            isLenient = false
+            timeZone = TimeZone.getDefault()
+        }.parse("$date/$year $hour:00")?.time
+    }.getOrNull() ?: System.currentTimeMillis()
 }
 
 @Composable
@@ -65,7 +123,7 @@ internal fun HealthJournalPage(
 }
 
 @Composable
-private fun HealthJournalContent(
+internal fun HealthJournalContent(
     state: TrackingState,
     back: () -> Unit,
     select: (HealthMetric) -> Unit,
@@ -165,12 +223,36 @@ private fun HealthJournalContent(
 @Composable
 internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = hiltViewModel()) {
     val showHeight by vm.showHeight.collectAsStateWithLifecycle()
-    val latest = vm.measurements.last()
+    val latest = vm.measurements.first()
     val unit = stringResource(if (showHeight) R.string.g3_unit_cm else R.string.g3_unit_kg)
     val metric = stringResource(if (showHeight) R.string.g3_height else R.string.g3_weight)
     val points = vm.measurements.map { if (showHeight) it.heightCm else it.weightKg }
-    val value = stringResource(R.string.g3_value_unit, G3Number(points.last()), unit)
+    val value = stringResource(R.string.g3_value_unit, G3Number(points.first()), unit)
     G3Page(stringResource(R.string.g3_growth), back) {
+        G3FamilyHeader()
+        G3Section(stringResource(R.string.g3_latest_growth)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    G3Note(stringResource(if (showHeight) R.string.g3_height else R.string.g3_weight))
+                    Text(value, style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"))
+                }
+                Text(
+                    stringResource(R.string.g3_who_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    G3Note(stringResource(R.string.g3_growth_profile_label))
+                    Text(stringResource(R.string.g3_child_name), style = MaterialTheme.typography.titleSmall)
+                }
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    G3Note(stringResource(R.string.g3_growth_date))
+                    Text(stringResource(R.string.g3_growth_sample_date), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
         G3Section(stringResource(R.string.g3_child_stage)) {
             G3Note(stringResource(R.string.g3_child_age, latest.ageMonths))
             G3Note(stringResource(R.string.g3_child_stage_note))
@@ -220,6 +302,7 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
     val thisWeek = state.week
     val steps = stringResource(R.string.g3_unit_steps)
     G3Page(stringResource(R.string.g3_goals), back) {
+        G3FamilyHeader()
         Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             G3Choices(
                 listOf(-1, 0, 1),
@@ -228,6 +311,14 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
                 vm::selectWeek,
             )
             G3Note(stringResource(R.string.g3_range, G3Date(thisWeek.days.first().day * DAY_MILLIS), G3Date(thisWeek.days.last().day * DAY_MILLIS)))
+        }
+        val completedDays = thisWeek.days.count { it.steps != null && it.steps >= thisWeek.version.target }
+        G3Section(stringResource(R.string.g3_weekly_progress)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("$completedDays/${thisWeek.days.size}", style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"))
+                G3Note(stringResource(R.string.g3_goal_value, G3Number(thisWeek.version.target)))
+            }
+            G3Note(stringResource(R.string.g3_goal_summary, completedDays, thisWeek.days.size))
         }
         G3Section(stringResource(R.string.g3_step_goal)) {
             Text(

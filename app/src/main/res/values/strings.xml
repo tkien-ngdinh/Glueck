@@ -2,6 +2,29 @@
 <resources>
     <string name="app_name">Glueck</string>
 
+    <!-- Splash, onboarding and sign-in -->
+    <string name="launch_splash_description">Logo Glueck trên nền tối</string>
+    <string name="launch_skip">Bỏ qua giới thiệu</string>
+    <string name="launch_continue">Tiếp tục</string>
+    <string name="launch_start">Bắt đầu</string>
+    <string name="launch_create_account">Tạo tài khoản</string>
+    <string name="launch_sign_in">Đăng nhập</string>
+    <string name="launch_welcome_back">Chào mừng trở lại</string>
+    <string name="launch_sign_in_subtitle">Đăng nhập để tiếp tục chăm sóc.</string>
+    <string name="launch_email">Địa chỉ email</string>
+    <string name="launch_password">Mật khẩu</string>
+    <string name="launch_sign_in_error">Không thể đăng nhập. Kiểm tra email và mật khẩu rồi thử lại.</string>
+    <string name="launch_demo_sign_in">Dùng thử với hồ sơ mẫu</string>
+    <string name="launch_intro_1_title">Hồ sơ sức khỏe\ncủa gia đình</string>
+    <string name="launch_intro_1_body">Lưu hồ sơ, lịch khám và thuốc của người thân\nđể xem lại khi cần.</string>
+    <string name="launch_intro_1_description">Hồ sơ gia đình, lịch khám, nhắc uống thuốc và trợ lý Glueck.</string>
+    <string name="launch_intro_2_title">Cùng chăm sóc\nngười thân</string>
+    <string name="launch_intro_2_body">Chia sẻ việc cần làm và nhắc lịch với gia đình.\nBạn xem lại trước khi xác nhận hành động.</string>
+    <string name="launch_intro_2_description">Thẻ chuẩn bị hồ sơ, lịch tái khám và tin nhắn gia đình.</string>
+    <string name="launch_intro_3_title">Việc chăm sóc\nđúng lúc</string>
+    <string name="launch_intro_3_body">Theo dõi lịch thuốc, lịch khám và cả hỗ trợ\ntrên một lịch chung của gia đình.</string>
+    <string name="launch_intro_3_description">Đồng hồ nhắc lượt thuốc tiếp theo và lịch chăm sóc gia đình.</string>
+
     <!-- App shell -->
     <string name="shell_version">v0.1</string>
     <string name="shell_language_button_desc">Chọn ngôn ngữ ứng dụng</string>
@@ -206,6 +229,7 @@
     <string name="showcase_s07_noon">Trưa</string>
     <string name="showcase_s07_evening">Tối</string>
     <string name="showcase_s07_action_save">Lưu chỉ số</string>
+    <string name="showcase_s07_invalid_bp">Nhập huyết áp hợp lệ (tâm thu 40–250, tâm trương 20–150 mmHg).</string>
 
     <string name="showcase_s01_badge">Hồ sơ gia đình</string>
     <string name="showcase_s01_sub">Hồ sơ chăm sóc - Hồ Chí Minh</string>
@@ -564,6 +588,9 @@
     <string name="g3_height">Chiều cao</string>
     <string name="g3_steps">Bước chân</string>
     <string name="g3_sleep">Giấc ngủ</string>
+    <string name="g3_systolic">Tâm thu</string>
+    <string name="g3_diastolic">Tâm trương</string>
+    <string name="g3_unit_mmhg">mmHg</string>
     <string name="g3_walking">Đi bộ</string>
     <string name="g3_unit_kg">kg</string>
     <string name="g3_unit_cm">cm</string>
@@ -615,6 +642,15 @@
     <string name="g3_care_channel">Chăm sóc</string>
     <string name="g3_chat_contact">Chị Mai</string>
     <string name="g3_demo_chat">Hội thoại mẫu</string>
+    <string name="g3_family_name">Gia đình Minh Anh</string>
+    <string name="g3_family_status">Hà đang nhập...</string>
+    <string name="g3_latest_growth">Cân nặng gần nhất</string>
+    <string name="g3_who_label">WHO</string>
+    <string name="g3_growth_profile_label">Hồ sơ</string>
+    <string name="g3_growth_date">Ngày đo</string>
+    <string name="g3_growth_sample_date">18/12</string>
+    <string name="g3_child_name">Bé Linh</string>
+    <string name="g3_weekly_progress">Tiến độ tuần này</string>
     <string name="g3_chat_family_intro">Sáng mai em đưa ba đi tái khám được không?</string>
     <string name="g3_chat_family_reply">Được chị. Em sẽ mang theo sổ theo dõi.</string>
     <string name="g3_chat_family_followup">Chị để giấy hẹn trong túi hồ sơ rồi nhé.</string>

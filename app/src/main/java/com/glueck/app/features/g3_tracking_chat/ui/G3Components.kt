@@ -1,35 +1,44 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -57,8 +66,8 @@ internal fun G3Page(
         G3Header(title, onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.screenPadding, vertical = spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.xl),
+                .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
             content = content,
         )
     }
@@ -71,8 +80,8 @@ internal fun G3Header(title: String, onBack: (() -> Unit)? = null) {
         Modifier.fillMaxWidth().padding(
             start = if (onBack == null) spacing.screenPadding else spacing.xs,
             end = spacing.screenPadding,
-            top = spacing.sm,
-            bottom = spacing.sm,
+            top = spacing.xs,
+            bottom = spacing.xs,
         ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -88,14 +97,53 @@ internal fun G3Header(title: String, onBack: (() -> Unit)? = null) {
             style = MaterialTheme.typography.headlineSmall,
         )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+internal fun G3FamilyHeader(actions: @Composable RowScope.() -> Unit = {}) {
+    val spacing = GlueckTheme.spacing
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf(R.drawable.avatar_minh_anh, R.drawable.avatar_ha, R.drawable.avatar_me).forEachIndexed { index, avatar ->
+                Image(
+                    painter = painterResource(avatar),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(start = if (index == 0) 0.dp else (-7).dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.g3_family_name), style = MaterialTheme.typography.titleSmall)
+            G3Note(stringResource(R.string.g3_family_status))
+        }
+        actions()
+    }
 }
 
 @Composable
 internal fun G3Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        content()
+    val spacing = GlueckTheme.spacing
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
     }
 }
 

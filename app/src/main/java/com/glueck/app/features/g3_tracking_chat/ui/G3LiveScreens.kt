@@ -37,6 +37,8 @@ import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3Target
+import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
+import com.glueck.app.features.g3_tracking_chat.data.HealthReading
 import com.glueck.app.features.g3_tracking_chat.data.GrowthMeasurement
 import com.glueck.app.features.g3_tracking_chat.data.GrowthMetric
 import com.glueck.app.features.g3_tracking_chat.data.GrowthSex
@@ -45,6 +47,7 @@ import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
 import com.glueck.app.features.g3_tracking_chat.data.MeasurementPosition
 import com.glueck.app.features.g3_tracking_chat.data.WhoGrowth
 import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
+import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,12 +66,35 @@ internal class G3LiveViewModel @Inject constructor(
 @Composable
 internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
     var reload by remember { mutableIntStateOf(0) }
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
+    var metric by rememberSaveable { mutableStateOf(HealthMetric.BloodPressureSystolic) }
+    var period by rememberSaveable { mutableIntStateOf(7) }
     val source = remember(target, reload) { vm.tracking.journal(target) }
     val readings by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val current = readings
     if (current is UiState.Success) {
-        HealthJournalPage(current.data, System.currentTimeMillis() / DAY_MILLIS, back) { metric, value ->
-            vm.tracking.addJournal(target, metric, value)
+        if (showingHistory) {
+            val today = System.currentTimeMillis() / DAY_MILLIS
+            val from = (today - period + 1) * DAY_MILLIS
+            val state = remember(current.data, metric, period, today) {
+                TrackingState(metric, period, current.data.filter { it.metric == metric && it.at >= from }.sortedBy { it.at })
+            }
+            HealthJournalContent(
+                state = state,
+                back = { showingHistory = false },
+                select = { metric = it },
+                setPeriod = { period = it },
+            ) { selected, value -> vm.tracking.addJournal(target, selected, value) }
+        } else {
+            HealthJournalEntryForm(
+                back = back,
+                onHistory = {
+                    metric = HealthMetric.BloodPressureSystolic
+                    showingHistory = true
+                },
+            ) { systolic, diastolic, at ->
+                vm.tracking.addBloodPressure(target, systolic, diastolic, at).onSuccess { reload++ }
+            }
         }
     } else {
         G3Page(stringResource(R.string.g3_journal), back) { LiveStatus(current) { reload++ } }

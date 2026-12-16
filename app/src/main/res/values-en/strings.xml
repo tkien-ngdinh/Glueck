@@ -2,6 +2,29 @@
 <resources>
     <string name="app_name">Glueck</string>
 
+    <!-- Splash, onboarding and sign-in -->
+    <string name="launch_splash_description">Glueck logo on a dark background</string>
+    <string name="launch_skip">Skip introduction</string>
+    <string name="launch_continue">Continue</string>
+    <string name="launch_start">Get started</string>
+    <string name="launch_create_account">Create account</string>
+    <string name="launch_sign_in">Sign in</string>
+    <string name="launch_welcome_back">Welcome back</string>
+    <string name="launch_sign_in_subtitle">Sign in to continue caring.</string>
+    <string name="launch_email">Email address</string>
+    <string name="launch_password">Password</string>
+    <string name="launch_sign_in_error">Could not sign in. Check your email and password, then try again.</string>
+    <string name="launch_demo_sign_in">Try a sample family profile</string>
+    <string name="launch_intro_1_title">Your family\'s health\nrecords</string>
+    <string name="launch_intro_1_body">Keep health records, appointments and medicines\nso they are easy to find.</string>
+    <string name="launch_intro_1_description">Family records, appointments, medication reminders and the Glueck assistant.</string>
+    <string name="launch_intro_2_title">Care for loved ones\ntogether</string>
+    <string name="launch_intro_2_body">Share tasks and reminders with family.\nReview each action before you confirm it.</string>
+    <string name="launch_intro_2_description">A preparation card, follow-up appointment and family message.</string>
+    <string name="launch_intro_3_title">Care at the right\ntime</string>
+    <string name="launch_intro_3_body">Follow medication, appointments and support\non one shared family schedule.</string>
+    <string name="launch_intro_3_description">A reminder for the next medication dose and the family care schedule.</string>
+
     <!-- App shell -->
     <string name="shell_version">v0.1</string>
     <string name="shell_language_button_desc">Select app language</string>
@@ -206,6 +229,7 @@
     <string name="showcase_s07_noon">Noon</string>
     <string name="showcase_s07_evening">Evening</string>
     <string name="showcase_s07_action_save">Save reading</string>
+    <string name="showcase_s07_invalid_bp">Enter a valid blood pressure (systolic 40–250, diastolic 20–150 mmHg).</string>
 
     <string name="showcase_s01_badge">Family profile</string>
     <string name="showcase_s01_sub">Care profile - Ho Chi Minh</string>
@@ -564,6 +588,9 @@
     <string name="g3_height">Height</string>
     <string name="g3_steps">Steps</string>
     <string name="g3_sleep">Sleep</string>
+    <string name="g3_systolic">Systolic</string>
+    <string name="g3_diastolic">Diastolic</string>
+    <string name="g3_unit_mmhg">mmHg</string>
     <string name="g3_walking">Walking</string>
     <string name="g3_unit_kg">kg</string>
     <string name="g3_unit_cm">cm</string>
@@ -615,6 +642,15 @@
     <string name="g3_care_channel">Care team</string>
     <string name="g3_chat_contact">Mai</string>
     <string name="g3_demo_chat">Demo conversation</string>
+    <string name="g3_family_name">Minh Anh\'s family</string>
+    <string name="g3_family_status">Ha is typing...</string>
+    <string name="g3_latest_growth">Latest weight</string>
+    <string name="g3_who_label">WHO</string>
+    <string name="g3_growth_profile_label">Profile</string>
+    <string name="g3_growth_date">Measured</string>
+    <string name="g3_growth_sample_date">18/12</string>
+    <string name="g3_child_name">Linh</string>
+    <string name="g3_weekly_progress">Progress this week</string>
     <string name="g3_chat_family_intro">Can you take Dad to his follow-up tomorrow morning?</string>
     <string name="g3_chat_family_reply">Yes. I’ll bring his health journal.</string>
     <string name="g3_chat_family_followup">I put the appointment slip in his folder.</string>

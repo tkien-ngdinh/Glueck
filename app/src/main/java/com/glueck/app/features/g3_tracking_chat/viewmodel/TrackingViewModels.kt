@@ -8,6 +8,7 @@ import com.glueck.app.features.g3_tracking_chat.data.FakeG3DataSource
 import com.glueck.app.features.g3_tracking_chat.data.GoalWeek
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
+import com.glueck.app.features.g3_tracking_chat.data.validReading
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,14 +41,21 @@ class HealthJournalViewModel @Inject constructor(private val data: FakeG3DataSou
 
     internal fun setPeriod(days: Int) { period.value = days }
 
-    internal fun add(metric: HealthMetric, value: Double): Boolean {
-        val valid = when (metric) {
-            HealthMetric.Weight -> value in 0.1..500.0
-            HealthMetric.Steps -> value in 0.0..100_000.0 && value % 1.0 == 0.0
-            HealthMetric.Sleep -> value in 0.0..24.0
-        }
-        if (!valid) return false
-        data.addReading(metric, value, System.currentTimeMillis())
+    internal fun add(
+        metric: HealthMetric,
+        value: Double,
+        at: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!validReading(metric, value)) return false
+        data.addReading(metric, value, at)
+        return true
+    }
+
+    internal fun addBloodPressure(systolic: Int, diastolic: Int, at: Long): Boolean {
+        if (!validReading(HealthMetric.BloodPressureSystolic, systolic.toDouble()) ||
+            !validReading(HealthMetric.BloodPressureDiastolic, diastolic.toDouble())
+        ) return false
+        data.addBloodPressure(systolic, diastolic, at)
         return true
     }
 }

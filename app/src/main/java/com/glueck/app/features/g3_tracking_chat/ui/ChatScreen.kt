@@ -93,12 +93,7 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
             Modifier.padding(horizontal = spacing.screenPadding, vertical = spacing.xs),
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            G3Choices(vm.channels, { it.id == channelId }, { stringResource(it.name) }, { channelId = it.id })
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.g3_chat_contact), style = MaterialTheme.typography.titleMedium)
-                    G3Note(stringResource(R.string.g3_demo_chat))
-                }
+            G3FamilyHeader {
                 IconButton(
                     { vm.startCall(channelId, CallMediaType.AUDIO) },
                     target,
@@ -114,6 +109,7 @@ internal fun ChatRoute(initialChannelId: String, back: () -> Unit, vm: ChatViewM
                     Icon(Icons.Rounded.Videocam, stringResource(R.string.g3_video_call))
                 }
             }
+            G3Choices(vm.channels, { it.id == channelId }, { stringResource(it.name) }, { channelId = it.id })
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
