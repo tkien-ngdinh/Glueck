@@ -95,6 +95,10 @@ class G2RouteCaptureTest {
 
         val context = compose.activity
         assertEquals(language, context.resources.configuration.locales[0].language)
+        // Sessions persist between tests; start every capture from the signed-out login page so the demo panel is reachable.
+        kotlinx.coroutines.runBlocking {
+            EntryPointAccessors.fromApplication(context.applicationContext, G2CaptureDependencies::class.java).auth().signOut().getOrThrow()
+        }
         lateinit var nav: NavHostController
         compose.activityRule.scenario.onActivity {
             it.setContent {
