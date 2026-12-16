@@ -83,7 +83,7 @@ class LiveKitCallMedia @Inject constructor(
             token.expiresInMillis?.let { left ->
                 // The server ends the call if C02 no longer allows it at this point.
                 delay(left.coerceAtLeast(0) + EXPIRY_MARGIN_MILLIS)
-                report(call.callId, MediaReport.CONNECTED)
+                reportConnected(call.callId)
             }
         } catch (e: CancellationException) {
             throw e
