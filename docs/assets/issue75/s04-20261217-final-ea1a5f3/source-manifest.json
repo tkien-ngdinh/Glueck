@@ -1,5 +1,5 @@
 {
-    "head":  "49328be388c7952ddeec084a0d5fe32284878f71",
+    "head":  "ea1a5f3ce7141cb8051c0673ec3afa6ab486f9b8",
     "branch":  "feat/75-g2-figma-screens",
     "dirtyAppSourceFiles":  [
 
@@ -51,7 +51,7 @@
                             },
                             {
                                 "path":  "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/G2RouteCaptureTest.kt",
-                                "sha256":  "102311a9cc545938b817a6f10bdd3f34809dbe1c79f7845d15dee47be5cd5b87"
+                                "sha256":  "73e6e67f8546e3a1d8e6aab95384e01a40e312f359653abaec66ffa015bcb3d1"
                             },
                             {
                                 "path":  "app/src/androidTest/java/com/glueck/app/features/g2_medication/ui/Issue74UiMatrixTest.kt",
@@ -691,7 +691,7 @@
                             },
                             {
                                 "path":  "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt",
-                                "sha256":  "791324691e7a08f625d9ce98c786b66e4b7e4dffd5d338df23effb0a6232ba11"
+                                "sha256":  "893677860f4498ac83f02c5d1752cb4670680ee3c90abed839bcf3b57fd69680"
                             },
                             {
                                 "path":  "app/src/main/java/com/glueck/app/features/g2_medication/ui/G2Previews.kt",
@@ -723,11 +723,11 @@
                             },
                             {
                                 "path":  "app/src/main/java/com/glueck/app/features/g2_medication/ui/S04ReminderPermissions.kt",
-                                "sha256":  "a3e9412c180b53d4f53276e80f38c5cd978cd6f5f7f263431502dd7baa846b01"
+                                "sha256":  "abd151aa87fd43d910e01e4be0d9a8f8750286c25c4aa86907ba837305d5e78e"
                             },
                             {
                                 "path":  "app/src/main/java/com/glueck/app/features/g2_medication/ui/S04ScheduleSections.kt",
-                                "sha256":  "231c0b750ed83c5ca16b68745842f92cac085c7ff5c423d3961cbdf14cdef6d5"
+                                "sha256":  "20677ecdb4ad3e6e7238517ebf2e920aff75c34c043a9630a9b54f7a407e223f"
                             },
                             {
                                 "path":  "app/src/main/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3DataSource.kt",
@@ -1291,7 +1291,7 @@
                             },
                             {
                                 "path":  "app/src/main/res/values-en/strings.xml",
-                                "sha256":  "7b4906054b2b70422693453c8c888ab99d6dc01ca41dc77938da3e26e7ac70dd"
+                                "sha256":  "7d2de2fe36a06f4d39febfe6dc71acbb7fc19fdf97144663ce145d24448f1597"
                             },
                             {
                                 "path":  "app/src/main/res/values/colors.xml",
@@ -1299,7 +1299,7 @@
                             },
                             {
                                 "path":  "app/src/main/res/values/strings.xml",
-                                "sha256":  "d2bf53ed3578d6c7af745e16432baefb667529241cfd300366dec6e966ffb87b"
+                                "sha256":  "f1dfcec922a668251edcb042c21658c42db16ab4b5b38ee439abbc1b23fa1c44"
                             },
                             {
                                 "path":  "app/src/main/res/values/themes.xml",
@@ -1527,7 +1527,7 @@
                             }
                         ],
     "apkSha256":  {
-                      "app":  "a1af5f8d9eaeabe2584f530d01f1a65a31f3f739a4f6202d766de7ff5817c10f",
-                      "androidTest":  "c32528f83f40949173146b2d0237e6b051a605fb8ad7fb7f76af7b565226ed99"
+                      "app":  "6a6bb733b64deb31fa4c2a2fe30cd2fc673af325b8f18341fdf04f21cd43a08a",
+                      "androidTest":  "cc7472f2872627c57b9dacfa7c1d6035469765e4f538f152129d498d74a03ba9"
                   }
 }

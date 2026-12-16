@@ -1,18 +1,18 @@
 # Issue #75 — S04 visual review
 
-Updated: 2026-12-17 (Asia/Saigon). Branch `feat/75-g2-figma-screens`. Evidence below was generated on source commit `49328be388c7952ddeec084a0d5fe32284878f71` (the previous pushed HEAD `41938c3` plus the test-only commit `49328be`); `source-manifest.json` records that SHA, a clean `app/src` tree and the APK hashes. Only this last capture run is kept in the repository.
+Updated: 2026-12-17 (Asia/Saigon). Branch `feat/75-g2-figma-screens`. Evidence below was generated on source commit `ea1a5f3ce7141cb8051c0673ec3afa6ab486f9b8` (S04 Figma alignment on top of `737f826`); `source-manifest.json` records that SHA, a clean `app/src` tree and the APK hashes. Only this last capture run is kept in the repository.
 
 Scope of this PR is **S04 only** (`Refs #75`). S03, S05, S17 and S21 are not part of it and issue #75 is not complete.
 
-## Verification on `49328be`
+## Verification on `ea1a5f3`
 
 | Check | Result |
 |---|---|
 | `:app:testDebugUnitTest` | PASS · 385/385, 0 failures/errors/skips |
 | `:app:lintDebug` | PASS |
 | `:app:assembleDebug`, `:app:assembleDebugAndroidTest` | PASS |
-| `G2RouteCaptureTest` on emulator (real MainActivity/NavHost route) | PASS · 7/7: `s04LightNormal`, `s04DarkNormal`, `s04LightEasy`, `s04DarkEasy`, `s04SnoozeAndConfirm`, `s04SavedNotificationTarget`, `s04ActionError` |
-| S04 Light/Dark × Normal/Easy capture, overlay/diff vs Figma | Generated · 4/4 (+ scroll, saved-target, action-error and after-confirm states) |
+| `G2RouteCaptureTest` on emulator (real MainActivity/NavHost route) | PASS · 9/9: Light/Dark × Normal/Easy, `s04SnoozeAndConfirm`, `s04SavedNotificationTarget`, `s04ActionError`, `s04DegradedPermissions`, `s04Controls` (search, bell, details, past filter) |
+| S04 Light/Dark × Normal/Easy capture, overlay/diff vs Figma | Generated · 4/4, plus scroll, saved-target, action-error, after-confirm, search, reminders, details and filter states |
 | Real system notification tap / PendingIntent | NOT RUN |
 | Persisted pending-write retry integration | NOT RUN |
 | S03/S05/S17/S21 | NOT RUN; eight source PNGs remain absent |
@@ -33,30 +33,34 @@ emulator -avd Glueck75Capture -port 5584 -no-window -no-audio -no-snapshot -gpu 
   -OutputDir docs\assets\issue75\<run>
 ```
 
-Evidence: [overlay/diff](../assets/issue75/s04-20261216-final-49328be/diff/index.html) · [Android captures](../assets/issue75/s04-20261216-final-49328be/android/) · [manifest](../assets/issue75/s04-20261216-final-49328be/source-manifest.json).
+Evidence: [overlay/diff](../assets/issue75/s04-20261217-final-ea1a5f3/diff/index.html) · [Android captures](../assets/issue75/s04-20261217-final-ea1a5f3/android/) · [manifest](../assets/issue75/s04-20261217-final-ea1a5f3/source-manifest.json).
 
 ## S04 changes in this PR
 
-- `G2NavGraph.kt`: route-owned selected tab survives loading/snooze; `reminderOccurrence` stays available while the reminder dialog is shown and is cleared when it is dismissed; action errors are rendered outside the detail dialog; inventory entry restored in FAKE.
-- `G2Components.kt`, `S04ScheduleSections.kt`, `MedicationScheduleScreens.kt`: S04 page shell with distinct inventory icon, theme-aware stat/label/progress colors, dark track `#183435`; removed dead `scheduleStyle` branches from the generic page.
-- `G2ViewModels.kt`, `FakeG2MedicationReadApi.kt`: demo access, isolated/resettable FAKE fixture data, retryable write-error injection.
-- `G2RouteCaptureTest.kt`, `Issue74UiMatrixTest.kt`, `G2Previews.kt`: regression coverage for tab after snooze/reload, notification-target label through dialog dismissal, action error and fixture rows. The capture signs out first and opens the demo-account panel before choosing a role, like `G2AcceptanceScreensTest`.
+- Header (matches frame): search button filters rows by medicine name; reminder bell shows a dot when notifications are off or alarms are inexact and toggles the reminder panel; demo avatar (FAKE profile only). The back button and the inventory shortcut were removed from the header: S04 is a bottom-nav destination, and the inventory (Kho thuốc) is reached from the **Chi tiết** dialog.
+- Tabs sit directly under the title. Overview: month pill, two stats, "N lượt sắp đến", **Chi tiết** dialog (counts by state, inventory link) and a three-part progress bar (taken / upcoming / other) computed from the loaded rows.
+- Lists: short status labels (Sắp đến, Đang chờ, Đã đặt, Quá giờ, Đã uống), past rows with "Hôm nay · buổi tối" subtitles, **Tất cả** filter dropdown (All / Taken / Canceled) and **Xem cả lịch** (switches to the Đã qua tab when more than three past rows exist).
+- Route behavior kept from earlier rounds: tab survives snooze/reload, `reminderOccurrence` kept until the dialog is dismissed, action errors visible outside the dialog, dark track `#183435`.
+- Tests: `G2RouteCaptureTest` signs out first, opens the demo panel, and covers the new controls.
 
-## Open differences from Figma (need reviewer decision)
+## Remaining differences from Figma
 
-| Region | Figma reference | App/result | Cause | Next step |
-|---|---|---|---|---|
-| Header | Search, bell, avatar utility row above title | Back plus a medication/inventory affordance | S04 route has no search/bell callbacks or portrait to bind; kept to preserve navigation and #74 callbacks | Reviewer to accept the deviation, or specify the actions to wire |
-| Overview | Month selector, trend chip, "Details" action, three-part progress | Card, two stats and a two-part progress exist; controls, trend and weekly data are absent | Schedule data has no weekly/trend values and none are fabricated | Add only when backed by real state/callbacks, then recapture all four variants |
-| Medication rows | "All" filter, compact rows/status labels, "View all schedule" | Sections group/filter occurrences; row density, status copy and schedule CTA still differ | Rows reuse occurrence/detail components while keeping #74 callbacks | Compare scroll diff; keep confirm/snooze/version behavior intact |
+| Region | Difference | Reason |
+|---|---|---|
+| Overview stats | Trend chips ("↑ 8% so với tuần trước") and weekly totals are not shown; the cards show today's counts and "Chưa có dữ liệu tuần" | Needs week-over-week history; the day schedule API (`today(profileId)`) returns one day and `core/contracts/` must not change here. No values are invented |
+| Month pill | Display-only, no chevron | No other month can be loaded |
+| Subtitles of upcoming rows | Show dose guidance instead of "Hồ sơ của mẹ" / "Nhắc trong 12 phút" | Single profile per route; dose text is the clinically relevant line |
+| Avatar | Photo only for the FAKE demo profile; hidden for real profiles | No portrait on this route's contract |
+| Row highlight | The frame's highlighted middle row is not reproduced | Visual hover state with no meaning in the app |
+| Fixture | Captures use 6 synthetic rows (Demo 1–6), not the frame's sample names/times | FAKE data |
 
-Raw diff metrics against the Figma PNGs (mean ΔRGB, % pixels > 15); the "top" region includes the system status bar (clock/battery), so these are not a visual approval:
+Raw diff against the Figma PNGs (mean ΔRGB · % pixels > 15); the top region includes the system status bar, so these are not a visual approval:
 
 | | top | nav | scroll |
 |---|---|---|---|
-| Light | 16.79 · 16.45% | 114.73 · 71.98% | 9.44 · 7.21% |
-| Dark | 17.61 · 19.95% | 10.45 · 11.37% | 12.16 · 11.72% |
+| Light | 10.52 · 8.92% | 114.73 · 71.98% | 9.23 · 7.10% |
+| Dark | 10.22 · 9.98% | 10.45 · 11.37% | 9.99 · 9.63% |
 
-The Light nav region remains especially divergent. Shared-foundation deviations (inactive tab text, past-accent bar, icon tile gradient, status-label text in Light) belong to the UI foundation work in #69, not to this PR.
+The Light nav region is still divergent and belongs to the shared bottom bar (UI foundation, #69), as do the inactive-tab text color, icon tile gradient and Light status-label text.
 
-S04 is ready for reviewer inspection of the implementation and the open design choices above; it is **not** a Figma PASS and not merge approval. Issue #75 stays open for S03/S05/S17/S21.
+S04 is ready for review. It is **not** a full Figma PASS because of the rows above, and not merge approval. Issue #75 stays open for S03/S05/S17/S21.
