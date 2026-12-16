@@ -183,7 +183,7 @@ class VisitViewModel @Inject internal constructor(
             _statusMessage.value = null
             val scheduledAt = System.currentTimeMillis() + daysAhead.coerceIn(0, 365) * DAY_MILLIS
             val newId = "visit-${UUID.randomUUID().toString().take(8)}"
-            repo.createVisit(
+            val res = repo.createVisit(
                 req.profileId,
                 VisitDraft(
                     visitId = newId,
@@ -191,14 +191,15 @@ class VisitViewModel @Inject internal constructor(
                     companionName = companionName,
                     scheduledAtEpochMillis = scheduledAt,
                 ),
-            ).onSuccess { created ->
+            )
+            _busy.value = false
+            res.onSuccess { created ->
                 request = req.copy(visitId = created.visitId)
                 _excludedItems.value = emptySet()
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
-            _busy.value = false
         }
     }
 
@@ -212,7 +213,7 @@ class VisitViewModel @Inject internal constructor(
         }
         viewModelScope.launch {
             _busy.value = true
-            repo.updatePreparation(
+            val res = repo.updatePreparation(
                 req.profileId,
                 visit.visitId,
                 visit.revision,
@@ -224,12 +225,13 @@ class VisitViewModel @Inject internal constructor(
                     checklist = updatedChecklist,
                     questions = visit.questions,
                 ),
-            ).onSuccess {
+            )
+            _busy.value = false
+            res.onSuccess {
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
-            _busy.value = false
         }
     }
 
@@ -242,7 +244,7 @@ class VisitViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _statusMessage.value = null
-            repo.updatePreparation(
+            val res = repo.updatePreparation(
                 req.profileId,
                 visit.visitId,
                 visit.revision,
@@ -254,13 +256,14 @@ class VisitViewModel @Inject internal constructor(
                     checklist = visit.checklist,
                     questions = visit.questions + clean,
                 ),
-            ).onSuccess {
+            )
+            _busy.value = false
+            res.onSuccess {
                 _questionDraft.value = ""
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
-            _busy.value = false
         }
     }
 
@@ -272,32 +275,31 @@ class VisitViewModel @Inject internal constructor(
             _busy.value = true
             _statusMessage.value = null
             _unavailableConfirmScopes.value = null
-            reportAssembler.exportAndSavePdf(currentBundle, allowPartialOnUnavailable = allowPartialOnUnavailable)
-                .onSuccess {
-                    _pendingAttachment.value = null
-                    _statusMessage.value = R.string.g3_visit_pdf_saved
-                    reload()
-                }
-                .onFailure { error ->
-                    when (error) {
-                        is UnavailableScopesException -> {
-                            _unavailableConfirmScopes.value = error.unavailableScopes
-                        }
-                        is VisitPdfLinkFailedException -> {
-                            _pendingAttachment.value = PendingPdfAttachment(
-                                profileId = currentBundle.visit.profileId,
-                                visitId = currentBundle.visit.visitId,
-                                visitTitle = currentBundle.visit.title,
-                                document = error.document,
-                                report = error.report,
-                            )
-                            _statusMessage.value = R.string.g3_visit_pdf_link_failed
-                            reload()
-                        }
-                        else -> _statusMessage.value = g3ErrorMessage(error)
-                    }
-                }
+            val res = reportAssembler.exportAndSavePdf(currentBundle, allowPartialOnUnavailable = allowPartialOnUnavailable)
             _busy.value = false
+            res.onSuccess {
+                _pendingAttachment.value = null
+                _statusMessage.value = R.string.g3_visit_pdf_saved
+                reload()
+            }.onFailure { error ->
+                when (error) {
+                    is UnavailableScopesException -> {
+                        _unavailableConfirmScopes.value = error.unavailableScopes
+                    }
+                    is VisitPdfLinkFailedException -> {
+                        _pendingAttachment.value = PendingPdfAttachment(
+                            profileId = currentBundle.visit.profileId,
+                            visitId = currentBundle.visit.visitId,
+                            visitTitle = currentBundle.visit.title,
+                            document = error.document,
+                            report = error.report,
+                        )
+                        _statusMessage.value = R.string.g3_visit_pdf_link_failed
+                        reload()
+                    }
+                    else -> _statusMessage.value = g3ErrorMessage(error)
+                }
+            }
         }
     }
 
@@ -316,13 +318,15 @@ class VisitViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _statusMessage.value = null
-            reportAssembler.completeVisitPdfAttachment(
+            val res = reportAssembler.completeVisitPdfAttachment(
                 profileId = pending.profileId,
                 visitId = pending.visitId,
                 visitTitle = pending.visitTitle,
                 savedDoc = pending.document,
                 rendered = pending.report,
-            ).onSuccess {
+            )
+            _busy.value = false
+            res.onSuccess {
                 _pendingAttachment.value = null
                 _statusMessage.value = R.string.g3_visit_pdf_saved
                 reload()
@@ -333,7 +337,6 @@ class VisitViewModel @Inject internal constructor(
                     g3ErrorMessage(error)
                 }
             }
-            _busy.value = false
         }
     }
 
@@ -343,14 +346,13 @@ class VisitViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _statusMessage.value = null
-            reportAssembler.readSavedDocumentBytes(doc.documentId, doc.revision)
-                .onSuccess { bytes ->
-                    _openedPdf.value = OpenedPdfPreview(doc.title, doc.documentId, doc.revision, bytes)
-                }
-                .onFailure { error ->
-                    _statusMessage.value = g3ErrorMessage(error)
-                }
+            val res = reportAssembler.readSavedDocumentBytes(doc.documentId, doc.revision)
             _busy.value = false
+            res.onSuccess { bytes ->
+                _openedPdf.value = OpenedPdfPreview(doc.title, doc.documentId, doc.revision, bytes)
+            }.onFailure { error ->
+                _statusMessage.value = g3ErrorMessage(error)
+            }
         }
     }
 
@@ -365,17 +367,16 @@ class VisitViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _statusMessage.value = null
-            reportAssembler.readSavedDocumentBytes(doc.documentId, doc.revision)
+            val res = reportAssembler.readSavedDocumentBytes(doc.documentId, doc.revision)
                 .mapCatching { bytes ->
                     store.writeShareFile("${doc.documentId}-v${doc.revision}.pdf", bytes)
                 }
-                .onSuccess { uri ->
-                    _shareRequest.value = uri
-                }
-                .onFailure { error ->
-                    _statusMessage.value = g3ErrorMessage(error)
-                }
             _busy.value = false
+            res.onSuccess { uri ->
+                _shareRequest.value = uri
+            }.onFailure { error ->
+                _statusMessage.value = g3ErrorMessage(error)
+            }
         }
     }
 
@@ -390,7 +391,7 @@ class VisitViewModel @Inject internal constructor(
         if (summary.isBlank() || _busy.value) return
         viewModelScope.launch {
             _busy.value = true
-            repo.recordVisitOutcome(
+            val res = repo.recordVisitOutcome(
                 req.profileId,
                 visit.visitId,
                 visit.revision,
@@ -398,12 +399,13 @@ class VisitViewModel @Inject internal constructor(
                     postVisitSummary = summary,
                     prescriptionChanged = prescriptionChanged,
                 ),
-            ).onSuccess {
+            )
+            _busy.value = false
+            res.onSuccess {
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
-            _busy.value = false
         }
     }
 

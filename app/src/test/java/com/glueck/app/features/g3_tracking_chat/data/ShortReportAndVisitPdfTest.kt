@@ -371,13 +371,15 @@ class ShortReportAndVisitPdfTest {
         // Re-open saved PDF
         vm.openSavedPdf(savedDocs.first())
         val opened = vm.openedPdf.first { it != null }
+        vm.busy.first { !it }
         assertNotNull(opened)
         assertEquals(savedDocs.first().documentId, opened?.documentId)
         vm.closeOpenedPdf()
 
         // Record post-visit outcome with prescription change (for C17 handoff)
         vm.savePostVisitRecord("Bác sĩ kê thêm thuốc nhỏ mắt mới", prescriptionChanged = true)
-        assertEquals(VisitStatus.COMPLETED, vm.bundle.value?.visit?.status)
+        vm.busy.first { !it }
+        assertEquals(VisitStatus.COMPLETED, vm.bundle.first { it?.visit?.status == VisitStatus.COMPLETED }?.visit?.status)
         assertTrue(vm.bundle.value?.visit?.prescriptionChanged == true)
     }
 
