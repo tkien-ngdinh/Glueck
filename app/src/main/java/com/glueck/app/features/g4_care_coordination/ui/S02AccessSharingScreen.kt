@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -157,14 +156,13 @@ fun S02AccessSharingContent(
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
             .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding(),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 11.dp, bottom = spacing.md),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Top bar: circular back button + Bước 2/2 pill
@@ -547,7 +545,7 @@ fun S02AccessSharingContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 24.dp),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
                 onClick = {

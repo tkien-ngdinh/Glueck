@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -131,15 +130,14 @@ fun S22SharedAssetsContent(
         modifier = modifier
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .statusBarsPadding(),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 11.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Top bar: Back circle + "Chi tiết bàn giao" pill
@@ -208,19 +206,19 @@ fun S22SharedAssetsContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 22.dp, horizontal = 20.dp),
+                        .padding(vertical = 16.dp, horizontal = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = Color.White,
                         border = if (!isDark) BorderStroke(1.dp, Color(0xFFEAECF0)) else null,
-                        modifier = Modifier.size(220.dp),
+                        modifier = Modifier.size(204.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(14.dp),
                         ) {
                             S22QrCodeMatrix(modifier = Modifier.fillMaxSize())
                             GlueckTealIconBox(
@@ -259,7 +257,7 @@ fun S22SharedAssetsContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                 ) {
                     S22MetaCopyRow(
                         label = stringResource(R.string.g4_figma_s22_row_code),
@@ -295,7 +293,7 @@ fun S22SharedAssetsContent(
             }
 
             // Below-the-fold mock QR input & asset inventory list from #52
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(104.dp))
 
             GlueckCard(border = null) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -400,7 +398,7 @@ fun S22SharedAssetsContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 24.dp),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
@@ -413,7 +411,7 @@ fun S22SharedAssetsContent(
                     onCheckInQr()
                 },
                 modifier = Modifier
-                    .weight(0.45f)
+                    .weight(0.42f)
                     .heightIn(min = 54.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -433,7 +431,7 @@ fun S22SharedAssetsContent(
                     contentColor = extended.onSaveCta,
                 ),
                 modifier = Modifier
-                    .weight(0.55f)
+                    .weight(0.58f)
                     .heightIn(min = 54.dp),
             ) {
                 Row(
@@ -467,7 +465,7 @@ private fun S22MetaCopyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp),
+            .heightIn(min = 46.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -63,7 +62,7 @@ import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckSwitch
 import com.glueck.app.core.ui.GlueckTextField
-import com.glueck.app.core.ui.glueckHeroMesh
+import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
@@ -121,15 +120,14 @@ fun S10SupportShiftsContent(
         modifier = modifier
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .statusBarsPadding(),
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 11.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             // Top bar: Back circle + "Ca chiều" pill
             Row(
@@ -179,13 +177,13 @@ fun S10SupportShiftsContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(heroShape)
-                    .glueckHeroMesh(cornerRadius = 26.dp),
+                    .glueckProfileHeroMesh(cornerRadius = 26.dp),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -253,7 +251,7 @@ fun S10SupportShiftsContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -320,10 +318,10 @@ fun S10SupportShiftsContent(
                         onClick = { selectedDayIdx = idx },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 74.dp),
+                            .heightIn(min = 66.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            modifier = Modifier.padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                         ) {
@@ -352,9 +350,9 @@ fun S10SupportShiftsContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     timeSlots.forEachIndexed { index, slot ->
                         val isSelected = selectedTimeIdx == index
@@ -416,7 +414,7 @@ fun S10SupportShiftsContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
@@ -454,7 +452,7 @@ fun S10SupportShiftsContent(
             }
 
             // Below-the-fold engagement & shift controls from #52
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(72.dp))
 
             Text(
                 text = stringResource(R.string.g4_figma_s10_details_title),
@@ -581,7 +579,7 @@ fun S10SupportShiftsContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 24.dp),
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
                 onClick = {

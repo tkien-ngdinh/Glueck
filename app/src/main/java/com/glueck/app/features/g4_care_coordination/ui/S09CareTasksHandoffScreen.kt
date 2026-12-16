@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -65,7 +64,7 @@ import com.glueck.app.core.ui.GlueckSegmentedTabs
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.glueckBrandMarkMesh
-import com.glueck.app.core.ui.glueckHeroMesh
+import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
 import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
@@ -132,11 +131,10 @@ fun S09CareTasksHandoffContent(
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
             .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 11.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Top bar: Back circle + "Đã xem" pill
         Row(
@@ -198,15 +196,15 @@ fun S09CareTasksHandoffContent(
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 114.dp)
+                .heightIn(min = 104.dp)
                 .clip(heroShape)
-                .glueckHeroMesh(cornerRadius = 26.dp),
+                .glueckProfileHeroMesh(cornerRadius = 26.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -278,8 +276,8 @@ fun S09CareTasksHandoffContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = stringResource(R.string.g4_figma_s09_today),
@@ -369,7 +367,7 @@ fun S09CareTasksHandoffContent(
         // ====================================================================
         // Below-the-fold #78 C09 Interactive Task Assignment & Append-Only Handoffs
         // ====================================================================
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(104.dp))
 
         Text(
             text = stringResource(R.string.g4_figma_s09_actions_title),
@@ -611,7 +609,7 @@ private fun S09FeedRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
