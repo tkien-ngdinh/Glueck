@@ -21,6 +21,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
 import com.glueck.app.features.g3_tracking_chat.data.AndroidPdfByteEncoder
+import com.glueck.app.features.g3_tracking_chat.data.FakeCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.FakeG3HealthReadApi
 import com.glueck.app.features.g3_tracking_chat.data.FakeVisitRepository
 import com.glueck.app.features.g3_tracking_chat.data.G3ShortReportRenderer
@@ -53,6 +54,7 @@ class C06PdfInstrumentedTest {
         val medicationApi = FakeG2MedicationReadApi(auth, demoMedicationFixtures(now), { now })
         val healthReadApi = FakeG3HealthReadApi(auth, access, now)
         val visitRepo = FakeVisitRepository(auth, access, { now })
+        val careProvider = FakeCareHandoffSummaryProvider(auth, access)
         val encoder = AndroidPdfByteEncoder()
         val renderer = G3ShortReportRenderer(auth, access, encoder, Dispatchers.IO)
         val assembler = VisitReportAssembler(
@@ -61,6 +63,7 @@ class C06PdfInstrumentedTest {
             profileRepository = profileDocs,
             medicationProvider = medicationApi,
             healthTimelineQuery = healthReadApi,
+            careHandoffProvider = careProvider,
             documentRepository = profileDocs,
             timelineAdapter = profileDocs,
             shortReportRenderer = renderer,
@@ -80,6 +83,7 @@ class C06PdfInstrumentedTest {
                 VisitDataScope.PROFILE_CORE,
                 VisitDataScope.MEDICATION,
                 VisitDataScope.HEALTH_TRACKING,
+                VisitDataScope.CARE_TASKS_HANDOFF,
             ),
             selectedHealthGroups = VisitGroup.entries.toSet(),
             excludedItemIds = emptySet(),

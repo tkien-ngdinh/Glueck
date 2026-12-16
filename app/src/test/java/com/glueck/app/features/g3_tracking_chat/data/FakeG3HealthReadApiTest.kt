@@ -7,6 +7,8 @@ import com.glueck.app.core.contracts.ChatThreadAttachment
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g3_tracking_chat.data.FakeCareHandoffSummaryProvider
+import com.glueck.app.features.g3_tracking_chat.data.LiveCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.di.G3DiModule
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import javax.inject.Provider
@@ -135,14 +137,20 @@ class FakeG3HealthReadApiTest {
     @Test
     fun di_selectsFakeAndLiveProvidersByMode() = runTest {
         val fake = Provider { api }
+        val fakeCare = FakeCareHandoffSummaryProvider(auth, access)
+        val fakeCareProvider = Provider { fakeCare }
         val liveTimelineResolution = IllegalStateException("Live timeline selected")
         val liveVisitResolution = IllegalStateException("Live visits selected")
+        val liveCareResolution = IllegalStateException("Live care handoff selected")
         val liveTimeline = Provider<LiveTrackingRepository> { throw liveTimelineResolution }
         val liveVisits = Provider<LiveVisitRepository> { throw liveVisitResolution }
+        val liveCare = Provider<LiveCareHandoffSummaryProvider> { throw liveCareResolution }
         assertSame(api, G3DiModule.provideVisitSummaryProvider(DataSourceMode.FAKE, fake, liveVisits))
         assertSame(api, G3DiModule.provideHealthTimelineQuery(DataSourceMode.FAKE, fake, liveTimeline))
+        assertSame(fakeCare, G3DiModule.provideCareHandoffSummaryProvider(DataSourceMode.FAKE, fakeCareProvider, liveCare))
 
         val unused = Provider<FakeG3HealthReadApi> { error("Live mode accessed demo data") }
+        val unusedCare = Provider<FakeCareHandoffSummaryProvider> { error("Live mode accessed demo care data") }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
             val selectedVisit = assertThrows(IllegalStateException::class.java) {
                 G3DiModule.provideVisitSummaryProvider(mode, unused, liveVisits)
@@ -152,6 +160,10 @@ class FakeG3HealthReadApiTest {
                 G3DiModule.provideHealthTimelineQuery(mode, unused, liveTimeline)
             }
             assertSame(liveTimelineResolution, selectedTimeline)
+            val selectedCare = assertThrows(IllegalStateException::class.java) {
+                G3DiModule.provideCareHandoffSummaryProvider(mode, unusedCare, liveCare)
+            }
+            assertSame(liveCareResolution, selectedCare)
         }
     }
 

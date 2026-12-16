@@ -51,6 +51,7 @@ class ShortReportAndVisitPdfTest {
     private val profileDocs = FakeProfileDocumentStore(auth, access, channels, cleanup, { now }, seedDefaults = true)
     private val medicationApi = FakeG2MedicationReadApi(auth, demoMedicationFixtures(now), { now })
     private val healthReadApi = FakeG3HealthReadApi(auth, access, now)
+    private val careHandoffProvider = FakeCareHandoffSummaryProvider(auth, access)
     private val visitRepo = FakeVisitRepository(auth, access, { now })
     private val encoder = PdfByteEncoder { request ->
         val text = buildString {
@@ -76,6 +77,7 @@ class ShortReportAndVisitPdfTest {
         profileRepository = profileDocs,
         medicationProvider = medicationApi,
         healthTimelineQuery = healthReadApi,
+        careHandoffProvider = careHandoffProvider,
         documentRepository = profileDocs,
         timelineAdapter = profileDocs,
         shortReportRenderer = renderer,
@@ -180,6 +182,7 @@ class ShortReportAndVisitPdfTest {
         assertTrue(pdfText.contains("SECTION:MEDICATION"))
         assertFalse(pdfText.contains("SECTION:PROFILE_CORE"))
         assertFalse(pdfText.contains("SECTION:HEALTH_TRACKING"))
+        assertFalse(pdfText.contains("SECTION:CARE_TASKS_HANDOFF"))
         assertFalse(pdfText.contains(secretPrivateText))
         assertEquals(DocumentType.VISIT_REPORT_PDF, medExport.document.type)
         assertEquals(CareScope.VISITS_REPORTS, medExport.document.scope)
@@ -239,6 +242,7 @@ class ShortReportAndVisitPdfTest {
                 VisitDataScope.PROFILE_CORE,
                 VisitDataScope.MEDICATION,
                 VisitDataScope.HEALTH_TRACKING,
+                VisitDataScope.CARE_TASKS_HANDOFF,
             ),
             selectedHealthGroups = VisitGroup.entries.toSet(),
             excludedItemIds = emptySet(),
@@ -253,6 +257,10 @@ class ShortReportAndVisitPdfTest {
             bundle.scopeStates.single { it.scope == VisitDataScope.HEALTH_TRACKING }.status,
         )
         assertEquals(
+            ScopeLoadStatus.DENIED,
+            bundle.scopeStates.single { it.scope == VisitDataScope.CARE_TASKS_HANDOFF }.status,
+        )
+        assertEquals(
             ScopeLoadStatus.LOADED,
             bundle.scopeStates.single { it.scope == VisitDataScope.MEDICATION }.status,
         )
@@ -262,6 +270,66 @@ class ShortReportAndVisitPdfTest {
         assertTrue(text.contains("SECTION:MEDICATION"))
         assertFalse(text.contains("SECTION:PROFILE_CORE"))
         assertFalse(text.contains("SECTION:HEALTH_TRACKING"))
+        assertFalse(text.contains("SECTION:CARE_TASKS_HANDOFF"))
+        assertNotNull(owner)
+    }
+
+    @Test
+    fun c06Assembler_includesC09CareHandoffsWhenGrantedAndSelected() = runTest(dispatcher) {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val caregiverGrant = access.listVisibleProfiles(G3_DEMO_CAREGIVER).getOrThrow()
+            .single { it.profileId == G3_DEMO_PROFILE }
+        access.upsertGrant(
+            caregiverGrant.copy(
+                scopes = mapOf(
+                    CareScope.VISITS_REPORTS to setOf(CareAction.READ, CareAction.WRITE, CareAction.EXPORT_REPORT),
+                    CareScope.CARE_TASKS_HANDOFF to setOf(CareAction.READ),
+                ),
+                revision = caregiverGrant.revision + 1L,
+            ),
+        )
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+        auth.setActiveProfile(G3_DEMO_PROFILE).getOrThrow()
+
+        val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+        val bundle = assembler.buildBundle(
+            profileId = G3_DEMO_PROFILE,
+            visit = visit,
+            periodDays = 14,
+            selectedScopes = setOf(VisitDataScope.CARE_TASKS_HANDOFF),
+            selectedHealthGroups = VisitGroup.entries.toSet(),
+            excludedItemIds = emptySet(),
+        ).getOrThrow()
+        assertEquals(
+            ScopeLoadStatus.LOADED,
+            bundle.scopeStates.single { it.scope == VisitDataScope.CARE_TASKS_HANDOFF }.status,
+        )
+        val exported = assembler.exportAndSavePdf(bundle, now).getOrThrow()
+        val text = exported.report.pdfBytes.toString(StandardCharsets.UTF_8)
+        assertTrue(text.contains("SECTION:CARE_TASKS_HANDOFF"))
+        assertTrue(text.contains("Nhắc đo huyết áp buổi sáng"))
+
+        // Revoking CARE_TASKS_HANDOFF drops it cleanly on rebuild
+        access.upsertGrant(
+            caregiverGrant.copy(
+                scopes = mapOf(
+                    CareScope.VISITS_REPORTS to setOf(CareAction.READ, CareAction.WRITE, CareAction.EXPORT_REPORT),
+                ),
+                revision = caregiverGrant.revision + 2L,
+            ),
+        )
+        val afterRevoke = assembler.buildBundle(
+            profileId = G3_DEMO_PROFILE,
+            visit = visit,
+            periodDays = 14,
+            selectedScopes = setOf(VisitDataScope.CARE_TASKS_HANDOFF),
+            selectedHealthGroups = VisitGroup.entries.toSet(),
+            excludedItemIds = emptySet(),
+        ).getOrThrow()
+        assertEquals(
+            ScopeLoadStatus.DENIED,
+            afterRevoke.scopeStates.single { it.scope == VisitDataScope.CARE_TASKS_HANDOFF }.status,
+        )
         assertNotNull(owner)
     }
 

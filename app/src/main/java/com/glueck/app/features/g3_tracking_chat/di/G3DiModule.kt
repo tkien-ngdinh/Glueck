@@ -7,11 +7,14 @@ import com.glueck.app.core.contracts.ShortReportRenderer
 import com.glueck.app.core.contracts.VisitSummaryProvider
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g3_tracking_chat.data.AndroidPdfByteEncoder
+import com.glueck.app.features.g3_tracking_chat.data.CareHandoffSummaryProvider
+import com.glueck.app.features.g3_tracking_chat.data.FakeCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.FakeG3HealthReadApi
 import com.glueck.app.features.g3_tracking_chat.data.FakeVisitRepository
 import com.glueck.app.features.g3_tracking_chat.data.G3IoDispatcher
 import com.glueck.app.features.g3_tracking_chat.data.G3ShortReportRenderer
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
+import com.glueck.app.features.g3_tracking_chat.data.LiveCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
 import com.glueck.app.features.g3_tracking_chat.data.LiveVisitRepository
 import com.glueck.app.features.g3_tracking_chat.data.PdfByteEncoder
@@ -56,6 +59,17 @@ internal object G3DiModule {
         fake: Provider<FakeVisitRepository>,
         live: Provider<LiveVisitRepository>,
     ): VisitRepository = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
+    }
+
+    @Provides
+    @Singleton
+    fun provideCareHandoffSummaryProvider(
+        mode: DataSourceMode,
+        fake: Provider<FakeCareHandoffSummaryProvider>,
+        live: Provider<LiveCareHandoffSummaryProvider>,
+    ): CareHandoffSummaryProvider = when (mode) {
         DataSourceMode.FAKE -> fake.get()
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
     }

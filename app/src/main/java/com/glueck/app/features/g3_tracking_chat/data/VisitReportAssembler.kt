@@ -98,6 +98,7 @@ internal class VisitReportAssembler @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val medicationProvider: MedicationSummaryProvider,
     private val healthTimelineQuery: HealthTimelineQuery,
+    private val careHandoffProvider: CareHandoffSummaryProvider,
     private val documentRepository: DocumentRepository,
     private val timelineAdapter: TimelineAdapter,
     private val shortReportRenderer: ShortReportRenderer,
@@ -201,13 +202,30 @@ internal class VisitReportAssembler @Inject constructor(
             scopeStates += VisitScopeState(VisitDataScope.HEALTH_TRACKING, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
         }
 
-        // 4. CARE_TASKS_HANDOFF (C09 — awaiting #78 integration in main)
-        scopeStates += VisitScopeState(
-            scope = VisitDataScope.CARE_TASKS_HANDOFF,
-            selected = VisitDataScope.CARE_TASKS_HANDOFF in selectedScopes,
-            status = ScopeLoadStatus.AWAITING_DEPENDENCY,
-            items = emptyList(),
-        )
+        // 4. CARE_TASKS_HANDOFF (C09 care tasks & append-only handoffs from #78)
+        if (VisitDataScope.CARE_TASKS_HANDOFF in selectedScopes) {
+            val perm = accessChecker.checkAccess(session.uid, profileId, CareScope.CARE_TASKS_HANDOFF, CareAction.READ)
+            if (perm.isFailure) {
+                scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
+            } else {
+                val careResult = careHandoffProvider.listCareSummaries(profileId)
+                val careList = careResult.getOrNull()
+                val items = careList.orEmpty().map { care ->
+                    ScopedReportItem(
+                        itemId = care.itemId,
+                        scope = VisitDataScope.CARE_TASKS_HANDOFF,
+                        label = care.label,
+                        value = care.value,
+                        sourceNote = care.sourceNote,
+                        excluded = care.itemId in excludedItemIds,
+                    )
+                }
+                val status = if (careList == null) ScopeLoadStatus.UNAVAILABLE else if (items.isEmpty()) ScopeLoadStatus.EMPTY else ScopeLoadStatus.LOADED
+                scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = true, status = status, items = items)
+            }
+        } else {
+            scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
+        }
 
         // Existing saved PDF & visit note documents linked to this visit
         val savedDocs = documentRepository.documents(

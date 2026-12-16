@@ -86,9 +86,7 @@ class VisitViewModel @Inject internal constructor(
     private val _groups = MutableStateFlow(VisitGroup.entries.toSet())
     internal val groups = _groups.asStateFlow()
 
-    private val _scopes = MutableStateFlow(
-        setOf(VisitDataScope.PROFILE_CORE, VisitDataScope.MEDICATION, VisitDataScope.HEALTH_TRACKING),
-    )
+    private val _scopes = MutableStateFlow(VisitDataScope.entries.toSet())
     internal val scopes = _scopes.asStateFlow()
 
     private val _excludedItems = MutableStateFlow<Set<String>>(emptySet())

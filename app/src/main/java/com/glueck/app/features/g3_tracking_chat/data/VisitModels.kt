@@ -16,12 +16,11 @@ internal enum class VisitStatus(val labelRes: Int) {
 internal enum class VisitDataScope(
     val labelRes: Int,
     val careScope: CareScope,
-    val awaitingDependency: Boolean = false,
 ) {
     PROFILE_CORE(R.string.g3_scope_profile_history, CareScope.PROFILE_CORE),
     MEDICATION(R.string.g3_scope_medications, CareScope.MEDICATION),
     HEALTH_TRACKING(R.string.g3_scope_health_logs, CareScope.HEALTH_TRACKING),
-    CARE_TASKS_HANDOFF(R.string.g3_scope_care_handoff, CareScope.CARE_TASKS_HANDOFF, awaitingDependency = true),
+    CARE_TASKS_HANDOFF(R.string.g3_scope_care_handoff, CareScope.CARE_TASKS_HANDOFF),
 }
 
 internal data class VisitChecklistItem(
