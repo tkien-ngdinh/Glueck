@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 data class DavCatalogDrug(
@@ -21,10 +22,12 @@ data class DavCatalogDrug(
 )
 
 /** Separate immutable catalog, never part of T03's Room outbox database. */
-class DavCatalogDao(
+class DavCatalogDao internal constructor(
     private val catalogFile: File,
     private val checksumFile: File,
+    private val timing: ((String, Long) -> Unit)?,
 ) {
+    constructor(catalogFile: File, checksumFile: File) : this(catalogFile, checksumFile, null)
     private val provisioning = File(catalogFile.parentFile, ".dav_provisioning")
     private fun requireStableSnapshot() = check(!provisioning.exists()) { "DAV provisioning in progress" }
     private val driver = BundledSQLiteDriver()
@@ -33,10 +36,12 @@ class DavCatalogDao(
     fun search(query: String): List<DavCatalogDrug> {
         val expression = DavSearchQuery.toMatchExpression(query) ?: return emptyList()
         return connection().use { db ->
-            db.prepare(SEARCH_SQL).use { statement ->
-                statement.bindText(1, expression)
-                buildList {
-                    while (statement.step()) add(statement.drug(rankColumn = 10))
+            timed("query") {
+                db.prepare(SEARCH_SQL).use { statement ->
+                    statement.bindText(1, expression)
+                    buildList {
+                        while (statement.step()) add(statement.drug(rankColumn = 10))
+                    }
                 }
             }
         }
@@ -53,7 +58,7 @@ class DavCatalogDao(
         prepare()
         // The provisioner replaces this verified pair only with the app stopped.
         val verifiedUri = catalogFile.toURI().toASCIIString() + "?immutable=1"
-        val db = driver.open(verifiedUri, SQLITE_OPEN_READONLY or SQLITE_OPEN_URI)
+        val db = timed("open") { driver.open(verifiedUri, SQLITE_OPEN_READONLY or SQLITE_OPEN_URI) }
         try {
             // Map the catalog read-only so broad FTS ranking can reuse OS-cached pages.
             db.prepare("PRAGMA mmap_size = 67108864").use { it.step() }
@@ -73,28 +78,43 @@ class DavCatalogDao(
             require(catalogFile.isFile && checksumFile.isFile) {
                 "DAV catalog or SHA-256 sidecar is missing in app filesDir"
             }
-            val expected = checksumFile.readText().trim().split(Regex("\\s+"), limit = 2).first()
-            require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Invalid DAV checksum sidecar" }
-            val digest = MessageDigest.getInstance("SHA-256")
-            catalogFile.inputStream().buffered().use { input ->
-                val buffer = ByteArray(1024 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
+            timed("checksum") {
+                val expected = checksumFile.readText().trim().split(Regex("\\s+"), limit = 2).first()
+                require(expected.matches(Regex("[0-9a-fA-F]{64}"))) { "Invalid DAV checksum sidecar" }
+                val digest = MessageDigest.getInstance("SHA-256")
+                catalogFile.inputStream().channel.use { channel ->
+                    // Feed a bounded direct buffer without an app-owned large heap staging array.
+                    val buffer = ByteBuffer.allocateDirect(256 * 1024)
+                    while (channel.read(buffer) >= 0) {
+                        buffer.flip()
+                        digest.update(buffer)
+                        buffer.clear()
+                    }
                 }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                require(expected.equals(actual, ignoreCase = true)) { "DAV catalog SHA-256 mismatch" }
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(it) }
-            require(expected.equals(actual, ignoreCase = true)) { "DAV catalog SHA-256 mismatch" }
-            driver.open(catalogFile.absolutePath, SQLITE_OPEN_READONLY).use { db ->
-                db.prepare("SELECT value FROM catalog_metadata WHERE key='schema_version'").use { statement ->
-                    require(statement.step() && statement.getText(0) == "1") { "Unsupported DAV catalog schema" }
-                }
-                db.prepare("SELECT value FROM catalog_metadata WHERE key='fts_version'").use { statement ->
-                    require(statement.step() && statement.getText(0) == "5") { "DAV catalog is not FTS5" }
+            timed("open") { driver.open(catalogFile.absolutePath, SQLITE_OPEN_READONLY) }.use { db ->
+                timed("schema") {
+                    db.prepare("SELECT value FROM catalog_metadata WHERE key='schema_version'").use { statement ->
+                        require(statement.step() && statement.getText(0) == "1") { "Unsupported DAV catalog schema" }
+                    }
+                    db.prepare("SELECT value FROM catalog_metadata WHERE key='fts_version'").use { statement ->
+                        require(statement.step() && statement.getText(0) == "5") { "DAV catalog is not FTS5" }
+                    }
                 }
             }
             verified = true
+        }
+    }
+
+    private inline fun <T> timed(stage: String, work: () -> T): T {
+        val callback = timing ?: return work()
+        val start = System.nanoTime()
+        try {
+            return work()
+        } finally {
+            callback(stage, System.nanoTime() - start)
         }
     }
 

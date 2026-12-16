@@ -181,6 +181,7 @@ internal fun G2EvidencePicker(
             onPick(EvidenceInput(
                 title = title,
                 mimeType = mimeType,
+                uri = uri,
                 content = DocumentContentSource { resolver.openInputStream(uri) ?: throw FileNotFoundException() },
             ))
         }
@@ -207,3 +208,10 @@ internal fun g2Time(epochMillis: Long, zone: String = SCHEDULE_ZONE): String =
     DateFormat.getTimeInstance(DateFormat.SHORT, g2Locale()).apply {
         timeZone = TimeZone.getTimeZone(zone)
     }.format(Date(epochMillis))
+
+@Composable
+internal fun G2RetryPending(state: UiState<Boolean>, busy: Boolean, retry: () -> Unit) {
+    if ((state as? UiState.Success)?.data == true) {
+        G2SecondaryButton(R.string.g2_retry_pending, retry, enabled = !busy)
+    }
+}

@@ -114,6 +114,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 ## 4. Revision, idempotency và lỗi
 
 - `addDocument`: consumer tự sinh `documentId` ổn định và giữ nguyên khi retry. Cùng request + cùng nội dung → trả bản đã lưu; khác → `Conflict`. `DocumentContentSource.open()` phải trả stream mới mỗi lần.
+- Trạng thái tải lên của revision đầu tiên đi qua cùng các bước kiểm tra như revision tiếp theo. Khi chưa có revision cũ, Firebase Rules kiểm trực tiếp metadata và trạng thái của revision đầu tiên. Ca hồi quy từ #74 nằm trong bộ kiểm thử C01.
 - `replaceContent`, `updateProfile`, `saveHealthHistory`: truyền `baseRevision`. Lệch → `Conflict(serverRevision)`. Revision cũ vẫn đọc được. `replaceContent` và `saveHealthHistory` gửi lại y hệt sau khi đã thành công sẽ không tạo thêm revision; `updateProfile` gửi lại sẽ trả `Conflict`.
 - Tiền sử `FROM_DOCUMENT` lưu `DocumentRevisionRef(documentId, revision)`: đúng bản đã dùng làm bằng chứng, thuộc cùng hồ sơ và người ghi đọc được. Mở lại bằng `openContent(documentId, revision)`.
 - `link` / `unlink` idempotent, không đổi revision. `unlink` không bao giờ xóa tệp.

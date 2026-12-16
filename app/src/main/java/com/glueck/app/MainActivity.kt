@@ -7,6 +7,7 @@ import com.glueck.app.core.notification.ReminderAlarm
 import com.glueck.app.core.notification.ReminderReconcileDispatcher
 import com.glueck.app.core.notification.openReminder
 import com.glueck.app.features.g2_medication.data.G2ReminderSessions
+import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
@@ -37,8 +38,9 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var reminderReconcile: ReminderReconcileDispatcher
 
     private val openedAlarm = MutableStateFlow<ReminderAlarm?>(null)
-    private val reminderTarget = MutableStateFlow<Pair<String, String>?>(null)
+    private val reminderTarget = MutableStateFlow<G2ReminderTarget?>(null)
     private var restoreJob: Job? = null
+    private var handledReminder: String? = null
 
     override fun onResume() {
         super.onResume()
@@ -52,8 +54,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val alarm = intent.openReminder(packageName) ?: return
         setIntent(intent)
-        openedAlarm.value = intent.openReminder(packageName)
+        openedAlarm.value = alarm
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,16 +64,21 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         languageManager.syncOnLaunch()
         easyModeManager.syncOnLaunch()
-        if (savedInstanceState == null) openedAlarm.value = intent.openReminder(packageName)
+        handledReminder = savedInstanceState?.getString(HANDLED_REMINDER)
+        openedAlarm.value = intent.openReminder(packageName)?.takeUnless { it.key() == handledReminder }
         lifecycleScope.launch {
             combine(openedAlarm, reminderSessions.session) { alarm, session -> alarm to session }
                 .collectLatest { (alarm, session) ->
                     if (alarm == null) return@collectLatest
                     if (!session.isSignedIn) {
-                        reminderTarget.value = "" to ""
+                        reminderTarget.value = G2ReminderTarget("", "")
                     } else {
-                        reminderTarget.value = reminderSessions.target(alarm)
-                        openedAlarm.value = null
+                        val target = reminderSessions.target(alarm)
+                        if (openedAlarm.value == alarm) {
+                            handledReminder = alarm.key()
+                            reminderTarget.value = target
+                            openedAlarm.value = null
+                        }
                     }
                 }
         }
@@ -79,8 +87,19 @@ class MainActivity : AppCompatActivity() {
                 languageManager = languageManager,
                 easyModeManager = easyModeManager,
                 reminderTarget = reminderTarget,
-                onReminderOpened = { reminderTarget.value = null },
+                onReminderOpened = { reminderTarget.compareAndSet(it, null) },
             )
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(HANDLED_REMINDER, handledReminder)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun ReminderAlarm.key() = "$scheduleId\u0000$occurrenceId\u0000$scheduleVersion\u0000$triggerAtEpochMillis"
+
+    private companion object {
+        const val HANDLED_REMINDER = "handledReminder"
     }
 }
