@@ -111,13 +111,20 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     composable(today.routePattern, today.navArguments) { entry ->
         val focusedOccurrence by entry.savedStateHandle.getStateFlow<String?>("reminderOccurrence", null).collectAsStateWithLifecycle()
         var selectedOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
-        LaunchedEffect(focusedOccurrence) { if (focusedOccurrence != null) selectedOccurrence = focusedOccurrence }
+        var selectedScheduleTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        LaunchedEffect(focusedOccurrence) {
+            if (focusedOccurrence != null) {
+                selectedOccurrence = focusedOccurrence
+                entry.savedStateHandle["reminderOccurrence"] = null
+            }
+        }
         val viewModel = hiltViewModel<MedicationTodayViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val registrations by viewModel.registrations.collectAsStateWithLifecycle()
-        G2Page(today.titleRes, back, scheduleStyle = true) {
+        G2Page(today.titleRes, back, scheduleStyle = true, inventoryAction = if (viewModel.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null) {
+            action.errorRes?.let { G2Feedback(it, error = true) }
             G2Content(screen, R.string.g2_empty_intakes, viewModel::reload) { schedule ->
                 G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                 S04ReminderPermissions(inexact = registrations.any { reminder ->
@@ -130,13 +137,12 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     G2SecondaryButton(R.string.action_retry, viewModel::reload)
                 }
                 if (schedule.maySchedule && focusedOccurrence == null) ScheduleFromPrescription(schedule, action, viewModel)
-                S04ScheduleSections(schedule, selectedOccurrence, { selectedOccurrence = it }) { section ->
+                S04ScheduleSections(schedule, selectedOccurrence, { selectedOccurrence = it }, selectedScheduleTab, { selectedScheduleTab = it }) { section ->
                 MedicationTodayContent(
                     section,
                     action,
                     onConfirm = { viewModel.confirm(it.occurrenceId, it.scheduleVersion) },
                     onSnooze = { viewModel.snooze(it.occurrenceId, it.scheduleVersion) },
-                    onInventory = if (schedule.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null,
                     now = LocalG2ReviewTime.current,
                     focusedOccurrence = focusedOccurrence,
                     onRevise = { row, at, dose -> viewModel.reviseSchedule(row.occurrenceId, row.scheduleVersion, at, dose) },

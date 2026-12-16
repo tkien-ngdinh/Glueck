@@ -1,9 +1,0 @@
-
-com.glueck.app.features.g2_medication.ui.G2RouteCaptureTest:.
-
-Time: 4.637
-
-OK (1 test)
-
-
-

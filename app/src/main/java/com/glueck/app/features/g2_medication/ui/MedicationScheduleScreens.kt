@@ -31,7 +31,6 @@ internal fun MedicationTodayContent(
     action: G2ActionState,
     onConfirm: (MedicationOccurrence) -> Unit,
     onSnooze: (MedicationOccurrence) -> Unit,
-    onInventory: (() -> Unit)?,
     now: Long? = null,
     focusedOccurrence: String? = null,
     onRevise: (MedicationOccurrence, Long?, String?) -> Unit = { _, _, _ -> },
@@ -110,7 +109,6 @@ internal fun MedicationTodayContent(
             }
         }
     }
-    onInventory?.let { G2SecondaryButton(R.string.screen_s05_title, it) }
 }
 
 private fun MedicationOccurrence.isOpen() =

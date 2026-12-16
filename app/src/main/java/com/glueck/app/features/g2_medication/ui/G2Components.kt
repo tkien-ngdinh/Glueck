@@ -61,10 +61,11 @@ internal fun G2Page(
     @StringRes title: Int,
     onBack: (() -> Unit)?,
     scheduleStyle: Boolean = false,
+    inventoryAction: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (scheduleStyle) {
-        S04Page(onBack, content)
+        S04Page(onBack, inventoryAction, content)
         return
     }
     val spacing = GlueckTheme.spacing

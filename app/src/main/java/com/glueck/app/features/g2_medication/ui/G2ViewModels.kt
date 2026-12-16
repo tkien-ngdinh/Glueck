@@ -164,6 +164,7 @@ internal class MedicationTodayViewModel @Inject constructor(
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
     setOf(G2WriteKind.SCHEDULE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CONFIRM, G2WriteKind.SNOOZE)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
+    val demo = access.demo
     val registrations = scheduler.scheduledReminders
 
     val screen = load(repository.changes) {

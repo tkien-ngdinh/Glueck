@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
 import com.glueck.app.R
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.designsystem.GlueckTextStyles
@@ -27,7 +27,7 @@ import java.util.Date
 
 /** Geometry measured from S04 2062:645/928 (412x1481); values always come from state. */
 @Composable
-internal fun S04Page(onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+internal fun S04Page(onBack: (() -> Unit)?, inventoryAction: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     val spacing = GlueckTheme.spacing
     Column(
         Modifier.fillMaxSize().glueckPageBackground().imePadding()
@@ -36,8 +36,12 @@ internal fun S04Page(onBack: (() -> Unit)?, content: @Composable ColumnScope.() 
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.g2_back), onClick = onBack)
-            // The route has no profile portrait contract. Use the shared missing-avatar state, never a demo photo.
-            GlueckAvatar(initials = "?", avatarRes = null, sizeDp = 44.dp)
+            if (inventoryAction != null) {
+                GlueckCircleIconButton(R.drawable.ic_nav_meds, stringResource(R.string.screen_s05_title), onClick = inventoryAction)
+            } else {
+                // No profile portrait is available from this route contract.
+                GlueckAvatar(initials = "?", avatarRes = null, sizeDp = 44.dp)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(stringResource(R.string.showcase_s04_title), Modifier.semantics { heading() },
@@ -54,10 +58,10 @@ internal fun S04ScheduleSections(
     schedule: DaySchedule,
     selectedId: String?,
     onSelectOccurrence: (String?) -> Unit,
+    selectedTab: Int,
+    onSelectedTabChange: (Int) -> Unit,
     content: @Composable (DaySchedule) -> Unit,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-
     val referenceTime = LocalG2ReviewTime.current
     val currentTime by produceState(referenceTime ?: System.currentTimeMillis(), referenceTime, schedule.rows) {
         if (referenceTime != null) { value = referenceTime; return@produceState }
@@ -73,18 +77,18 @@ internal fun S04ScheduleSections(
     val recorded = schedule.rows.count { it.occurrence.status == MedicationOccurrenceStatus.RECORDED }
     GlueckSegmentedTabs(
         options = listOf(R.string.showcase_s04_tab_today, R.string.showcase_s04_tab_past, R.string.showcase_s04_tab_upcoming).map { stringResource(it) },
-        selectedIndex = tab, onSelect = { tab = it }, compactLabelSize = true,
+        selectedIndex = selectedTab, onSelect = onSelectedTabChange, compactLabelSize = true,
     )
     Spacer(Modifier.height(14.dp))
-    if (tab == 0) {
+    if (selectedTab == 0) {
         S04Overview(recorded, open.size, schedule.rows.firstOrNull()?.occurrence?.dueAtEpochMillis)
         Spacer(Modifier.height(16.dp))
     }
-    if (tab != 1) {
+    if (selectedTab != 1) {
         S04DoseGroup(R.string.showcase_s04_next_up, open, true, currentTime) { onSelectOccurrence(it) }
         Spacer(Modifier.height(16.dp))
     }
-    if (tab != 2) {
+    if (selectedTab != 2) {
         S04DoseGroup(R.string.showcase_s04_tab_past, past, false, currentTime) { onSelectOccurrence(it) }
         Spacer(Modifier.height(16.dp))
     }
@@ -122,7 +126,7 @@ private fun S04Overview(recorded: Int, remaining: Int, at: Long?) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             S04SectionTitle(stringResource(R.string.showcase_s04_overview))
             at?.let { Text(SimpleDateFormat("LLLL", g2Locale()).format(Date(it)),
-                style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = extended.textMuted) }
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.height(16.dp))
         Surface(shape = MaterialTheme.shapes.medium, color = extended.raisedSurface) {
@@ -137,17 +141,20 @@ private fun S04Overview(recorded: Int, remaining: Int, at: Long?) {
         Text(stringResource(R.string.g2_s04_progress), style = GlueckTextStyles.title15SemiBold.scaledForEasyMode())
         Text(stringResource(R.string.g2_s04_no_weekly_data), style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = extended.textMuted)
         Spacer(Modifier.height(16.dp))
+        val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         LinearProgressIndicator(progress = { if (recorded + remaining == 0) 0f else recorded.toFloat() / (recorded + remaining) },
-            modifier = Modifier.fillMaxWidth().height(10.dp), color = MaterialTheme.colorScheme.primary,
-            trackColor = extended.raisedSurface, drawStopIndicator = {})
+            modifier = Modifier.fillMaxWidth().height(10.dp),
+            color = if (dark) MaterialTheme.colorScheme.onSurface else extended.progressPrimary,
+            trackColor = if (dark) com.glueck.app.core.designsystem.Cyan300 else extended.raisedSurface,
+            drawStopIndicator = {})
     }
 }
 
 @Composable
 private fun S04Stat(label: String, value: Int) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(value.toString(), style = GlueckTextStyles.stat34Medium.scaledForEasyMode())
+        Text(label, style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(value.toString(), style = GlueckTextStyles.stat34Medium.scaledForEasyMode(), color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(6.dp))
         Text("—", style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(stringResource(R.string.g2_s04_no_weekly_short), style = GlueckTextStyles.body12Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted)

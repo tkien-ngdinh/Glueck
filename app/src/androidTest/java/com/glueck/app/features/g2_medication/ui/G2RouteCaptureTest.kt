@@ -17,8 +17,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -71,13 +74,21 @@ class G2RouteCaptureTest {
     @Test fun s04ReadOnly() = capture(false, false, true, scenario = "readonly")
     @Test fun s04AccessDenied() = capture(false, false, true, scenario = "denied")
     @Test fun s04SavedNotificationTarget() = capture(false, false, true, scenario = "target")
+    @Test fun s04ActionError() = capture(false, false, true, scenario = "action-error")
     @Test fun s04DegradedPermissions() = capture(false, false, true, scenario = "permissions")
     @Test fun s04LongEasy() = capture(false, true, true, scenario = "long")
 
     private fun capture(dark: Boolean, easy: Boolean, onlyS04: Boolean = false, exerciseActions: Boolean = false, scenario: String = "success") {
         val fixture = EntryPointAccessors.fromApplication(compose.activity.applicationContext, G2CaptureDependencies::class.java).medications()
-        fixture.resetForVisualReview(1797419880000L, if (scenario == "empty") 0 else if (scenario == "long") 24 else 1)
+        val rowCount = when {
+            scenario == "empty" -> 0
+            scenario == "long" -> 24
+            scenario == "success" && !exerciseActions -> 6 // three open and three recorded, matching the frame counts
+            else -> 1
+        }
+        fixture.resetForVisualReview(1797419880000L, rowCount)
         fixture.reviewReadError = scenario == "error"
+        fixture.reviewWriteError = scenario == "action-error"
         fixture.reviewReadDelayMillis = if (scenario == "loading") 2000L else 0L
         val args = InstrumentationRegistry.getArguments()
         val language = args.getString("language", "vi")
@@ -139,8 +150,14 @@ class G2RouteCaptureTest {
                 }
             }
             if (scenario == "target") {
-                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.g2_reminder_opened)).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.g2_confirm_intake)).fetchSemanticsNodes().isNotEmpty() }
                 capture(screenshots, "${language}_S04_state_saved_target.png")
+                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasContentDescription(context.getString(R.string.screen_s05_title)) and hasClickAction()).performClick()
+                compose.waitForIdle()
+                compose.runOnIdle { nav.popBackStack() }
+                compose.waitForIdle()
+                compose.onAllNodesWithText(context.getString(R.string.g2_confirm_intake)).assertCountEquals(0)
                 return
             }
             if (screenId == ScreenId.S04) compose.waitUntil(15000) {
@@ -148,6 +165,13 @@ class G2RouteCaptureTest {
             }
             compose.onNode(hasText(context.getString(if (screenId == ScreenId.S04) R.string.showcase_s04_title else screen.titleRes))).assertIsDisplayed()
             capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}.png")
+            if (scenario == "action-error" && screenId == ScreenId.S04) {
+                compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().performClick()
+                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.state_error_generic)).fetchSemanticsNodes().isNotEmpty() }
+                capture(screenshots, "${language}_S04_state_action_error.png")
+                return
+            }
             if (screenId == ScreenId.S03) {
                 compose.onAllNodes(hasSetTextAction())[0].performClick().performTextInput("Demo")
                 compose.waitForIdle()
@@ -179,6 +203,10 @@ class G2RouteCaptureTest {
                 compose.waitUntil(15000) {
                     compose.onAllNodesWithText(context.getString(R.string.g2_status_snoozed)).fetchSemanticsNodes().isNotEmpty()
                 }
+                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                val upcomingTab = compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_upcoming)) and hasClickAction())
+                upcomingTab.performScrollTo().performClick().assertIsSelected()
+                compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
                 compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().performTouchInput { doubleClick() }
                 compose.waitUntil(15000) {
                     compose.onAllNodesWithText(context.getString(R.string.g2_status_recorded)).fetchSemanticsNodes().isNotEmpty()
@@ -197,7 +225,7 @@ class G2RouteCaptureTest {
         }
     }
     private fun capture(screenshots: File, name: String) {
-            val snapshot = if (name.contains("saved_target")) {
+            val snapshot = if (name.contains("saved_target") || name.contains("action_error")) {
                 checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             } else compose.onRoot().captureToImage().asAndroidBitmap()
             snapshot.let { bitmap ->

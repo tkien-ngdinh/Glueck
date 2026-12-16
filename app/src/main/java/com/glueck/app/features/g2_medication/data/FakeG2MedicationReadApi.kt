@@ -40,22 +40,26 @@ class FakeG2MedicationReadApi internal constructor(
 ) : MedicationSummaryProvider, CabinetStockQuery {
     private val mutex = Mutex()
     private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
+    private var visualReviewSequence = 0
     private val state = MutableStateFlow(fixtures)
     internal val changes = state.asStateFlow()
     private val fixtures get() = state.value
 
     /** Reset synthetic state before route captures; never used by real repositories. */
     @Volatile internal var reviewReadError = false
+    @Volatile internal var reviewWriteError = false
     @Volatile internal var reviewReadDelayMillis = 0L
 
     internal fun resetForVisualReview(now: Long, rowCount: Int = 1) {
         clock = { now }
         reconciledSchedules.clear()
         reviewReadError = false
+        reviewWriteError = false
         reviewReadDelayMillis = 0L
         val base = demoMedicationFixtures(now)
         val profile = base.profiles.getValue(DEMO_PROFILE_ID)
         val original = profile.occurrences.single()
+        val reviewScheduleId = "review-schedule-${++visualReviewSequence}"
         val medications = (0 until rowCount).map { index ->
             profile.activeMedications.single().copy(
                 medicationId = if (index == 0) original.medicationId else "review-med-$index",
@@ -65,7 +69,7 @@ class FakeG2MedicationReadApi internal constructor(
         val occurrences = medications.mapIndexed { index, medication ->
             original.copy(
                 occurrenceId = if (index == 0) original.occurrenceId else "review-occurrence-$index",
-                scheduleId = if (index == 0) original.scheduleId else "review-schedule-$index",
+                scheduleId = if (index == 0) reviewScheduleId else "$reviewScheduleId-$index",
                 medicationId = medication.medicationId,
                 scheduledAtEpochMillis = original.scheduledAtEpochMillis + index * 60_000L,
                 dueAtEpochMillis = original.dueAtEpochMillis + index * 60_000L,
@@ -83,6 +87,7 @@ class FakeG2MedicationReadApi internal constructor(
 
     internal fun restoreAfterVisualReview() {
         reviewReadError = false
+        reviewWriteError = false
         reviewReadDelayMillis = 0L
         clock = System::currentTimeMillis
         reconciledSchedules.clear()
@@ -240,6 +245,7 @@ class FakeG2MedicationReadApi internal constructor(
         expectedVersion: Long,
         scheduler: LocalReminderScheduler,
     ) = mutex.withLock {
+        if (reviewWriteError) throw ContractError.Retryable("Synthetic visual review write failure")
         val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
         if (occurrence.status == MedicationOccurrenceStatus.RECORDED) return@withLock
         val now = clock()
