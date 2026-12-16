@@ -74,10 +74,91 @@ data class CreateGrantRequest(
 )
 
 /**
+ * Lightweight snapshot of a target profile or household document read inside a transaction.
+ */
+data class TargetDocumentSnapshot(
+    val ownerAccountId: String?,
+)
+
+/**
+ * Transactional read/write operations over C02 target and grant collections.
+ * All reads must occur before writes inside a transaction block.
+ */
+interface AccessManagementTransaction {
+    /** Reads a profile or household target document; returns null if it does not exist. */
+    fun getTarget(collection: String, targetId: String): TargetDocumentSnapshot?
+
+    /** Creates a new profile or household target document when absent. */
+    fun createTarget(collection: String, targetId: String, ownerUid: String, displayName: String)
+
+    /** Reads a grant document by deterministic [grantId]; returns null if absent. */
+    fun getGrant(grantId: String): ProfileGrant?
+
+    /** Creates a brand-new grant document at revision 1. */
+    fun createGrant(
+        grantId: String,
+        targetType: GrantTargetType,
+        targetId: String,
+        ownerUid: String,
+        granteeUid: String,
+        role: CareRole,
+        purpose: String,
+        scopes: Map<CareScope, Set<CareAction>>,
+        expiresAtEpochMillis: Long?,
+    )
+
+    /** Updates an existing grant document during upsert/re-grant with [nextRevision]. */
+    fun updateGrantUpsert(
+        grantId: String,
+        role: CareRole,
+        purpose: String,
+        scopes: Map<CareScope, Set<CareAction>>,
+        expiresAtEpochMillis: Long?,
+        nextRevision: Long,
+    )
+
+    /** Updates scopes, status, and monotonic [nextRevision] during revocation. */
+    fun updateGrantRevocation(
+        grantId: String,
+        scopes: Map<CareScope, Set<CareAction>>,
+        status: GrantStatus,
+        nextRevision: Long,
+    )
+}
+
+/**
+ * Storage gateway abstracting Firestore transactions and queries for [FirestoreG4AccessManagementRepository].
+ */
+interface AccessManagementStore {
+    /** Executes [block] atomically inside a backend transaction with optimistic concurrency control. */
+    suspend fun <T> runTransaction(block: (AccessManagementTransaction) -> T): T
+
+    /** Lists grants matching [targetIds] visible to [actorUid] as owner or grantee. */
+    suspend fun listGrants(targetIds: List<String>, actorUid: String): List<ProfileGrant>
+
+    /** Loads call policies scoped to [profileId] involving [actorUid], keyed by caller UID. */
+    suspend fun loadCallPoliciesByCaller(profileId: String, actorUid: String): Map<String, CallPolicy>
+
+    /** Creates or re-enables a decoupled call policy between [granteeUid] and [ownerUid]. */
+    suspend fun upsertCallPolicy(
+        profileId: String,
+        ownerUid: String,
+        granteeUid: String,
+        expiresAtEpochMillis: Long?,
+    )
+
+    /** Marks the decoupled call policy between [granteeUid] and [ownerUid] as revoked if present. */
+    suspend fun revokeCallPolicyIfExists(profileId: String, ownerUid: String, granteeUid: String)
+}
+
+/**
  * Repository contract for S02 Access Sharing management (C02).
  * Implementations exist for both [com.glueck.app.core.data.DataSourceMode.FAKE] and Firestore.
  */
 interface G4AccessManagementRepository {
+
+    /** Ensures the owner's root profile document exists on backend storage without overwriting existing data. */
+    suspend fun ensureOwnerProfileExists(profileId: String): Result<Unit>
 
     /**
      * Lists grants attached to [profileId] and [householdId] visible to the signed-in account.
@@ -86,22 +167,20 @@ interface G4AccessManagementRepository {
      * @param householdId Household identifier for decoupled C05 inventory grants.
      * @return [Result.success] containing grants sorted by role/ID, or [Result.failure] with [ContractError].
      */
-    /** Ensures the owner's root profile document exists on backend storage. */
-    suspend fun ensureOwnerProfileExists(profileId: String): Result<Unit>
-
     suspend fun listGrants(profileId: String, householdId: String): Result<List<ProfileGrant>>
 
     /**
      * Creates or updates profile grants, household inventory grants, and/or decoupled [CallPolicy].
      *
      * @param request Sanitized permission selection from S02 UI.
-     * @param nowEpochMillis Current UTC epoch millis used to compute effective/expiry timestamps.
+     * @param nowEpochMillis Current UTC epoch millis used to compute expiry timestamps.
      * @return [Result.success] with refreshed grant list, or [Result.failure] with [ContractError].
      */
     suspend fun createGrant(request: CreateGrantRequest, nowEpochMillis: Long): Result<List<ProfileGrant>>
 
     /**
      * Revokes a single [CareScope] from [grant] without disturbing remaining scopes or [CallPolicy].
+     * Always evaluates against live server state and never reactivates REVOKED/EXPIRED grants.
      *
      * @param grant Target grant to modify.
      * @param scope Scope to remove.
@@ -239,29 +318,33 @@ class FakeG4AccessManagementRepository @Inject constructor(
 
 /**
  * Cloud Firestore [G4AccessManagementRepository] enforcing C02 Rules (`#54`) & Auth (`#55`).
- * Uses namespaced deterministic IDs (`PROFILE__<id>__<uid>`, `HOUSEHOLD__<id>__<uid>`),
- * monotonic revisions, and `FieldValue.serverTimestamp()` on every mutation.
+ *
+ * Concurrency & data-integrity guarantees:
+ * - [ensureOwnerProfileExists] and target checks run inside a transaction that NEVER overwrites
+ *   an existing profile or household document (preserving `displayName`, `revision`, and custom fields).
+ * - [revokeSingleScope] runs inside a transaction against live server `scopes`, `status`, and
+ *   verified server time so stale UI actions can never reactivate a REVOKED/EXPIRED grant or restore
+ *   a scope revoked by a concurrent session.
  */
 @Singleton
 class FirestoreG4AccessManagementRepository @Inject constructor(
-    private val clients: G4FirebaseClients,
+    private val store: AccessManagementStore,
     private val authRepository: AuthRepository,
+    private val serverTimeProvider: ServerTimeProvider,
 ) : G4AccessManagementRepository {
 
-    private val firestore: FirebaseFirestore
-        get() = clients.firestore
-
-    override suspend fun ensureOwnerProfileExists(profileId: String): Result<Unit> = runFirestoreOp {
+    override suspend fun ensureOwnerProfileExists(profileId: String): Result<Unit> = runStoreOp {
         val ownerUid = requireSignedInUid()
-        if (profileId.isNotBlank()) {
-            ensureTargetOwned(COLLECTION_PROFILES, profileId.trim(), ownerUid)
+        val trimmed = profileId.trim()
+        if (trimmed.isNotEmpty()) {
+            ensureTargetOwned(COLLECTION_PROFILES, trimmed, ownerUid)
         }
     }
 
     override suspend fun listGrants(
         profileId: String,
         householdId: String,
-    ): Result<List<ProfileGrant>> = runFirestoreOp {
+    ): Result<List<ProfileGrant>> = runStoreOp {
         val uid = requireSignedInUid()
         val targets = buildList {
             if (profileId.isNotBlank()) add(profileId.trim())
@@ -269,34 +352,12 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
             if (hh.isNotEmpty() && hh != profileId.trim()) add(hh)
         }
 
-        val collected = linkedMapOf<String, ProfileGrant>()
-        for (targetId in targets) {
-            val asOwner = firestore.collection(COLLECTION_PROFILE_GRANTS)
-                .whereEqualTo(FIELD_PROFILE_ID, targetId)
-                .whereEqualTo(FIELD_OWNER_ID, uid)
-                .get(Source.SERVER)
-                .await()
-            for (doc in asOwner.documents) {
-                doc.toProfileGrant()?.let { collected[it.grantId] = it }
-            }
-
-            val asGrantee = firestore.collection(COLLECTION_PROFILE_GRANTS)
-                .whereEqualTo(FIELD_PROFILE_ID, targetId)
-                .whereEqualTo(FIELD_GRANTEE_ID, uid)
-                .get(Source.SERVER)
-                .await()
-            for (doc in asGrantee.documents) {
-                doc.toProfileGrant()?.let { collected[it.grantId] = it }
-            }
-        }
-
-        val policiesByGrantee = loadCallPoliciesByParticipant(profileId.trim(), uid)
-        collected.values
+        val grants = store.listGrants(targets, uid)
+        val policiesByGrantee = store.loadCallPoliciesByCaller(profileId.trim(), uid)
+        grants
             .map { grant ->
-                val targetType = GrantTargetType.fromRaw(
-                    if (grant.grantId.startsWith("HOUSEHOLD__")) "HOUSEHOLD" else "PROFILE",
-                )
-                if (targetType == GrantTargetType.PROFILE) {
+                val isProfileGrant = !grant.grantId.startsWith("HOUSEHOLD__")
+                if (isProfileGrant) {
                     val policy = policiesByGrantee[grant.granteeAccountId]
                     if (policy != null) grant.copy(callPolicy = policy) else grant
                 } else {
@@ -309,13 +370,9 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
     override suspend fun createGrant(
         request: CreateGrantRequest,
         nowEpochMillis: Long,
-    ): Result<List<ProfileGrant>> = runFirestoreOp {
+    ): Result<List<ProfileGrant>> = runStoreOp {
         val ownerUid = requireSignedInUid()
-        val expiresAt = if (request.ttlDays > 0) {
-            Timestamp(Date(nowEpochMillis + request.ttlDays * ONE_DAY_MILLIS))
-        } else {
-            null
-        }
+        val expiresAtMs = if (request.ttlDays > 0) nowEpochMillis + request.ttlDays * ONE_DAY_MILLIS else null
 
         val profileScopes = buildProfileScopes(request)
         if (profileScopes.isNotEmpty() || request.includeCallPolicy) {
@@ -323,7 +380,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         }
 
         if (profileScopes.isNotEmpty()) {
-            upsertFirestoreGrant(
+            upsertGrantTransactionally(
                 targetType = GrantTargetType.PROFILE,
                 targetId = request.profileId,
                 ownerUid = ownerUid,
@@ -331,22 +388,22 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 role = request.role,
                 purpose = request.purpose,
                 scopes = profileScopes,
-                expiresAt = expiresAt,
+                expiresAtEpochMillis = expiresAtMs,
             )
         }
 
         if (request.includeCallPolicy) {
-            upsertCallPolicy(
+            store.upsertCallPolicy(
                 profileId = request.profileId,
                 ownerUid = ownerUid,
                 granteeUid = request.granteeAccountId,
-                expiresAt = expiresAt,
+                expiresAtEpochMillis = expiresAtMs,
             )
         }
 
         if (request.includeInventoryScope) {
             ensureTargetOwned(COLLECTION_HOUSEHOLDS, request.householdId, ownerUid)
-            upsertFirestoreGrant(
+            upsertGrantTransactionally(
                 targetType = GrantTargetType.HOUSEHOLD,
                 targetId = request.householdId,
                 ownerUid = ownerUid,
@@ -354,7 +411,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 role = request.role,
                 purpose = request.purpose,
                 scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ)),
-                expiresAt = expiresAt,
+                expiresAtEpochMillis = expiresAtMs,
             )
         }
 
@@ -362,106 +419,110 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
     }
 
     override suspend fun revokeSingleScope(grant: ProfileGrant, scope: CareScope): Result<Unit> =
-        runFirestoreOp {
-            requireSignedInUid()
-            val ref = firestore.collection(COLLECTION_PROFILE_GRANTS).document(grant.grantId)
-            val snap = ref.get(Source.SERVER).await()
-            if (!snap.exists()) {
-                throw ContractError.NotFound("Grant not found: ${grant.grantId}")
-            }
-            val currentRevision = snap.getLong(FIELD_REVISION) ?: grant.revision
-            val remainingScopes = grant.scopes.filterKeys { it != scope }
-            val nextStatus = if (remainingScopes.isEmpty()) GrantStatus.REVOKED else GrantStatus.ACTIVE
+        runStoreOp {
+            val ownerUid = requireSignedInUid()
+            val verifiedServerNow = serverTimeProvider.currentServerTimeMillis(ownerUid)
 
-            ref.update(
-                mapOf(
-                    FIELD_SCOPES to encodeScopes(remainingScopes),
-                    FIELD_STATUS to nextStatus.name,
-                    FIELD_REVISION to currentRevision + 1L,
-                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                ),
-            ).await()
+            store.runTransaction { tx ->
+                val live = tx.getGrant(grant.grantId)
+                    ?: throw ContractError.NotFound("Grant not found: ${grant.grantId}")
+                if (live.ownerAccountId != ownerUid) {
+                    throw ContractError.Forbidden("Only owner can revoke scopes on ${grant.grantId}")
+                }
+                if (live.status == GrantStatus.REVOKED) {
+                    throw ContractError.Conflict(
+                        serverRevision = live.revision,
+                        message = "Grant ${grant.grantId} is already revoked",
+                    )
+                }
+                if (live.status == GrantStatus.EXPIRED) {
+                    throw ContractError.Expired("Grant ${grant.grantId} has already expired")
+                }
+                val liveExpiresAt = live.expiresAtEpochMillis
+                if (liveExpiresAt != null) {
+                    val now = verifiedServerNow
+                        ?: throw ContractError.Network("Unable to verify server time before scope revocation")
+                    if (now >= liveExpiresAt) {
+                        throw ContractError.Expired("Grant ${grant.grantId} has expired")
+                    }
+                }
+
+                // Always compute remaining scopes from the live server document, never stale UI state.
+                val remainingScopes = live.scopes.filterKeys { it != scope }
+                if (remainingScopes.size == live.scopes.size) {
+                    return@runTransaction
+                }
+
+                val nextStatus = if (remainingScopes.isEmpty()) GrantStatus.REVOKED else live.status
+                tx.updateGrantRevocation(
+                    grantId = grant.grantId,
+                    scopes = remainingScopes,
+                    status = nextStatus,
+                    nextRevision = live.revision + 1L,
+                )
+            }
             Unit
         }
 
-    override suspend fun revokeCallPolicyOnly(grant: ProfileGrant): Result<Unit> = runFirestoreOp {
+    override suspend fun revokeCallPolicyOnly(grant: ProfileGrant): Result<Unit> = runStoreOp {
         val ownerUid = requireSignedInUid()
-        val policyId = buildCallPolicyDocId(grant.profileId, grant.granteeAccountId, ownerUid)
-        val ref = firestore.collection(COLLECTION_CALL_POLICIES).document(policyId)
-        val snap = ref.get(Source.SERVER).await()
-        if (snap.exists()) {
-            ref.update(
-                mapOf(
-                    FIELD_IS_REVOKED to true,
-                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                ),
-            ).await()
-        }
-        Unit
+        store.revokeCallPolicyIfExists(grant.profileId, ownerUid, grant.granteeAccountId)
     }
 
-    override suspend fun revokeFullGrant(grant: ProfileGrant): Result<Unit> = runFirestoreOp {
+    override suspend fun revokeFullGrant(grant: ProfileGrant): Result<Unit> = runStoreOp {
         val ownerUid = requireSignedInUid()
-        val ref = firestore.collection(COLLECTION_PROFILE_GRANTS).document(grant.grantId)
-        val snap = ref.get(Source.SERVER).await()
-        if (!snap.exists()) {
-            throw ContractError.NotFound("Grant not found: ${grant.grantId}")
+        store.runTransaction { tx ->
+            val live = tx.getGrant(grant.grantId)
+                ?: throw ContractError.NotFound("Grant not found: ${grant.grantId}")
+            if (live.ownerAccountId != ownerUid) {
+                throw ContractError.Forbidden("Only owner can revoke ${grant.grantId}")
+            }
+            if (live.status == GrantStatus.REVOKED && live.scopes.isEmpty()) {
+                return@runTransaction
+            }
+            tx.updateGrantRevocation(
+                grantId = grant.grantId,
+                scopes = emptyMap(),
+                status = GrantStatus.REVOKED,
+                nextRevision = live.revision + 1L,
+            )
         }
-        val currentRevision = snap.getLong(FIELD_REVISION) ?: grant.revision
-        ref.update(
-            mapOf(
-                FIELD_STATUS to GrantStatus.REVOKED.name,
-                FIELD_SCOPES to emptyMap<String, List<String>>(),
-                FIELD_REVISION to currentRevision + 1L,
-                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-            ),
-        ).await()
 
         if (grant.grantId.startsWith("PROFILE__")) {
-            val policyRef = firestore.collection(COLLECTION_CALL_POLICIES)
-                .document(buildCallPolicyDocId(grant.profileId, grant.granteeAccountId, ownerUid))
-            val policySnap = runCatching { policyRef.get(Source.SERVER).await() }.getOrNull()
-            if (policySnap != null && policySnap.exists()) {
-                policyRef.update(
-                    mapOf(
-                        FIELD_IS_REVOKED to true,
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            }
+            store.revokeCallPolicyIfExists(grant.profileId, ownerUid, grant.granteeAccountId)
         }
-        Unit
     }
 
     /**
-     * Ensures the target profile or household document exists and is owned by [ownerUid]
-     * so `isProfileOwner` / `isHouseholdOwner` rules pass on a clean Emulator.
+     * Race-safe create-if-absent ownership check:
+     * - If the target document exists and belongs to [ownerUid], returns immediately without writing
+     *   (preserving `displayName`, `revision`, `updatedAt`, and all extended fields).
+     * - If it exists and belongs to another account, throws [ContractError.Forbidden].
+     * - Only creates a minimal document when it does not yet exist.
      */
     private suspend fun ensureTargetOwned(
         collection: String,
         targetId: String,
         ownerUid: String,
     ) {
-        val ref = firestore.collection(collection).document(targetId)
-        try {
-            // Firestore rules allow create when ownerAccountId == currentUid(), and allow update
-            // when existing ownerAccountId == currentUid() (rejecting other owners with PERMISSION_DENIED).
-            ref.set(
-                mapOf(
-                    FIELD_OWNER_ID to ownerUid,
-                    "displayName" to targetId,
-                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                ),
-            ).await()
-        } catch (error: FirebaseFirestoreException) {
-            if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                throw ContractError.Forbidden("Target $collection/$targetId is owned by another account")
+        store.runTransaction { tx ->
+            val existing = tx.getTarget(collection, targetId)
+            if (existing != null) {
+                if (existing.ownerAccountId != ownerUid) {
+                    throw ContractError.Forbidden("Only owner can manage grants for $collection/$targetId")
+                }
+                return@runTransaction
             }
-            throw error
+            tx.createTarget(
+                collection = collection,
+                targetId = targetId,
+                ownerUid = ownerUid,
+                displayName = targetId,
+            )
         }
     }
 
-    private suspend fun upsertFirestoreGrant(
+    private suspend fun upsertGrantTransactionally(
         targetType: GrantTargetType,
         targetId: String,
         ownerUid: String,
@@ -469,52 +530,255 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         role: CareRole,
         purpose: String,
         scopes: Map<CareScope, Set<CareAction>>,
-        expiresAt: Timestamp?,
+        expiresAtEpochMillis: Long?,
     ) {
         val docId = GrantTargetType.buildGrantDocId(targetType, targetId, granteeUid)
-        val ref = firestore.collection(COLLECTION_PROFILE_GRANTS).document(docId)
-        val existing = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
-
-        if (existing == null || !existing.exists()) {
-            val payload = linkedMapOf<String, Any?>(
-                FIELD_TARGET_TYPE to targetType.name,
-                FIELD_PROFILE_ID to targetId,
-                FIELD_OWNER_ID to ownerUid,
-                FIELD_GRANTEE_ID to granteeUid,
-                FIELD_ROLE to role.name,
-                FIELD_PURPOSE to purpose,
-                FIELD_STATUS to GrantStatus.ACTIVE.name,
-                FIELD_SCOPES to encodeScopes(scopes),
-                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
-                FIELD_EXPIRES_AT to expiresAt,
-                FIELD_REVISION to 1L,
-                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-            )
-            ref.set(payload).await()
-        } else {
-            val currentRevision = existing.getLong(FIELD_REVISION) ?: 1L
-            val updates = linkedMapOf<String, Any?>(
-                FIELD_ROLE to role.name,
-                FIELD_PURPOSE to purpose,
-                FIELD_STATUS to GrantStatus.ACTIVE.name,
-                FIELD_SCOPES to encodeScopes(scopes),
-                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
-                FIELD_EXPIRES_AT to expiresAt,
-                FIELD_REVISION to currentRevision + 1L,
-                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-            )
-            ref.update(updates).await()
+        store.runTransaction { tx ->
+            val existing = tx.getGrant(docId)
+            if (existing == null) {
+                tx.createGrant(
+                    grantId = docId,
+                    targetType = targetType,
+                    targetId = targetId,
+                    ownerUid = ownerUid,
+                    granteeUid = granteeUid,
+                    role = role,
+                    purpose = purpose,
+                    scopes = scopes,
+                    expiresAtEpochMillis = expiresAtEpochMillis,
+                )
+            } else {
+                if (existing.ownerAccountId != ownerUid) {
+                    throw ContractError.Forbidden("Only owner can update grant $docId")
+                }
+                tx.updateGrantUpsert(
+                    grantId = docId,
+                    role = role,
+                    purpose = purpose,
+                    scopes = scopes,
+                    expiresAtEpochMillis = expiresAtEpochMillis,
+                    nextRevision = existing.revision + 1L,
+                )
+            }
         }
     }
 
-    private suspend fun upsertCallPolicy(
+    private fun requireSignedInUid(): String {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            throw ContractError.Unauthenticated("Sign in required to manage access grants")
+        }
+        return session.uid
+    }
+
+    private inline fun <T> runStoreOp(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: ContractError) {
+        Result.failure(error)
+    } catch (error: FirebaseFirestoreException) {
+        val nested = error.cause as? ContractError
+        Result.failure(nested ?: mapFirestoreException(error))
+    } catch (error: Exception) {
+        val nested = error.cause as? ContractError
+        Result.failure(nested ?: ContractError.Network(error.message ?: "Firestore access request failed"))
+    }
+
+    private companion object {
+        const val COLLECTION_PROFILES = "profiles"
+        const val COLLECTION_HOUSEHOLDS = "households"
+        const val ONE_DAY_MILLIS = 86_400_000L
+    }
+}
+
+/**
+ * Concrete Firebase Cloud Firestore implementation of [AccessManagementStore].
+ * Keeps [FirebaseFirestore] lazy so FAKE mode never initializes Firebase clients.
+ */
+@Singleton
+class FirebaseAccessManagementStore @Inject constructor(
+    private val clients: G4FirebaseClients,
+) : AccessManagementStore {
+
+    private val firestore: FirebaseFirestore
+        get() = clients.firestore
+
+    override suspend fun <T> runTransaction(block: (AccessManagementTransaction) -> T): T {
+        val db = firestore
+        return db.runTransaction { tx ->
+            block(
+                object : AccessManagementTransaction {
+                    override fun getTarget(collection: String, targetId: String): TargetDocumentSnapshot? {
+                        val snap = tx.get(db.collection(collection).document(targetId))
+                        return if (!snap.exists()) null else TargetDocumentSnapshot(snap.getString(FIELD_OWNER_ID))
+                    }
+
+                    override fun createTarget(
+                        collection: String,
+                        targetId: String,
+                        ownerUid: String,
+                        displayName: String,
+                    ) {
+                        val ref = db.collection(collection).document(targetId)
+                        tx.set(
+                            ref,
+                            mapOf(
+                                FIELD_OWNER_ID to ownerUid,
+                                "displayName" to displayName,
+                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+
+                    override fun getGrant(grantId: String): ProfileGrant? {
+                        val snap = tx.get(db.collection(COLLECTION_PROFILE_GRANTS).document(grantId))
+                        return if (!snap.exists()) null else snap.toProfileGrant()
+                    }
+
+                    override fun createGrant(
+                        grantId: String,
+                        targetType: GrantTargetType,
+                        targetId: String,
+                        ownerUid: String,
+                        granteeUid: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                    ) {
+                        val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
+                        tx.set(
+                            ref,
+                            linkedMapOf<String, Any?>(
+                                FIELD_TARGET_TYPE to targetType.name,
+                                FIELD_PROFILE_ID to targetId,
+                                FIELD_OWNER_ID to ownerUid,
+                                FIELD_GRANTEE_ID to granteeUid,
+                                FIELD_ROLE to role.name,
+                                FIELD_PURPOSE to purpose,
+                                FIELD_STATUS to GrantStatus.ACTIVE.name,
+                                FIELD_SCOPES to encodeScopes(scopes),
+                                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                                FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
+                                FIELD_REVISION to 1L,
+                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+
+                    override fun updateGrantUpsert(
+                        grantId: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                        nextRevision: Long,
+                    ) {
+                        val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
+                        tx.update(
+                            ref,
+                            linkedMapOf<String, Any?>(
+                                FIELD_ROLE to role.name,
+                                FIELD_PURPOSE to purpose,
+                                FIELD_STATUS to GrantStatus.ACTIVE.name,
+                                FIELD_SCOPES to encodeScopes(scopes),
+                                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                                FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
+                                FIELD_REVISION to nextRevision,
+                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+
+                    override fun updateGrantRevocation(
+                        grantId: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        status: GrantStatus,
+                        nextRevision: Long,
+                    ) {
+                        val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
+                        tx.update(
+                            ref,
+                            mapOf(
+                                FIELD_SCOPES to encodeScopes(scopes),
+                                FIELD_STATUS to status.name,
+                                FIELD_REVISION to nextRevision,
+                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                },
+            )
+        }.await()
+    }
+
+    override suspend fun listGrants(targetIds: List<String>, actorUid: String): List<ProfileGrant> {
+        val collected = linkedMapOf<String, ProfileGrant>()
+        for (targetId in targetIds) {
+            val asOwner = firestore.collection(COLLECTION_PROFILE_GRANTS)
+                .whereEqualTo(FIELD_PROFILE_ID, targetId)
+                .whereEqualTo(FIELD_OWNER_ID, actorUid)
+                .get(Source.SERVER)
+                .await()
+            for (doc in asOwner.documents) {
+                doc.toProfileGrant()?.let { collected[it.grantId] = it }
+            }
+
+            val asGrantee = firestore.collection(COLLECTION_PROFILE_GRANTS)
+                .whereEqualTo(FIELD_PROFILE_ID, targetId)
+                .whereEqualTo(FIELD_GRANTEE_ID, actorUid)
+                .get(Source.SERVER)
+                .await()
+            for (doc in asGrantee.documents) {
+                doc.toProfileGrant()?.let { collected[it.grantId] = it }
+            }
+        }
+        return collected.values.toList()
+    }
+
+    override suspend fun loadCallPoliciesByCaller(
+        profileId: String,
+        actorUid: String,
+    ): Map<String, CallPolicy> {
+        if (profileId.isBlank()) return emptyMap()
+        val result = linkedMapOf<String, CallPolicy>()
+        val queries = listOf(
+            firestore.collection(COLLECTION_CALL_POLICIES)
+                .whereEqualTo(FIELD_PROFILE_ID, profileId)
+                .whereEqualTo(FIELD_OWNER_ID, actorUid),
+            firestore.collection(COLLECTION_CALL_POLICIES)
+                .whereEqualTo(FIELD_PROFILE_ID, profileId)
+                .whereEqualTo(FIELD_CALLER_ID, actorUid),
+        )
+        for (query in queries) {
+            val snap = runCatching { query.get(Source.SERVER).await() }.getOrNull() ?: continue
+            for (doc in snap.documents) {
+                val caller = doc.getString(FIELD_CALLER_ID) ?: continue
+                result[caller] = CallPolicy(
+                    policyId = doc.id,
+                    allowedAudio = doc.getBoolean("allowedAudio") ?: true,
+                    allowedVideo = doc.getBoolean("allowedVideo") ?: true,
+                    canInitiate = doc.getBoolean("canInitiate") ?: true,
+                    canReceive = doc.getBoolean("canReceive") ?: true,
+                    effectiveFromEpochMillis = doc.readEpochMillis(FIELD_EFFECTIVE_FROM) ?: 0L,
+                    expiresAtEpochMillis = doc.readEpochMillis(FIELD_EXPIRES_AT),
+                    isRevoked = doc.getBoolean(FIELD_IS_REVOKED) ?: false,
+                )
+            }
+        }
+        return result
+    }
+
+    override suspend fun upsertCallPolicy(
         profileId: String,
         ownerUid: String,
         granteeUid: String,
-        expiresAt: Timestamp?,
+        expiresAtEpochMillis: Long?,
     ) {
         val docId = buildCallPolicyDocId(profileId, granteeUid, ownerUid)
         val ref = firestore.collection(COLLECTION_CALL_POLICIES).document(docId)
+        val expiresAt = expiresAtEpochMillis?.let { Timestamp(Date(it)) }
         val existing = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
 
         if (existing == null || !existing.exists()) {
@@ -546,72 +810,23 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         }
     }
 
-    private suspend fun loadCallPoliciesByParticipant(
+    override suspend fun revokeCallPolicyIfExists(
         profileId: String,
-        uid: String,
-    ): Map<String, CallPolicy> {
-        if (profileId.isBlank()) return emptyMap()
-        val result = linkedMapOf<String, CallPolicy>()
-        val queries = listOf(
-            firestore.collection(COLLECTION_CALL_POLICIES)
-                .whereEqualTo(FIELD_PROFILE_ID, profileId)
-                .whereEqualTo(FIELD_OWNER_ID, uid),
-            firestore.collection(COLLECTION_CALL_POLICIES)
-                .whereEqualTo(FIELD_PROFILE_ID, profileId)
-                .whereEqualTo(FIELD_CALLER_ID, uid),
-        )
-        for (query in queries) {
-            val snap = runCatching { query.get(Source.SERVER).await() }.getOrNull() ?: continue
-            for (doc in snap.documents) {
-                val caller = doc.getString(FIELD_CALLER_ID) ?: continue
-                result[caller] = CallPolicy(
-                    policyId = doc.id,
-                    allowedAudio = doc.getBoolean("allowedAudio") ?: true,
-                    allowedVideo = doc.getBoolean("allowedVideo") ?: true,
-                    canInitiate = doc.getBoolean("canInitiate") ?: true,
-                    canReceive = doc.getBoolean("canReceive") ?: true,
-                    effectiveFromEpochMillis = doc.readEpochMillis(FIELD_EFFECTIVE_FROM) ?: 0L,
-                    expiresAtEpochMillis = doc.readEpochMillis(FIELD_EXPIRES_AT),
-                    isRevoked = doc.getBoolean(FIELD_IS_REVOKED) ?: false,
-                )
-            }
+        ownerUid: String,
+        granteeUid: String,
+    ) {
+        val docId = buildCallPolicyDocId(profileId, granteeUid, ownerUid)
+        val ref = firestore.collection(COLLECTION_CALL_POLICIES).document(docId)
+        val snap = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
+        if (snap != null && snap.exists()) {
+            ref.update(
+                mapOf(
+                    FIELD_IS_REVOKED to true,
+                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                ),
+            ).await()
         }
-        return result
     }
-
-    private fun requireSignedInUid(): String {
-        val session = authRepository.currentSession.value
-        if (!session.isSignedIn || session.uid.isBlank()) {
-            throw ContractError.Unauthenticated("Sign in required to manage access grants")
-        }
-        return session.uid
-    }
-
-    private inline fun <T> runFirestoreOp(block: () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (error: CancellationException) {
-        throw error
-    } catch (error: ContractError) {
-        Result.failure(error)
-    } catch (error: FirebaseFirestoreException) {
-        Result.failure(mapFirestoreException(error))
-    } catch (error: Exception) {
-        Result.failure(ContractError.Network(error.message ?: "Firestore access request failed"))
-    }
-
-    private fun mapFirestoreException(error: FirebaseFirestoreException): ContractError =
-        when (error.code) {
-            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
-                ContractError.Unauthenticated(error.message ?: "Unauthenticated")
-            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                ContractError.Forbidden(error.message ?: "Permission denied by Firestore Rules")
-            FirebaseFirestoreException.Code.NOT_FOUND ->
-                ContractError.NotFound(error.message ?: "Document not found")
-            FirebaseFirestoreException.Code.ABORTED,
-            FirebaseFirestoreException.Code.FAILED_PRECONDITION,
-                -> ContractError.Conflict(message = error.message ?: "Firestore revision conflict")
-            else -> ContractError.Network(error.message ?: "Firestore error")
-        }
 
     private fun encodeScopes(scopes: Map<CareScope, Set<CareAction>>): Map<String, List<String>> =
         scopes.entries.associate { (scope, actions) -> scope.name to actions.map { it.name } }
@@ -669,8 +884,6 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         "CALL__${profileId}__${granteeUid}__${ownerUid}"
 
     private companion object {
-        const val COLLECTION_PROFILES = "profiles"
-        const val COLLECTION_HOUSEHOLDS = "households"
         const val COLLECTION_PROFILE_GRANTS = "profile_grants"
         const val COLLECTION_CALL_POLICIES = "call_policies"
         const val FIELD_TARGET_TYPE = "targetType"
@@ -688,9 +901,22 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         const val FIELD_REVISION = "revision"
         const val FIELD_UPDATED_AT = "updatedAt"
         const val FIELD_IS_REVOKED = "isRevoked"
-        const val ONE_DAY_MILLIS = 86_400_000L
     }
 }
+
+private fun mapFirestoreException(error: FirebaseFirestoreException): ContractError =
+    when (error.code) {
+        FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+            ContractError.Unauthenticated(error.message ?: "Unauthenticated")
+        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            ContractError.Forbidden(error.message ?: "Permission denied by Firestore Rules")
+        FirebaseFirestoreException.Code.NOT_FOUND ->
+            ContractError.NotFound(error.message ?: "Document not found")
+        FirebaseFirestoreException.Code.ABORTED,
+        FirebaseFirestoreException.Code.FAILED_PRECONDITION,
+            -> ContractError.Conflict(message = error.message ?: "Firestore revision conflict")
+        else -> ContractError.Network(error.message ?: "Firestore error")
+    }
 
 private fun buildProfileScopes(request: CreateGrantRequest): Map<CareScope, Set<CareAction>> {
     val scopes = linkedMapOf<CareScope, Set<CareAction>>()

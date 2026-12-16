@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.flowOf
 /** Someone the signed-in account may currently call. */
 data class Contact(
     val accountId: String,
-    val role: CareRole,
+    /** Known for the demo accounts only; the real directory has no role to show. */
+    val role: CareRole?,
     val allowsAudio: Boolean,
     val allowsVideo: Boolean,
 )

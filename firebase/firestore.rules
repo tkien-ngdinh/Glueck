@@ -415,6 +415,19 @@ service cloud.firestore {
         && getAfter(movementPath).data.lot == id;
     }
 
+    // Allows transaction pre-read (`tx.get`) on a non-existent deterministic grant slot
+    // only for the verified target owner (first-time grant) or the grantee checking own slot.
+    // Foreign actors probing other users' grant IDs are denied identically whether the doc exists or not.
+    function canReadMissingGrant(grantId) {
+      let parts = grantId.split('__');
+      return isSignedIn()
+        && parts.size() == 3
+        && (
+          (parts[0] == 'PROFILE' && (parts[2] == currentUid() || isProfileOwner(parts[1])))
+          || (parts[0] == 'HOUSEHOLD' && (parts[2] == currentUid() || isHouseholdOwner(parts[1])))
+        );
+    }
+
     function hasValidGrantTargetAndScopes(grantId, data) {
       return (
         data.targetType == 'PROFILE'
@@ -432,7 +445,15 @@ service cloud.firestore {
     // --- 1. C02 Access Control Collections (Owned by G4) ---
 
     match /profile_grants/{grantId} {
-      allow read: if isSignedIn()
+      allow get: if isSignedIn()
+        && (
+          (resource != null
+            && (resource.data.ownerAccountId == currentUid()
+                || resource.data.granteeAccountId == currentUid()))
+          || (resource == null && canReadMissingGrant(grantId))
+        );
+
+      allow list: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
             || resource.data.granteeAccountId == currentUid());
 
@@ -542,8 +563,10 @@ service cloud.firestore {
     // --- 2. Profile-Scoped Collections (G1 #55, G2, G3 #58, G4 #78, G5) ---
 
     match /profiles/{profileId} {
-      allow read: if isProfileOwner(profileId)
-        || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ');
+      allow get: if isProfileOwner(profileId)
+        || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ')
+        || (isSignedIn() && resource == null);
+      allow list: if isSignedIn() && resource.data.ownerAccountId == currentUid();
 
       allow create: if isSignedIn()
         && request.resource.data.ownerAccountId == currentUid()
@@ -815,9 +838,11 @@ service cloud.firestore {
     // --- 3. Household-Scoped Collections (Strictly decoupled from medical profiles) ---
 
     match /households/{householdId} {
-      allow read: if isHouseholdOwner(householdId)
+      allow get: if isHouseholdOwner(householdId)
         || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'READ')
-        || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+        || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
+        || (isSignedIn() && resource == null);
+      allow list: if isSignedIn() && resource.data.ownerAccountId == currentUid();
 
       allow create: if isSignedIn()
         && request.resource.data.ownerAccountId == currentUid()
@@ -882,6 +907,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['serverTime'])
         && request.resource.data.serverTime == request.time;
       allow delete: if false;
+    }
+
+    // C11 calls (G1 #82). Written only by Cloud Functions (Admin SDK); the two participants read
+    // their own call. call_requests / call_busy fall through to deny-all. A stranger and an unknown
+    // id both get permission-denied.
+    match /calls/{callId} {
+      allow read: if isSignedIn() && currentUid() in resource.data.participants;
+      allow write: if false;
     }
 
     // Default deny-all for every other path

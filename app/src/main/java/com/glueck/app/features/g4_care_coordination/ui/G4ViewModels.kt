@@ -282,7 +282,13 @@ class S02AccessSharingViewModel internal constructor(
                     }
                 },
                 onFailure = { error ->
-                    _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                    val state = _uiState.value
+                    val refreshed = if (error is ContractError.Conflict || error is ContractError.Expired) {
+                        accessRepository.listGrants(state.profileId, state.householdId).getOrDefault(state.grants)
+                    } else {
+                        state.grants
+                    }
+                    _uiState.update { it.copy(grants = refreshed, feedback = mapG4ErrorFeedback(error)) }
                 },
             )
         }

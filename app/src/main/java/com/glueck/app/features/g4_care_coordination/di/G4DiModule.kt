@@ -7,6 +7,8 @@ import com.glueck.app.core.contracts.PushEventRouter
 import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
+import com.glueck.app.features.g4_care_coordination.data.AccessManagementStore
+import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessManagementStore
 import com.glueck.app.features.g4_care_coordination.data.AuthenticatedSessionProvider
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
@@ -47,6 +49,12 @@ abstract class G4DiModule {
     abstract fun bindAccessGrantRemoteSource(
         impl: FirebaseAccessGrantRemoteSource,
     ): AccessGrantRemoteSource
+
+    @Binds
+    @Singleton
+    abstract fun bindAccessManagementStore(
+        impl: FirebaseAccessManagementStore,
+    ): AccessManagementStore
 
     @Binds
     @Singleton

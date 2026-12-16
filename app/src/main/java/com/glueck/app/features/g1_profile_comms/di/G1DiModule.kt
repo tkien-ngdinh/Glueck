@@ -20,14 +20,21 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.data.FirebaseProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
 import com.glueck.app.features.g1_profile_comms.data.ProfileDocumentRemote
-import com.glueck.app.features.g1_profile_comms.data.UnavailableCallLauncher
+import com.glueck.app.features.g1_profile_comms.data.CallMedia
+import com.glueck.app.features.g1_profile_comms.data.CallRemote
+import com.glueck.app.features.g1_profile_comms.data.FakeIncomingCalls
+import com.glueck.app.features.g1_profile_comms.data.FirebaseCallLauncher
+import com.glueck.app.features.g1_profile_comms.data.FirebaseCallRemote
+import com.glueck.app.features.g1_profile_comms.data.FirestoreContactDirectory
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
+import com.glueck.app.features.g1_profile_comms.data.LiveKitCallMedia
+import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
 import com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource
 import com.glueck.app.features.g1_profile_comms.data.FakeContactDirectory
 import com.glueck.app.features.g1_profile_comms.data.FakeG1Simulator
 import com.glueck.app.features.g1_profile_comms.data.FakeHelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.data.FakeOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.FakePrivateSpaceRepository
-import com.glueck.app.features.g1_profile_comms.data.UnavailableContactDirectory
 import com.glueck.app.features.g1_profile_comms.data.UnavailableG1Simulator
 import com.glueck.app.features.g1_profile_comms.data.UnavailableHelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
@@ -69,6 +76,10 @@ abstract class G1RemoteBindingsModule {
     @Binds
     @Singleton
     abstract fun bindProfileDocumentRemote(impl: FirebaseProfileDocumentRemote): ProfileDocumentRemote
+
+    @Binds
+    @Singleton
+    abstract fun bindCallRemote(impl: FirebaseCallRemote): CallRemote
 }
 
 @Module
@@ -122,9 +133,31 @@ object G1DiModule {
     fun provideCallLauncher(
         mode: DataSourceMode,
         fake: Provider<FakeCallLauncher>,
+        real: Provider<FirebaseCallLauncher>,
     ): CallLauncher = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableCallLauncher
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
+    }
+
+    /** FAKE has no ringing callee: S11 opens incoming calls from its demo panel instead. */
+    @Provides
+    @Singleton
+    fun provideIncomingCallSource(
+        mode: DataSourceMode,
+        real: Provider<FirebaseCallLauncher>,
+    ): IncomingCallSource = when (mode) {
+        DataSourceMode.FAKE -> FakeIncomingCalls
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
+    }
+
+    @Provides
+    @Singleton
+    fun provideCallMedia(
+        mode: DataSourceMode,
+        real: Provider<LiveKitCallMedia>,
+    ): CallMedia = when (mode) {
+        DataSourceMode.FAKE -> NoopCallMedia
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides
@@ -136,9 +169,10 @@ object G1DiModule {
     fun provideContactDirectory(
         mode: DataSourceMode,
         fake: Provider<FakeContactDirectory>,
+        real: Provider<FirestoreContactDirectory>,
     ): ContactDirectory = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableContactDirectory
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     /** Created on first use only, so FAKE mode never touches Android Keystore. */

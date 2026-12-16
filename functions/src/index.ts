@@ -1,4 +1,8 @@
+import { getApps, initializeApp } from "firebase-admin/app";
 import { onRequest } from "firebase-functions/v2/https";
+
+// The Admin SDK needs its default app before any handler touches Firestore.
+if (getApps().length === 0) initializeApp();
 
 /**
  * Health-check endpoint cho Firebase Emulator & CI smoke test.
@@ -11,3 +15,14 @@ export const healthz = onRequest({ region: "asia-southeast1" }, (_req, res) => {
     timestampUtc: new Date().toISOString(),
   });
 });
+
+// C11 calls (G1, #82). Callable names are the public API the app uses.
+export {
+  createCallFn as createCall,
+  acceptCallFn as acceptCall,
+  endCallFn as endCall,
+  reportCallMediaFn as reportCallMedia,
+  getCallTokenFn as getCallToken,
+  onCallPolicyChangedFn as onCallPolicyChanged,
+  sweepRingingCallsFn as sweepRingingCalls,
+} from "./g1_rtc/calls";

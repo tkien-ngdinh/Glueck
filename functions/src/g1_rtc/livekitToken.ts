@@ -33,7 +33,7 @@ export function createLiveKitToken(options: LiveKitTokenOptions): string {
   const payload = encode({
     iss: apiKey,
     sub: identity,
-    nbf: now,
+    nbf: now - 10, // tolerate a LiveKit clock slightly behind ours
     exp: now + (options.ttlSeconds ?? DEFAULT_TTL_SECONDS),
     video: {
       roomJoin: true,
