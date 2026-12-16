@@ -6,7 +6,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -59,6 +62,7 @@ class AppNavigationTest {
             tabNode.assertIsDisplayed()
             tabNode.performClick()
             composeRule.waitForIdle()
+            if (tab == AppRoute.ProfilesComms) signInIfLoginShown(context)
             tabNode.assertIsSelected()
             composeRule.runOnIdle {
                 assertEquals(tab.route, navController.currentDestination?.route)
@@ -99,8 +103,12 @@ class AppNavigationTest {
             }
             composeRule.waitForIdle()
 
-            val expectedTitle = context.getString(screen.titleRes)
-            composeRule.onNodeWithText(expectedTitle).assertIsDisplayed()
+            // The S01 frame has no screen title, so it is found by its tag.
+            if (screen.screenId == ScreenId.S01) {
+                composeRule.onNodeWithTag("s01_profile").assertIsDisplayed()
+            } else {
+                composeRule.onNodeWithText(context.getString(screen.titleRes)).assertIsDisplayed()
+            }
             if (screen.packageOwner == GlueckPackage.G2) {
                 val placeholderHint = context.getString(R.string.nav_placeholder_week2_hint, screen.screenId.name)
                 composeRule.onNodeWithText(placeholderHint).assertDoesNotExist()
@@ -111,6 +119,15 @@ class AppNavigationTest {
             }
             composeRule.waitForIdle()
         }
+    }
+
+    /** APP-LOGIN has no bottom bar, so the tab test goes on with a demo role. */
+    private fun signInIfLoginShown(context: Context) {
+        if (composeRule.onAllNodesWithTag("account_login").fetchSemanticsNodes().isEmpty()) return
+        composeRule.onNodeWithTag("account_demo_roles").performScrollTo().performClick()
+        val owner = context.getString(R.string.g1_account_owner)
+        composeRule.onNode(hasText(owner) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
     }
 
     @Test
