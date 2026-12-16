@@ -1,5 +1,14 @@
 package com.glueck.app.review
 
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.espresso.Espresso
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.hasSetTextAction
+import android.os.SystemClock
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,42 +87,64 @@ class G1RouteCaptureTest {
         compose.waitForIdle()
         go { navigateToTopLevelRoute(AppRoute.ProfilesComms) }
 
-        // The FAKE session outlives a test method.
-        if (exists(R.string.g1_home_sign_out)) click(R.string.g1_home_sign_out)
+        // The FAKE session outlives a test method, and the tab shows nothing until the session loads.
+        compose.waitUntil(10_000) {
+            exists(R.string.g1_home_sign_out) ||
+                compose.onAllNodes(hasContentDescription(string(R.string.g1_home_signed_out)))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        if (exists(R.string.g1_home_sign_out)) {
+            // Scrolled only just into view it would sit under the floating bar, so scroll to the end first.
+            scrollProfileToEnd()
+            compose.onNode(hasText(string(R.string.g1_home_sign_out)) and hasClickAction()).performClick()
+        }
+        // Signing out is asynchronous.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("account_login").fetchSemanticsNodes().isNotEmpty() }
 
-        step("APP-LOGIN") { shot("APP-LOGIN") }
-        account("APP-SIGNUP", "account/signup")
-        account("APP-FORGOT", "account/forgot")
+        step("APP-LOGIN") {
+            shot("APP-LOGIN")
+            keyboard("APP-LOGIN", R.string.g1a_email)
+        }
+        account("APP-SIGNUP", "account/signup", R.string.g1a_name)
+        account("APP-FORGOT", "account/forgot", R.string.g1a_email)
         account("APP-RESET-SENT", "account/reset-sent?email=minhanh%40example.com")
         account("APP-VERIFY-EMAIL", "account/verify?email=minhanh%40example.com")
 
         step("S01") {
-            click(R.string.g1_home_signed_out)
+            compose.onNode(hasContentDescription(string(R.string.g1_home_signed_out))).performClick()
+            compose.waitForIdle()
             click(R.string.g1_account_owner)
             shot("S01")
+            scrollProfileToEnd()
+            shot("S01", "_scroll")
         }
         step("S16") {
+            seedNotes()
             screen(ScreenId.S16, null)
             shot("S16-locked")
-            click(R.string.g1_s16_unlock)
-            if (exists(R.string.g1_s16_auth_confirm)) click(R.string.g1_s16_auth_confirm)
+            unlock()
             shot("S16")
             back()
         }
         step("S18") {
             screen(ScreenId.S18, GlueckScreen.byScreenId(ScreenId.S18).defaultSampleArg)
             shot("S18")
+            compose.onNode(hasContentDescription(string(R.string.g1_s18_note_label))).performScrollTo().performClick()
+            keyboard("S18", R.string.g1_s18_note_label)
             back()
         }
         step("S19") {
             screen(ScreenId.S19, GlueckScreen.byScreenId(ScreenId.S19).defaultSampleArg)
-            shot("S19")
-            click(R.string.g1_demo_prescription_title)
-            click(R.string.g1_s19_prepare)
+            // A pack left by the other theme's run is shown straight away.
+            if (exists(R.string.g1_s19_prepare)) {
+                shot("S19-select")
+                click(R.string.g1_demo_prescription_title)
+                click(R.string.g1_s19_prepare)
+            }
             compose.waitUntil(10_000) {
                 compose.onAllNodes(hasText(string(R.string.g1f_s19_saved))).fetchSemanticsNodes().isNotEmpty()
             }
-            shot("S19-ready")
+            shot("S19")
             back()
         }
         step("S11") { call() }
@@ -140,8 +171,44 @@ class G1RouteCaptureTest {
         back()
     }
 
+    private fun scrollProfileToEnd() = repeat(4) {
+        compose.onNodeWithTag("s01_profile").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+    }
+
+    private fun unlock() {
+        click(R.string.g1_s16_unlock)
+        if (exists(R.string.g1_s16_auth_confirm)) click(R.string.g1_s16_auth_confirm)
+    }
+
+    /** The frame shows two saved notes. Leaving afterwards drops the "saved" message and locks again. */
+    private fun seedNotes() {
+        screen(ScreenId.S16, null)
+        unlock()
+        if (!exists(R.string.g1f_open)) {
+            listOf("Nhật ký cá nhân", "Ghi chú buổi khám").forEach { note ->
+                click(R.string.g1f_s16_add)
+                compose.onNode(hasSetTextAction()).performTextInput(note)
+                click(R.string.g1_save)
+            }
+        }
+        back()
+    }
+
+    /** A screenshot of the whole display, because the app's own capture leaves the keyboard out. */
+    private fun keyboard(code: String, field: Int) {
+        compose.onNode(hasSetTextAction() and hasContentDescription(string(field)))
+            .performScrollTo().performClick()
+        compose.waitForIdle()
+        SystemClock.sleep(1_500)
+        save(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot(), code, "_ime")
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
+    }
+
     private fun demo(action: Int) {
-        click(R.string.g1f_s11_demo)
+        compose.onNodeWithTag("s11_demo").performTouchInput { longClick() }
+        compose.waitForIdle()
         click(action)
         if (exists(R.string.action_close)) {
             compose.onAllNodes(hasText(string(R.string.action_close)) and hasClickAction()).onFirst().performClick()
@@ -154,9 +221,10 @@ class G1RouteCaptureTest {
         return compose.onNode((hasContentDescription(end) or hasText(end)) and hasClickAction())
     }
 
-    private fun account(code: String, route: String) = step(code) {
+    private fun account(code: String, route: String, keyboardField: Int? = null) = step(code) {
         go { navigate(route) }
         shot(code)
+        keyboardField?.let { keyboard(code, it) }
         back()
     }
 
@@ -190,13 +258,16 @@ class G1RouteCaptureTest {
         compose.waitForIdle()
     }
 
-    private fun shot(code: String) {
+    private fun shot(code: String, suffix: String = "") {
         compose.waitForIdle()
+        save(compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap(), code, suffix)
+    }
+
+    private fun save(bitmap: Bitmap, code: String, suffix: String) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(context.filesDir, "review89").apply { mkdirs() }
         val mode = if (easy) "easy" else "normal"
-        val bitmap = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
-        File(directory, "vi_${code}_${theme}_$mode.png").outputStream().use {
+        File(directory, "vi_${code}_${theme}_$mode$suffix.png").outputStream().use {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
     }

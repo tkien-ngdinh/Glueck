@@ -261,10 +261,9 @@
     <string name="g1_error_network">Mất kết nối mạng. Chưa gửi được.</string>
     <string name="g1_cancel">Hủy</string>
     <string name="g1_save">Lưu</string>
-    <string name="g1_edit">Sửa</string>
     <string name="g1_delete">Xóa</string>
     <string name="g1_demo_panel">Chỉ có ở bản demo (FAKE)</string>
-    <string name="g1_demo_profile_name">Hồ sơ demo</string>
+    <string name="g1_demo_profile_name">Nguyễn Minh Anh</string>
     <string name="g1_demo_allergy">Penicillin (dữ liệu mẫu)</string>
     <string name="g1_demo_condition">Theo dõi huyết áp (dữ liệu mẫu)</string>
     <string name="g1_demo_prescription_title">Đơn thuốc mẫu</string>
@@ -284,14 +283,8 @@
     <string name="g1_s19_rendering">Đang dựng nội dung…</string>
     <string name="g1_no_preview">Chưa xem trước được định dạng %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
-    <string name="g1_home_session">Phiên demo</string>
-    <string name="g1_home_signed_in_as">Đang dùng: %1$s</string>
     <string name="g1_home_signed_out">Chọn một vai trò để đăng nhập thử.</string>
     <string name="g1_home_sign_out">Đăng xuất</string>
-    <string name="g1_home_email_title">Đăng nhập tài khoản</string>
-    <string name="g1_home_email_label">Email</string>
-    <string name="g1_home_password_label">Mật khẩu</string>
-    <string name="g1_home_email_sign_in">Đăng nhập</string>
     <string name="g1_home_email_failed">Sai email hoặc mật khẩu.</string>
     <string name="g1_s01_empty">Tài khoản này chưa được xem hồ sơ nào.</string>
     <string name="g1_s01_basics">Thông tin cơ bản</string>
@@ -330,13 +323,11 @@
     <string name="g1_s11_audio">Thoại</string>
     <string name="g1_s11_video">Video</string>
     <string name="g1_s11_simulated">Cuộc gọi mô phỏng: chưa truyền hình hoặc tiếng.</string>
-    <string name="g1_s11_duration">Thời lượng: %1$s</string>
     <string name="g1_s11_not_care_proof">Cuộc gọi không chứng minh việc chăm sóc đã hoàn thành.</string>
     <string name="g1_s11_call_back">Gọi lại</string>
     <string name="g1_s11_contacts">Danh bạ</string>
     <string name="g1_s11_mic">Micro</string>
     <string name="g1_s11_speaker">Loa ngoài</string>
-    <string name="g1_s11_camera">Camera</string>
     <string name="g1_s11_front_camera">Camera trước</string>
     <string name="g1_s11_back_camera">Camera sau</string>
     <string name="g1_s11_accept">Nhận</string>
@@ -366,9 +357,7 @@
     <string name="g1_s11_sim_lost">Mất mạng</string>
     <string name="g1_s16_empty">Chưa có ghi chú riêng.</string>
     <string name="g1_s16_locked_title">Đang khóa</string>
-    <string name="g1_s16_locked_body">Ghi chú chỉ ở trên máy này, không chia sẻ cho người chăm sóc, báo cáo hay trợ lý. Bản demo giữ ghi chú đã mã hóa trong bộ nhớ và mất khi tắt app.</string>
     <string name="g1_s16_unlock">Mở khóa</string>
-    <string name="g1_s16_lock">Khóa lại</string>
     <string name="g1_s16_auth_title">Xác thực (mô phỏng)</string>
     <string name="g1_s16_auth_body">Bản demo chưa gọi sinh trắc của máy. Xác nhận để mở, Hủy để giữ khóa.</string>
     <string name="g1_s16_auth_confirm">Xác nhận</string>
@@ -380,7 +369,6 @@
     <string name="g1_s16_new_note">Ghi chú mới</string>
     <string name="g1_s16_edit_note">Sửa ghi chú</string>
     <string name="g1_s16_note_label">Bạn đang nghĩ gì?</string>
-    <string name="g1_s16_notes">Ghi chú của tôi</string>
     <string name="g1_s16_saved">Đã lưu ghi chú.</string>
     <string name="g1_s16_deleted">Đã xóa.</string>
     <string name="g1_s16_mood_good">Vui</string>
@@ -392,12 +380,8 @@
     <string name="g1_s16_delete_all">Xóa mọi ghi chú</string>
     <string name="g1_s16_delete_all_body">Ghi chú của tài khoản này sẽ bị xóa khỏi máy và không khôi phục được.</string>
     <string name="g1_s18_empty">Chưa có yêu cầu và chưa có ai để gửi.</string>
-    <string name="g1_s18_urgent_note">App không phải tổng đài cấp cứu. Khi khẩn cấp hãy gọi ngay, đừng chờ ứng dụng.</string>
-    <string name="g1_s18_dial">Mở trình gọi điện</string>
     <string name="g1_s18_requests">Yêu cầu</string>
-    <string name="g1_s18_new">Tôi cần hỗ trợ</string>
     <string name="g1_s18_note_label">Mô tả ngắn</string>
-    <string name="g1_s18_recipients">Gửi tới:</string>
     <string name="g1_s18_preview">Người nhận chỉ thấy loại trợ giúp và mô tả. Không gửi vị trí hay hồ sơ sức khỏe.</string>
     <string name="g1_s18_send">Gửi yêu cầu</string>
     <string name="g1_s18_sent">Đã gửi. Gửi được chưa có nghĩa là đã có người giúp.</string>
@@ -424,7 +408,6 @@
     <string name="g1_s18_status_cancelled">Đã hủy</string>
     <string name="g1_s19_empty">Hồ sơ này chưa có tài liệu để mang theo.</string>
     <string name="g1_s19_owner_only">Chỉ chủ hồ sơ mới chuẩn bị được bộ ngoại tuyến.</string>
-    <string name="g1_s19_pack">Bộ đang dùng</string>
     <string name="g1_s19_choose">Chọn tài liệu mang theo</string>
     <string name="g1_s19_choose_new">Tạo bộ mới (thay bộ cũ)</string>
     <string name="g1_s19_document_info">%1$s · bản %2$d · %3$d byte</string>
@@ -434,10 +417,7 @@
     <string name="g1_s19_need_selection">Chọn ít nhất một tài liệu.</string>
     <string name="g1_s19_status_downloading">Đang tải</string>
     <string name="g1_s19_status_incomplete">Chưa đủ</string>
-    <string name="g1_s19_status_ready">Sẵn sàng offline</string>
     <string name="g1_s19_status_stale">Đã cũ, nên tạo bộ mới</string>
-    <string name="g1_s19_snapshot_at">Dữ liệu chụp lúc %1$s</string>
-    <string name="g1_s19_progress">%1$d/%2$d tệp đã kiểm tra · %3$d byte</string>
     <string name="g1_s19_item_pending">Chờ tải</string>
     <string name="g1_s19_item_downloading">Đang tải</string>
     <string name="g1_s19_item_verified">Đã kiểm checksum</string>
@@ -1124,4 +1104,8 @@
     <string name="g1f_s19_subtitle">Bộ hồ sơ dùng khi mất kết nối</string>
     <string name="g1f_s19_verified">Đã kiểm tra</string>
     <string name="g1f_s11_title">Cuộc gọi chăm sóc</string>
+    <string name="g1a_name_hint">Nguyễn Minh Anh</string>
+    <string name="g1a_terms_unavailable">Phần Điều khoản và Quyền riêng tư chưa có trong bản này.</string>
+    <string name="g1a_email_hint" translatable="false">minhanh@example.com</string>
+    <string name="g1a_password_hint" translatable="false">••••••••••</string>
 </resources>

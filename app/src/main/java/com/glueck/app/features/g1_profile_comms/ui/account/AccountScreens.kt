@@ -1,5 +1,13 @@
 package com.glueck.app.features.g1_profile_comms.ui.account
 
+import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -100,15 +108,18 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var remember by rememberSaveable { mutableStateOf(true) }
     var notice by rememberSaveable { mutableStateOf<Int?>(null) }
+    var demoRoles by rememberSaveable { mutableStateOf(false) }
 
     AccountPage(
         onBack = onBack,
         testTag = "account_login",
+        // Emulator and fake builds keep the five T01 roles one tap away; a cloud build has no shortcut.
+        onBrandMark = if (BuildConfig.USE_FIREBASE_CLOUD) null else ({ demoRoles = true }),
         footer = {
             FooterLink(R.string.g1a_login_footer, R.string.g1a_signup_title, onSignUp)
         },
     ) {
-        BrandHeading(R.string.g1a_login_title, R.string.g1a_login_subtitle)
+        BrandHeading(R.string.g1a_login_title, -0.99f, R.string.g1a_login_subtitle, -0.34f)
         FigmaCard {
             Segments(onSignUp)
             Gap(16)
@@ -116,6 +127,7 @@ fun LoginScreen(
                 label = stringResource(R.string.g1a_email),
                 value = email,
                 onValueChange = { email = it },
+                placeholder = stringResource(R.string.g1a_email_hint),
                 enabled = !state.busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
@@ -124,6 +136,7 @@ fun LoginScreen(
                 label = stringResource(R.string.g1a_password),
                 value = password,
                 onValueChange = { password = it },
+                placeholder = stringResource(R.string.g1a_password_hint),
                 enabled = !state.busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
@@ -136,17 +149,9 @@ fun LoginScreen(
                     )
                 },
             )
-            Gap(14)
-            CheckRow(remember, { remember = it }, checkAtEnd = true) {
-                Text(
-                    stringResource(R.string.g1a_remember),
-                    style = figmaText(14, FontWeight.Medium, -0.4f),
-                    color = GlueckTheme.colors.textSecondary,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            // The 48dp row is centred on the frame's 20dp one, so it needs no gaps of its own.
+            RememberRow(remember) { remember = it }
             state.messageRes?.let { Hint(stringResource(it)) }
-            Gap(14)
             PillButton(
                 text = stringResource(R.string.g1a_login),
                 onClick = {
@@ -159,9 +164,14 @@ fun LoginScreen(
             )
         }
         Gap(22)
-        GoogleButton { notice = R.string.g1a_google_unavailable }
+        GoogleButton(177.dp) { notice = R.string.g1a_google_unavailable }
         notice?.let { Hint(stringResource(it)) }
-        if (!BuildConfig.USE_FIREBASE_CLOUD) DemoAccounts(onDemoSignIn)
+    }
+    if (demoRoles) {
+        DemoAccounts(onDismiss = { demoRoles = false }) {
+            demoRoles = false
+            onDemoSignIn(it)
+        }
     }
 }
 
@@ -179,19 +189,25 @@ fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: Stri
         testTag = "account_signup",
         footer = { FooterLink(R.string.g1a_signup_footer, R.string.g1a_login, onLogin) },
     ) {
-        BrandHeading(R.string.g1a_signup_title, R.string.g1a_signup_subtitle)
+        BrandHeading(R.string.g1a_signup_title, -0.78f, R.string.g1a_signup_subtitle, -0.33f)
         FigmaCard {
-            GoogleButton { notice = R.string.g1a_google_unavailable }
+            GoogleButton(159.dp) { notice = R.string.g1a_google_unavailable }
             notice?.let { Hint(stringResource(it)) }
             Gap(16)
             OrDivider()
             Gap(18)
-            PillField(stringResource(R.string.g1a_name), name, { name = it })
+            PillField(
+                label = stringResource(R.string.g1a_name),
+                value = name,
+                onValueChange = { name = it },
+                placeholder = stringResource(R.string.g1a_name_hint),
+            )
             Gap(16)
             PillField(
                 label = stringResource(R.string.g1a_email),
                 value = email,
                 onValueChange = { email = it },
+                placeholder = stringResource(R.string.g1a_email_hint),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
             Gap(16)
@@ -199,12 +215,11 @@ fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: Stri
                 label = stringResource(R.string.g1a_password),
                 value = password,
                 onValueChange = { password = it },
+                placeholder = stringResource(R.string.g1a_password_hint),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
             )
-            Gap(14)
-            CheckRow(agreed, { agreed = it }, checkAtEnd = false) { TermsText() }
-            Gap(14)
+            TermsRow(agreed, { agreed = it }) { notice = R.string.g1a_terms_unavailable }
             PillButton(
                 text = stringResource(R.string.g1a_signup_title),
                 onClick = {
@@ -226,23 +241,28 @@ fun ForgotPasswordScreen(onBack: () -> Unit, onLogin: () -> Unit, onSend: (email
         onBack = onBack,
         testTag = "account_forgot",
         brandMark = false,
+        bottom = 41.dp,
         footer = {
             FooterLink(
                 R.string.g1a_forgot_footer,
                 R.string.g1a_back_to_login,
                 onLogin,
-                MaterialTheme.colorScheme.primary,
+                color = if (isDarkTheme) Color(0xFF8BE2E3) else Color(0xFF005556),
+                prefixColor = figmaLabel,
             )
         },
     ) {
-        BadgeHeading(R.drawable.ic_g1_key, R.string.g1a_forgot_title, badgeTop = 42)
-        Subtitle(stringResource(R.string.g1a_forgot_subtitle), size = 14)
-        Gap(29)
+        BadgeHeading(R.drawable.ic_g1_key, R.string.g1a_forgot_title, -0.79f, badgeTop = 42)
+        Subtitle(stringResource(R.string.g1a_forgot_subtitle), -0.4f, size = 14, color = figmaLabel)
+        // The frame's two 14sp lines are 20dp apart, 2dp more than their line boxes.
+        Gap(31)
         FigmaCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 18.dp)) {
             PillField(
                 label = stringResource(R.string.g1a_email),
                 value = email,
                 onValueChange = { email = it },
+                placeholder = stringResource(R.string.g1a_email_hint),
+                containerColor = Color.White.copy(alpha = if (isDarkTheme) 0.08f else 0.85f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
             Gap(16)
@@ -260,6 +280,7 @@ fun ForgotPasswordScreen(onBack: () -> Unit, onLogin: () -> Unit, onSend: (email
 @Composable
 fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
     var resent by rememberSaveable { mutableStateOf(false) }
+    NoEmailToast()
     AccountPage(
         onBack = onBack,
         testTag = "account_reset_sent",
@@ -268,14 +289,14 @@ fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
             FooterLink(R.string.g1a_reset_footer, R.string.g1a_resend, { resent = true })
         },
     ) {
-        BadgeHeading(R.drawable.ic_g1_lock, R.string.g1a_reset_title, badgeTop = 38, titleTop = 31)
-        Subtitle(stringResource(R.string.g1a_reset_subtitle, email))
+        BadgeHeading(R.drawable.ic_g1_lock, R.string.g1a_reset_title, -0.67f, badgeTop = 38, titleTop = 31)
+        Subtitle(stringResource(R.string.g1a_reset_subtitle, email), -0.2f)
         Gap(26)
         FigmaCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 38.dp, bottom = 18.dp)) {
             Text(
                 stringResource(R.string.g1a_next_step),
-                style = figmaText(13, FontWeight.Medium, -0.45f),
-                color = GlueckTheme.colors.textSecondary,
+                style = figmaText(13, FontWeight.Medium, -0.41f),
+                color = figmaLabel,
             )
             Gap(10)
             Surface(
@@ -292,7 +313,6 @@ fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
                     )
                 }
             }
-            if (resent) Hint(stringResource(R.string.g1a_no_email_sent))
             Gap(55)
             PillButton(
                 text = stringResource(R.string.g1a_go_login),
@@ -300,7 +320,8 @@ fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Hint(stringResource(R.string.g1a_no_email_sent))
+        // Only after the user asked again, so the frame's default layout stays as drawn.
+        if (resent) Hint(stringResource(R.string.g1a_no_email_sent))
     }
 }
 
@@ -315,9 +336,10 @@ fun VerifyEmailScreen(email: String, onBack: () -> Unit, onVerified: () -> Unit,
             seconds--
         }
     }
+    NoEmailToast()
     AccountPage(onBack = onBack, testTag = "account_verify", brandMark = false) {
-        BadgeHeading(R.drawable.ic_g1_message, R.string.g1a_verify_title, badgeTop = 38, titleTop = 31)
-        Subtitle(stringResource(R.string.g1a_verify_subtitle))
+        BadgeHeading(R.drawable.ic_g1_message, R.string.g1a_verify_title, -0.76f, badgeTop = 38, titleTop = 31)
+        Subtitle(stringResource(R.string.g1a_verify_subtitle), -0.26f)
         Text(
             email,
             style = figmaText(15, FontWeight.SemiBold),
@@ -363,8 +385,16 @@ fun VerifyEmailScreen(email: String, onBack: () -> Unit, onVerified: () -> Unit,
             }
             LinkText(R.string.g1a_change_email, onClick = onChangeEmail)
         }
-        Hint(stringResource(R.string.g1a_no_email_sent))
+        if (round > 0) Hint(stringResource(R.string.g1a_no_email_sent))
     }
+}
+
+/** Says on arrival that nothing was sent, without taking room in the frame's layout. */
+@Composable
+private fun NoEmailToast() {
+    val context = LocalContext.current
+    val text = stringResource(R.string.g1a_no_email_sent)
+    LaunchedEffect(Unit) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
 }
 
 private const val RESEND_SECONDS = 24
@@ -378,10 +408,13 @@ private fun AccountPage(
     onBack: () -> Unit,
     testTag: String,
     brandMark: Boolean = true,
+    onBrandMark: (() -> Unit)? = null,
+    bottom: Dp = 37.dp,
     footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    FigmaPage(modifier = Modifier.testTag(testTag), horizontal = 24.dp, bottom = 37.dp, footer = footer) {
+    val demoLabel = stringResource(R.string.g1_home_signed_out)
+    FigmaPage(modifier = Modifier.testTag(testTag), horizontal = 24.dp, bottom = bottom, footer = footer) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             BackButton(onBack)
             if (brandMark) {
@@ -393,7 +426,17 @@ private fun AccountPage(
                         .size(44.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .brandMesh()
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                        .then(
+                            if (onBrandMark == null) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .testTag("account_demo_roles")
+                                    .clickable(onClickLabel = demoLabel, role = Role.Button, onClick = onBrandMark)
+                                    .semantics { contentDescription = demoLabel }
+                            },
+                        ),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_nav_tracking),
@@ -409,11 +452,16 @@ private fun AccountPage(
 }
 
 @Composable
-private fun ColumnScope.BrandHeading(@StringRes title: Int, @StringRes subtitle: Int) {
+private fun ColumnScope.BrandHeading(
+    @StringRes title: Int,
+    titleTracking: Float,
+    @StringRes subtitle: Int,
+    subtitleTracking: Float,
+) {
     Gap(21)
-    Title(title)
+    Title(title, titleTracking)
     Gap(7)
-    Subtitle(stringResource(subtitle))
+    Subtitle(stringResource(subtitle), subtitleTracking)
     Gap(24)
 }
 
@@ -421,21 +469,22 @@ private fun ColumnScope.BrandHeading(@StringRes title: Int, @StringRes subtitle:
 private fun ColumnScope.BadgeHeading(
     @DrawableRes icon: Int,
     @StringRes title: Int,
+    titleTracking: Float,
     badgeTop: Int,
     titleTop: Int = 27,
 ) {
     Gap(badgeTop)
-    RingBadge(icon, Modifier.warmMesh(), modifier = Modifier.align(Alignment.CenterHorizontally))
+    RingBadge(icon, { warmMesh() }, modifier = Modifier.align(Alignment.CenterHorizontally))
     Gap(titleTop)
-    Title(title)
+    Title(title, titleTracking)
     Gap(7)
 }
 
 @Composable
-private fun Title(@StringRes text: Int) {
+private fun Title(@StringRes text: Int, tracking: Float) {
     Text(
         stringResource(text),
-        style = figmaText(28, FontWeight.Bold, -0.8f),
+        style = figmaText(28, FontWeight.Bold, tracking),
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
@@ -443,11 +492,16 @@ private fun Title(@StringRes text: Int) {
 }
 
 @Composable
-private fun Subtitle(text: String, size: Int = 15) {
+private fun Subtitle(
+    text: String,
+    tracking: Float,
+    size: Int = 15,
+    color: Color = GlueckTheme.colors.textMuted,
+) {
     Text(
         text,
-        style = figmaText(size, FontWeight.Normal, -0.3f),
-        color = GlueckTheme.colors.textMuted,
+        style = figmaText(size, FontWeight.Normal, tracking),
+        color = color,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -481,6 +535,7 @@ private fun FooterLink(
     @StringRes action: Int,
     onClick: () -> Unit,
     color: Color = Color.Unspecified,
+    prefixColor: Color = GlueckTheme.colors.textMuted,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -489,7 +544,7 @@ private fun FooterLink(
         Text(
             stringResource(prefix),
             style = figmaText(14, FontWeight.Normal, -0.4f),
-            color = GlueckTheme.colors.textMuted,
+            color = prefixColor,
         )
         LinkText(action, color, onClick)
     }
@@ -500,7 +555,7 @@ private fun FooterLink(
 private fun Segments(onSignUp: () -> Unit) {
     Surface(
         shape = CircleShape,
-        color = if (isDarkTheme) Color(0xFF29292D) else Color(0xFFF2F4F7),
+        color = if (isDarkTheme) Color(0xFF28282B) else Color(0xFFF2F4F7),
         modifier = Modifier.fillMaxWidth(),
     ) {
         // 40dp segments as framed; Compose still gives them a 48dp touch target.
@@ -535,7 +590,7 @@ private fun androidx.compose.foundation.layout.RowScope.Segment(
             Text(
                 stringResource(text),
                 style = figmaText(14, FontWeight.SemiBold, -0.7f),
-                color = if (selected) MaterialTheme.colorScheme.onSurface else GlueckTheme.colors.textSecondary,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else figmaLabel,
                 textAlign = TextAlign.Center,
             )
         }
@@ -543,71 +598,89 @@ private fun androidx.compose.foundation.layout.RowScope.Segment(
 }
 
 @Composable
-private fun CheckRow(
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    checkAtEnd: Boolean,
-    label: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
-    val fill = if (isDarkTheme) Color(0xFF12B76A) else Color(0xFF101828)
-    val box: @Composable () -> Unit = {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(20.dp)
-                .background(if (checked) fill else Color.Transparent, RoundedCornerShape(6.dp))
-                .border(
-                    1.5.dp,
-                    if (checked) fill else GlueckTheme.colors.textMuted,
-                    RoundedCornerShape(6.dp),
-                ),
-        ) {
-            if (checked) {
-                Icon(
-                    painterResource(R.drawable.ic_g1_check_small),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+private fun CheckBoxMark(checked: Boolean, modifier: Modifier = Modifier) {
+    // Slate 900 in light, #17B26A in dark, as the frames fill it.
+    val fill = GlueckTheme.colors.switchActiveTrack
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(20.dp)
+            .background(if (checked) fill else Color.Transparent, RoundedCornerShape(6.dp))
+            .border(1.5.dp, if (checked) fill else GlueckTheme.colors.textMuted, RoundedCornerShape(6.dp)),
     ) {
-        if (!checkAtEnd) {
-            box()
-            Spacer(Modifier.width(10.dp))
-        }
-        label()
-        if (checkAtEnd) box()
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TermsText() {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        listOf(
-            R.string.g1a_terms_agree to false,
-            R.string.g1a_terms to true,
-            R.string.g1a_terms_and to false,
-            R.string.g1a_privacy to true,
-        ).forEach { (text, strong) ->
-            Text(
-                stringResource(text),
-                style = figmaText(13, if (strong) FontWeight.SemiBold else FontWeight.Normal, -0.55f),
-                color = if (strong) MaterialTheme.colorScheme.onSurface else GlueckTheme.colors.textMuted,
+        if (checked) {
+            Icon(
+                painterResource(R.drawable.ic_g1_check_small),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(12.dp),
             )
         }
     }
 }
 
 @Composable
-private fun ColumnScope.GoogleButton(onClick: () -> Unit) {
+private fun RememberRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = GlueckTheme.spacing.minTouchTarget)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+    ) {
+        Text(
+            stringResource(R.string.g1a_remember),
+            style = figmaText(14, FontWeight.Medium, -0.41f),
+            color = GlueckTheme.colors.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        CheckBoxMark(checked)
+    }
+}
+
+/** The box and the plain words tick the box; the two document names are links of their own. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TermsRow(checked: Boolean, onChange: (Boolean) -> Unit, onOpenDocument: () -> Unit) {
+    val description = listOf(
+        R.string.g1a_terms_agree,
+        R.string.g1a_terms,
+        R.string.g1a_terms_and,
+        R.string.g1a_privacy,
+    ).map { stringResource(it) }.joinToString(" ")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = GlueckTheme.spacing.minTouchTarget),
+    ) {
+        CheckBoxMark(
+            checked,
+            Modifier
+                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
+                .semantics { contentDescription = description },
+        )
+        Spacer(Modifier.width(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val toggle = Modifier.clickable { onChange(!checked) }
+            val link = Modifier.clickable(role = Role.Button, onClick = onOpenDocument)
+            listOf(
+                Triple(R.string.g1a_terms_agree, false, -0.47f),
+                Triple(R.string.g1a_terms, true, -0.72f),
+                Triple(R.string.g1a_terms_and, false, -0.67f),
+                Triple(R.string.g1a_privacy, true, -0.48f),
+            ).forEach { (text, isLink, tracking) ->
+                Text(
+                    stringResource(text),
+                    style = figmaText(13, if (isLink) FontWeight.SemiBold else FontWeight.Normal, tracking),
+                    color = if (isLink) MaterialTheme.colorScheme.onSurface else GlueckTheme.colors.textMuted,
+                    modifier = if (isLink) link else toggle,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.GoogleButton(width: Dp, onClick: () -> Unit) {
     PillButton(
         text = stringResource(R.string.g1a_google),
         onClick = onClick,
@@ -615,7 +688,7 @@ private fun ColumnScope.GoogleButton(onClick: () -> Unit) {
         textSize = 15,
         icon = R.drawable.ic_g1_google,
         iconTint = Color.Unspecified,
-        modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(min = 177.dp),
+        modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(min = width),
     )
 }
 
@@ -643,8 +716,15 @@ private fun SpamHint() {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .background(if (dark) Color(0xFF12282A) else Color(0xFFF5F8FF), RoundedCornerShape(20.dp))
-            .border(1.dp, if (dark) Color(0xFF12393B) else Color(0xFFE0E7FF), RoundedCornerShape(20.dp))
+            .background(
+                if (dark) Color(0xFF078A89).copy(alpha = 0.10f) else Color(0xFFF5F8FF),
+                RoundedCornerShape(20.dp),
+            )
+            .border(
+                1.dp,
+                if (dark) Color(0xFF007678).copy(alpha = 0.35f) else Color(0xFFE0E7FF),
+                RoundedCornerShape(20.dp),
+            )
             .padding(horizontal = 13.dp, vertical = 8.dp),
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).sparkleMesh(), Alignment.Center) {
@@ -655,38 +735,32 @@ private fun SpamHint() {
             stringResource(R.string.g1a_spam_hint),
             style = figmaText(13, FontWeight.Normal, -0.45f),
             color = GlueckTheme.colors.textSecondary,
-            modifier = Modifier.widthIn(max = 210.dp),
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
-/** Emulator and fake builds keep the five T01 roles reachable; a cloud build has no such shortcut. */
-@OptIn(ExperimentalLayoutApi::class)
+/** APP-LOGIN quick pick of the five T01 roles, opened from the brand mark. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun DemoAccounts(onSignIn: (CareRole) -> Unit) {
-    // Collapsed: the APP-LOGIN frame has no role list, and open it would push the footer off.
-    var open by rememberSaveable { mutableStateOf(false) }
-    Text(
-        stringResource(R.string.g1_home_signed_out),
-        style = figmaText(13, FontWeight.Normal, -0.4f),
-        color = GlueckTheme.colors.textMuted,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("account_demo_roles")
-            .clickable(role = Role.Button) { open = !open }
-            .padding(vertical = 10.dp),
-    )
-    if (open) FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        CareRole.entries.forEach { role ->
-            ChoiceChip(
-                label = accountName("fake-${role.name.lowercase()}-001"),
-                selected = false,
-                onClick = { onSignIn(role) },
+private fun DemoAccounts(onDismiss: () -> Unit, onSignIn: (CareRole) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            Text(
+                stringResource(R.string.g1_home_signed_out),
+                style = figmaText(13, FontWeight.Normal, -0.4f),
+                color = GlueckTheme.colors.textMuted,
             )
+            Gap(8)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                CareRole.entries.forEach { role ->
+                    ChoiceChip(
+                        label = accountName("fake-${role.name.lowercase()}-001"),
+                        selected = false,
+                        onClick = { onSignIn(role) },
+                    )
+                }
+            }
         }
     }
 }

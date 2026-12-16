@@ -1,5 +1,7 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import androidx.compose.ui.unit.min
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +33,9 @@ internal fun CallVideoView(video: CallVideo, modifier: Modifier = Modifier) {
     val room = video.room ?: return
     key(room) {
         // The caller sizes this: it takes what the pinned controls leave, so they never scroll away.
-        Box(modifier, contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+            // Your own picture stays 3:4 and never covers most of a short video area.
+            val selfHeight = min(128.dp, maxHeight * 0.42f)
             TrackView(room, video.remote, Modifier.fillMaxSize())
             if (video.remote == null) {
                 Box(
@@ -44,7 +48,7 @@ internal fun CallVideoView(video: CallVideo, modifier: Modifier = Modifier) {
             TrackView(
                 room,
                 video.local,
-                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(width = 96.dp, height = 128.dp),
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(width = selfHeight * 0.75f, height = selfHeight),
                 mirror = true,
             )
         }

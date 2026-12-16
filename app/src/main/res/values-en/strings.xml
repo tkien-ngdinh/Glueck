@@ -261,10 +261,9 @@
     <string name="g1_error_network">No network. Nothing was sent.</string>
     <string name="g1_cancel">Cancel</string>
     <string name="g1_save">Save</string>
-    <string name="g1_edit">Edit</string>
     <string name="g1_delete">Delete</string>
     <string name="g1_demo_panel">Demo build only (FAKE)</string>
-    <string name="g1_demo_profile_name">Demo profile</string>
+    <string name="g1_demo_profile_name">Nguyễn Minh Anh</string>
     <string name="g1_demo_allergy">Penicillin (sample data)</string>
     <string name="g1_demo_condition">Blood pressure follow-up (sample data)</string>
     <string name="g1_demo_prescription_title">Sample prescription</string>
@@ -284,14 +283,8 @@
     <string name="g1_s19_rendering">Rendering…</string>
     <string name="g1_no_preview">No preview for %1$s.</string>
     <string name="g1_checksum">SHA-256: %1$s…</string>
-    <string name="g1_home_session">Demo session</string>
-    <string name="g1_home_signed_in_as">Signed in as: %1$s</string>
     <string name="g1_home_signed_out">Pick a role to sign in.</string>
     <string name="g1_home_sign_out">Sign out</string>
-    <string name="g1_home_email_title">Account sign-in</string>
-    <string name="g1_home_email_label">Email</string>
-    <string name="g1_home_password_label">Password</string>
-    <string name="g1_home_email_sign_in">Sign in</string>
     <string name="g1_home_email_failed">Wrong email or password.</string>
     <string name="g1_s01_empty">This account cannot read any profile.</string>
     <string name="g1_s01_basics">Basic information</string>
@@ -330,13 +323,11 @@
     <string name="g1_s11_audio">Voice</string>
     <string name="g1_s11_video">Video</string>
     <string name="g1_s11_simulated">Simulated call: no audio or video is sent.</string>
-    <string name="g1_s11_duration">Duration: %1$s</string>
     <string name="g1_s11_not_care_proof">A call does not prove that care was given.</string>
     <string name="g1_s11_call_back">Call again</string>
     <string name="g1_s11_contacts">Contacts</string>
     <string name="g1_s11_mic">Mic</string>
     <string name="g1_s11_speaker">Speaker</string>
-    <string name="g1_s11_camera">Camera</string>
     <string name="g1_s11_front_camera">Front camera</string>
     <string name="g1_s11_back_camera">Back camera</string>
     <string name="g1_s11_accept">Accept</string>
@@ -366,9 +357,7 @@
     <string name="g1_s11_sim_lost">Lose network</string>
     <string name="g1_s16_empty">No private notes yet.</string>
     <string name="g1_s16_locked_title">Locked</string>
-    <string name="g1_s16_locked_body">Notes stay on this device and are not shared with carers, reports or the assistant. The demo keeps them encrypted in memory and loses them when the app closes.</string>
     <string name="g1_s16_unlock">Unlock</string>
-    <string name="g1_s16_lock">Lock</string>
     <string name="g1_s16_auth_title">Authentication (simulated)</string>
     <string name="g1_s16_auth_body">The demo does not use device biometrics yet. Confirm to open, Cancel to stay locked.</string>
     <string name="g1_s16_auth_confirm">Confirm</string>
@@ -380,7 +369,6 @@
     <string name="g1_s16_new_note">New note</string>
     <string name="g1_s16_edit_note">Edit note</string>
     <string name="g1_s16_note_label">What is on your mind?</string>
-    <string name="g1_s16_notes">My notes</string>
     <string name="g1_s16_saved">Note saved.</string>
     <string name="g1_s16_deleted">Deleted.</string>
     <string name="g1_s16_mood_good">Good</string>
@@ -392,12 +380,8 @@
     <string name="g1_s16_delete_all">Delete all notes</string>
     <string name="g1_s16_delete_all_body">This account\'s notes will be removed from the device and cannot be restored.</string>
     <string name="g1_s18_empty">No requests and nobody to send one to.</string>
-    <string name="g1_s18_urgent_note">This is not an emergency service. In an emergency call right away; do not wait for the app.</string>
-    <string name="g1_s18_dial">Open the dialer</string>
     <string name="g1_s18_requests">Requests</string>
-    <string name="g1_s18_new">I need help</string>
     <string name="g1_s18_note_label">Short description</string>
-    <string name="g1_s18_recipients">Send to:</string>
     <string name="g1_s18_preview">Recipients only see the type of help and your description. No location or health data is sent.</string>
     <string name="g1_s18_send">Send request</string>
     <string name="g1_s18_sent">Sent. That does not mean someone is helping yet.</string>
@@ -424,7 +408,6 @@
     <string name="g1_s18_status_cancelled">Cancelled</string>
     <string name="g1_s19_empty">This profile has no documents to take.</string>
     <string name="g1_s19_owner_only">Only the profile owner can prepare an offline pack.</string>
-    <string name="g1_s19_pack">Current pack</string>
     <string name="g1_s19_choose">Choose documents to take</string>
     <string name="g1_s19_choose_new">Make a new pack (replaces the old one)</string>
     <string name="g1_s19_document_info">%1$s · revision %2$d · %3$d bytes</string>
@@ -434,10 +417,7 @@
     <string name="g1_s19_need_selection">Choose at least one document.</string>
     <string name="g1_s19_status_downloading">Downloading</string>
     <string name="g1_s19_status_incomplete">Incomplete</string>
-    <string name="g1_s19_status_ready">Ready offline</string>
     <string name="g1_s19_status_stale">Outdated, make a new pack</string>
-    <string name="g1_s19_snapshot_at">Snapshot taken %1$s</string>
-    <string name="g1_s19_progress">%1$d/%2$d files verified · %3$d bytes</string>
     <string name="g1_s19_item_pending">Pending</string>
     <string name="g1_s19_item_downloading">Downloading</string>
     <string name="g1_s19_item_verified">Checksum verified</string>
@@ -1125,4 +1105,6 @@
     <string name="g1f_s19_subtitle">Records to use without a connection</string>
     <string name="g1f_s19_verified">Checked</string>
     <string name="g1f_s11_title">Care call</string>
+    <string name="g1a_name_hint">Nguyen Minh Anh</string>
+    <string name="g1a_terms_unavailable">Terms and Privacy are not in this build yet.</string>
 </resources>

@@ -211,7 +211,9 @@ private fun GlueckScaffold(
                 LocalBottomBarHidden provides bottomBarHidden,
                 LocalOpenSettings provides { showLanguageDialog = true },
             ) {
-                destinationContent(Modifier.padding(innerPadding))
+                // The profile frame scrolls under the Liquid Glass bar; it pads its own end instead.
+                val underBar = fullScreen && isG1RouteWithBottomBar(currentRoute)
+                destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
             }
         }
     }

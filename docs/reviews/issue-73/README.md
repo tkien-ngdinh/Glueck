@@ -26,19 +26,23 @@ Figma: file `2Vbh4lukNRRKH7iwZkuGGT`, bản `.fig` ngày 11/12 (commit `6d26b3c0
 Nút được ghim ở đáy, orb/video co theo chỗ còn lại. Test kiểm tra nút hiển thị ở cả "Đang kết nối" và "Đang gọi".
 
 - [Đang gọi](android/vi_S11-in-call_light_normal.png)
-- [Đang gọi, Easy mode, màn 360×780 dp](android/vi_S11-in-call_light_easy.png)
+- [Đang gọi, Easy mode](android/vi_S11-in-call_light_easy.png)
 
 Cuộc gọi trong ảnh là mô phỏng (FAKE). Chưa kiểm với khung video LiveKit thật.
 
 ## Điểm khác Figma, cần thống nhất
 
 - **S01:** tên và số liệu lấy từ dữ liệu; "Sinh năm" thay cho thành phố (hồ sơ không có trường này); "Chia sẻ hồ sơ" không ghi số người; thêm thẻ "Liên lạc & riêng tư" dưới nút đăng xuất để tới S11/S16/S19; chuông mở S18.
-- **S11:** nút phụ là micro và đổi camera (Figma: bàn phím, camera); chữ trên hai thẻ theo trạng thái thật; có ghi chú và điều khiển demo khi mô phỏng.
+- **S11:** nút phụ là micro và đổi camera (Figma: bàn phím, camera); chữ trên hai thẻ theo trạng thái thật. Điều khiển demo (chỉ FAKE) mở bằng cách nhấn giữ dòng trạng thái; "Cuộc gọi mô phỏng" hiện bằng toast.
 - **S16:** thêm "Thêm ghi chú" và "Dữ liệu của tôi".
-- **S18:** bốn loại việc theo contract (Figma vẽ năm chip); ô chọn là người nhận; thêm ô mô tả; không có mã yêu cầu.
-- **S19:** "Dung lượng" thay "Mã bộ hồ sơ" (dữ liệu không có mã).
-- **Tài khoản:** login có thêm dòng mở vai trò demo (ẩn ở bản cloud); các màn đăng ký, quên mật khẩu, xác minh ghi rõ chưa gửi email thật; Google chưa hỗ trợ; "Ghi nhớ tài khoản" mới là giao diện.
-- **Chữ cỡ nhỏ:** giảm giãn chữ âm còn 20% để độ rộng dòng khớp Figma.
+- **S18:** bốn loại việc theo contract (Figma vẽ năm chip); ô chọn là người nhận (dữ liệu có ba người); hàng cao 48dp để đủ vùng chạm; ô mô tả mở bằng icon trong thẻ gửi; yêu cầu đã gửi thu gọn; không có mã yêu cầu.
+- **S19:** "Dung lượng" thay "Mã bộ hồ sơ" (dữ liệu không có mã). Giả lập lỗi tải (chỉ FAKE): nhấn giữ tiêu đề.
+- **Tài khoản:** chọn nhanh vai trò demo mở từ biểu tượng ở APP-LOGIN (ẩn ở bản cloud); "chưa gửi email thật" hiện bằng toast; Google, Điều khoản và Quyền riêng tư báo chưa có; "Ghi nhớ tài khoản" mới là giao diện.
+- **Chữ:** dùng line height 100% và đủ tracking của frame. Đổi lại, dòng chữ nhỏ trên Android ngắn hơn Figma khoảng 5–10%.
+- **Ba số liệu lấy theo file `.fig` trong repo, khác với review:**
+  - Vòng quanh badge rộng `size + 40dp` (node 2062:6859/6860 và 2062:7132/7133: stroke 10 và 20), không phải `size + 30dp`.
+  - Nút back của năm màn tài khoản ở `(24, 52)` (node 2062:2789, 2074:971), không phải `(16, 56)`.
+  - Ở theme Sáng, Figma vẽ stroke ngoài đè kín stroke trong nên vòng chỉ có một màu; app vẫn vẽ hai màu `#EAF8F5` + `#F5FAFF` ở S19 theo review.
 - **Đổi câu chữ:** tiêu đề S18 thành "Yêu cầu trợ giúp", hai lựa chọn thành "Đưa đi khám" và "Lấy thuốc".
 - **Ba trạng thái chưa có frame Figma:** mình không được cấp quyền sửa file Figma nên chưa tạo được frame như `AGENTS.md` yêu cầu. Nhờ @tkien-ngdinh thêm vào giúp, theo đúng màn trong code:
 
@@ -50,7 +54,9 @@ Cuộc gọi trong ảnh là mô phỏng (FAKE). Chưa kiểm với khung video 
 
 ## Cách chụp và kết quả kiểm
 
-Máy thật OPPO CPH1989, Android 11. Ảnh so Figma được dàn trang ở bề ngang 412 dp bằng `-e frameWidth 412`; thanh điều hướng ba nút của máy làm footer cao hơn Figma. **Chưa chạy trên AVD API 37 và chưa chạy `run_visual_review.ps1`.**
+Máy thật OPPO CPH1989, Android 11, 1080×2340. Ảnh được dàn trang ở bề ngang 412 dp bằng `-e frameWidth 412`, nên chiều cao còn 893 dp và footer cao hơn Figma. Ảnh trong `compare/` cắt frame Figma theo chiều cao đó.
+
+Vị trí mép các khối chính đã đo, lệch khoảng 1dp; các mã màu trong review đã lấy mẫu trên ảnh chụp và có đúng. **Chưa chạy trên AVD API 37 và chưa chạy `visual_review.py`** (script chỉ nhận ảnh 1080×2400). Ảnh lúc mở bàn phím chưa đưa vào vì chụp toàn màn hình máy thật bị dính thông báo cá nhân.
 
 | Kiểm tra | Kết quả |
 |---|---|

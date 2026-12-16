@@ -1,5 +1,12 @@
 package com.glueck.app.features.g1_profile_comms.ui.privacy
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
@@ -123,13 +130,13 @@ fun PrivateSpaceRoute(
         Gap(14)
         Text(
             text = stringResource(GlueckScreen.S16PrivateSpace.titleRes),
-            style = figmaText(32, FontWeight.Bold, -0.9f),
+            style = figmaText(32, FontWeight.Bold, -0.93f),
             modifier = Modifier.semantics { heading() },
         )
         Gap(5)
         Text(
             text = stringResource(R.string.g1f_s16_subtitle, ownerName(viewModel.owner)),
-            style = figmaText(14, FontWeight.Normal, -0.4f),
+            style = figmaText(14, FontWeight.Normal, -0.41f),
             color = GlueckTheme.colors.textMuted,
         )
         Gap(17)
@@ -139,7 +146,7 @@ fun PrivateSpaceRoute(
         }
         if (unlocked != null) {
             Column(Modifier.alpha(if (windowFocused) 1f else 0f)) {
-                Gap(8)
+                Gap(18)
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(R.string.g1f_s16_saved_notes),
@@ -147,18 +154,21 @@ fun PrivateSpaceRoute(
                         color = GlueckTheme.colors.textMuted,
                         modifier = Modifier.weight(1f).semantics { heading() },
                     )
-                    TextButton(
-                        onClick = {
-                            // A form left from an earlier edit must not overwrite that note.
-                            viewModel.newNote()
-                            editing = true
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.height(24.dp),
-                    ) {
-                        Text(stringResource(R.string.g1f_s16_add), style = figmaText(13, FontWeight.SemiBold, -0.45f))
-                    }
+                    // Plain text keeps the frame's 16dp line; Compose widens the touch area itself.
+                    Text(
+                        text = stringResource(R.string.g1f_s16_add),
+                        style = figmaText(13, FontWeight.SemiBold, -0.45f),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable(role = Role.Button) {
+                                // A form left from an earlier edit must not overwrite that note.
+                                viewModel.newNote()
+                                editing = true
+                            }
+                            .padding(horizontal = 8.dp),
+                    )
                 }
+                Gap(18)
                 NotesCard(unlocked.notes) {
                     viewModel.editNote(it)
                     editing = true
@@ -278,6 +288,16 @@ private fun StatusHero(unlocked: Boolean) {
             .heightIn(min = 80.dp)
             .clip(RoundedCornerShape(28.dp))
             .heroMesh()
+            // White 12% ring with the brighter highlight along the top edge.
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.40f),
+                    0.3f to Color.White.copy(alpha = 0.12f),
+                    1f to Color.White.copy(alpha = 0.12f),
+                ),
+                RoundedCornerShape(28.dp),
+            )
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Box(
@@ -306,7 +326,11 @@ private fun StatusHero(unlocked: Boolean) {
                 .background(Color.White, CircleShape)
                 .padding(horizontal = 10.dp),
         ) {
-            Box(Modifier.size(6.dp).background(Color(0xFF006B6D), CircleShape))
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(if (unlocked) Color(0xFF006B6D) else GlueckTheme.colors.textMuted, CircleShape),
+            )
             Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(if (unlocked) R.string.g1f_s16_badge_open else R.string.g1f_s16_badge_locked),
@@ -328,7 +352,7 @@ private fun NotesCard(notes: List<PrivateNote>, onOpen: (PrivateNote) -> Unit) {
         notes.forEachIndexed { index, note ->
             if (index > 0) {
                 Gap(12)
-                HorizontalDivider(color = if (dark) Color(0xFF2E2E32) else Color(0xFFF2F4F7))
+                HorizontalDivider(color = if (dark) Color(0xFF28282B) else Color(0xFFF2F4F7))
                 Gap(12)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +362,7 @@ private fun NotesCard(notes: List<PrivateNote>, onOpen: (PrivateNote) -> Unit) {
                     modifier = Modifier.size(44.dp).background(
                         when {
                             even -> if (dark) Color(0xFF28282B) else Color(0xFFF2F4F7)
-                            else -> if (dark) Color(0xFF17292B) else Color(0xFFEAF8F5)
+                            else -> if (dark) Color(0xFF078A89).copy(alpha = 0.16f) else Color(0xFFEAF8F5)
                         },
                         RoundedCornerShape(14.dp),
                     ),
@@ -370,15 +394,18 @@ private fun NotesCard(notes: List<PrivateNote>, onOpen: (PrivateNote) -> Unit) {
                         color = GlueckTheme.colors.textMuted,
                     )
                 }
-                Surface(
-                    onClick = { onOpen(note) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),
-                    modifier = Modifier.width(77.dp).heightIn(min = 36.dp),
-                ) {
-                    Box(Modifier.height(36.dp).padding(start = 15.dp), Alignment.CenterStart) {
-                        Text(stringResource(R.string.g1f_open), style = figmaText(13, FontWeight.SemiBold, -0.49f))
+                // 36dp in the layout so the row stays 44dp; Compose still widens the touch area to 48dp.
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    Surface(
+                        onClick = { onOpen(note) },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),
+                        modifier = Modifier.width(76.6.dp).heightIn(min = 36.dp),
+                    ) {
+                        Box(Modifier.height(36.dp).padding(start = 15.dp), Alignment.CenterStart) {
+                            Text(stringResource(R.string.g1f_open), style = figmaText(13, FontWeight.SemiBold, -0.49f))
+                        }
                     }
                 }
             }

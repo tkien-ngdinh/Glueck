@@ -1,5 +1,13 @@
 package com.glueck.app.features.g1_profile_comms.ui.help
 
+import com.glueck.app.features.g1_profile_comms.ui.common.PillField
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.clickable
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -50,7 +58,6 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckStatusBadge
-import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.Contact
 import com.glueck.app.features.g1_profile_comms.model.HelpReason
@@ -99,51 +106,50 @@ fun HelpRoute(
 
     val content = (state as? UiState.Success)?.data
 
+    var noteOpen by rememberSaveable { mutableStateOf(false) }
+    var showRequests by rememberSaveable { mutableStateOf(false) }
+
     FigmaPage(
-        bottom = 30.dp,
+        bottom = 37.dp,
         footer = {
             Gap(8)
             // The app is no emergency service: the dialer stays one tap away.
-            TextButton(
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_DIAL))
-                    } catch (_: ActivityNotFoundException) {
-                        // Devices without a dialer have nothing to open.
+            Text(
+                stringResource(R.string.g1f_s18_urgent),
+                style = figmaText(13, FontWeight.Medium, -0.4f),
+                color = GlueckTheme.colors.danger,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_DIAL))
+                        } catch (_: ActivityNotFoundException) {
+                            // Devices without a dialer have nothing to open.
+                        }
                     }
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Text(
-                    stringResource(R.string.g1f_s18_urgent),
-                    style = figmaText(13, FontWeight.Medium, -0.4f),
-                    color = GlueckTheme.colors.danger,
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+                    .padding(vertical = 14.dp),
+            )
+            Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     stringResource(R.string.g1f_s18_coordinate),
                     style = figmaText(14, FontWeight.Normal, -0.38f),
                     color = GlueckTheme.colors.textMuted,
                 )
-                TextButton(onClick = onOpenChat) {
-                    Text(
-                        stringResource(R.string.g1f_s18_open_chat),
-                        style = figmaText(14, FontWeight.SemiBold, -0.44f),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    stringResource(R.string.g1f_s18_open_chat),
+                    style = figmaText(14, FontWeight.SemiBold, -0.44f),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onOpenChat),
+                )
             }
         },
     ) {
         Box(Modifier.fillMaxWidth()) {
             BackButton(onBack)
             Box(Modifier.align(Alignment.TopCenter).padding(top = 70.dp)) {
-                RingBadge(R.drawable.ic_g1_alert, Modifier.warmMesh(), size = 72.dp, iconSize = 30.dp, cornerRadius = 22.dp)
+                RingBadge(R.drawable.ic_g1_alert, { warmMesh() }, size = 72.dp, iconSize = 30.dp, cornerRadius = 22.dp)
             }
         }
         Gap(17)
@@ -171,11 +177,45 @@ fun HelpRoute(
             }
         }
         if (content != null && content.contacts.isNotEmpty()) {
-            Gap(4)
+            Gap(16)
+            val noteLabel = stringResource(R.string.g1_s18_note_label)
             SparkleCard(
                 title = stringResource(R.string.g1f_s18_send_title),
                 body = stringResource(R.string.g1f_s18_send_body),
+                // The frame has no note field, so it opens from here when wanted.
+                trailing = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { noteOpen = !noteOpen }
+                            .semantics { contentDescription = noteLabel },
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_g1_message),
+                            contentDescription = null,
+                            tint = GlueckTheme.colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
                 below = {
+                    if (noteOpen || form.note.isNotBlank()) {
+                        Gap(12)
+                        PillField(
+                            label = noteLabel,
+                            value = form.note,
+                            onValueChange = { viewModel.editForm(note = it) },
+                            enabled = !form.sending,
+                        )
+                        Gap(6)
+                        Text(
+                            stringResource(R.string.g1_s18_preview),
+                            style = figmaText(12, FontWeight.Normal, -0.4f),
+                            color = GlueckTheme.colors.textMuted,
+                        )
+                    }
                     Gap(13)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton(
@@ -200,16 +240,22 @@ fun HelpRoute(
             )
         }
         if (content != null && content.requests.isNotEmpty()) {
-            Gap(20)
+            // Collapsed so earlier requests do not push the footer off the frame.
+            Gap(12)
             Text(
-                stringResource(R.string.g1_s18_requests),
+                "${stringResource(R.string.g1_s18_requests)} (${content.requests.size}) ${if (showRequests) "▴" else "▾"}",
                 style = figmaText(13, FontWeight.SemiBold, -0.42f),
                 color = GlueckTheme.colors.textMuted,
-                modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+                modifier = Modifier
+                    .clickable(role = Role.Button) { showRequests = !showRequests }
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .semantics { heading() },
             )
-            content.requests.forEach { request ->
-                Gap(12)
-                RequestCard(request, content.accountId, request.requestId in busy, viewModel)
+            if (showRequests) {
+                content.requests.forEach { request ->
+                    Gap(12)
+                    RequestCard(request, content.accountId, request.requestId in busy, viewModel)
+                }
             }
         }
     }
@@ -220,27 +266,35 @@ fun HelpRoute(
 @Composable
 private fun NewRequestCard(contacts: List<Contact>, form: HelpForm, viewModel: HelpViewModel) {
     val dark = isDarkTheme
-    FigmaCard(padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)) {
+    FigmaCard(padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 5.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            HelpReason.entries.forEach {
-                ReasonPill(stringResource(reasonRes(it)), form.reason == it) { viewModel.editForm(reason = it) }
+            // The frame's order and chip widths.
+            listOf(
+                HelpReason.TRANSPORT to 107.dp,
+                HelpReason.PICK_UP_ITEMS to 101.dp,
+                HelpReason.KEEP_COMPANY to 71.dp,
+                HelpReason.OTHER to 56.dp,
+            ).forEach { (reason, width) ->
+                ReasonPill(stringResource(reasonRes(reason)), form.reason == reason, width) {
+                    viewModel.editForm(reason = reason)
+                }
             }
         }
         Gap(12)
-        HorizontalDivider(color = if (dark) androidx.compose.ui.graphics.Color(0xFF2E2E32) else androidx.compose.ui.graphics.Color(0xFFF2F4F7))
-        Gap(4)
+        HorizontalDivider(color = if (dark) androidx.compose.ui.graphics.Color(0xFF28282B) else androidx.compose.ui.graphics.Color(0xFFF2F4F7))
+        Gap(1)
         contacts.forEach { contact ->
             val checked = contact.accountId in form.recipients
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = GlueckTheme.spacing.minTouchTarget)
                     .toggleable(checked, role = Role.Checkbox) { viewModel.toggleRecipient(contact.accountId) }
-                    .padding(horizontal = 2.dp),
+                    .padding(start = 2.dp),
             ) {
                 CheckMark(checked)
                 Spacer(Modifier.width(12.dp))
@@ -256,24 +310,11 @@ private fun NewRequestCard(contacts: List<Contact>, form: HelpForm, viewModel: H
                 )
             }
         }
-        Gap(6)
-        GlueckTextField(
-            value = form.note,
-            onValueChange = { viewModel.editForm(note = it) },
-            label = stringResource(R.string.g1_s18_note_label),
-            enabled = !form.sending,
-        )
-        Gap(6)
-        Text(
-            stringResource(R.string.g1_s18_preview),
-            style = figmaText(12, FontWeight.Normal, -0.4f),
-            color = GlueckTheme.colors.textMuted,
-        )
     }
 }
 
 @Composable
-private fun ReasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ReasonPill(label: String, selected: Boolean, width: Dp, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val extended = GlueckTheme.colors
     Surface(
@@ -285,7 +326,7 @@ private fun ReasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(CircleShape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick),
     ) {
-        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 56.dp).padding(horizontal = 15.dp), Alignment.Center) {
+        Box(Modifier.heightIn(min = 40.dp).widthIn(min = width).padding(horizontal = 15.dp), Alignment.Center) {
             Text(
                 label,
                 style = figmaText(13, FontWeight.SemiBold, -0.6f),
@@ -298,20 +339,20 @@ private fun ReasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun CheckMark(checked: Boolean) {
     val extended = GlueckTheme.colors
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(22.dp)
-            .then(
-                if (checked) {
-                    Modifier.background(extended.inverseCta, RoundedCornerShape(7.dp))
-                } else {
-                    Modifier.border(2.dp, extended.borderStrong, RoundedCornerShape(7.dp))
-                },
-            ),
-    ) {
+    val line = if (isDarkTheme) Color(0xFF3C3C41) else Color(0xFFD0D5DD)
+    // A 22dp slot: the ticked box fills it, the empty one is drawn at 20dp.
+    Box(Modifier.size(22.dp), Alignment.Center) {
         if (checked) {
-            Icon(painterResource(R.drawable.ic_g1_check_small), null, tint = extended.onInverseCta, modifier = Modifier.size(12.dp))
+            Box(Modifier.size(22.dp).background(extended.inverseCta, RoundedCornerShape(7.dp)), Alignment.Center) {
+                Icon(
+                    painterResource(R.drawable.ic_g1_check_small),
+                    contentDescription = null,
+                    tint = extended.onInverseCta,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        } else {
+            Box(Modifier.size(20.dp).border(2.dp, line, RoundedCornerShape(6.dp)))
         }
     }
 }

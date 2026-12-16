@@ -1,5 +1,7 @@
 package com.glueck.app.features.g2_medication.ui
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasContentDescription
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -61,8 +63,10 @@ class G2AcceptanceScreensTest {
         }
         compose.waitForIdle()
         compose.runOnIdle { nav.navigateToTopLevelRoute(AppRoute.ProfilesComms) }
-        compose.onNode(hasText(context.getString(R.string.g1_home_signed_out))).performClick()
-        compose.onNode(hasText(context.getString(R.string.g1_account_owner)) and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription(context.getString(R.string.g1_home_signed_out))).performClick()
+        compose.onNode(hasText(context.getString(R.string.g1_account_owner)) and hasClickAction())
+            .performScrollTo()
+            .performClick()
         val screenshots = File(context.filesDir, "acceptance-screens").apply { mkdirs() }
         for (screenId in listOf(ScreenId.S03, ScreenId.S04, ScreenId.S05, ScreenId.S17, ScreenId.S21)) {
             val screen = GlueckScreen.byScreenId(screenId)

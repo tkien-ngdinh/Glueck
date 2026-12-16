@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.common
 
+import kotlin.math.roundToInt
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,16 +70,21 @@ import com.glueck.app.core.designsystem.scaledForEasyMode
 val isDarkTheme: Boolean
     @Composable get() = MaterialTheme.colorScheme.background.luminance() < 0.2f
 
-/** Google Sans Flex at a frame size that the shared typography has no role for. */
+/** Secondary copy and field labels: the frames use a lighter slate than the textSecondary token. */
+val figmaLabel: Color
+    @Composable get() = if (isDarkTheme) Color(0xFFB4B4BB) else Color(0xFF475467)
+
+/**
+ * Google Sans Flex at a frame size that the shared typography has no role for. The line box is the
+ * one Figma draws at 100% (13 -> 16, 28 -> 35) and the tracking is the frame's own.
+ */
 @Composable
 fun figmaText(size: Int, weight: FontWeight, tracking: Float = 0f): TextStyle =
     GlueckTextStyles.body13Regular.copy(
         fontSize = size.sp,
-        lineHeight = (size * 1.26f).sp,
+        lineHeight = (size * 1.26f).roundToInt().sp,
         fontWeight = weight,
-        // Figma widens small text through the font's optical size axis, which Android leaves at its
-        // default. Applying the frame's negative tracking on top would make those lines about 5% short.
-        letterSpacing = (if (size < 20) tracking * 0.2f else tracking).sp,
+        letterSpacing = tracking.sp,
     ).scaledForEasyMode()
 
 /**
@@ -89,6 +95,7 @@ fun figmaText(size: Int, weight: FontWeight, tracking: Float = 0f): TextStyle =
 fun FigmaPage(
     modifier: Modifier = Modifier,
     horizontal: Dp = 16.dp,
+    top: Dp = 52.dp,
     bottom: Dp = 30.dp,
     footer: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -112,7 +119,7 @@ fun FigmaPage(
                     .padding(
                         start = horizontal,
                         end = horizontal,
-                        top = max(52.dp, statusBar + 8.dp),
+                        top = max(top, statusBar),
                         bottom = max(bottom, navigationBar + 6.dp),
                     )
                     .fillMaxWidth(),
@@ -159,20 +166,22 @@ fun RoundButton(
 fun BackButton(onBack: () -> Unit) =
     RoundButton(R.drawable.ic_g1_back, stringResource(R.string.nav_back), onBack)
 
-/** Mesh square with the two pale rings of the S18, S19 and account headers. */
+/**
+ * Mesh square with the two rings of the S18, S19 and account headers. In Figma each ring shows 10dp
+ * (a 10dp and a 20dp centred stroke), so the badge reaches 20dp past the square on every side.
+ */
 @Composable
 fun RingBadge(
     @DrawableRes icon: Int,
-    mesh: Modifier,
+    mesh: @Composable Modifier.() -> Modifier,
+    modifier: Modifier = Modifier,
     size: Dp = 96.dp,
     iconSize: Dp = 42.dp,
     cornerRadius: Dp = 30.dp,
-    modifier: Modifier = Modifier,
+    outer: Color = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.10f) else Color(0xFFF5F8FF),
+    inner: Color = if (isDarkTheme) Color(0xFF007678).copy(alpha = 0.18f) else Color(0xFFEAF8F5),
 ) {
-    val dark = isDarkTheme
-    val outer = if (dark) Color(0xFF122022) else Color(0xFFF5F8FF)
-    val inner = if (dark) Color(0xFF12282A) else Color(0xFFEAF8F5)
-    // The rings reach 20dp outside the square and must not push the neighbours.
+    // The rings reach past the square and must not push the neighbours.
     Box(contentAlignment = Alignment.Center, modifier = modifier.size(size)) {
         Box(
             Modifier
@@ -189,7 +198,7 @@ fun RingBadge(
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(cornerRadius))
-                .then(mesh),
+                .then(Modifier.mesh()),
         ) {
             Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(iconSize))
         }
@@ -220,11 +229,14 @@ fun SparkleCard(
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
     below: @Composable ColumnScope.() -> Unit = {},
+    titleSize: Int = 13,
+    titleTracking: Float = -0.45f,
+    bodyColor: Color = GlueckTheme.colors.textSecondary,
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (isDarkTheme) Color(0xFF12393B) else Color(0xFFE0E7FF)),
+        border = BorderStroke(1.dp, if (isDarkTheme) Color(0xFF007678).copy(alpha = 0.35f) else Color(0xFFE0E7FF)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -237,8 +249,12 @@ fun SparkleCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = figmaText(13, FontWeight.SemiBold, -0.45f), color = MaterialTheme.colorScheme.onSurface)
-                    Text(body, style = figmaText(13, FontWeight.Normal, -0.45f), color = GlueckTheme.colors.textSecondary)
+                    Text(
+                        title,
+                        style = figmaText(titleSize, FontWeight.SemiBold, titleTracking),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(body, style = figmaText(13, FontWeight.Normal, -0.45f), color = bodyColor)
                 }
                 trailing()
             }
@@ -271,22 +287,23 @@ fun PillButton(
     containerColor: Color? = null,
 ) {
     val extended = GlueckTheme.colors
-    val container = containerColor ?: when (style) {
+    val enabledContainer = containerColor ?: when (style) {
         PillStyle.Cta -> extended.saveCtaSurface
         PillStyle.Inverse -> extended.inverseCta
         PillStyle.Outline -> MaterialTheme.colorScheme.surface
     }
-    val content = when (style) {
+    val enabledContent = when (style) {
         PillStyle.Cta -> extended.onSaveCta
         PillStyle.Inverse -> extended.onInverseCta
         PillStyle.Outline -> MaterialTheme.colorScheme.onSurface
     }
-    val alpha = if (enabled) 1f else 0.5f
+    val container = if (enabled) enabledContainer else extended.cardBorder
+    val content = if (enabled) enabledContent else extended.textSecondary
     Surface(
         onClick = onClick,
         enabled = enabled && !loading,
         shape = CircleShape,
-        color = container.copy(alpha = alpha),
+        color = container,
         border = if (style == PillStyle.Outline) BorderStroke(1.dp, extended.cardBorder) else null,
         modifier = modifier.heightIn(min = height),
     ) {
@@ -305,7 +322,7 @@ fun PillButton(
             Text(
                 text = text,
                 style = figmaText(textSize, FontWeight.SemiBold, -0.35f),
-                color = content.copy(alpha = alpha),
+                color = content,
                 textAlign = TextAlign.Center,
             )
         }
@@ -322,11 +339,13 @@ fun PillField(
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    placeholder: String = "",
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     labelEnd: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text(label, style = figmaText(13, FontWeight.Medium, -0.5f), color = GlueckTheme.colors.textSecondary)
+            Text(label, style = figmaText(13, FontWeight.Medium, -0.5f), color = figmaLabel)
             labelEnd()
         }
         Gap(10)
@@ -344,11 +363,16 @@ fun PillField(
             decorationBox = { field ->
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
+                    color = containerColor,
                     border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),
                     modifier = Modifier.heightIn(min = 52.dp),
                 ) {
-                    Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), Alignment.CenterStart) { field() }
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), Alignment.CenterStart) {
+                        if (value.isEmpty()) {
+                            Text(placeholder, style = style, color = GlueckTheme.colors.textMuted, maxLines = 1)
+                        }
+                        field()
+                    }
                 }
             },
         )

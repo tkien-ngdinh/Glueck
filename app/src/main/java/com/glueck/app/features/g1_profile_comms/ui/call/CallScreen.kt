@@ -1,5 +1,14 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import com.glueck.app.core.designsystem.GlueckWordmarkStyle
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import android.Manifest
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +41,7 @@ import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.VideocamOff
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -48,8 +57,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -106,16 +113,31 @@ fun CallRoute(
 }
 
 /** Who to call. The Figma frame only draws a running call, so this uses the G1 page style. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val simulateLabel = stringResource(R.string.g1_s11_sim_incoming)
     FigmaPage {
         BackButton(onBack)
         Gap(14)
         Text(
             stringResource(GlueckScreen.S11TwoWayCall.titleRes),
-            style = figmaText(32, FontWeight.Bold, -0.9f),
-            modifier = Modifier.semantics { heading() },
+            style = figmaText(32, FontWeight.Bold, -0.93f),
+            // FAKE demo only, out of the layout: long-press the title to receive a call.
+            modifier = Modifier
+                .semantics { heading() }
+                .then(
+                    if (viewModel.canSimulate) {
+                        Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClickLabel = simulateLabel,
+                            onLongClick = viewModel::simulateIncoming,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         )
         Gap(5)
         BodyText(stringResource(R.string.g1_s11_pick), muted = true)
@@ -123,6 +145,8 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
         Notice(message)
         G1StateHost(state, viewModel::retry, R.string.g1_s11_empty) { content ->
             if (content !is CallContent.Picker) return@G1StateHost
+            // One child, so the host adds no spacing of its own between it and the gaps here.
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content.contacts.forEach { contact ->
                 FigmaCard {
                     Text(accountName(contact.accountId), style = figmaText(15, FontWeight.SemiBold, -0.35f))
@@ -149,14 +173,13 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                     }
                 }
             }
-        }
-        if (viewModel.canSimulate) {
-            TextButton(onClick = viewModel::simulateIncoming) { Text(stringResource(R.string.g1_s11_sim_incoming)) }
+            }
         }
     }
 }
 
 /** S11 is dark in both themes. Controls are pinned; the orb or video takes the space left over. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CallSessionScreen(
     content: CallContent.Session,
@@ -171,6 +194,13 @@ private fun CallSessionScreen(
     val ringingIn = content.incoming && call.status == CallStatus.RINGING
     val isVideo = call.mediaType == CallMediaType.VIDEO
     var showDemo by remember { mutableStateOf(false) }
+    val demoLabel = stringResource(R.string.g1f_s11_demo)
+    if (call.isSimulated) {
+        // Said once on arrival, so the frame's layout stays as drawn.
+        val context = LocalContext.current
+        val simulated = stringResource(R.string.g1_s11_simulated)
+        LaunchedEffect(call.callId) { Toast.makeText(context, simulated, Toast.LENGTH_SHORT).show() }
+    }
     // Not while it rings in: refusing the dialog then would reject the call before it was answered.
     if (viewModel.hasMedia && !ended && !ringingIn) MediaPermissions(call.callId, call.mediaType, viewModel)
     LightSystemBarIcons()
@@ -179,15 +209,28 @@ private fun CallSessionScreen(
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(Modifier.fillMaxSize().background(Color(0xFF07090F)).callGlows()) {
-        Column(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .padding(top = max(52.dp, statusBar + 8.dp), bottom = max(26.dp, navigationBar + 6.dp)),
+                .padding(top = max(52.dp, statusBar), bottom = max(26.dp, navigationBar + 6.dp)),
         ) {
+        // 83dp under the cards on the 915dp frame; the gap gives way first on shorter screens.
+        val controlsGap = (maxHeight - 754.dp).coerceIn(16.dp, 83.dp)
+        Column(Modifier.fillMaxSize()) {
             CallHeader(onBack)
             Gap(30)
             Column(Modifier.padding(horizontal = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    // FAKE demo only: long-press the status line to stand in for the other phone.
+                    modifier = if (viewModel.canSimulate && !ended) {
+                        Modifier
+                            .testTag("s11_demo")
+                            .combinedClickable(onClick = {}, onLongClickLabel = demoLabel, onLongClick = { showDemo = true })
+                    } else {
+                        Modifier
+                    },
+                ) {
                     Box(Modifier.size(8.dp).background(statusColor(call.status), CircleShape))
                     Spacer(Modifier.width(8.dp))
                     val connectedAt = call.connectedAtEpochMillis
@@ -204,22 +247,19 @@ private fun CallSessionScreen(
                         } else {
                             "$status · ${formatDuration(if (ended) call.durationMillis else elapsed)}"
                         },
-                        style = figmaText(13, FontWeight.Normal, -0.5f),
+                        style = figmaText(13, FontWeight.Normal, -0.49f),
                         color = Color.White.copy(alpha = 0.5f),
                     )
                 }
                 Gap(13)
                 Text(accountName(content.peerAccountId), style = figmaText(30, FontWeight.SemiBold, -0.76f), color = Color.White)
+                Gap(1)
                 Text(
                     stringResource(R.string.g1f_s11_title),
                     style = figmaText(30, FontWeight.SemiBold, -0.93f),
                     color = Color.White,
                     modifier = Modifier.semantics { heading() },
                 )
-                Notice(message)
-                call.endReason?.let { CallNote(stringResource(reasonRes(it))) }
-                if (ended) CallNote(stringResource(R.string.g1_s11_not_care_proof))
-                if (call.isSimulated) CallNote(stringResource(R.string.g1_s11_simulated))
             }
 
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
@@ -227,6 +267,12 @@ private fun CallSessionScreen(
                     CallVideoView(video, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp))
                 } else {
                     CallArtwork()
+                }
+                // Laid over the artwork, so a message never moves the cards or controls.
+                Column(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 24.dp)) {
+                    Notice(message)
+                    call.endReason?.let { CallNote(stringResource(reasonRes(it))) }
+                    if (ended) CallNote(stringResource(R.string.g1_s11_not_care_proof))
                 }
             }
 
@@ -236,7 +282,7 @@ private fun CallSessionScreen(
                         tag = stringResource(R.string.g1f_s11_sound),
                         title = stringResource(R.string.g1_s11_speaker),
                         body = stringResource(if (controls.speakerOn) R.string.g1f_on else R.string.g1f_off),
-                        icon = { Icon(Icons.Rounded.VolumeUp, null, tint = Color(0xFF8BE2E3), modifier = Modifier.size(20.dp)) },
+                        icon = { Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color(0xFF8BE2E3), modifier = Modifier.size(20.dp)) },
                         iconBackground = Color(0xFF078A89).copy(alpha = 0.18f),
                         on = controls.speakerOn,
                         onClick = viewModel::toggleSpeaker,
@@ -270,14 +316,7 @@ private fun CallSessionScreen(
                     )
                 }
             }
-            if (viewModel.canSimulate && !ended) {
-                TextButton(onClick = { showDemo = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.g1f_s11_demo), color = Color.White.copy(alpha = 0.55f))
-                }
-                Gap(20)
-            } else {
-                Gap(68)
-            }
+            Spacer(Modifier.height(controlsGap))
 
             when {
                 ended -> Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -326,6 +365,7 @@ private fun CallSessionScreen(
                 }
             }
         }
+        }
     }
 
     if (showDemo) DemoDialog(content, viewModel) { showDemo = false }
@@ -347,14 +387,14 @@ private fun CallHeader(onBack: () -> Unit) {
         }
         Surface(shape = CircleShape, color = glass, modifier = Modifier.align(Alignment.Center)) {
             Row(
-                Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp),
+                Modifier.heightIn(min = 40.dp).padding(start = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(painterResource(R.drawable.ic_nav_tracking), null, tint = Color.White, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.app_name),
-                    style = com.glueck.app.core.designsystem.GlueckWordmarkStyle.copy(fontSize = figmaText(14, FontWeight.SemiBold).fontSize),
+                    style = GlueckWordmarkStyle.copy(fontSize = 14.sp, lineHeight = 17.sp, letterSpacing = (-0.2).sp),
                     color = Color.White,
                 )
                 Spacer(Modifier.width(9.dp))
@@ -389,11 +429,11 @@ private fun CallArtwork() {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(orb), Alignment.Center) {
-                Box(Modifier.size(orb * 0.954f).alpha(0.55f).blur(14.dp).orbHalo())
+                Box(Modifier.fillMaxSize().orbHalo())
                 Box(Modifier.fillMaxSize().orbRing())
                 Box(Modifier.size(orb * 0.873f).orbSphere())
             }
-            Gap(7)
+            Spacer(Modifier.height(7.5.dp))
             Box(Modifier.fillMaxWidth().height(80.dp).callWaves())
             Gap(16)
         }
@@ -460,6 +500,11 @@ private fun SideButton(
     }
 }
 
+@Composable
+private fun CallRing() {
+    Box(Modifier.size(74.dp).border(2.dp, Color(0xFF078A89).copy(alpha = 0.6f), CircleShape))
+}
+
 /** The frame's white stop button with its teal ring. */
 @Composable
 private fun StopButton(label: String, onClick: () -> Unit) {
@@ -467,10 +512,10 @@ private fun StopButton(label: String, onClick: () -> Unit) {
         onClick = onClick,
         shape = CircleShape,
         color = Color.White,
-        border = BorderStroke(2.dp, Color(0xFF078A89).copy(alpha = 0.6f)),
         modifier = Modifier.size(76.dp).semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) {
+            CallRing()
             Box(Modifier.size(22.dp).background(Color(0xFF07090F), RoundedCornerShape(7.dp)))
         }
     }
@@ -482,10 +527,10 @@ private fun MainCallButton(icon: ImageVector, label: String, onClick: () -> Unit
         onClick = onClick,
         shape = CircleShape,
         color = Color.White,
-        border = BorderStroke(2.dp, Color(0xFF078A89).copy(alpha = 0.6f)),
         modifier = Modifier.size(76.dp).semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) {
+            CallRing()
             Icon(icon, null, tint = Color(0xFF07090F), modifier = Modifier.size(28.dp))
         }
     }

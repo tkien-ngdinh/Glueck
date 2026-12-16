@@ -1,5 +1,10 @@
 package com.glueck.app.features.g1_profile_comms.ui.profile
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
 import androidx.compose.runtime.Composable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -97,7 +102,9 @@ fun ProfileRoute(
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
             .glueckPageBackground(showBottomGlow = true)
-            .padding(start = 16.dp, end = 16.dp, top = max(52.dp, statusBar + 8.dp), bottom = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = max(52.dp, statusBar))
+            // Room to scroll the last card out from under the floating bar.
+            .padding(bottom = 120.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
     ) {
         Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.End) {
             GlueckCircleIconButton(
@@ -118,7 +125,7 @@ fun ProfileRoute(
             // G1StateHost spaces its children; the frame's own gaps are used instead.
             Column(Modifier.fillMaxWidth()) {
                 ProfileHeader(content.profile)
-                Gap(10)
+                Gap(16)
                 ProfileTabs(tab) { tab = it }
                 Gap(16)
                 when (tab) {
@@ -175,18 +182,18 @@ private fun ProfileHeader(profile: Profile) {
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.16f),
+                color = Color.White.copy(alpha = if (isDarkTheme) 0.08f else 0.16f),
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 28.dp).padding(start = 12.dp, end = 7.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_crown), null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Text(
                         stringResource(R.string.g1f_s01_badge),
-                        style = figmaText(12, FontWeight.SemiBold, -0.6f),
+                        style = figmaText(12, FontWeight.SemiBold, -0.66f),
                         color = Color.White,
                     )
                 }
@@ -204,16 +211,16 @@ private fun ProfileHeader(profile: Profile) {
     Gap(15)
     Text(
         name,
-        style = figmaText(32, FontWeight.Bold, -1.2f),
+        style = figmaText(32, FontWeight.Bold, -1.31f),
         color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
-    Gap(5)
+    Spacer(Modifier.height(4.4.dp))
     Text(
         profile.birthYear?.let { stringResource(R.string.g1f_s01_care_born, it) }
             ?: stringResource(R.string.g1f_s01_care),
         style = figmaText(16, FontWeight.Normal, -0.25f),
-        color = GlueckTheme.colors.textMuted,
+        color = figmaLabel,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
 }
@@ -221,35 +228,34 @@ private fun ProfileHeader(profile: Profile) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileTabs(selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(R.string.g1f_s01_tab_overview, R.string.g1f_s01_tab_profile, R.string.g1f_s01_tab_documents)
-            .forEachIndexed { index, label ->
-                val isSelected = selected == index
-                Surface(
-                    onClick = { onSelect(index) },
-                    shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    border = if (isSelected) BorderStroke(1.dp, GlueckTheme.colors.cardBorder) else null,
-                    modifier = Modifier
-                        .height(44.dp)
-                        .semantics {
-                            role = Role.Tab
-                            this.selected = isSelected
-                        },
-                ) {
-                    Box(Modifier.padding(horizontal = 21.dp), Alignment.Center) {
-                        Text(
-                            stringResource(label),
-                            style = figmaText(15, if (isSelected) FontWeight.SemiBold else FontWeight.Medium, -0.25f),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                GlueckTheme.colors.textMuted
-                            },
-                        )
-                    }
+    FlowRow {
+        listOf(
+            Triple(R.string.g1f_s01_tab_overview, 21.dp to 13.6.dp, -0.18f),
+            Triple(R.string.g1f_s01_tab_profile, 27.dp to 26.dp, -0.40f),
+            Triple(R.string.g1f_s01_tab_documents, 26.5.dp to 21.dp, -0.27f),
+        ).forEachIndexed { index, (label, padding, tracking) ->
+            val isSelected = selected == index
+            Surface(
+                onClick = { onSelect(index) },
+                shape = CircleShape,
+                color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                border = if (isSelected) BorderStroke(1.dp, GlueckTheme.colors.cardBorder) else null,
+                modifier = Modifier
+                    .height(44.dp)
+                    .semantics {
+                        role = Role.Tab
+                        this.selected = isSelected
+                    },
+            ) {
+                Box(Modifier.padding(start = padding.first, end = padding.second), Alignment.Center) {
+                    Text(
+                        stringResource(label),
+                        style = figmaText(15, if (isSelected) FontWeight.SemiBold else FontWeight.Medium, tracking),
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else GlueckTheme.colors.textMuted,
+                    )
                 }
             }
+        }
     }
 }
 
@@ -275,7 +281,8 @@ private fun ProfileOverview(
                 title = stringResource(R.string.g1f_s01_stat_documents),
                 value = content.documents.size.toString(),
                 note = stringResource(R.string.g1f_s01_stat_documents_note),
-                color = extended.statTintPrimary,
+                color = if (dark) Color(0xFF007678).copy(alpha = 0.18f) else Color(0xFFEAF8F5),
+                valueTracking = -0.30f,
             )
             StatTile(
                 title = stringResource(R.string.g1f_s01_stat_visit),
@@ -283,7 +290,8 @@ private fun ProfileOverview(
                     SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(it.recordedAtEpochMillis))
                 } ?: "—",
                 note = stringResource(R.string.g1f_s01_stat_visit_note, visits.size),
-                color = extended.statTintSecondary,
+                color = if (dark) Color(0xFFF79009).copy(alpha = 0.14f) else Color(0xFFFFFAEB),
+                valueTracking = -0.77f,
             )
         }
     }
@@ -292,7 +300,7 @@ private fun ProfileOverview(
         MenuRow(
             R.drawable.ic_nav_profiles,
             stringResource(R.string.g1f_s01_personal),
-            if (dark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+            if (dark) Color(0xFF007678).copy(alpha = 0.18f) else Color(0xFFEAF8F5),
             if (dark) Color(0xFF8BE2E3) else Color(0xFF005556),
             onClick = onShowProfile,
         )
@@ -300,14 +308,14 @@ private fun ProfileOverview(
             R.drawable.ic_vault_box,
             stringResource(R.string.g1_s01_documents),
             if (dark) Color(0xFFF5F5F7) else Color(0xFF101828),
-            if (dark) Color(0xFF1C1C1E) else Color.White,
+            if (dark) Color(0xFF111112) else Color.White,
             value = stringResource(R.string.g1f_s01_files, content.documents.size),
             onClick = onShowDocuments,
         )
         MenuRow(
             R.drawable.ic_shield_outline,
             stringResource(R.string.g1f_s01_share),
-            if (dark) Color(0xFF1B332A) else Color(0xFFECFDF3),
+            if (dark) Color(0xFF17B26A).copy(alpha = 0.16f) else Color(0xFFECFDF3),
             if (dark) Color(0xFF75E0A7) else Color(0xFF039855),
             onClick = { onOpen(GlueckScreen.byScreenId(ScreenId.S02), profileId) },
         )
@@ -317,27 +325,28 @@ private fun ProfileOverview(
         MenuRow(
             R.drawable.ic_sliders_horizontal,
             stringResource(R.string.g1f_s01_settings),
-            if (dark) Color(0xFF172D2F) else Color(0xFFEAF8F5),
-            if (dark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+            if (dark) Color(0xFF008C8B).copy(alpha = 0.16f) else Color(0xFFEAF8F5),
+            if (dark) Color(0xFFB4EFE3) else Color(0xFF006B6D),
             onClick = onOpenSettings,
         )
         MenuRow(
             R.drawable.ic_globe,
             stringResource(R.string.g1f_s01_language),
-            if (dark) Color(0xFF3B2C1B) else Color(0xFFFEF6EE),
-            if (dark) Color(0xFFF79009) else Color(0xFFC4320A),
+            if (dark) Color(0xFFF79009).copy(alpha = 0.14f) else Color(0xFFFEF6EE),
+            if (dark) Color(0xFFFD853A) else Color(0xFFC4320A),
             value = stringResource(R.string.g1f_s01_language_name),
             onClick = onOpenSettings,
         )
         MenuRow(
             R.drawable.ic_help_circle,
             stringResource(R.string.g1f_s01_help),
-            if (dark) Color(0xFF1B3230) else Color(0xFFF0FDF9),
-            if (dark) Color(0xFF49C8C3) else Color(0xFF0E9384),
+            if (dark) Color(0xFF15B79E).copy(alpha = 0.14f) else Color(0xFFF0FDF9),
+            if (dark) Color(0xFF5FE9D0) else Color(0xFF0E9384),
             onClick = onOpenHelp,
         )
     }
     Gap(16)
+    val logout = if (dark) Color(0xFFFDA29B) else Color(0xFFB42318)
     Surface(
         onClick = onSignOut,
         shape = CircleShape,
@@ -348,11 +357,11 @@ private fun ProfileOverview(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_logout), null, tint = extended.danger, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_logout), null, tint = logout, modifier = Modifier.size(18.dp))
             Text(
                 stringResource(R.string.g1_home_sign_out),
-                style = figmaText(16, FontWeight.SemiBold, -0.4f),
-                color = extended.danger,
+                style = figmaText(16, FontWeight.SemiBold, -0.39f),
+                color = logout,
             )
         }
     }
@@ -360,14 +369,14 @@ private fun ProfileOverview(
     // Not on the S01 frame: the three G1 screens that no other S01 control leads to.
     MenuCard(R.string.g1f_s01_contact) {
         listOf(
-            Triple(GlueckScreen.S11TwoWayCall, R.drawable.ic_g1_phone, GlueckScreen.S11TwoWayCall.defaultSampleArg),
+            Triple(GlueckScreen.S11TwoWayCall, R.drawable.ic_g1_call, GlueckScreen.S11TwoWayCall.defaultSampleArg),
             Triple(GlueckScreen.S16PrivateSpace, R.drawable.ic_lock, null),
             Triple(GlueckScreen.S19OfflinePacks, R.drawable.ic_shield_check, profileId),
         ).forEach { (screen, icon, argument) ->
             MenuRow(
                 icon,
                 stringResource(screen.titleRes),
-                if (dark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+                if (dark) Color(0xFF007678).copy(alpha = 0.18f) else Color(0xFFEAF8F5),
                 if (dark) Color(0xFF8BE2E3) else Color(0xFF005556),
                 onClick = { onOpen(screen, argument) },
             )
@@ -376,16 +385,16 @@ private fun ProfileOverview(
 }
 
 @Composable
-private fun RowScope.StatTile(title: String, value: String, note: String, color: Color) {
+private fun RowScope.StatTile(title: String, value: String, note: String, color: Color, valueTracking: Float) {
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = color,
         modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 112.dp),
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 16.dp)) {
-            Text(title, style = figmaText(13, FontWeight.Normal, -0.45f), color = GlueckTheme.colors.textSecondary)
+            Text(title, style = figmaText(13, FontWeight.Normal, -0.46f), color = figmaLabel)
             Gap(4)
-            Text(value, style = figmaText(30, FontWeight.Medium, -0.5f), color = MaterialTheme.colorScheme.onSurface)
+            Text(value, style = figmaText(30, FontWeight.Medium, valueTracking), color = MaterialTheme.colorScheme.onSurface)
             Gap(6)
             Text(note, style = figmaText(12, FontWeight.Normal, -0.45f), color = GlueckTheme.colors.textMuted)
         }
@@ -394,15 +403,15 @@ private fun RowScope.StatTile(title: String, value: String, note: String, color:
 
 @Composable
 private fun MenuCard(@StringRes title: Int, rows: @Composable ColumnScope.() -> Unit) {
-    FigmaCard(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp)) {
+    FigmaCard(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp)) {
         Text(
             stringResource(title),
             style = figmaText(13, FontWeight.SemiBold, -0.48f),
             color = GlueckTheme.colors.textMuted,
             modifier = Modifier.padding(start = 10.dp),
         )
-        Gap(24)
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp), content = rows)
+        Gap(22)
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = rows)
     }
 }
 
@@ -417,7 +426,10 @@ private fun MenuRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = GlueckTheme.spacing.minTouchTarget)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(Modifier.size(44.dp).background(background, RoundedCornerShape(16.dp)), Alignment.Center) {
             Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(20.dp))

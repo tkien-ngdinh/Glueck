@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -20,13 +21,18 @@ private val Aqua = Color(0xFF8BE2E3)
 private val Sand = Color(0xFFFDDCAB)
 
 internal fun Modifier.callGlows(): Modifier = drawBehind {
-    fun glow(color: Color, center: Offset, radius: Float) = drawCircle(
-        brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius),
-        radius = radius,
-        center = center,
-    )
-    glow(Color(0x29008C8B), Offset(size.width, 0f), size.width * 0.7f)
-    glow(Color(0x47006B6D), Offset(size.width * 0.5f, size.height * 0.5f), size.width * 0.85f)
+    // The frame's two elliptical gradients (2062:5613, 2062:5615), fading out at 70% of their radius.
+    fun glow(color: Color, center: Offset, radiusX: Float, radiusY: Float) {
+        scale(1f, radiusY / radiusX, center) {
+            drawCircle(
+                brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radiusX),
+                radius = radiusX,
+                center = center,
+            )
+        }
+    }
+    glow(Color(0x29008C8B), Offset(size.width, 0f), size.width * 0.35f, size.height * 0.14f)
+    glow(Color(0x47006B6D), Offset(size.width * 0.5f, size.height * 0.52f), size.width * 0.42f, size.height * 0.238f)
 }
 
 private val ringColors = arrayOf(
@@ -37,8 +43,18 @@ private val ringColors = arrayOf(
     1f to Teal,
 )
 
+/** Soft light around the orb. A gradient rather than a blur, which does nothing below Android 12. */
 internal fun Modifier.orbHalo(): Modifier = drawBehind {
-    rotate(-90f) { drawCircle(Brush.sweepGradient(colorStops = ringColors, center = center)) }
+    val radius = size.minDimension * 0.62f
+    drawCircle(
+        Brush.radialGradient(
+            0.72f to Teal.copy(alpha = 0.40f),
+            1f to Teal.copy(alpha = 0f),
+            center = center,
+            radius = radius,
+        ),
+        radius,
+    )
 }
 
 internal fun Modifier.orbRing(): Modifier = drawBehind {

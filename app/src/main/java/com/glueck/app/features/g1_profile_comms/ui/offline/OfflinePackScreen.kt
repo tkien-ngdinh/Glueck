@@ -1,5 +1,9 @@
 package com.glueck.app.features.g1_profile_comms.ui.offline
 
+import com.glueck.app.core.ui.GlueckSwitch
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,8 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +64,7 @@ import com.glueck.app.features.g1_profile_comms.ui.profile.documentTypeRes
 import java.text.SimpleDateFormat
 import java.util.Date
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OfflinePackRoute(
     onBack: () -> Unit,
@@ -71,6 +74,7 @@ fun OfflinePackRoute(
     val selected by viewModel.selected.collectAsStateWithLifecycle()
     val opened by viewModel.opened.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val simulateLabel = stringResource(R.string.g1_s19_sim_fail)
     var confirmDelete by remember { mutableStateOf(false) }
     var showItems by rememberSaveable { mutableStateOf(false) }
     var showSources by rememberSaveable { mutableStateOf(false) }
@@ -117,13 +121,32 @@ fun OfflinePackRoute(
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             // The badge starts at y=86 on the frame, whether or not the back button is there.
             Gap(if (ready) 34 else 0)
-            RingBadge(R.drawable.ic_g1_check, Modifier.heroMesh(), iconSize = 40.dp)
+            RingBadge(
+                R.drawable.ic_g1_check,
+                { heroMesh() },
+                iconSize = 40.dp,
+                outer = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.08f) else Color(0xFFF5FAFF),
+                inner = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.14f) else Color(0xFFEAF8F5),
+            )
             Gap(23)
             Text(
                 text = stringResource(titleRes(pack)),
                 style = figmaText(28, FontWeight.Bold, -0.87f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
+                // FAKE demo only, out of the layout: long-press the title to fail the next download.
+                modifier = Modifier
+                    .semantics { heading() }
+                    .then(
+                        if (viewModel.canSimulate) {
+                            Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClickLabel = simulateLabel,
+                                onLongClick = viewModel::failNextDownload,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
             Gap(7)
             Row(horizontalArrangement = Arrangement.spacedBy(46.dp)) {
@@ -147,25 +170,29 @@ fun OfflinePackRoute(
             if (current == null) {
                 SourceList(data, selected, viewModel)
             } else {
-                SummaryCard(current, ownerName(viewModel.owner))
-                Gap(6)
-                SparkleCard(
-                    title = stringResource(R.string.g1f_s19_offline_title),
-                    body = stringResource(R.string.g1f_s19_offline_body),
-                    trailing = {
-                        val description = stringResource(R.string.g1_s19_delete)
-                        // Turning it off removes the copy from this device, after a confirmation.
-                        Switch(
-                            checked = current.status == PackStatus.READY,
-                            onCheckedChange = { confirmDelete = true },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = GlueckTheme.colors.switchActiveTrack,
-                                checkedThumbColor = Color.White,
-                            ),
-                            modifier = Modifier.semantics { contentDescription = description },
-                        )
-                    },
-                )
+                // One child, so the host's own 12dp spacing does not add to the frame's 18dp.
+                Column {
+                    SummaryCard(current, ownerName(viewModel.owner))
+                    Gap(18)
+                    SparkleCard(
+                        title = stringResource(R.string.g1f_s19_offline_title),
+                        body = stringResource(R.string.g1f_s19_offline_body),
+                        titleSize = 15,
+                        titleTracking = -0.32f,
+                        bodyColor = GlueckTheme.colors.textMuted,
+                        trailing = {
+                            val description = stringResource(R.string.g1_s19_delete)
+                            // Turning it off removes the copy from this device, after a confirmation.
+                            GlueckSwitch(
+                                checked = current.status == PackStatus.READY,
+                                onCheckedChange = { confirmDelete = true },
+                                modifier = Modifier
+                                    .size(width = 44.dp, height = 26.dp)
+                                    .semantics { contentDescription = description },
+                            )
+                        },
+                    )
+                }
             }
         }
         val replacement = content?.replacement
@@ -204,11 +231,6 @@ fun OfflinePackRoute(
             }
             TextButton(onClick = { confirmDelete = true }) {
                 Text(stringResource(R.string.g1_s19_delete), color = GlueckTheme.colors.danger)
-            }
-        }
-        if (viewModel.canSimulate && content != null) {
-            TextButton(onClick = viewModel::failNextDownload) {
-                Text(stringResource(R.string.g1_s19_sim_fail), style = figmaText(12, FontWeight.Medium, -0.4f))
             }
         }
     }
