@@ -96,7 +96,8 @@ private fun Session(
     val call = content.call
     val ended = call.status == CallStatus.ENDED
     val ringingIn = content.incoming && call.status == CallStatus.RINGING
-    if (viewModel.hasMedia && !ended) MediaPermissions(call.callId, call.mediaType, viewModel)
+    // Not while it rings in: refusing the dialog then would reject the call before it was answered.
+    if (viewModel.hasMedia && !ended && !ringingIn) MediaPermissions(call.callId, call.mediaType, viewModel)
     if (call.mediaType == CallMediaType.VIDEO && video.room != null && !ended) CallVideoView(video)
 
     CardColumn {

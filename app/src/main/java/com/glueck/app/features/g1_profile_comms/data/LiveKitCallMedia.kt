@@ -4,6 +4,7 @@ import android.content.Context
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallSessionSummary
 import com.glueck.app.core.contracts.CallStatus
+import com.twilio.audioswitch.AudioDevice
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.livekit.android.LiveKit
 import io.livekit.android.audio.AudioSwitchHandler
@@ -20,14 +21,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -43,64 +41,90 @@ class LiveKitCallMedia @Inject constructor(
     private val remote: CallRemote,
 ) : CallMedia {
 
+    // Every field below is only touched on the main thread. There is no lock around network calls,
+    // so hang-up and sign-out never wait for a connection that is still hanging.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val lock = Mutex()
     private var joinedCallId: String? = null
     private var room: Room? = null
     private val jobs = mutableListOf<Job>()
+    private var micOn = true
+    private var cameraOn = true
+    private var speakerOn = true
 
     private val _video = MutableStateFlow(CallVideo())
     override val video: StateFlow<CallVideo> = _video
 
-    override fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean) {
-        scope.launch { joinNow(call, micOn, cameraOn) }
-    }
-
-    private suspend fun joinNow(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean) {
-        lock.withLock {
-            if (joinedCallId == call.callId) return
-            leaveLocked()
+    override fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean, speakerOn: Boolean) {
+        scope.launch {
+            if (joinedCallId == call.callId) return@launch
+            val previous = detach()
             joinedCallId = call.callId
+            this@LiveKitCallMedia.micOn = micOn
+            this@LiveKitCallMedia.cameraOn = cameraOn
+            this@LiveKitCallMedia.speakerOn = speakerOn
             val newRoom = LiveKit.create(context)
             room = newRoom
             _video.value = CallVideo(room = newRoom)
-            try {
-                val token = remote.token(call.callId)
-                watch(newRoom, call.callId)
-                newRoom.connect(token.url, token.token)
-                val video = call.mediaType == CallMediaType.VIDEO
-                newRoom.localParticipant.setMicrophoneEnabled(micOn)
-                if (video) newRoom.localParticipant.setCameraEnabled(cameraOn)
-                publishLocal(newRoom)
-                report(call.callId, MediaReport.CONNECTED)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // No token (revoked, ended) or no network: say so, then drop the room.
-                val id = call.callId
-                leaveLocked()
-                report(id, MediaReport.FAILED)
-            }
+            watch(newRoom, call.callId)
+            jobs += scope.launch { connect(newRoom, call) }
+            close(previous)
         }
     }
 
-    override suspend fun leave() = lock.withLock { leaveLocked() }
+    private suspend fun connect(target: Room, call: CallSessionSummary) {
+        try {
+            val token = remote.token(call.callId)
+            preferSpeaker(target, speakerOn)
+            target.connect(token.url, token.token)
+            target.localParticipant.setMicrophoneEnabled(micOn)
+            if (call.mediaType == CallMediaType.VIDEO) target.localParticipant.setCameraEnabled(cameraOn)
+            publishLocal(target)
+            reportConnected(call.callId)
+            token.expiresInMillis?.let { left ->
+                // The server ends the call if C02 no longer allows it at this point.
+                delay(left.coerceAtLeast(0) + EXPIRY_MARGIN_MILLIS)
+                report(call.callId, MediaReport.CONNECTED)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // No token (revoked, ended) or no network.
+            fail(call.callId)
+        }
+    }
 
-    override fun setMic(on: Boolean) = launchOnRoom { it.localParticipant.setMicrophoneEnabled(on) }
+    override suspend fun leave() = withContext(Dispatchers.Main.immediate) { close(detach()) }
 
-    override fun setCamera(on: Boolean) = launchOnRoom {
-        if (it.localParticipant.getTrackPublication(Track.Source.CAMERA) != null || on) {
+    override fun setMic(on: Boolean) {
+        micOn = on
+        launchOnRoom { it.localParticipant.setMicrophoneEnabled(on) }
+    }
+
+    override fun setCamera(on: Boolean) {
+        cameraOn = on
+        launchOnRoom {
             it.localParticipant.setCameraEnabled(on)
             publishLocal(it)
         }
     }
 
     override fun setSpeaker(on: Boolean) {
-        val handler = room?.audioHandler as? AudioSwitchHandler ?: return
+        speakerOn = on
+        val target = room ?: return
+        preferSpeaker(target, on)
+        val handler = target.audioHandler as? AudioSwitchHandler ?: return
         val wanted = handler.availableAudioDevices.firstOrNull {
-            if (on) it is com.twilio.audioswitch.AudioDevice.Speakerphone else it !is com.twilio.audioswitch.AudioDevice.Speakerphone
+            if (on) it is AudioDevice.Speakerphone else it !is AudioDevice.Speakerphone
         }
         if (wanted != null) handler.selectDevice(wanted)
+    }
+
+    /** Also decides the route when the audio switch starts later, which a device list cannot yet. */
+    private fun preferSpeaker(target: Room, on: Boolean) {
+        val handler = target.audioHandler as? AudioSwitchHandler ?: return
+        val headsets = listOf(AudioDevice.BluetoothHeadset::class.java, AudioDevice.WiredHeadset::class.java)
+        val builtIn = listOf(AudioDevice.Speakerphone::class.java, AudioDevice.Earpiece::class.java)
+        handler.preferredDeviceList = headsets + if (on) builtIn else builtIn.reversed()
     }
 
     override fun switchCamera() {
@@ -110,62 +134,91 @@ class LiveKitCallMedia @Inject constructor(
 
     private fun launchOnRoom(block: suspend (Room) -> Unit) {
         val current = room ?: return
+        // Not connected yet: connect() applies the latest switches itself.
         scope.launch { runCatching { block(current) } }
     }
 
-    private fun publishLocal(room: Room) {
-        val local = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+    private fun publishLocal(target: Room) {
+        if (target !== room) return
+        val local = target.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
         _video.value = _video.value.copy(local = local)
     }
 
     /** Room events, plus the call document: ENDED (hang-up, revoked, timeout) closes the room here. */
-    private fun watch(room: Room, callId: String) {
+    private fun watch(target: Room, callId: String) {
         jobs += scope.launch {
-            room.events.events.collect { event ->
+            target.events.events.collect { event ->
                 when (event) {
                     is RoomEvent.TrackSubscribed ->
                         if (event.track is VideoTrack) _video.value = _video.value.copy(remote = event.track as VideoTrack)
                     is RoomEvent.TrackUnsubscribed ->
                         if (event.track is VideoTrack) _video.value = _video.value.copy(remote = null)
-                    is RoomEvent.Reconnecting -> report(callId, MediaReport.RECONNECTING)
-                    is RoomEvent.Reconnected -> report(callId, MediaReport.CONNECTED)
-                    is RoomEvent.FailedToConnect -> report(callId, MediaReport.FAILED)
-                    is RoomEvent.Disconnected -> if (joinedCallId == callId && event.error != null) {
-                        report(callId, MediaReport.FAILED)
-                    }
+                    is RoomEvent.Reconnecting -> scope.launch { report(callId, MediaReport.RECONNECTING) }
+                    is RoomEvent.Reconnected -> jobs += scope.launch { reportConnected(callId) }
+                    // Our own disconnect cancels this collector first, so these are real losses.
+                    is RoomEvent.FailedToConnect, is RoomEvent.Disconnected -> fail(callId)
                     else -> Unit
                 }
             }
         }
         jobs += scope.launch {
             remote.observe(callId)
-                .catch { /* the call is gone for us; fall through and leave */ }
-                .first { it.status == CallStatus.ENDED }
-            if (joinedCallId == callId) leave()
+                .catch { /* the call is gone for us; nothing to leave on */ }
+                .collect { if (it.status == CallStatus.ENDED && joinedCallId == callId) scope.launch { leave() } }
         }
     }
 
-    private suspend fun report(callId: String, state: MediaReport) {
-        try {
-            remote.reportMedia(callId, state)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // The server keeps the last state; the next event reports again.
+    /** Drops the room first, then tells the server: with no network the report cannot succeed. */
+    private fun fail(callId: String) {
+        if (joinedCallId != callId) return
+        val old = detach()
+        scope.launch {
+            close(old)
+            report(callId, MediaReport.FAILED)
         }
     }
 
-    private suspend fun leaveLocked() {
+    /** IN_CALL depends on this report, and no later room event would repeat a lost one. */
+    private suspend fun reportConnected(callId: String) {
+        var wait = 1_000L
+        repeat(REPORT_ATTEMPTS) {
+            if (joinedCallId != callId || report(callId, MediaReport.CONNECTED)) return
+            delay(wait)
+            wait *= 2
+        }
+    }
+
+    private suspend fun report(callId: String, state: MediaReport): Boolean = try {
+        remote.reportMedia(callId, state)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Forgets the current room at once; the caller closes it. */
+    private fun detach(): Room? {
         val old = room
-        val ownJob = kotlin.coroutines.coroutineContext[Job]
-        jobs.filter { it !== ownJob }.forEach { it.cancel() }
-        jobs.clear()
         room = null
         joinedCallId = null
         _video.value = CallVideo()
-        if (old != null) withContext(NonCancellable) {
+        val running = jobs.toList()
+        jobs.clear()
+        running.forEach { it.cancel() }
+        return old
+    }
+
+    private suspend fun close(old: Room?) {
+        if (old == null) return
+        withContext(NonCancellable) {
             runCatching { old.disconnect() }
             runCatching { old.release() }
         }
+    }
+
+    private companion object {
+        const val REPORT_ATTEMPTS = 5
+        const val EXPIRY_MARGIN_MILLIS = 1_000L
     }
 }

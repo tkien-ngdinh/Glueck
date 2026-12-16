@@ -20,6 +20,7 @@ export type EndReason =
   | "FAILED";
 
 export const RING_TIMEOUT_MS = 45_000;
+export const TOKEN_TTL_SECONDS = 10 * 60;
 
 export interface CallContext {
   channelId?: string;
@@ -82,7 +83,7 @@ export interface CallStore {
 }
 
 export type PolicyResult =
-  | { ok: true; policyId: string; allowedAudio: boolean; allowedVideo: boolean }
+  | { ok: true; policyId: string; allowedAudio: boolean; allowedVideo: boolean; expiresAtEpochMillis?: number | null }
   | { ok: false; reason: "forbidden" | "expired" };
 
 /** C02 decision for `caller` ringing `callee`. Evaluated again on accept, token and policy change. */
@@ -108,12 +109,15 @@ const fingerprint = (callee: string, media: MediaType, ctx: CallContext | null) 
   JSON.stringify([callee, media, ctx?.channelId ?? null, ctx?.profileId ?? null, ctx?.engagementId ?? null]);
 
 const MAX_ID = 128;
-const validId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_ID && !v.includes("/");
+export const validId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_ID && !v.includes("/");
 
 function requireOk(result: PolicyResult, media: MediaType): asserts result is Extract<PolicyResult, { ok: true }> {
   if (!result.ok) throw result.reason === "expired" ? expired() : forbidden("Call not allowed by C02");
   if (media === "AUDIO" ? !result.allowedAudio : !result.allowedVideo) throw forbidden("Media type not allowed by C02");
 }
+
+export const allows = (result: PolicyResult, media: MediaType): boolean =>
+  result.ok && (media === "AUDIO" ? result.allowedAudio : result.allowedVideo);
 
 const isRunning = (call: CallDoc) => call.status !== "ENDED";
 const asCall = (raw: Record<string, unknown> | undefined): CallDoc | undefined => raw as unknown as CallDoc | undefined;
@@ -234,7 +238,7 @@ export async function acceptCall(deps: CallDeps, actor: string, callId: unknown)
   if (current.status === "RINGING") {
     // Permission is checked again for the callee's side of the same pair.
     const decision = await deps.checkPolicy(current.callerAccountId, actor, current.context, now);
-    if (!decision.ok) {
+    if (!allows(decision, current.mediaType)) {
       return deps.store.run(async (tx) => {
         const fresh = await load(tx, callId, actor);
         if (!isRunning(fresh)) return fresh;
@@ -286,6 +290,13 @@ export async function reportMedia(
   if (!validId(callId)) throw forbidden();
   if (state !== "CONNECTED" && state !== "RECONNECTING" && state !== "FAILED") throw forbidden("Invalid media state");
   const now = deps.now();
+  if (state !== "FAILED") {
+    // A policy that ran out by the clock fires no trigger, so every report is also a C02 check.
+    const current = await deps.store.run((tx) => load(tx, callId, actor));
+    if (current.status !== "ENDED" && current.status !== "RINGING" && !(await stillAllowed(deps, current, now))) {
+      return (await revokeCall(deps, callId)) ?? deps.store.run((tx) => load(tx, callId, actor));
+    }
+  }
   return deps.store.run(async (tx) => {
     const call = await load(tx, callId, actor);
     if (call.status === "ENDED" || call.status === "RINGING") return call;
@@ -308,7 +319,18 @@ export async function reportMedia(
   });
 }
 
-export type TokenGrant = { room: string; identity: string; video: boolean };
+async function stillAllowed(deps: CallDeps, call: CallDoc, now: number): Promise<boolean> {
+  return allows(await deps.checkPolicy(call.callerAccountId, call.calleeAccountId, call.context, now), call.mediaType);
+}
+
+export type TokenGrant = {
+  room: string;
+  identity: string;
+  video: boolean;
+  ttlSeconds: number;
+  /** How long until the policy runs out; null when it has no end. */
+  expiresInMillis: number | null;
+};
 
 /**
  * Token only for a participant of a call that is accepted and still allowed by C02. A revoked or
@@ -321,14 +343,19 @@ export async function authorizeToken(deps: CallDeps, actor: string, callId: unkn
   if (call.status === "ENDED") throw conflict("Call already ended");
   if (call.status === "RINGING") throw conflict("Accept the call first");
   const decision = await deps.checkPolicy(call.callerAccountId, call.calleeAccountId, call.context, now);
-  if (!decision.ok || (call.mediaType === "AUDIO" ? !decision.allowedAudio : !decision.allowedVideo)) {
+  if (!decision.ok || !allows(decision, call.mediaType)) {
     await deps.store.run(async (tx) => {
       const fresh = await load(tx, callId, actor);
       if (isRunning(fresh)) save(tx, end(fresh, "PERMISSION_REVOKED", now));
     });
     throw decision.ok || decision.reason === "forbidden" ? forbidden("Call permission revoked") : expired();
   }
-  return { room: call.roomName, identity: actor, video: call.mediaType === "VIDEO" };
+  const expiresInMillis = decision.expiresAtEpochMillis == null ? null : decision.expiresAtEpochMillis - now;
+  const ttlSeconds =
+    expiresInMillis == null
+      ? TOKEN_TTL_SECONDS
+      : Math.max(1, Math.min(TOKEN_TTL_SECONDS, Math.floor(expiresInMillis / 1000)));
+  return { room: call.roomName, identity: actor, video: call.mediaType === "VIDEO", ttlSeconds, expiresInMillis };
 }
 
 /** Ends one unfinished call with PERMISSION_REVOKED. Used by the policy-change trigger. */
@@ -359,6 +386,17 @@ export async function sweepRinging(deps: CallDeps, ringing: CallDoc[]): Promise<
     });
   }
   return count;
+}
+
+/** Ends accepted calls C02 no longer allows. Returns them so their rooms can be closed. */
+export async function sweepRunning(deps: CallDeps, running: CallDoc[]): Promise<CallDoc[]> {
+  const ended: CallDoc[] = [];
+  for (const call of running) {
+    if (await stillAllowed(deps, call, deps.now())) continue;
+    const next = await revokeCall(deps, call.callId);
+    if (next) ended.push(next);
+  }
+  return ended;
 }
 
 /** Client-visible fields only; mediaUp, roomName and policyId stay on the server. */

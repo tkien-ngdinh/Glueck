@@ -12,6 +12,8 @@ import {
   reportMedia,
   revokeCall,
   sweepRinging,
+  sweepRunning,
+  validId,
   toSummary,
   type CallDeps,
   type CallDoc,
@@ -94,11 +96,13 @@ export const getCallTokenFn = onCall({ region: REGION }, (request) =>
     if (!cfg) throw new HttpsError("not-found", "LiveKit is not configured", { contractError: "NotFound" });
     try {
       const grant = await authorizeToken(deps(), actor, request.data?.callId);
-      return { url: cfg.url, token: createLiveKitToken({ apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, ...grant }) };
+      const { expiresInMillis, ...claims } = grant;
+      const token = createLiveKitToken({ apiKey: cfg.apiKey, apiSecret: cfg.apiSecret, ...claims });
+      return { url: cfg.url, token, expiresInMillis };
     } catch (e) {
       // authorizeToken may have just ended the call because C02 no longer allows it.
       const id = request.data?.callId;
-      if (e instanceof CallError && typeof id === "string" && !id.includes("/")) {
+      if (e instanceof CallError && validId(id)) {
         const snap = await getFirestore().doc(`calls/${id}`).get();
         const call = snap.data() as CallDoc | undefined;
         if (call?.participants?.includes(actor)) await closeIfEnded(call);
@@ -141,4 +145,11 @@ export const sweepRingingCallsFn = onSchedule({ region: REGION, schedule: "every
   const snap = await getFirestore().collection("calls").where("status", "==", "RINGING").get();
   const ringing = snap.docs.map((d) => d.data() as CallDoc);
   await sweepRinging(deps(), ringing);
+  // A policy that expires by the clock changes no document: end those calls and close their rooms.
+  const running = await getFirestore()
+    .collection("calls")
+    .where("status", "in", ["CONNECTING", "IN_CALL", "RECONNECTING"])
+    .get();
+  const ended = await sweepRunning(deps(), running.docs.map((d) => d.data() as CallDoc));
+  await Promise.all(ended.map(closeIfEnded));
 });

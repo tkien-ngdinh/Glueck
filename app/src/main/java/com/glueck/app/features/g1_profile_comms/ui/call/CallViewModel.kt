@@ -111,7 +111,7 @@ class CallViewModel @Inject constructor(
             // Push (T02b) is out of scope, so the callee learns of a ring while S11 is open.
             auth.currentSession.map { it.uid }.distinctUntilChanged().collectLatest { uid ->
                 if (uid.isBlank()) return@collectLatest
-                incomingCalls.observeIncoming().catch { }.collect { ringing ->
+                incomingCalls.observeIncoming().catch { _message.value = errorMessageRes(it) }.collect { ringing ->
                     if (ringing != null && callId.value == null && activeCall.callId == null) open(ringing)
                 }
             }
@@ -156,25 +156,44 @@ class CallViewModel @Inject constructor(
             call,
             micOn = controls.micOn,
             cameraOn = controls.cameraOn && cameraGranted && call.mediaType == CallMediaType.VIDEO,
+            speakerOn = controls.speakerOn,
         )
     }
 
     fun backToContacts() {
         activeCall.callId = null
+        lastCall = null
         _message.value = null
         callId.value = null
         retry()
     }
 
-    fun toggleMic() = _controls.update { it.copy(micOn = !it.micOn) }.also { media.setMic(_controls.value.micOn) }
+    fun toggleMic() = changeControls { it.copy(micOn = !it.micOn) }.let { media.setMic(it.micOn) }
 
-    fun toggleCamera() = _controls.update { it.copy(cameraOn = !it.cameraOn) }
-        .also { media.setCamera(_controls.value.cameraOn && cameraGranted) }
+    fun toggleCamera() = changeControls { it.copy(cameraOn = !it.cameraOn) }
+        .let { media.setCamera(it.cameraOn && cameraGranted) }
 
-    fun toggleSpeaker() = _controls.update { it.copy(speakerOn = !it.speakerOn) }
-        .also { media.setSpeaker(_controls.value.speakerOn) }
+    fun toggleSpeaker() = changeControls { it.copy(speakerOn = !it.speakerOn) }.let { media.setSpeaker(it.speakerOn) }
 
-    fun switchCamera() = _controls.update { it.copy(frontCamera = !it.frontCamera) }.also { media.switchCamera() }
+    fun switchCamera() {
+        changeControls { it.copy(frontCamera = !it.frontCamera) }
+        media.switchCamera()
+    }
+
+    private fun changeControls(change: (CallControls) -> CallControls): CallControls {
+        val next = change(_controls.value)
+        _controls.value = next
+        lastCall?.let { activeCall.controls = it.callId to next }
+        return next
+    }
+
+    /** A new call starts from its own switches and permission answer, never the previous call's. */
+    private fun onCallChanged(call: CallSessionSummary) {
+        _controls.value = activeCall.controls?.takeIf { it.first == call.callId }?.second
+            ?: CallControls(cameraOn = call.mediaType == CallMediaType.VIDEO)
+        micGranted = null
+        cameraGranted = false
+    }
 
     // region Demo controls (FAKE only)
 
@@ -209,7 +228,6 @@ class CallViewModel @Inject constructor(
             calls.createCall(request)
                 .onSuccess {
                     pendingRequest = null
-                    _controls.value = CallControls(cameraOn = mediaType == CallMediaType.VIDEO)
                     open(it)
                 }
                 .onFailure { _message.value = errorMessageRes(it) }
@@ -250,6 +268,7 @@ class CallViewModel @Inject constructor(
             }
             .collect { call ->
                 activeCall.callId = call.callId.takeIf { call.status != CallStatus.ENDED }
+                if (lastCall?.callId != call.callId) onCallChanged(call)
                 lastCall = call
                 joinMedia()
                 val incoming = call.calleeAccountId == uid

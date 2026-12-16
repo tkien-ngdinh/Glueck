@@ -3,7 +3,17 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from "firebase/firestore";
 
 const RULES_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../firestore.rules");
 let testEnv;
@@ -20,6 +30,7 @@ beforeEach(async () => {
     await setDoc(doc(ctx.firestore(), "calls", "c1"), {
       callId: "c1",
       participants: ["alice", "bob"],
+      calleeAccountId: "bob",
       status: "RINGING",
       roomName: "call-c1",
     });
@@ -34,6 +45,22 @@ describe("C11 calls rules", () => {
     await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("bob").firestore(), "calls", "c1")));
     await assertFails(getDoc(doc(testEnv.authenticatedContext("mallory").firestore(), "calls", "c1")));
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), "calls", "c1")));
+  });
+
+  it("allows the app's incoming-call query only for the signed-in callee", async () => {
+    const incoming = (db, account) =>
+      query(
+        collection(db, "calls"),
+        where("participants", "array-contains", account),
+        where("calleeAccountId", "==", account),
+        where("status", "==", "RINGING"),
+      );
+    const bob = testEnv.authenticatedContext("bob").firestore();
+    const found = await assertSucceeds(getDocs(incoming(bob, "bob")));
+    if (found.size !== 1) throw new Error(`expected 1 incoming call, got ${found.size}`);
+    const mallory = testEnv.authenticatedContext("mallory").firestore();
+    await assertFails(getDocs(incoming(mallory, "bob")));
+    await assertFails(getDocs(query(collection(bob, "calls"), where("status", "==", "RINGING"))));
   });
 
   it("never lets a client write a call, even a participant", async () => {

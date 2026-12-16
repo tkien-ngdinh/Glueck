@@ -16,7 +16,7 @@ const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
 /** Short-lived server token for RoomService calls (roomAdmin on one room). */
 function adminToken(cfg: LiveKitConfig, room: string, nowSeconds: number): string {
   const head = b64({ alg: "HS256", typ: "JWT" });
-  const body = b64({ iss: cfg.apiKey, nbf: nowSeconds, exp: nowSeconds + 60, video: { roomAdmin: true, room } });
+  const body = b64({ iss: cfg.apiKey, nbf: nowSeconds - 10, exp: nowSeconds + 60, video: { roomAdmin: true, room } });
   const sig = createHmac("sha256", cfg.apiSecret).update(`${head}.${body}`).digest("base64url");
   return `${head}.${body}.${sig}`;
 }

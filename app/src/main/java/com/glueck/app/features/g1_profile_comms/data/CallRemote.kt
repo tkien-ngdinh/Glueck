@@ -20,7 +20,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /** LiveKit connection data for one participant of one call. Never logged or persisted. */
-class CallToken(val url: String, val token: String)
+class CallToken(
+    val url: String,
+    val token: String,
+    /** How long until the C02 policy behind this call runs out; null when it has no end. */
+    val expiresInMillis: Long? = null,
+)
 
 /** The server side of C11 (Cloud Functions + Firestore). A seam so tests do not need Firebase. */
 interface CallRemote {
@@ -75,6 +80,7 @@ class FirebaseCallRemote @Inject constructor(
         return CallToken(
             url = data["url"] as? String ?: throw ContractError.Retryable("Malformed token reply"),
             token = data["token"] as? String ?: throw ContractError.Retryable("Malformed token reply"),
+            expiresInMillis = (data["expiresInMillis"] as? Number)?.toLong(),
         )
     }
 
@@ -101,6 +107,8 @@ class FirebaseCallRemote @Inject constructor(
 
     override fun observeIncoming(accountId: String): Flow<CallSessionSummary?> = callbackFlow {
         val registration = clients.firestore.collection("calls")
+            // Rules judge the query itself: array-contains proves the caller is a participant.
+            .whereArrayContains("participants", accountId)
             .whereEqualTo("calleeAccountId", accountId)
             .whereEqualTo("status", CallStatus.RINGING.name)
             .addSnapshotListener { snapshot, error ->

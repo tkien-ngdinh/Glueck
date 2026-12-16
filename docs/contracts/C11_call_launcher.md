@@ -120,7 +120,7 @@ Máy chủ quyết định mọi thứ; app chỉ gọi Cloud Functions (`asia-s
 
 - **Dữ liệu:** `calls/{callId}` chỉ máy chủ ghi, hai người trong cuộc đọc (rules). `call_requests` (idempotency) và `call_busy` (một cuộc gọi chưa xong mỗi tài khoản) không client nào đọc/ghi.
 - **Token:** chỉ cấp cho người trong cuộc khi cuộc gọi đã `CONNECTING` trở đi, TTL 10 phút, một người một phòng (`call-{callId}`). Mỗi lần xin token đều kiểm lại C02; không còn quyền thì cuộc gọi chuyển `ENDED` / `PERMISSION_REVOKED` và không cấp token.
-- **Thu hồi giữa cuộc gọi:** trigger `onCallPolicyChanged` kiểm lại các cuộc gọi chưa xong của cặp đó, kết thúc cuộc gọi không còn được phép và đóng phòng LiveKit (ngắt cả hai participant). Hết hạn policy giữa cuộc gọi do lần xin token / kết nối lại tiếp theo phát hiện.
+- **Thu hồi giữa cuộc gọi:** trigger `onCallPolicyChanged` kiểm lại các cuộc gọi chưa xong của cặp đó, kết thúc cuộc gọi không còn được phép và đóng phòng LiveKit (ngắt cả hai participant). Hết hạn theo đồng hồ không đổi document nào nên được chặn ở ba chỗ: TTL token không vượt `expiresAt`; app báo lại máy chủ đúng lúc hết hạn và `reportCallMedia` kiểm lại C02; `sweepRingingCalls` mỗi phút kiểm lại các cuộc gọi đang chạy. TTL token chỉ chặn lần nối mới, không tự ngắt người đã ở trong phòng.
 - **`IN_CALL`:** mỗi bên gọi `reportCallMedia` (`CONNECTED` / `RECONNECTING` / `FAILED`) sau khi nối LiveKit; máy chủ chỉ sang `IN_CALL` khi cả hai đã `CONNECTED`.
 - **Đổ chuông:** 45 giây. Quá hạn thì `accept` trả `Conflict` và cuộc gọi là `MISSED`; bản quét mỗi phút chốt các cuộc gọi không ai mở.
 - **Cuộc gọi đến:** `T02b` ngoài phạm vi, nên S11 tự nghe `calls` có `calleeAccountId` là mình và `RINGING` khi đang mở.

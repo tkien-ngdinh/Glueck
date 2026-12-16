@@ -63,7 +63,7 @@ export function evaluatePolicies(
     const audio = data.allowedAudio !== false;
     const video = data.allowedVideo !== false;
     if (data.canInitiate === false || (!audio && !video)) continue;
-    return { ok: true, policyId: id, allowedAudio: audio, allowedVideo: video };
+    return { ok: true, policyId: id, allowedAudio: audio, allowedVideo: video, expiresAtEpochMillis: until };
   }
   return { ok: false, reason: sawExpired ? "expired" : "forbidden" };
 }

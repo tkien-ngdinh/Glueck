@@ -9,6 +9,7 @@ import {
   reportMedia,
   revokeCall,
   sweepRinging,
+  sweepRunning,
   type CallDeps,
   type CallStore,
   type PolicyCheck,
@@ -57,7 +58,13 @@ test("create rings, accept connects, both media up is IN_CALL, hang up is COMPLE
 
   const accepted = await acceptCall(deps, "bob", call.callId);
   assert.equal(accepted.status, "CONNECTING");
-  assert.deepEqual(await authorizeToken(deps, "alice", call.callId), { room: "call-c1", identity: "alice", video: true });
+  assert.deepEqual(await authorizeToken(deps, "alice", call.callId), {
+    room: "call-c1",
+    identity: "alice",
+    video: true,
+    ttlSeconds: 600,
+    expiresInMillis: null,
+  });
 
   assert.equal((await reportMedia(deps, "alice", call.callId, "CONNECTED")).status, "CONNECTING");
   tick(5000);
@@ -186,8 +193,34 @@ test("evaluatePolicies mirrors the app: revoked, future, expired, initiate and m
   assert.deepEqual(evaluatePolicies([doc("a", { canInitiate: false })], null, now), { ok: false, reason: "forbidden" });
   assert.deepEqual(evaluatePolicies([doc("a", { allowedAudio: false, allowedVideo: false })], null, now), { ok: false, reason: "forbidden" });
   assert.deepEqual(evaluatePolicies([doc("a", { expiresAt: 10 }), doc("b", { allowedVideo: false })], null, now), {
-    ok: true, policyId: "b", allowedAudio: true, allowedVideo: false,
+    ok: true, policyId: "b", allowedAudio: true, allowedVideo: false, expiresAtEpochMillis: null,
   });
   assert.deepEqual(evaluatePolicies([doc("a", { profileId: "p1" })], { profileId: "p2" }, now), { ok: false, reason: "forbidden" });
   assert.deepEqual(evaluatePolicies([doc("a", { engagementId: "e1" })], { engagementId: "e2" }, now), { ok: false, reason: "forbidden" });
+});
+
+test("expiry: token TTL stops at the policy end, and a later report or sweep ends the call", async () => {
+  const { deps, state } = setup({ ok: true, policyId: "p", allowedAudio: true, allowedVideo: true, expiresAtEpochMillis: 1_090_000 });
+  const call = await createCall(deps, "alice", req());
+  await acceptCall(deps, "bob", call.callId);
+  const grant = await authorizeToken(deps, "bob", call.callId);
+  assert.equal(grant.ttlSeconds, 90);
+  assert.equal(grant.expiresInMillis, 90_000);
+  assert.deepEqual(await sweepRunning(deps, [call]), []);
+  state.policy = { ok: false, reason: "expired" };
+  assert.equal((await reportMedia(deps, "bob", call.callId, "CONNECTED")).endReason, "PERMISSION_REVOKED");
+
+  state.policy = { ok: true, policyId: "p", allowedAudio: true, allowedVideo: true };
+  const next = await createCall(deps, "alice", req("r2"));
+  await acceptCall(deps, "bob", next.callId);
+  state.policy = { ok: false, reason: "expired" };
+  const [swept] = await sweepRunning(deps, [next]);
+  assert.equal(swept.endReason, "PERMISSION_REVOKED");
+});
+
+test("accept checks the media type: video turned off while ringing ends the call", async () => {
+  const { deps, state } = setup();
+  const call = await createCall(deps, "alice", req());
+  state.policy = { ok: true, policyId: "p", allowedAudio: true, allowedVideo: false };
+  assert.equal((await acceptCall(deps, "bob", call.callId)).endReason, "PERMISSION_REVOKED");
 });

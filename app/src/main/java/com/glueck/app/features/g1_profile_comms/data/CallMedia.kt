@@ -24,7 +24,7 @@ interface CallMedia {
      * Starts connecting to the call's room (on its own scope, so it outlives the caller) once per [CallSessionSummary.callId]; a repeat is ignored. Call it
      * when the status is CONNECTING, IN_CALL or RECONNECTING. Reports the media state to the server.
      */
-    fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean)
+    fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean, speakerOn: Boolean)
 
     suspend fun leave()
     fun setMic(on: Boolean)
@@ -36,7 +36,7 @@ interface CallMedia {
 /** FAKE mode carries no media. */
 object NoopCallMedia : CallMedia {
     override val video: StateFlow<CallVideo> = MutableStateFlow(CallVideo())
-    override fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean) = Unit
+    override fun join(call: CallSessionSummary, micOn: Boolean, cameraOn: Boolean, speakerOn: Boolean) = Unit
     override suspend fun leave() = Unit
     override fun setMic(on: Boolean) = Unit
     override fun setCamera(on: Boolean) = Unit
