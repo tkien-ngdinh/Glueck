@@ -18,19 +18,35 @@ interface G4CareRepository {
     // S09
     fun observeTasks(profileId: String): Flow<List<CareTaskItem>>
     fun observeHandoffs(profileId: String): Flow<List<CareHandoffItem>>
-    suspend fun advanceTaskStatus(taskId: String, actorName: String): Result<CareTaskItem>
+    suspend fun createTask(
+        profileId: String,
+        title: String,
+        assigneeName: String,
+        scheduledTimeLabel: String,
+        sourceLabel: String = "C09",
+    ): Result<CareTaskItem>
+    suspend fun advanceTaskStatus(
+        taskId: String,
+        actorName: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<CareTaskItem>
     suspend fun createAndSendHandoff(
         profileId: String,
         authorName: String,
         summary: String,
         sourceReference: String,
     ): Result<CareHandoffItem>
-    suspend fun acknowledgeHandoff(handoffId: String, receiverName: String): Result<CareHandoffItem>
+    suspend fun acknowledgeHandoff(
+        handoffId: String,
+        receiverName: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<CareHandoffItem>
     /** Strictly append-only: adds an immutable addendum without altering or deleting original summary. */
     suspend fun appendHandoffAddendum(
         handoffId: String,
         authorName: String,
         note: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     ): Result<CareHandoffItem>
 
     // S10
@@ -92,7 +108,35 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     override fun observeHandoffs(profileId: String): Flow<List<CareHandoffItem>> =
         handoffsFlow.map { list -> list.filter { it.profileId == profileId } }
 
-    override suspend fun advanceTaskStatus(taskId: String, actorName: String): Result<CareTaskItem> =
+    override suspend fun createTask(
+        profileId: String,
+        title: String,
+        assigneeName: String,
+        scheduledTimeLabel: String,
+        sourceLabel: String,
+    ): Result<CareTaskItem> = mutex.withLock {
+        val trimmedTitle = title.trim()
+        if (profileId.isBlank() || trimmedTitle.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Profile ID and task title must not be blank"))
+        }
+        val item = CareTaskItem(
+            taskId = "task-${idCounter.incrementAndGet()}",
+            profileId = profileId,
+            title = trimmedTitle,
+            assigneeName = assigneeName.trim().ifBlank { "—" },
+            scheduledTimeLabel = scheduledTimeLabel.trim().ifBlank { "09:00" },
+            sourceLabel = sourceLabel.ifBlank { "C09" },
+            status = CareTaskStatus.PENDING,
+        )
+        tasksFlow.value = listOf(item) + tasksFlow.value
+        Result.success(item)
+    }
+
+    override suspend fun advanceTaskStatus(
+        taskId: String,
+        actorName: String,
+        profileId: String,
+    ): Result<CareTaskItem> =
         mutex.withLock {
             val current = tasksFlow.value
             val existing = current.firstOrNull { it.taskId == taskId }
@@ -134,9 +178,18 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         Result.success(item)
     }
 
+    /**
+     * Marks a handoff as acknowledged by the given receiver.
+     *
+     * @param handoffId Identifier of the handoff to acknowledge.
+     * @param receiverName Display name of the receiver acknowledging the handoff.
+     * @param profileId Associated care profile identifier.
+     * @return [Result] containing the updated [CareHandoffItem] or [ContractError.NotFound].
+     */
     override suspend fun acknowledgeHandoff(
         handoffId: String,
         receiverName: String,
+        profileId: String,
     ): Result<CareHandoffItem> = mutex.withLock {
         val current = handoffsFlow.value
         val existing = current.firstOrNull { it.handoffId == handoffId }
@@ -152,10 +205,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         Result.success(updated)
     }
 
+    /**
+     * Appends an immutable addendum note to an existing handoff.
+     *
+     * @param handoffId Identifier of the target handoff.
+     * @param authorName Display name of the addendum author.
+     * @param note Non-blank addendum content to append.
+     * @param profileId Associated care profile identifier.
+     * @return [Result] containing the updated [CareHandoffItem] or a [ContractError].
+     */
     override suspend fun appendHandoffAddendum(
         handoffId: String,
         authorName: String,
         note: String,
+        profileId: String,
     ): Result<CareHandoffItem> = mutex.withLock {
         val trimmed = note.trim()
         if (trimmed.isEmpty()) {
@@ -261,15 +324,15 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             }
             val hasOverlap = current.any { other ->
                 other.shiftId != target.shiftId &&
-                    other.status == ShiftStatus.CLAIMED &&
-                    other.assignedHelperName == helperName &&
-                    other.dayLabel == target.dayLabel &&
-                    intervalsOverlap(
-                        other.startHour,
-                        normalizeEndHour(other.startHour, other.endHour),
-                        target.startHour,
-                        normalizeEndHour(target.startHour, target.endHour),
-                    )
+                        other.status == ShiftStatus.CLAIMED &&
+                        other.assignedHelperName == helperName &&
+                        other.dayLabel == target.dayLabel &&
+                        intervalsOverlap(
+                            other.startHour,
+                            normalizeEndHour(other.startHour, other.endHour),
+                            target.startHour,
+                            normalizeEndHour(target.startHour, target.endHour),
+                        )
             }
             if (hasOverlap) {
                 return@withLock Result.failure(
