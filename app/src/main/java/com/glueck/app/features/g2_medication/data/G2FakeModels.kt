@@ -25,6 +25,8 @@ internal data class MedicationImport(
     val evidence: DocumentRevisionRef?,
     val davMatch: DavCatalogDrug?,
     val simulatedOcr: Boolean,
+    val householdId: String? = null,
+    val lineId: String = G2_SINGLE_LINE,
 )
 
 internal data class StockLot(
@@ -34,11 +36,16 @@ internal data class StockLot(
     val quantity: BigDecimal,
     val unit: String,
     val expiresAtEpochMillis: Long,
+    val batchCode: String? = null,
 )
 
 internal data class StockAllocation(val householdId: String, val lotId: String, val quantity: BigDecimal)
 
-internal data class DayIntake(val occurrence: MedicationOccurrence, val stockDeducted: Boolean? = null)
+internal data class DayIntake(
+    val occurrence: MedicationOccurrence,
+    val stockDeducted: Boolean? = null,
+    val stockPosting: StockPosting? = null,
+)
 
 internal enum class ChangeKind { KEEP, CHANGE, STOP, UNCLEAR }
 internal data class ScheduleLine(val product: MedicationProduct, val minuteOfDay: Int?)

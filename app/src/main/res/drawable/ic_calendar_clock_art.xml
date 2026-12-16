@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="54dp"
+    android:height="54dp"
+    android:viewportWidth="54"
+    android:viewportHeight="54">
+    <!-- Mint body (rounded rectangle with flat upper blend) -->
+    <path
+        android:fillColor="#FFCAF0E9"
+        android:pathData="M14,8h26a10,10 0,0 1,10 10v22a10,10 0,0 1,-10 10H14A10,10 0,0 1,4 40V18A10,10 0,0 1,14 8z" />
+    <!-- Dark teal top header strip -->
+    <path
+        android:fillColor="#FF006B6D"
+        android:pathData="M14,8h26a10,10 0,0 1,10 10v6H4V18A10,10 0,0 1,14 8z" />
+    <!-- Two top binder rings -->
+    <path
+        android:fillColor="#FF121926"
+        android:pathData="M15,2.5a2.2,2.2 0,0 1,4.4 0v8.5a2.2,2.2 0,0 1,-4.4 0z" />
+    <path
+        android:fillColor="#FF121926"
+        android:pathData="M34.6,2.5a2.2,2.2 0,0 1,4.4 0v8.5a2.2,2.2 0,0 1,-4.4 0z" />
+    <!-- White clock circle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M27,26a9.5,9.5 0,1 0,0.01 0z" />
+    <!-- Clock hands -->
+    <path
+        android:pathData="M27,30.2V35.5L30.2,37.8"
+        android:strokeWidth="3.0"
+        android:strokeColor="#FF006B6D"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -56,6 +56,7 @@ internal fun VaccinationLogContent(
     action: G2ActionState,
     onAttach: (String, EvidenceInput) -> Unit,
     retryAttachment: () -> Unit,
+    onOpen: (String, com.glueck.app.core.contracts.DocumentRevisionRef) -> Unit = { _, _ -> },
 ) {
     action.errorRes?.let {
         G2Card {
@@ -73,7 +74,12 @@ internal fun VaccinationLogContent(
                 record.lot?.let { G2Detail(stringResource(R.string.g2_lot, it)) }
                 val documents = data.certificates[record.id].orEmpty()
                 if (documents.isEmpty()) G2Detail(stringResource(R.string.g2_no_certificate))
-                documents.forEach { G2Detail(stringResource(R.string.g2_certificate, it.title)) }
+                documents.forEach {
+                    G2Detail(stringResource(R.string.g2_certificate, it.title))
+                    G2SecondaryButton(R.string.g2_open_certificate, {
+                        onOpen(record.id, com.glueck.app.core.contracts.DocumentRevisionRef(it.documentId, it.revision))
+                    })
+                }
                 if (data.mayAttach) {
                     G2EvidencePicker(
                         R.string.g2_attach_certificate,

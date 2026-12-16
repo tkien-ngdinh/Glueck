@@ -12,15 +12,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 internal data class S04ReminderScope(val scheduleId: String, val profileId: String) {
+    val vaccination get() = scheduleId.split('/')[1] == "s21" ||
+        scheduleId.split('/').last().startsWith(VACCINATION_REMINDER_PREFIX)
     fun occurrence(id: String): String = "$scheduleId/$id"
 
     fun originalId(id: String): String? =
-        id.takeIf { it.startsWith("$scheduleId/") }?.removePrefix("$scheduleId/")?.takeIf(String::isNotBlank)
+        id.takeIf { it.startsWith("$scheduleId/") }?.removePrefix("$scheduleId/")?.takeIf { validDocumentId(it) }
 
     companion object {
         fun parse(scheduleId: String): S04ReminderScope? {
-            val parts = scheduleId.split('/', limit = 5)
-            if (parts.size != 5 || parts[0] != "g2" || parts[1] != "s04" || parts.drop(2).any(String::isBlank)) return null
+            val parts = scheduleId.split('/')
+            if (parts.size != 5 || parts[0] != "g2" || parts[1] !in setOf("s04", "s21") || parts.drop(2).any { !validDocumentId(it) }) return null
+            if (parts[1] == "s21" && !parts[4].startsWith(VACCINATION_REMINDER_PREFIX)) return null
             return S04ReminderScope(scheduleId, parts[3])
         }
     }
@@ -58,7 +61,9 @@ internal class G2ReminderOwner @Inject constructor(
                 commitEnrollment(session.uid, it)
             }
         }
-        return S04ReminderScope("g2/s04/$token/$profileId/$baseScheduleId", profileId)
+        if (!validDocumentId(profileId) || !validDocumentId(baseScheduleId)) throw ContractError.Conflict()
+        val destination = if (baseScheduleId.startsWith(VACCINATION_REMINDER_PREFIX)) "s21" else "s04"
+        return S04ReminderScope("g2/$destination/$token/$profileId/$baseScheduleId", profileId)
     }
 
     override fun owns(scheduleId: String) = scheduleId.startsWith("g2/") || scheduleId == "schedule-demo-001"
@@ -68,7 +73,7 @@ internal class G2ReminderOwner @Inject constructor(
         if (S04ReminderScope.parse(scheduleId) == null) return false
         val token = enrollment.getString(GENERATION, null) ?: return false
         val current = auth.currentSession.value
-        return !revocationPending && current !== revokedSession && scheduleId.startsWith("g2/s04/$token/") &&
+        return !revocationPending && current !== revokedSession && scheduleId.split('/')[2] == token &&
             (!current.isSignedIn || current.uid == enrollment.getString(OWNER, null))
     }
 

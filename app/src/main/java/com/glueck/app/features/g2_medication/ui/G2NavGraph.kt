@@ -2,6 +2,12 @@ package com.glueck.app.features.g2_medication.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.ui.UiState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -28,7 +34,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     val stock = GlueckScreen.byScreenId(ScreenId.S05)
     val transition = GlueckScreen.byScreenId(ScreenId.S17)
     val vaccination = GlueckScreen.byScreenId(ScreenId.S21)
-    val openInventory: () -> Unit = { navController.navigateToScreen(stock, DEMO_HOUSEHOLD_ID) }
+    val openInventory: (String) -> Unit = { navController.navigateToScreen(stock, it) }
 
     composable(AppRoute.Medication.route) {
         val viewModel = hiltViewModel<G2HomeViewModel>()
@@ -45,15 +51,19 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     )
                 }
             } else {
-                listOf(
-                    importScreen to profileId,
-                    today to profileId,
-                    stock to DEMO_HOUSEHOLD_ID,
-                    transition to DEMO_CHANGE_SET_ID,
-                    vaccination to profileId,
-                ).forEach { (screen, id) ->
-                    G2SecondaryButton(screen.titleRes, { navController.navigateToScreen(screen, id) })
+                listOf(importScreen, today, vaccination).forEach { screen ->
+                    G2SecondaryButton(screen.titleRes, { navController.navigateToScreen(screen, profileId) })
                 }
+                if (viewModel.demo) {
+                    G2SecondaryButton(stock.titleRes, { openInventory(DEMO_HOUSEHOLD_ID) })
+                    G2SecondaryButton(transition.titleRes, { navController.navigateToScreen(transition, DEMO_CHANGE_SET_ID) })
+                }
+            }
+            if (session.isSignedIn && !viewModel.demo) {
+                var householdId by remember(session.uid) { mutableStateOf("") }
+                G2Field(R.string.g2_household_id, householdId) { householdId = it }
+                G2SecondaryButton(stock.titleRes, { openInventory(householdId.trim()) },
+                    enabled = householdId.isNotBlank() && '/' !in householdId)
             }
         }
     }
@@ -61,23 +71,38 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val viewModel = hiltViewModel<MedicationImportViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val form by viewModel.form.collectAsStateWithLifecycle()
+        val pending by viewModel.pending.collectAsStateWithLifecycle()
         G2Page(importScreen.titleRes, back) {
-            G2Content(screen, R.string.g2_unavailable, viewModel::reload) {
-                MedicationImportContent(form, ImportActions(
-                    kind = viewModel::setKind,
-                    name = viewModel::setName,
-                    ingredient = viewModel::setIngredient,
-                    strength = viewModel::setStrength,
-                    form = viewModel::setForm,
-                    search = viewModel::search,
-                    retryDav = viewModel::retryDav,
-                    select = viewModel::select,
-                    clearMatch = viewModel::clearMatch,
-                    ocr = viewModel::simulateOcr,
-                    attach = viewModel::pickAttachment,
-                    save = viewModel::save,
-                    reset = viewModel::reset,
-                ))
+            G2Content(screen, R.string.g2_unavailable, viewModel::reload) { mayWrite ->
+                if (!mayWrite) {
+                    G2Feedback(R.string.g2_import_read_only, error = true)
+                } else {
+                    G2RetryPending(pending, form.saving, viewModel::retryPending)
+                    MedicationImportContent(form, ImportActions(
+                        kind = viewModel::setKind,
+                        name = viewModel::setName,
+                        ingredient = viewModel::setIngredient,
+                        strength = viewModel::setStrength,
+                        form = viewModel::setForm,
+                        search = viewModel::search,
+                        retryDav = viewModel::retryDav,
+                        select = viewModel::select,
+                        clearMatch = viewModel::clearMatch,
+                        chooseLine = viewModel::useOcrLine,
+                        editLine = viewModel::editOcrLine,
+                        skipLine = viewModel::skipOcrLine,
+                        retryOcr = viewModel::retryOcr,
+                        household = viewModel::setHousehold,
+                        attach = viewModel::pickAttachment,
+                        keepEvidence = viewModel::keepEvidence,
+                        startCamera = viewModel::startCamera,
+                        cameraResult = viewModel::cameraResult,
+                        cameraFailed = viewModel::cameraFailed,
+                        pickerFailed = viewModel::pickerFailed,
+                        save = viewModel::save,
+                        reset = viewModel::reset,
+                    ), awaitingRetry = (pending as? UiState.Success)?.data == true)
+                }
             }
         }
     }
@@ -86,30 +111,48 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val viewModel = hiltViewModel<MedicationTodayViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
+        val pending by viewModel.pending.collectAsStateWithLifecycle()
         val registrations by viewModel.registrations.collectAsStateWithLifecycle()
         G2Page(today.titleRes, back) {
             G2Content(screen, R.string.g2_empty_intakes, viewModel::reload) { schedule ->
+                G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                 S04ReminderPermissions(inexact = registrations.any { reminder ->
                     reminder.timing == com.glueck.app.core.contracts.ReminderTiming.INEXACT && schedule.rows.any { row ->
                         reminder.reminder.occurrenceId == reminder.scheduleId + "/" + row.occurrence.occurrenceId
                     }
                 })
+                if (schedule.reminderError) {
+                    G2Feedback(R.string.g2_saved_reminder_error, error = true)
+                    G2SecondaryButton(R.string.action_retry, viewModel::reload)
+                }
+                if (schedule.maySchedule && focusedOccurrence == null) ScheduleFromPrescription(schedule, action, viewModel)
                 MedicationTodayContent(
                     schedule,
                     action,
                     onConfirm = { viewModel.confirm(it.occurrenceId, it.scheduleVersion) },
                     onSnooze = { viewModel.snooze(it.occurrenceId, it.scheduleVersion) },
-                    onInventory = openInventory,
+                    onInventory = if (schedule.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null,
                     focusedOccurrence = focusedOccurrence,
+                    onRevise = { row, at, dose -> viewModel.reviseSchedule(row.occurrenceId, row.scheduleVersion, at, dose) },
                 )
+                if (schedule.maySchedule && focusedOccurrence != null) ScheduleFromPrescription(schedule, action, viewModel)
             }
         }
     }
     composable(stock.routePattern, stock.navArguments) {
         val viewModel = hiltViewModel<HouseholdInventoryViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
+        val purchases by viewModel.purchases.collectAsStateWithLifecycle()
+        val action by viewModel.action.collectAsStateWithLifecycle()
+        val pending by viewModel.pending.collectAsStateWithLifecycle()
         G2Page(stock.titleRes, back) {
+            G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
             G2Content(screen, R.string.g2_empty_stock, viewModel::reload) { HouseholdInventoryContent(it) }
+            action.errorRes?.let { G2Feedback(it, error = true) }
+            (purchases as? UiState.Error)?.messageResId?.let { G2Feedback(it, error = true) }
+            (purchases as? UiState.Success)?.data?.forEach { draft ->
+                key(draft.id) { PurchaseDraftForm(draft, action, viewModel::post) }
+            }
         }
     }
     composable(transition.routePattern, transition.navArguments) {
@@ -119,13 +162,33 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
             G2Content(screen, R.string.g2_empty_changeset, viewModel::reload) { PrescriptionTransitionContent(it) }
         }
     }
-    composable(vaccination.routePattern, vaccination.navArguments) {
+    composable(vaccination.routePattern, vaccination.navArguments) { entry ->
+        val focusedId by entry.savedStateHandle.getStateFlow<String?>("reminderOccurrence", null).collectAsStateWithLifecycle()
         val viewModel = hiltViewModel<VaccinationLogViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
+        val pending by viewModel.pending.collectAsStateWithLifecycle()
+        val preview by viewModel.preview.collectAsStateWithLifecycle()
         G2Page(vaccination.titleRes, back) {
-            G2Content(screen, R.string.g2_empty_vax, viewModel::reload) {
-                VaccinationLogContent(it, action, viewModel::attach, viewModel::retryAttachment)
+            G2Content(screen, R.string.g2_empty_vax, viewModel::reload) { data ->
+                var open by remember { mutableStateOf<Pair<String, DocumentRevisionRef>?>(null) }
+                val openCertificate: (String, DocumentRevisionRef) -> Unit = { id, ref ->
+                    open = id to ref
+                    viewModel.openCertificate(id, ref)
+                }
+                if (data.demo) {
+                    VaccinationLogContent(data, action, viewModel::attach, viewModel::retryAttachment, openCertificate)
+                } else {
+                    S04ReminderPermissions(inexact = false)
+                    G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
+                    if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
+                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change)
+                }
+                preview?.let { image ->
+                    CertificateDialog(image, viewModel::closeCertificate) { page ->
+                        open?.let { (id, ref) -> viewModel.openCertificate(id, ref, page) }
+                    }
+                }
             }
         }
     }

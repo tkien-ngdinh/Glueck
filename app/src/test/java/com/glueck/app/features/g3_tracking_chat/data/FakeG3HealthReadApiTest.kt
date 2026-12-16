@@ -133,17 +133,21 @@ class FakeG3HealthReadApiTest {
     }
 
     @Test
-    fun di_exposesFakeInFakeModeAndFailsClosedInOtherModes() = runTest {
-        val provider = Provider { api }
-        assertSame(api, G3DiModule.provideVisitSummaryProvider(DataSourceMode.FAKE, provider))
-        assertSame(api, G3DiModule.provideHealthTimelineQuery(DataSourceMode.FAKE, provider))
+    fun di_selectsTheTimelineByModeAndKeepsVisitsUnavailableInLiveModes() = runTest {
+        val fake = Provider { api }
+        val liveResolution = IllegalStateException("Live timeline selected")
+        val live = Provider<LiveTrackingRepository> { throw liveResolution }
+        assertSame(api, G3DiModule.provideVisitSummaryProvider(DataSourceMode.FAKE, fake))
+        assertSame(api, G3DiModule.provideHealthTimelineQuery(DataSourceMode.FAKE, fake, live))
 
-        val unused = Provider<FakeG3HealthReadApi> { error("Non-FAKE mode accessed fake health data") }
+        val unused = Provider<FakeG3HealthReadApi> { error("Live mode accessed demo data") }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
             val visits = G3DiModule.provideVisitSummaryProvider(mode, unused)
-            val timeline = G3DiModule.provideHealthTimelineQuery(mode, unused)
             assertTrue(visits.visitSummary(PROFILE, "visit-01").exceptionOrNull() is ContractError.NotFound)
-            assertTrue(timeline.healthTimeline(PROFILE, NOW - DAY, NOW).exceptionOrNull() is ContractError.NotFound)
+            val selected = assertThrows(IllegalStateException::class.java) {
+                G3DiModule.provideHealthTimelineQuery(mode, unused, live)
+            }
+            assertSame(liveResolution, selected)
         }
     }
 

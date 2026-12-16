@@ -18,9 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
-import com.glueck.app.core.navigation.navigateToScreen
 import com.glueck.app.core.navigation.navigateToTopLevelRoute
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +40,7 @@ import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
 import com.glueck.app.core.navigation.AppRoute
@@ -53,8 +54,8 @@ fun GlueckApp(
     languageManager: LanguageManager,
     easyModeManager: EasyModeManager,
     modifier: Modifier = Modifier,
-    reminderTarget: StateFlow<Pair<String, String>?>? = null,
-    onReminderOpened: () -> Unit = {},
+    reminderTarget: StateFlow<G2ReminderTarget?>? = null,
+    onReminderOpened: (G2ReminderTarget) -> Unit = {},
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
     val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
@@ -62,12 +63,15 @@ fun GlueckApp(
     val navController = rememberNavController()
     val target = reminderTarget?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(target) {
-        val (profileId, occurrenceId) = target ?: return@LaunchedEffect
+        val reminder = target ?: return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
         navController.navigateToTopLevelRoute(AppRoute.Medication)
-        if (profileId.isNotBlank() && navController.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), profileId)) {
-            navController.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", occurrenceId)
+        if (reminder.profileId.isNotBlank()) {
+            val screen = GlueckScreen.byScreenId(if (reminder.vaccination) ScreenId.S21 else ScreenId.S04)
+            navController.navigate(screen.createRoute(reminder.profileId)) { launchSingleTop = true }
+            navController.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", reminder.occurrenceId)
         }
-        onReminderOpened()
+        onReminderOpened(reminder)
     }
 
     GlueckTheme(easyMode = easyMode) {
