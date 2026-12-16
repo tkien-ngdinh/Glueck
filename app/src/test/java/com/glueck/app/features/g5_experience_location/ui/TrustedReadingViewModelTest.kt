@@ -27,4 +27,30 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
         vm.toggleArticle(targetId)
         assertEquals(null, vm.expandedArticleId.value)
     }
+
+    @Test
+    fun saveSourceAndTtsStateWorkForC15Acceptance() = runTest(dispatcher) {
+        val vm = readingViewModel()
+        val firstArticle = vm.state.value.data<List<TrustedArticle>>().first()
+
+        // Save & filter saved-only
+        vm.toggleSaveArticle(firstArticle.articleId)
+        assertTrue(firstArticle.articleId in vm.savedArticleIds.value)
+        vm.toggleSavedOnly()
+        val savedList = vm.state.value.data<List<TrustedArticle>>()
+        assertEquals(listOf(firstArticle.articleId), savedList.map { it.articleId })
+        vm.toggleSavedOnly()
+
+        // Open & close source
+        vm.openArticleSource(firstArticle)
+        assertEquals(firstArticle.articleId, vm.selectedSourceArticle.value?.articleId)
+        vm.closeArticleSource()
+        assertEquals(null, vm.selectedSourceArticle.value)
+
+        // Start & stop TTS
+        vm.toggleSpeakArticle(firstArticle.articleId)
+        assertEquals(firstArticle.articleId, vm.speakingArticleId.value)
+        vm.toggleSpeakArticle(firstArticle.articleId)
+        assertEquals(null, vm.speakingArticleId.value)
+    }
 }
