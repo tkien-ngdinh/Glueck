@@ -1,43 +1,42 @@
-# Issue #75 — S04 follow-up on PR review
+# Issue #75 — S04 follow-up after review
 
-Updated: 2026-12-16 (Asia/Saigon). Branch `feat/75-g2-figma-screens`; source under test was local HEAD `b7461a5dc985cc0ce844f41db4a0c255011f6821` plus the dirty source listed in the final [manifest](../assets/issue75/s04-20261216-review-b1e00f8/source-manifest.json). This is not the reviewer SHA `b1e00f8`; that object is not present in this checkout. Nothing committed or pushed; GitHub PR text was not changed.
+Updated: 2026-12-16 (Asia/Saigon). Branch `feat/75-g2-figma-screens`; pushed HEAD before these edits is `ca2fbb37f9a64f7f5f99bd6d19f0867e9f80ec29` (matches `origin/feat/75-g2-figma-screens`). Review follow-up changes are local and uncommitted. The PNG/overlay set under `s04-20261216-review-b1e00f8/` is historical evidence from an earlier source revision; it does not prove the current edits visually pass. No new capture, overlay, diff, or source manifest was generated in this run.
 
-## Latest S04 result
+## Latest verification on current working tree
 
 | Check | Result |
 |---|---|
-| Unit tests (372), lintDebug, debug APK, AndroidTest APK | PASS on source before the final AndroidTest-only screenshot/fixture-row edit; AndroidTest APK rebuilt after that edit |
-| S04 VI Light/Dark × Normal/Easy and state captures | Instrumentation `G2RouteCaptureTest`: 7/7 PASS on the dedicated API 37 AVD during the latest run |
-| Figma comparison | NOT PASS / reviewer recheck needed; unmasked raw comparison at [latest overlay/diff report](../assets/issue75/s04-20261216-review-b1e00f8/diff/index.html) |
-| Actual notification tap / PendingIntent | NOT RUN |
+| `:app:testDebugUnitTest` | PASS · 385/385, 0 failures/errors/skips |
+| `:app:lintDebug` | PASS |
+| `:app:assembleDebug` | PASS |
+| `:app:assembleDebugAndroidTest` | PASS; includes compilation of `G2RouteCaptureTest.kt` |
+| S04 notification-target instrumentation on device | NOT RUN; ADB 5038 could not start and no dedicated capture AVD was active/configured in the checked AVD home |
+| S04 Light/Dark × Normal/Easy recapture and current overlay/diff | NOT RUN; current screen output remains unverified visually |
+| Real notification tap / PendingIntent | NOT RUN |
 | Persisted pending-write retry integration | NOT RUN |
-| S03/S05/S17/S21 visual review | NOT RUN; eight source PNGs absent |
+| S03/S05/S17/S21 visual review | NOT RUN; eight source PNGs remain absent |
 
-Latest capture files: [Android PNGs](../assets/issue75/s04-20261216-review-b1e00f8/android/), [diff panels/report](../assets/issue75/s04-20261216-review-b1e00f8/diff/), [instrumentation log](../assets/issue75/s04-20261216-review-b1e00f8/instrumentation.log), [device properties](../assets/issue75/s04-20261216-review-b1e00f8/device_env.txt). The run captured VI Light/Dark Normal/Easy plus saved-target, action-error, and after-confirm states. FAKE fixture screenshots and SavedStateHandle navigation are not proof of production notification delivery or persisted-write retry.
+The existing report at [historical overlay/diff](../assets/issue75/s04-20261216-review-b1e00f8/diff/index.html) and [historical Android captures](../assets/issue75/s04-20261216-review-b1e00f8/android/) remain unchanged. They are not evidence for this local follow-up.
 
-## Environment and reproducibility
+## Environment and reproduction
 
-The capture was run in Windows PowerShell against the existing dedicated AVD `Glueck75Capture`, serial `emulator-5584`, private ADB port 5038; API 37, 1080×2400, 420 dpi, vi-VN, font scale 1.0. JDK was Temurin 21.0.13.1+2 at `C:\Users\tranl\.gradle\jdks\eclipse_adoptium-21-amd64-windows.2`; SDK at `C:\Users\tranl\AppData\Local\Android\Sdk`. No toolchain or machine config was added to Git. The final instrumentation output is `OK (7 tests)`.
+Windows PowerShell; Temurin JDK `21.0.13.1+2` at `C:\Users\tranl\.gradle\jdks\eclipse_adoptium-21-amd64-windows.2`; Android SDK at `C:\Users\tranl\AppData\Local\Android\Sdk`; private ADB port 5038. No ADB/emulator process or listener was visible; `adb devices`/shell probes failed with `could not read ok from ADB Server`. The checked AVD home contained only `Medium_Phone` (API 37, 1080×2400, 420 dpi); it was not started because it is the user's AVD. No dedicated `Glueck75Capture` AVD was present in that checked AVD home.
 
-After that run, a status probe of ADB 5038 failed to start the daemon (`could not read ok from ADB Server`); no emulator/adb process or listener was visible to the subsequent probe. Thus the capture evidence is from the successful run, but the AVD/ADB server is **not confirmed active now**. Do not infer this as a Java/SDK installation failure. Restart only the same dedicated AVD/server if another capture becomes necessary; do not wipe a user AVD.
-
-Build command used for required checks:
+The checkout's existing `app/build/.../classes.jar` was locked by another process. To avoid deleting or modifying that artifact, the successful Gradle run redirected outputs into the system temporary directory with a temporary init script. The required tasks completed successfully (JDK/SDK variables set as above):
 
 ```powershell
-$env:JAVA_HOME='C:\Users\tranl\.gradle\jdks\eclipse_adoptium-21-amd64-windows.2'
-$env:ANDROID_HOME='C:\Users\tranl\AppData\Local\Android\Sdk'
-$env:ANDROID_ADB_SERVER_PORT='5038'
-.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=4'
+$init = Join-Path $env:TEMP 'issue75-isolated-build.gradle'
+# The temporary init script redirects each project's buildDirectory to $env:TEMP\issue75-gradle-build.
+.\gradlew.bat -I $init :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=4'
 ```
 
-Latest artifact hashes recorded by the manifest: app APK `a06a8da2d7bb03d0fd1b1a6d982eaed91ba8b04a88870f4eeb4a95d6271115f7`; AndroidTest APK `a71815362ebf0f4db8645a576e9c7ce7c5f3a4ae4d66ba20c4418cfbabd96552`. The app APK hash predates the final AndroidTest-only capture edit; the AndroidTest APK hash is from the final capture build.
-
+Build output/APKs are temporary and not in Git. SHA-256: debug APK `A1AF5F8D9EAEABE2584F530D01F1A65A31F3F739A4F6202D766DE7FF5817C10F`; AndroidTest APK `1E65CFC842FD6E6B4EC549E40F460974223DFF23ED928BAC265BC2C87132BCA7`.
 ## S04 changes in this worktree
 
-- `G2NavGraph.kt`: route-owned selected tab survives loading; consume one-shot reminder occurrence after opening; render action error outside loading/error content; route inventory action in FAKE.
-- `G2Components.kt`, `S04ScheduleSections.kt`, `MedicationScheduleScreens.kt`: S04 inventory affordance outside detail, Figma-oriented theme-aware stat/label/progress colors, route-owned tab, detail callback remains.
+- `G2NavGraph.kt`: route-owned selected tab survives loading; keep `reminderOccurrence` available while the reminder dialog is shown, and clear it when the dialog is dismissed; render action errors outside loading/error content; route inventory action in FAKE.
+- `G2Components.kt`, `S04ScheduleSections.kt`, `MedicationScheduleScreens.kt`: S04 has a distinct inventory icon, theme-aware stat/label/progress colors, route-owned tab, and the existing detail callback; removed dead `scheduleStyle` branches from the generic page.
 - `G2ViewModels.kt`, `FakeG2MedicationReadApi.kt`: expose demo access and isolate/reset FAKE fixture data; retryable FAKE write-error injection.
-- `G2RouteCaptureTest.kt`, `Issue74UiMatrixTest.kt`, `G2Previews.kt`: regression coverage for tab after snooze/reload, one-shot notification target, action error, capture state and fixture rows; keep real MainActivity/NavHost route.
+- `G2RouteCaptureTest.kt`, `Issue74UiMatrixTest.kt`, `G2Previews.kt`: regression coverage for tab after snooze/reload, notification target label persistence through dialog dismissal, action error, capture state and fixture rows; keep the real MainActivity/NavHost route. The new notification assertion compiles, but instrumentation has not been rerun on a device in this follow-up.
 
 ## Review findings still open
 
@@ -51,6 +50,6 @@ Latest artifact hashes recorded by the manifest: app APK `a06a8da2d7bb03d0fd1b1a
 - Overview still lacks the design's month selector, trend chip, “Details” action and three-part progress semantics; available schedule data does not support inventing weekly values.
 - Dose list still differs in filter/“view all schedule”, compact row/status-label presentation, and frame-matching data. The existing capture fixture is synthetic and is not production data.
 - Latest raw diff metrics: Light top mean ΔRGB 11.14 (9.29% pixels >15); Light nav 114.70 (71.95%); Light scroll 9.44 (7.21%). Dark top 11.34 (10.11%); Dark nav 10.45 (11.37%); Dark scroll 12.16 (11.71%). Do not treat these metrics as visual approval; the Light nav remains especially divergent.
-- Behavior fixes from the review are covered by the latest 7/7 FAKE instrumentation run for selected tab, saved notification target return, and action-error dialog. Actual notification tap and persisted pending-write retry remain NOT RUN. The earlier 372 unit tests/lint/build passed, but the final AndroidTest-only edit was checked by rebuilding/running capture, not by claiming all tests were rerun afterward.
+- Historical behavior evidence: a prior 7/7 FAKE instrumentation run covered selected tab, saved notification-target return, and action-error dialog before the current follow-up. In this follow-up, all 385 unit tests, lint, debug APK and AndroidTest APK passed; the new notification-label assertion compiled but was NOT RUN on-device because ADB/AVD was unavailable. Actual notification tap and persisted pending-write retry remain NOT RUN.
 
 S04 is ready for reviewer inspection of the implementation and unresolved design choices, **not** visual PASS or merge approval. S03/S05/S17/S21 each still lack their light/dark source PNGs; do not construct replacement frames or claim those screens pass. Issue #75 is not complete.

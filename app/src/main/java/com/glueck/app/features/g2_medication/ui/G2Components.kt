@@ -44,7 +44,6 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckCard
-import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.SCHEDULE_ZONE
@@ -60,17 +59,11 @@ internal val LocalG2ReviewTime = staticCompositionLocalOf<Long?> { null }
 internal fun G2Page(
     @StringRes title: Int,
     onBack: (() -> Unit)?,
-    scheduleStyle: Boolean = false,
-    inventoryAction: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (scheduleStyle) {
-        S04Page(onBack, inventoryAction, content)
-        return
-    }
     val spacing = GlueckTheme.spacing
     val headerColor = MaterialTheme.colorScheme.onBackground
-    Box(Modifier.fillMaxSize().then(if (scheduleStyle) Modifier.glueckPageBackground() else Modifier).imePadding(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(spacing.screenPadding),
@@ -92,9 +85,9 @@ internal fun G2Page(
                     }
                 }
                 Text(
-                    stringResource(if (scheduleStyle) R.string.showcase_s04_title else title),
+                    stringResource(title),
                     modifier = Modifier.semantics { heading() },
-                    style = if (scheduleStyle) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = headerColor,
                 )
             }

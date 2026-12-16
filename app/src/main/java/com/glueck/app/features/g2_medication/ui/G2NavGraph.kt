@@ -113,17 +113,14 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         var selectedOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedScheduleTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
         LaunchedEffect(focusedOccurrence) {
-            if (focusedOccurrence != null) {
-                selectedOccurrence = focusedOccurrence
-                entry.savedStateHandle["reminderOccurrence"] = null
-            }
+            focusedOccurrence?.let { selectedOccurrence = it }
         }
         val viewModel = hiltViewModel<MedicationTodayViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val registrations by viewModel.registrations.collectAsStateWithLifecycle()
-        G2Page(today.titleRes, back, scheduleStyle = true, inventoryAction = if (viewModel.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null) {
+        S04Page(back, inventoryAction = if (viewModel.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null) {
             action.errorRes?.let { G2Feedback(it, error = true) }
             G2Content(screen, R.string.g2_empty_intakes, viewModel::reload) { schedule ->
                 G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
@@ -137,7 +134,16 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     G2SecondaryButton(R.string.action_retry, viewModel::reload)
                 }
                 if (schedule.maySchedule && focusedOccurrence == null) ScheduleFromPrescription(schedule, action, viewModel)
-                S04ScheduleSections(schedule, selectedOccurrence, { selectedOccurrence = it }, selectedScheduleTab, { selectedScheduleTab = it }) { section ->
+                S04ScheduleSections(
+                    schedule,
+                    selectedOccurrence,
+                    { occurrenceId ->
+                        selectedOccurrence = occurrenceId
+                        if (occurrenceId == null && focusedOccurrence != null) entry.savedStateHandle["reminderOccurrence"] = null
+                    },
+                    selectedScheduleTab,
+                    { selectedScheduleTab = it },
+                ) { section ->
                 MedicationTodayContent(
                     section,
                     action,

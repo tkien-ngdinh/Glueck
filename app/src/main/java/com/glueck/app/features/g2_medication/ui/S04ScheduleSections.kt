@@ -37,7 +37,7 @@ internal fun S04Page(onBack: (() -> Unit)?, inventoryAction: (() -> Unit)?, cont
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.g2_back), onClick = onBack)
             if (inventoryAction != null) {
-                GlueckCircleIconButton(R.drawable.ic_nav_meds, stringResource(R.string.screen_s05_title), onClick = inventoryAction)
+                GlueckCircleIconButton(R.drawable.ic_vault_box, stringResource(R.string.screen_s05_title), onClick = inventoryAction)
             } else {
                 // No profile portrait is available from this route contract.
                 GlueckAvatar(initials = "?", avatarRes = null, sizeDp = 44.dp)
@@ -145,7 +145,7 @@ private fun S04Overview(recorded: Int, remaining: Int, at: Long?) {
         LinearProgressIndicator(progress = { if (recorded + remaining == 0) 0f else recorded.toFloat() / (recorded + remaining) },
             modifier = Modifier.fillMaxWidth().height(10.dp),
             color = if (dark) MaterialTheme.colorScheme.onSurface else extended.progressPrimary,
-            trackColor = if (dark) com.glueck.app.core.designsystem.Cyan300 else extended.raisedSurface,
+            trackColor = if (dark) com.glueck.app.core.designsystem.Teal950 else extended.raisedSurface,
             drawStopIndicator = {})
     }
 }

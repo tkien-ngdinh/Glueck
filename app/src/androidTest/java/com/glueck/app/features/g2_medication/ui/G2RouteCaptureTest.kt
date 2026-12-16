@@ -150,7 +150,9 @@ class G2RouteCaptureTest {
                 }
             }
             if (scenario == "target") {
-                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.g2_confirm_intake)).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.g2_reminder_opened)).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasText(context.getString(R.string.g2_reminder_opened))).assertIsDisplayed()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake))).assertIsDisplayed()
                 capture(screenshots, "${language}_S04_state_saved_target.png")
                 compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
                 compose.onNode(hasContentDescription(context.getString(R.string.screen_s05_title)) and hasClickAction()).performClick()
@@ -158,6 +160,7 @@ class G2RouteCaptureTest {
                 compose.runOnIdle { nav.popBackStack() }
                 compose.waitForIdle()
                 compose.onAllNodesWithText(context.getString(R.string.g2_confirm_intake)).assertCountEquals(0)
+                compose.onAllNodesWithText(context.getString(R.string.g2_reminder_opened)).assertCountEquals(0)
                 return
             }
             if (screenId == ScreenId.S04) compose.waitUntil(15000) {
