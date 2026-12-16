@@ -1032,6 +1032,21 @@
     <string name="g2_s04_progress">Progress of displayed schedule</string>
     <string name="g2_s04_no_weekly_data">Weekly comparison unavailable</string>
     <string name="g2_s04_no_weekly_short">Weekly data unavailable</string>
+    <string name="g2_s04_search">Search medicine by name</string>
+    <string name="g2_s04_search_none">No matching medicine.</string>
+    <string name="g2_s04_notifications">Reminder notifications</string>
+    <string name="g2_s04_reminders_ready">Reminders are ready.</string>
+    <string name="g2_s04_upcoming_sub">%1$d upcoming</string>
+    <string name="g2_s04_count">%1$d doses</string>
+    <string name="g2_s04_status_overdue">Overdue</string>
+    <string name="g2_s04_details_title">Progress details</string>
+    <string name="g2_s04_details_upcoming">Upcoming</string>
+    <string name="g2_s04_day_today">Today</string>
+    <string name="g2_s04_day_yesterday">Yesterday</string>
+    <string name="g2_s04_part_morning">morning</string>
+    <string name="g2_s04_part_noon">noon</string>
+    <string name="g2_s04_part_afternoon">afternoon</string>
+    <string name="g2_s04_part_evening">evening</string>
 
     <!-- G1 and account frames of the Glueck Figma page. -->
     <string name="g1a_back_to_login">Back to log in</string>

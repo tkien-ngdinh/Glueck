@@ -120,11 +120,24 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val registrations by viewModel.registrations.collectAsStateWithLifecycle()
-        S04Page(back, inventoryAction = if (viewModel.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null) {
+        var searching by rememberSaveable { mutableStateOf(false) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var remindersOpen by rememberSaveable { mutableStateOf(false) }
+        var remindersDegraded by remember { mutableStateOf(false) }
+        val inventoryAction = if (viewModel.demo) ({ openInventory(DEMO_HOUSEHOLD_ID) }) else null
+        S04Page(
+            demo = viewModel.demo,
+            searching = searching,
+            onToggleSearch = { searching = !searching; if (!searching) query = "" },
+            query = query,
+            onQueryChange = { query = it },
+            remindersDegraded = remindersDegraded,
+            onBell = { remindersOpen = !remindersOpen },
+        ) {
             action.errorRes?.let { G2Feedback(it, error = true) }
             G2Content(screen, R.string.g2_empty_intakes, viewModel::reload) { schedule ->
                 G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
-                S04ReminderPermissions(inexact = registrations.any { reminder ->
+                S04ReminderPermissions(expanded = remindersOpen, onDegraded = { remindersDegraded = it }, showReady = true, inexact = registrations.any { reminder ->
                     reminder.timing == com.glueck.app.core.contracts.ReminderTiming.INEXACT && schedule.rows.any { row ->
                         reminder.reminder.occurrenceId == reminder.scheduleId + "/" + row.occurrence.occurrenceId
                     }
@@ -143,6 +156,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     },
                     selectedScheduleTab,
                     { selectedScheduleTab = it },
+                    query = query,
+                    inventoryAction = inventoryAction,
                 ) { section ->
                 MedicationTodayContent(
                     section,

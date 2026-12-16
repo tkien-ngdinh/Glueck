@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.CompositionLocalProvider
@@ -77,6 +79,7 @@ class G2RouteCaptureTest {
     @Test fun s04ActionError() = capture(false, false, true, scenario = "action-error")
     @Test fun s04DegradedPermissions() = capture(false, false, true, scenario = "permissions")
     @Test fun s04LongEasy() = capture(false, true, true, scenario = "long")
+    @Test fun s04Controls() = capture(false, false, true, scenario = "controls")
 
     private fun capture(dark: Boolean, easy: Boolean, onlyS04: Boolean = false, exerciseActions: Boolean = false, scenario: String = "success") {
         val fixture = EntryPointAccessors.fromApplication(compose.activity.applicationContext, G2CaptureDependencies::class.java).medications()
@@ -160,7 +163,8 @@ class G2RouteCaptureTest {
                 compose.onNode(hasText(context.getString(R.string.g2_confirm_intake))).assertIsDisplayed()
                 capture(screenshots, "${language}_S04_state_saved_target.png")
                 compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
-                compose.onNode(hasContentDescription(context.getString(R.string.screen_s05_title)) and hasClickAction()).performClick()
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_details)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.screen_s05_title)) and hasClickAction()).performClick()
                 compose.waitForIdle()
                 compose.runOnIdle { nav.popBackStack() }
                 compose.waitForIdle()
@@ -197,8 +201,34 @@ class G2RouteCaptureTest {
                 compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
             }
             if (scenario == "permissions") {
+                compose.onNode(hasContentDescription(context.getString(R.string.g2_s04_notifications)) and hasClickAction()).performScrollTo().performClick()
                 compose.onNode(hasText(context.getString(R.string.g2_reminder_notifications_off))).performScrollTo().assertIsDisplayed()
                 compose.onNode(hasText(context.getString(R.string.g2_reminder_inexact))).performScrollTo().assertIsDisplayed()
+            }
+            if (scenario == "controls") {
+                val search = hasContentDescription(context.getString(R.string.g2_s04_search)) and hasClickAction()
+                compose.onNode(search).performScrollTo().performClick()
+                compose.onNode(hasTestTag("s04_search")).performScrollTo().performTextInput("Demo 1")
+                compose.waitForIdle()
+                compose.onAllNodesWithText("Demo 2").assertCountEquals(0)
+                capture(screenshots, "${language}_S04_state_search.png")
+                compose.onNode(hasTestTag("s04_search")).performTextReplacement("zzz")
+                compose.waitForIdle()
+                compose.onNode(hasText(context.getString(R.string.g2_s04_search_none))).assertExists()
+                compose.onNode(search).performScrollTo().performClick()
+                compose.onNode(hasContentDescription(context.getString(R.string.g2_s04_notifications)) and hasClickAction()).performScrollTo().performClick()
+                compose.waitForIdle()
+                capture(screenshots, "${language}_S04_state_reminders.png")
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_details)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_s04_details_title))).assertIsDisplayed()
+                compose.onNode(hasText(context.getString(R.string.screen_s05_title)) and hasClickAction()).assertIsDisplayed()
+                capture(screenshots, "${language}_S04_state_details.png")
+                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_filter_all)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_schedule_canceled)) and hasClickAction()).performClick()
+                compose.waitForIdle()
+                compose.onNode(hasText(context.getString(R.string.g2_empty_intakes))).assertExists()
+                capture(screenshots, "${language}_S04_state_filter.png")
             }
             if (scenario == "readonly") {
                 compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
@@ -233,7 +263,7 @@ class G2RouteCaptureTest {
         }
     }
     private fun capture(screenshots: File, name: String) {
-            val snapshot = if (name.contains("saved_target") || name.contains("action_error")) {
+            val snapshot = if (name.contains("saved_target") || name.contains("action_error") || name.contains("state_details")) {
                 checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             } else compose.onRoot().captureToImage().asAndroidBitmap()
             snapshot.let { bitmap ->

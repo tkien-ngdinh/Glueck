@@ -1031,6 +1031,21 @@
     <string name="g2_s04_progress">Tiến độ lịch đang hiển thị</string>
     <string name="g2_s04_no_weekly_data">Chưa có dữ liệu so sánh tuần</string>
     <string name="g2_s04_no_weekly_short">Chưa có dữ liệu tuần</string>
+    <string name="g2_s04_search">Tìm thuốc theo tên</string>
+    <string name="g2_s04_search_none">Không có thuốc phù hợp.</string>
+    <string name="g2_s04_notifications">Thông báo nhắc lịch</string>
+    <string name="g2_s04_reminders_ready">Nhắc lịch đã sẵn sàng.</string>
+    <string name="g2_s04_upcoming_sub">%1$d lượt sắp đến</string>
+    <string name="g2_s04_count">%1$d lượt</string>
+    <string name="g2_s04_status_overdue">Quá giờ</string>
+    <string name="g2_s04_details_title">Chi tiết tiến độ</string>
+    <string name="g2_s04_details_upcoming">Sắp tới</string>
+    <string name="g2_s04_day_today">Hôm nay</string>
+    <string name="g2_s04_day_yesterday">Hôm qua</string>
+    <string name="g2_s04_part_morning">buổi sáng</string>
+    <string name="g2_s04_part_noon">buổi trưa</string>
+    <string name="g2_s04_part_afternoon">buổi chiều</string>
+    <string name="g2_s04_part_evening">buổi tối</string>
 
     <!-- G1 and account frames of the Glueck Figma page. -->
     <string name="g1a_back_to_login">Quay lại đăng nhập</string>
