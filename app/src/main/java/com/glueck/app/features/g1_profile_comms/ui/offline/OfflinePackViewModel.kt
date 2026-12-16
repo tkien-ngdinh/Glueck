@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentRepository
@@ -70,6 +71,9 @@ class OfflinePackViewModel @Inject constructor(
     val message: StateFlow<Int?> = _message.asStateFlow()
 
     val canSimulate: Boolean = simulator.isAvailable
+
+    /** Only the owner sees this screen, so the signed-in name is the profile owner's. */
+    val owner: UserSession get() = auth.currentSession.value
 
     private var download: Job? = null
 

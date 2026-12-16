@@ -1,36 +1,66 @@
 package com.glueck.app.features.g1_profile_comms.ui.offline
 
-import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
-import com.glueck.app.core.ui.GlueckBadgeTone
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
-import com.glueck.app.core.ui.GlueckStatusBadge
+import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
-import com.glueck.app.features.g1_profile_comms.ui.common.ActionRow
+import com.glueck.app.features.g1_profile_comms.ui.common.ownerName
+import com.glueck.app.features.g1_profile_comms.ui.common.BackButton
 import com.glueck.app.features.g1_profile_comms.ui.common.BodyText
-import com.glueck.app.features.g1_profile_comms.ui.common.CardColumn
 import com.glueck.app.features.g1_profile_comms.ui.common.ConfirmDialog
-import com.glueck.app.features.g1_profile_comms.ui.common.DemoPanel
-import com.glueck.app.features.g1_profile_comms.ui.common.G1Screen
+import com.glueck.app.features.g1_profile_comms.ui.common.FigmaCard
+import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
 import com.glueck.app.features.g1_profile_comms.ui.common.G1StateHost
+import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g1_profile_comms.ui.common.Notice
-import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
+import com.glueck.app.features.g1_profile_comms.ui.common.PillButton
+import com.glueck.app.features.g1_profile_comms.ui.common.PillStyle
+import com.glueck.app.features.g1_profile_comms.ui.common.RingBadge
+import com.glueck.app.features.g1_profile_comms.ui.common.SparkleCard
 import com.glueck.app.features.g1_profile_comms.ui.common.ToggleRow
 import com.glueck.app.features.g1_profile_comms.ui.common.demoText
-import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
+import com.glueck.app.features.g1_profile_comms.ui.common.figmaText
+import com.glueck.app.features.g1_profile_comms.ui.common.heroMesh
+import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g1_profile_comms.ui.profile.documentTypeRes
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @Composable
 fun OfflinePackRoute(
@@ -42,70 +72,143 @@ fun OfflinePackRoute(
     val opened by viewModel.opened.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    var showItems by rememberSaveable { mutableStateOf(false) }
+    var showSources by rememberSaveable { mutableStateOf(false) }
 
-    G1Screen(titleRes = GlueckScreen.S19OfflinePacks.titleRes, onBack = onBack) {
-        Notice(message)
-        G1StateHost(state, viewModel::retry, R.string.g1_s19_empty) { content ->
-            val replacement = content.replacement
-            content.pack?.let {
-                // While a newer pack is being built, Resume acts on that one, so it sits on its card.
-                PackCard(it, viewModel, R.string.g1_s19_pack, showResume = replacement == null, showDelete = true) {
-                    confirmDelete = true
-                }
-            }
-            replacement?.let {
-                PackCard(it, viewModel, R.string.g1_s19_replacement, showResume = true, showDelete = false) {}
-            }
+    val content = (state as? UiState.Success)?.data
+    val pack = content?.pack
+    val ready = pack?.status == PackStatus.READY
 
-            val sourcesError = content.sourcesError
-            if (sourcesError != null) {
-                CardColumn {
-                    BodyText(stringResource(R.string.g1_s19_sources_unavailable))
-                    BodyText(stringResource(sourcesError), muted = true)
-                    GlueckButton(
-                        text = stringResource(R.string.action_retry),
-                        onClick = viewModel::retry,
-                        variant = GlueckButtonVariant.Secondary,
-                    )
-                }
-            } else {
-                SectionTitle(if (content.pack == null) R.string.g1_s19_choose else R.string.g1_s19_choose_new)
-                content.documents.forEach { document ->
-                    CardColumn {
-                        ToggleRow(
-                            label = demoText(document.documentId, document.title),
-                            checked = document.documentId in selected,
-                            onCheckedChange = { viewModel.toggle(document.documentId) },
+    FigmaPage(
+        footer = {
+            if (content != null) {
+                Gap(16)
+                if (pack != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton(
+                            stringResource(R.string.g1f_s19_details),
+                            { showSources = !showSources },
+                            style = PillStyle.Outline,
+                            height = 54.dp,
+                            modifier = Modifier.weight(149f),
                         )
-                        BodyText(
-                            stringResource(
-                                R.string.g1_s19_document_info,
-                                stringResource(documentTypeRes(document.type)),
-                                document.revision,
-                                document.sizeBytes,
-                            ),
-                            muted = true,
+                        PillButton(
+                            stringResource(R.string.g1f_s19_open_pack),
+                            { showItems = !showItems },
+                            height = 54.dp,
+                            enabled = pack.verifiedCount > 0,
+                            modifier = Modifier.weight(221f),
                         )
                     }
-                }
-                val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
-                BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
-                BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
-                GlueckButton(
-                    text = stringResource(R.string.g1_s19_prepare),
-                    onClick = viewModel::createPack,
-                    enabled = selected.isNotEmpty() && content.pack?.status != PackStatus.DOWNLOADING,
-                )
-            }
-
-            if (viewModel.canSimulate) {
-                DemoPanel {
-                    GlueckButton(
-                        text = stringResource(R.string.g1_s19_sim_fail),
-                        onClick = viewModel::failNextDownload,
-                        variant = GlueckButtonVariant.Secondary,
+                } else if (content.sourcesError == null) {
+                    PillButton(
+                        stringResource(R.string.g1_s19_prepare),
+                        viewModel::createPack,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 54.dp,
+                        enabled = selected.isNotEmpty(),
                     )
                 }
+            }
+        },
+    ) {
+        // The ready frame has no back button; every other state needs a visible way out.
+        if (!ready) BackButton(onBack)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The badge starts at y=86 on the frame, whether or not the back button is there.
+            Gap(if (ready) 34 else 0)
+            RingBadge(R.drawable.ic_g1_check, Modifier.heroMesh(), iconSize = 40.dp)
+            Gap(23)
+            Text(
+                text = stringResource(titleRes(pack)),
+                style = figmaText(28, FontWeight.Bold, -0.87f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
+            Gap(7)
+            Row(horizontalArrangement = Arrangement.spacedBy(46.dp)) {
+                Text(
+                    stringResource(R.string.g1f_s19_subtitle),
+                    style = figmaText(15, FontWeight.Normal, -0.32f),
+                    color = GlueckTheme.colors.textMuted,
+                )
+                if (pack != null) {
+                    Text(
+                        stringResource(R.string.g1f_s19_count, pack.items.size),
+                        style = figmaText(15, FontWeight.Bold, -0.36f),
+                    )
+                }
+            }
+        }
+        Gap(20)
+        Notice(message)
+        G1StateHost(state, viewModel::retry, R.string.g1_s19_empty) { data ->
+            val current = data.pack
+            if (current == null) {
+                SourceList(data, selected, viewModel)
+            } else {
+                SummaryCard(current, ownerName(viewModel.owner))
+                Gap(6)
+                SparkleCard(
+                    title = stringResource(R.string.g1f_s19_offline_title),
+                    body = stringResource(R.string.g1f_s19_offline_body),
+                    trailing = {
+                        val description = stringResource(R.string.g1_s19_delete)
+                        // Turning it off removes the copy from this device, after a confirmation.
+                        Switch(
+                            checked = current.status == PackStatus.READY,
+                            onCheckedChange = { confirmDelete = true },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = GlueckTheme.colors.switchActiveTrack,
+                                checkedThumbColor = Color.White,
+                            ),
+                            modifier = Modifier.semantics { contentDescription = description },
+                        )
+                    },
+                )
+            }
+        }
+        val replacement = content?.replacement
+        val resumable = replacement ?: pack?.takeIf { it.status == PackStatus.INCOMPLETE }
+        if (resumable != null && resumable.status == PackStatus.INCOMPLETE) {
+            Gap(12)
+            PillButton(
+                stringResource(R.string.g1_s19_resume),
+                viewModel::resume,
+                style = PillStyle.Inverse,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (replacement != null) {
+            Gap(8)
+            BodyText(stringResource(R.string.g1_s19_replacement), muted = true)
+        }
+        if (pack != null && showItems) {
+            Gap(12)
+            ItemList(pack, viewModel)
+        }
+        if (content != null && pack != null && showSources) {
+            Gap(12)
+            BodyText(stringResource(R.string.g1_s19_choose_new), muted = true)
+            Gap(8)
+            SourceList(content, selected, viewModel)
+            if (content.sourcesError == null) {
+                Gap(8)
+                PillButton(
+                    stringResource(R.string.g1_s19_prepare),
+                    viewModel::createPack,
+                    style = PillStyle.Inverse,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = selected.isNotEmpty() && pack.status != PackStatus.DOWNLOADING,
+                )
+            }
+            TextButton(onClick = { confirmDelete = true }) {
+                Text(stringResource(R.string.g1_s19_delete), color = GlueckTheme.colors.danger)
+            }
+        }
+        if (viewModel.canSimulate && content != null) {
+            TextButton(onClick = viewModel::failNextDownload) {
+                Text(stringResource(R.string.g1_s19_sim_fail), style = figmaText(12, FontWeight.Medium, -0.4f))
             }
         }
     }
@@ -135,75 +238,127 @@ fun OfflinePackRoute(
     }
 }
 
+private fun titleRes(pack: OfflinePack?) = when (pack?.status) {
+    null -> GlueckScreen.S19OfflinePacks.titleRes
+    PackStatus.DOWNLOADING -> R.string.g1_s19_status_downloading
+    PackStatus.INCOMPLETE -> R.string.g1_s19_status_incomplete
+    PackStatus.READY -> R.string.g1f_s19_saved
+    PackStatus.STALE -> R.string.g1_s19_status_stale
+}
+
 @Composable
-private fun PackCard(
-    pack: OfflinePack,
-    viewModel: OfflinePackViewModel,
-    @StringRes title: Int,
-    showResume: Boolean,
-    showDelete: Boolean,
-    onDelete: () -> Unit,
-) {
-    CardColumn {
-        SectionTitle(title)
-        GlueckStatusBadge(
-            text = stringResource(
-                when (pack.status) {
-                    PackStatus.DOWNLOADING -> R.string.g1_s19_status_downloading
-                    PackStatus.INCOMPLETE -> R.string.g1_s19_status_incomplete
-                    PackStatus.READY -> R.string.g1_s19_status_ready
-                    PackStatus.STALE -> R.string.g1_s19_status_stale
-                },
-            ),
-            tone = when (pack.status) {
-                PackStatus.DOWNLOADING -> GlueckBadgeTone.Info
-                PackStatus.INCOMPLETE -> GlueckBadgeTone.Danger
-                PackStatus.READY -> GlueckBadgeTone.Success
-                PackStatus.STALE -> GlueckBadgeTone.Warning
+private fun SummaryCard(pack: OfflinePack, ownerName: String) {
+    val locale = LocalConfiguration.current.locales[0]
+    val created = SimpleDateFormat("dd/MM · HH:mm", locale).format(Date(pack.createdAtEpochMillis))
+    val verified = pack.verifiedCount == pack.items.size
+    FigmaCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
+        SummaryRow(stringResource(R.string.g1f_s19_row_profile), ownerName)
+        SummaryRow(
+            stringResource(R.string.g1f_s19_row_integrity),
+            if (verified) {
+                stringResource(R.string.g1f_s19_verified)
+            } else {
+                "${pack.verifiedCount}/${pack.items.size}"
+            },
+            valueColor = if (verified) {
+                if (isDarkTheme) Color(0xFF75E0A7) else Color(0xFF067647)
+            } else {
+                GlueckTheme.colors.warning
             },
         )
-        BodyText(stringResource(R.string.g1_s19_snapshot_at, formatTime(pack.createdAtEpochMillis)))
-        BodyText(
-            stringResource(R.string.g1_s19_progress, pack.verifiedCount, pack.items.size, pack.totalBytes),
-            muted = true,
+        SummaryRow(stringResource(R.string.g1f_s19_row_size), formatSize(pack.totalBytes))
+        SummaryRow(stringResource(R.string.g1f_s19_row_created), created)
+    }
+}
+
+private fun formatSize(bytes: Long) = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+private fun SummaryRow(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics(mergeDescendants = true) {},
+    ) {
+        Text(label, style = figmaText(14, FontWeight.Normal, -0.5f), color = GlueckTheme.colors.textMuted)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            style = figmaText(14, FontWeight.SemiBold, -0.25f),
+            color = valueColor,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
-        pack.items.forEach { item ->
-            BodyText(demoText(item.documentId, item.title))
-            ActionRow {
-                GlueckStatusBadge(
-                    text = stringResource(
-                        when (item.status) {
-                            PackItemStatus.PENDING -> R.string.g1_s19_item_pending
-                            PackItemStatus.DOWNLOADING -> R.string.g1_s19_item_downloading
-                            PackItemStatus.VERIFIED -> R.string.g1_s19_item_verified
-                            PackItemStatus.FAILED -> R.string.g1_s19_item_failed
-                        },
-                    ),
-                    tone = when (item.status) {
-                        PackItemStatus.VERIFIED -> GlueckBadgeTone.Success
-                        PackItemStatus.FAILED -> GlueckBadgeTone.Danger
-                        else -> GlueckBadgeTone.Neutral
-                    },
-                )
-            }
-            if (item.status == PackItemStatus.VERIFIED) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s19_open),
-                    onClick = { viewModel.open(item) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
-            }
+    }
+}
+
+@Composable
+private fun SourceList(content: OfflinePackContent, selected: Set<String>, viewModel: OfflinePackViewModel) {
+    val sourcesError = content.sourcesError
+    FigmaCard {
+        if (sourcesError != null) {
+            BodyText(stringResource(R.string.g1_s19_sources_unavailable))
+            BodyText(stringResource(sourcesError), muted = true)
+            TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_retry)) }
+            return@FigmaCard
         }
-        ActionRow {
-            if (showResume && pack.status == PackStatus.INCOMPLETE) {
-                GlueckButton(text = stringResource(R.string.g1_s19_resume), onClick = viewModel::resume)
-            }
-            if (showDelete) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s19_delete),
-                    onClick = onDelete,
-                    variant = GlueckButtonVariant.Danger,
-                )
+        BodyText(stringResource(R.string.g1_s19_choose), muted = true)
+        content.documents.forEach { document ->
+            ToggleRow(
+                label = demoText(document.documentId, document.title),
+                checked = document.documentId in selected,
+                onCheckedChange = { viewModel.toggle(document.documentId) },
+            )
+            BodyText(
+                stringResource(
+                    R.string.g1_s19_document_info,
+                    stringResource(documentTypeRes(document.type)),
+                    document.revision,
+                    document.sizeBytes,
+                ),
+                muted = true,
+            )
+        }
+        Gap(8)
+        val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
+        BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
+        BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
+    }
+}
+
+@Composable
+private fun ItemList(pack: OfflinePack, viewModel: OfflinePackViewModel) {
+    FigmaCard {
+        pack.items.forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    androidx.compose.foundation.layout.Column {
+                        Text(demoText(item.documentId, item.title), style = figmaText(15, FontWeight.SemiBold, -0.35f))
+                        BodyText(
+                            stringResource(
+                                when (item.status) {
+                                    PackItemStatus.PENDING -> R.string.g1_s19_item_pending
+                                    PackItemStatus.DOWNLOADING -> R.string.g1_s19_item_downloading
+                                    PackItemStatus.VERIFIED -> R.string.g1_s19_item_verified
+                                    PackItemStatus.FAILED -> R.string.g1_s19_item_failed
+                                },
+                            ),
+                            muted = true,
+                        )
+                    }
+                }
+                if (item.status == PackItemStatus.VERIFIED) {
+                    PillButton(
+                        stringResource(R.string.g1_s19_open),
+                        { viewModel.open(item) },
+                        style = PillStyle.Outline,
+                        height = 36.dp,
+                        textSize = 13,
+                    )
+                }
             }
         }
     }

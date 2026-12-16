@@ -3,8 +3,6 @@ package com.glueck.app.features.g1_profile_comms.ui.call
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -27,15 +25,13 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 
-// Short enough that the call controls below stay on screen on a phone without scrolling.
-private val VIDEO_HEIGHT = 320.dp
-
 /** The other person full width, yourself in the corner. Only drawn while the room exists. */
 @Composable
-internal fun CallVideoView(video: CallVideo) {
+internal fun CallVideoView(video: CallVideo, modifier: Modifier = Modifier) {
     val room = video.room ?: return
     key(room) {
-        Box(Modifier.fillMaxWidth().height(VIDEO_HEIGHT), contentAlignment = Alignment.Center) {
+        // The caller sizes this: it takes what the pinned controls leave, so they never scroll away.
+        Box(modifier, contentAlignment = Alignment.Center) {
             TrackView(room, video.remote, Modifier.fillMaxSize())
             if (video.remote == null) {
                 Box(

@@ -114,6 +114,10 @@ class ProfileViewModel @Inject constructor(
 
     fun retry() = reload.update { it + 1 }
 
+    fun signOut() {
+        viewModelScope.launch { auth.signOut() }
+    }
+
     fun selectProfile(profileId: String) {
         viewModelScope.launch { auth.setActiveProfile(profileId) }
     }

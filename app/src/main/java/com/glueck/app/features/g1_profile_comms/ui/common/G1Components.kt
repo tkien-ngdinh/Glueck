@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.common
 
+import com.glueck.app.core.auth.UserSession
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -269,4 +270,11 @@ fun accountName(accountId: String): String = when (accountId) {
 fun formatTime(epochMillis: Long): String {
     val locale = LocalConfiguration.current.locales[0]
     return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(epochMillis))
+}
+
+/** Demo accounts are named by role in the current language; a real account keeps its own name. */
+@Composable
+fun ownerName(session: UserSession): String {
+    val roleName = accountName(session.uid)
+    return if (roleName != session.uid) roleName else session.displayName
 }

@@ -2,41 +2,85 @@ package com.glueck.app.features.g1_profile_comms.ui.help
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.GlueckBadgeTone
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.model.Contact
 import com.glueck.app.features.g1_profile_comms.model.HelpReason
 import com.glueck.app.features.g1_profile_comms.model.HelpRequest
 import com.glueck.app.features.g1_profile_comms.model.HelpStatus
 import com.glueck.app.features.g1_profile_comms.ui.common.ActionRow
+import com.glueck.app.features.g1_profile_comms.ui.common.BackButton
 import com.glueck.app.features.g1_profile_comms.ui.common.BodyText
-import com.glueck.app.features.g1_profile_comms.ui.common.CardColumn
-import com.glueck.app.features.g1_profile_comms.ui.common.ChoiceChip
-import com.glueck.app.features.g1_profile_comms.ui.common.G1Screen
+import com.glueck.app.features.g1_profile_comms.ui.common.FigmaCard
+import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
 import com.glueck.app.features.g1_profile_comms.ui.common.G1StateHost
+import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g1_profile_comms.ui.common.Notice
-import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
+import com.glueck.app.features.g1_profile_comms.ui.common.PillButton
+import com.glueck.app.features.g1_profile_comms.ui.common.PillStyle
+import com.glueck.app.features.g1_profile_comms.ui.common.RingBadge
+import com.glueck.app.features.g1_profile_comms.ui.common.SparkleCard
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
 import com.glueck.app.features.g1_profile_comms.ui.common.demoText
+import com.glueck.app.features.g1_profile_comms.ui.common.figmaText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
+import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
+import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
 import kotlinx.coroutines.delay
 
 @Composable
 fun HelpRoute(
     onBack: () -> Unit,
     onOpenCall: (String) -> Unit,
+    onOpenChat: () -> Unit,
     viewModel: HelpViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -53,61 +97,221 @@ fun HelpRoute(
         }
     }
 
-    G1Screen(titleRes = GlueckScreen.S18HelpRequest.titleRes, onBack = onBack) {
-        BodyText(stringResource(R.string.g1_s18_urgent_note), muted = true)
-        GlueckButton(
-            text = stringResource(R.string.g1_s18_dial),
-            onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_DIAL))
-                } catch (_: ActivityNotFoundException) {
-                    // Devices without a dialer have nothing to open.
-                }
-            },
-            variant = GlueckButtonVariant.Secondary,
-        )
-        Notice(message)
-        G1StateHost(state, viewModel::retry, R.string.g1_s18_empty) { content ->
-            if (content.requests.isNotEmpty()) SectionTitle(R.string.g1_s18_requests)
-            content.requests.forEach { request ->
-                RequestCard(request, content.accountId, request.requestId in busy, viewModel)
-            }
+    val content = (state as? UiState.Success)?.data
 
-            if (content.contacts.isEmpty()) {
+    FigmaPage(
+        bottom = 30.dp,
+        footer = {
+            Gap(8)
+            // The app is no emergency service: the dialer stays one tap away.
+            TextButton(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_DIAL))
+                    } catch (_: ActivityNotFoundException) {
+                        // Devices without a dialer have nothing to open.
+                    }
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text(
+                    stringResource(R.string.g1f_s18_urgent),
+                    style = figmaText(13, FontWeight.Medium, -0.4f),
+                    color = GlueckTheme.colors.danger,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    stringResource(R.string.g1f_s18_coordinate),
+                    style = figmaText(14, FontWeight.Normal, -0.38f),
+                    color = GlueckTheme.colors.textMuted,
+                )
+                TextButton(onClick = onOpenChat) {
+                    Text(
+                        stringResource(R.string.g1f_s18_open_chat),
+                        style = figmaText(14, FontWeight.SemiBold, -0.44f),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            BackButton(onBack)
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 70.dp)) {
+                RingBadge(R.drawable.ic_g1_alert, Modifier.warmMesh(), size = 72.dp, iconSize = 30.dp, cornerRadius = 22.dp)
+            }
+        }
+        Gap(17)
+        Text(
+            text = stringResource(GlueckScreen.S18HelpRequest.titleRes),
+            style = figmaText(28, FontWeight.Bold, -0.83f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+        )
+        Gap(7)
+        Text(
+            text = stringResource(R.string.g1f_s18_subtitle),
+            style = figmaText(15, FontWeight.Normal, -0.14f),
+            color = GlueckTheme.colors.textMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Gap(18)
+        Notice(message)
+        G1StateHost(state, viewModel::retry, R.string.g1_s18_empty) { data ->
+            if (data.contacts.isEmpty()) {
                 BodyText(stringResource(R.string.g1_s18_no_contacts), muted = true)
             } else {
-                CardColumn {
-                    SectionTitle(R.string.g1_s18_new)
-                    ActionRow {
-                        HelpReason.entries.forEach {
-                            ChoiceChip(stringResource(reasonRes(it)), form.reason == it) {
-                                viewModel.editForm(reason = it)
-                            }
-                        }
-                    }
-                    GlueckTextField(
-                        value = form.note,
-                        onValueChange = { viewModel.editForm(note = it) },
-                        label = stringResource(R.string.g1_s18_note_label),
-                        singleLine = false,
-                        enabled = !form.sending,
-                    )
-                    BodyText(stringResource(R.string.g1_s18_recipients))
-                    ActionRow {
-                        content.contacts.forEach {
-                            ChoiceChip(accountName(it.accountId), it.accountId in form.recipients) {
-                                viewModel.toggleRecipient(it.accountId)
-                            }
-                        }
-                    }
-                    BodyText(stringResource(R.string.g1_s18_preview), muted = true)
-                    GlueckButton(
-                        text = stringResource(R.string.g1_s18_send),
-                        onClick = viewModel::send,
-                        loading = form.sending,
-                    )
-                }
+                NewRequestCard(data.contacts, form, viewModel)
             }
+        }
+        if (content != null && content.contacts.isNotEmpty()) {
+            Gap(4)
+            SparkleCard(
+                title = stringResource(R.string.g1f_s18_send_title),
+                body = stringResource(R.string.g1f_s18_send_body),
+                below = {
+                    Gap(13)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(
+                            stringResource(R.string.g1_cancel),
+                            onBack,
+                            style = PillStyle.Outline,
+                            height = 44.dp,
+                            textSize = 14,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PillButton(
+                            stringResource(R.string.g1_s18_send),
+                            viewModel::send,
+                            style = PillStyle.Inverse,
+                            height = 44.dp,
+                            textSize = 14,
+                            loading = form.sending,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                },
+            )
+        }
+        if (content != null && content.requests.isNotEmpty()) {
+            Gap(20)
+            Text(
+                stringResource(R.string.g1_s18_requests),
+                style = figmaText(13, FontWeight.SemiBold, -0.42f),
+                color = GlueckTheme.colors.textMuted,
+                modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+            )
+            content.requests.forEach { request ->
+                Gap(12)
+                RequestCard(request, content.accountId, request.requestId in busy, viewModel)
+            }
+        }
+    }
+}
+
+/** Reason chips, then one checkbox row per person who can receive the request. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewRequestCard(contacts: List<Contact>, form: HelpForm, viewModel: HelpViewModel) {
+    val dark = isDarkTheme
+    FigmaCard(padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HelpReason.entries.forEach {
+                ReasonPill(stringResource(reasonRes(it)), form.reason == it) { viewModel.editForm(reason = it) }
+            }
+        }
+        Gap(12)
+        HorizontalDivider(color = if (dark) androidx.compose.ui.graphics.Color(0xFF2E2E32) else androidx.compose.ui.graphics.Color(0xFFF2F4F7))
+        Gap(4)
+        contacts.forEach { contact ->
+            val checked = contact.accountId in form.recipients
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 42.dp)
+                    .toggleable(checked, role = Role.Checkbox) { viewModel.toggleRecipient(contact.accountId) }
+                    .padding(horizontal = 2.dp),
+            ) {
+                CheckMark(checked)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    accountName(contact.accountId),
+                    style = figmaText(15, FontWeight.SemiBold, -0.36f),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(if (contact.allowsVideo) R.string.g1_s11_video else R.string.g1_s11_audio),
+                    style = figmaText(13, FontWeight.Normal, -0.38f),
+                    color = GlueckTheme.colors.textMuted,
+                )
+            }
+        }
+        Gap(6)
+        GlueckTextField(
+            value = form.note,
+            onValueChange = { viewModel.editForm(note = it) },
+            label = stringResource(R.string.g1_s18_note_label),
+            enabled = !form.sending,
+        )
+        Gap(6)
+        Text(
+            stringResource(R.string.g1_s18_preview),
+            style = figmaText(12, FontWeight.Normal, -0.4f),
+            color = GlueckTheme.colors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun ReasonPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = GlueckTheme.colors
+    Surface(
+        shape = CircleShape,
+        color = if (selected) extended.inverseCta else scheme.surface,
+        border = BorderStroke(1.dp, if (selected) extended.inverseCta else extended.cardBorder),
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .clip(CircleShape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+    ) {
+        Box(Modifier.heightIn(min = 40.dp).widthIn(min = 56.dp).padding(horizontal = 15.dp), Alignment.Center) {
+            Text(
+                label,
+                style = figmaText(13, FontWeight.SemiBold, -0.6f),
+                color = if (selected) extended.onInverseCta else extended.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckMark(checked: Boolean) {
+    val extended = GlueckTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(22.dp)
+            .then(
+                if (checked) {
+                    Modifier.background(extended.inverseCta, RoundedCornerShape(7.dp))
+                } else {
+                    Modifier.border(2.dp, extended.borderStrong, RoundedCornerShape(7.dp))
+                },
+            ),
+    ) {
+        if (checked) {
+            Icon(painterResource(R.drawable.ic_g1_check_small), null, tint = extended.onInverseCta, modifier = Modifier.size(12.dp))
         }
     }
 }
@@ -124,7 +328,7 @@ private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, 
     }
     val overdue = request.status == HelpStatus.WAITING && now > request.respondByEpochMillis
 
-    CardColumn {
+    FigmaCard {
         ActionRow {
             GlueckStatusBadge(
                 text = stringResource(statusRes(request.status)),
@@ -137,6 +341,7 @@ private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, 
             )
             GlueckStatusBadge(stringResource(reasonRes(request.reason)), tone = GlueckBadgeTone.Neutral)
         }
+        Gap(8)
         if (request.note.isNotBlank()) BodyText(demoText(request.requestId, request.note))
         BodyText(
             stringResource(
@@ -163,42 +368,27 @@ private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, 
             BodyText(stringResource(R.string.g1_s18_respond_by, formatTime(request.respondByEpochMillis)), muted = true)
         }
 
-        if (request.status.isFinished) return@CardColumn
+        if (request.status.isFinished) return@FigmaCard
+        Gap(10)
         ActionRow {
+            @Composable
+            fun action(label: Int, style: PillStyle = PillStyle.Outline, loading: Boolean = false, onClick: () -> Unit) =
+                PillButton(stringResource(label), onClick, style = style, height = 44.dp, textSize = 14, loading = loading)
+
             if (!mine && request.status == HelpStatus.WAITING) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s18_claim),
-                    onClick = { viewModel.claim(request) },
-                    loading = busy,
-                )
+                action(R.string.g1_s18_claim, PillStyle.Inverse, busy) { viewModel.claim(request) }
             }
             if ((mine && request.claim != null) || claimedByMe) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s18_call),
-                    onClick = { viewModel.call(request) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
+                action(R.string.g1_s18_call) { viewModel.call(request) }
             }
             if (mine || claimedByMe) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s18_complete),
-                    onClick = { viewModel.complete(request) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
+                action(R.string.g1_s18_complete) { viewModel.complete(request) }
             }
             if (mine) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s18_cancel_request),
-                    onClick = { viewModel.cancel(request) },
-                    variant = GlueckButtonVariant.Danger,
-                )
+                action(R.string.g1_s18_cancel_request) { viewModel.cancel(request) }
             }
             if (mine && request.status == HelpStatus.WAITING && viewModel.canSimulate) {
-                GlueckButton(
-                    text = stringResource(R.string.g1_s18_sim_claim),
-                    onClick = { viewModel.simulateRecipientClaim(request) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
+                action(R.string.g1_s18_sim_claim) { viewModel.simulateRecipientClaim(request) }
             }
         }
     }
