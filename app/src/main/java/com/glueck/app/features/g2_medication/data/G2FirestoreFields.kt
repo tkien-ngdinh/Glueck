@@ -1,0 +1,109 @@
+package com.glueck.app.features.g2_medication.data
+
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DavMedicationSource
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.MedicationOccurrence
+import com.glueck.app.core.contracts.MedicationOccurrenceStatus
+import com.glueck.app.core.contracts.MedicationProduct
+import com.glueck.app.core.contracts.MedicationUseSource
+import com.glueck.app.core.contracts.MedicationUseSourceKind
+import com.google.firebase.firestore.DocumentSnapshot
+import java.math.BigDecimal
+
+internal const val G2_KIND = "g2Kind"
+internal const val PRESCRIPTION = "prescription"
+internal const val RECEIPT_IMPORT = "receiptImport"
+internal const val INTAKE = "intake"
+internal const val PURCHASE = "purchaseDraft"
+internal const val LOT = "lot"
+internal const val MOVEMENT = "intakeMovement"
+internal const val VACCINATION = "vaccination"
+internal const val G2_SINGLE_LINE = "line-1"
+private const val STOCK_SCALE = 6
+private const val STOCK_MAX_MICROS = 900_000_000_000_000L
+
+internal fun MedicationProduct.fields() = mapOf(
+    "name" to displayName, "strength" to strengthText, "form" to dosageForm,
+    "ingredient" to activeIngredientText, "davId" to dav?.sourceId, "davUrl" to dav?.sourceUrl,
+    "davRetrievedAt" to dav?.retrievedAtUtc,
+)
+
+internal fun DocumentSnapshot.product() = MedicationProduct(
+    displayName = text("product.name"),
+    strengthText = getString("product.strength"),
+    dosageForm = getString("product.form"),
+    dav = getLong("product.davId")?.let {
+        DavMedicationSource(it, text("product.davUrl"), text("product.davRetrievedAt"))
+    },
+    activeIngredientText = getString("product.ingredient"),
+)
+
+internal fun DocumentRevisionRef.fields() = mapOf("id" to documentId, "revision" to revision)
+
+internal fun DocumentSnapshot.evidence() =
+    getString("certificate.id")?.let { DocumentRevisionRef(it, number("certificate.revision")) }
+
+internal fun IntakeAllocation.fields() = mapOf(
+    "household" to householdId, "lot" to lotId, "quantity" to quantity.stripTrailingZeros().toPlainString(),
+    "unit" to unit, "quantityMicros" to quantity.g2Micros(),
+)
+
+internal fun DocumentSnapshot.allocation(): IntakeAllocation? =
+    getString("allocation.household")?.let {
+        IntakeAllocation(it, text("allocation.lot"), decimal("allocation.quantity"), text("allocation.unit"))
+    }
+
+internal fun DocumentSnapshot.prescription() = SavedPrescription(id, product(), number("savedAt"), evidence())
+
+internal fun DocumentSnapshot.intake(): SavedIntake = SavedIntake(
+    occurrence = MedicationOccurrence(
+        getString("occurrenceId") ?: id, getString("scheduleId") ?: id, number("version"),
+        getString("medicationId") ?: text("prescriptionId"), product(), getString("doseText"),
+        number("scheduledAt"), number("dueAt"), getString("scheduleZoneId") ?: SCHEDULE_ZONE,
+        MedicationOccurrenceStatus.valueOf(text("status")),
+        MedicationUseSource(MedicationUseSourceKind.CONFIRMED_PRESCRIPTION, text("prescriptionId"), number("sourceAt")),
+    ),
+    allocation = runCatching { allocation() }.getOrNull(),
+    allocationPresent = get("allocation") != null,
+    stockDeducted = getBoolean("stockDeducted"),
+    recordedAt = getLong("recordedAt"),
+    recordedBy = getString("recordedBy"),
+    selfReported = getBoolean("selfReported"),
+    changedAt = number("changedAt"),
+    stockPosting = getString("stockPosting")?.let(StockPosting::valueOf),
+    movementId = getString("movementId"),
+)
+
+internal fun DocumentSnapshot.lot() = StockLot(
+    id, id, product(), getLong("quantityMicros")?.g2Quantity() ?: decimal("quantity"), text("unit"), number("expiresAt"),
+    getString("batchCode"),
+)
+
+internal fun DocumentSnapshot.vaccination() = SavedVaccination(
+    VaccinationDraft(id, text("name"), number("date"), getString("lot"), getBoolean("planned") == true),
+    evidence(), number("version"), getLong("reminderAt"),
+    getString("status") ?: "ACTIVE", getLong("appointmentAt") ?: number("date"), getLong("performedAt"),
+)
+
+internal fun DocumentSnapshot.text(field: String) = getString(field) ?: throw ContractError.Conflict()
+internal fun DocumentSnapshot.number(field: String) = getLong(field) ?: throw ContractError.Conflict()
+internal fun DocumentSnapshot.decimal(field: String) =
+    text(field).toBigDecimalOrNull() ?: throw ContractError.Conflict()
+
+internal fun validDocumentId(id: String) = id.isNotBlank() && '/' !in id && id != "." && id != ".."
+
+/** A fixed precision representation of the same stock unit for exact arithmetic in Rules. */
+internal fun BigDecimal.g2Micros(): Long? = try {
+    movePointRight(STOCK_SCALE).longValueExact().takeIf { it in 0..STOCK_MAX_MICROS }
+} catch (_: ArithmeticException) {
+    null
+}
+
+private val stockQuantityInput = Regex("[0-9]{1,9}(?:[.,][0-9]{1,6})?")
+
+internal fun parseG2Quantity(text: String): BigDecimal? = text.trim()
+    .takeIf(stockQuantityInput::matches)?.replace(',', '.')?.toBigDecimalOrNull()
+    ?.takeIf { it.g2Micros()?.let { micros -> micros > 0 } == true }
+
+internal fun Long.g2Quantity(): BigDecimal = BigDecimal.valueOf(this, STOCK_SCALE).stripTrailingZeros()

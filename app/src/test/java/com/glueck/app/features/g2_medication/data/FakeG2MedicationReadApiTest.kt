@@ -285,19 +285,18 @@ class FakeG2MedicationReadApiTest {
     }
 
     @Test
-    fun bindingsUseFakeOnlyInFakeMode() = runTest {
+    fun bindingsUseFakeOnlyInFakeMode() {
         val fake = api()
-        assertSame(fake, G2DiModule.provideMedicationSummaryProvider(DataSourceMode.FAKE, Provider { fake }))
-        assertSame(fake, G2DiModule.provideCabinetStockQuery(DataSourceMode.FAKE, Provider { fake }))
+        val forbiddenReal = Provider<FirestoreG2ReadApi> { error("Loaded Firebase in FAKE mode") }
+        assertSame(fake, G2DiModule.provideMedicationSummaryProvider(DataSourceMode.FAKE, Provider { fake }, forbiddenReal))
+        assertSame(fake, G2DiModule.provideCabinetStockQuery(DataSourceMode.FAKE, Provider { fake }, forbiddenReal))
 
         val forbiddenFake = Provider<FakeG2MedicationReadApi> { error("Loaded Fake in a real data mode") }
+        val selectedReal = IllegalStateException("Real provider selected")
+        val real = Provider<FirestoreG2ReadApi> { throw selectedReal }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
-            val meds = G2DiModule.provideMedicationSummaryProvider(mode, forbiddenFake)
-            val cabinet = G2DiModule.provideCabinetStockQuery(mode, forbiddenFake)
-            assertFailure<ContractError.NotFound>(meds.currentMedications(profileId))
-            assertFailure<ContractError.NotFound>(meds.upcomingIntakes(profileId, now + 100))
-            assertFailure<ContractError.NotFound>(meds.openIntakes(profileId, now - 100, now + 100))
-            assertFailure<ContractError.NotFound>(cabinet.stock(householdId))
+            assertSame(selectedReal, runCatching { G2DiModule.provideMedicationSummaryProvider(mode, forbiddenFake, real) }.exceptionOrNull())
+            assertSame(selectedReal, runCatching { G2DiModule.provideCabinetStockQuery(mode, forbiddenFake, real) }.exceptionOrNull())
         }
     }
 

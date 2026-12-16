@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -35,10 +37,11 @@ enum class GlueckButtonVariant {
     Primary,
     Secondary,
     Danger,
+    Inverse,
 }
 
 /**
- * Shared Glueck button enforcing Token-by-Intent (Primary / Secondary / Danger),
+ * Shared Glueck button enforcing Token-by-Intent (Primary / Secondary / Danger / Inverse),
  * distinct Loading vs Disabled states, and accessible touch targets (48dp / 56dp in EasyMode).
  */
 @Composable
@@ -50,6 +53,11 @@ fun GlueckButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     leadingIcon: ImageVector? = null,
+    shape: Shape = if (variant == GlueckButtonVariant.Inverse) {
+        RoundedCornerShape(999.dp)
+    } else {
+        MaterialTheme.shapes.small
+    },
 ) {
     val spacing = GlueckTheme.spacing
     val extendedColors = GlueckTheme.colors
@@ -84,7 +92,7 @@ fun GlueckButton(
             onClick = { if (!loading) onClick() },
             enabled = enabled || loading,
             interactionSource = interactionSource,
-            shape = MaterialTheme.shapes.small,
+            shape = shape,
             border = BorderStroke(
                 width = 1.dp,
                 color = if (enabled || loading) {
@@ -94,6 +102,7 @@ fun GlueckButton(
                 },
             ),
             colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = contentColor,
             ),
             contentPadding = contentPadding,
@@ -112,11 +121,13 @@ fun GlueckButton(
     val containerColor = when (variant) {
         GlueckButtonVariant.Primary -> MaterialTheme.colorScheme.primary
         GlueckButtonVariant.Danger -> extendedColors.danger
+        GlueckButtonVariant.Inverse -> extendedColors.inverseCta
         GlueckButtonVariant.Secondary -> MaterialTheme.colorScheme.surface
     }
     val contentColor = when (variant) {
         GlueckButtonVariant.Primary -> MaterialTheme.colorScheme.onPrimary
         GlueckButtonVariant.Danger -> extendedColors.onDanger
+        GlueckButtonVariant.Inverse -> extendedColors.onInverseCta
         GlueckButtonVariant.Secondary -> MaterialTheme.colorScheme.primary
     }
 
@@ -125,7 +136,7 @@ fun GlueckButton(
         onClick = { if (!loading) onClick() },
         enabled = enabled || loading,
         interactionSource = interactionSource,
-        shape = MaterialTheme.shapes.small,
+        shape = shape,
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,

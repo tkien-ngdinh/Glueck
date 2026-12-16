@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** Toàn nhóm (`G1–G4` qua `SyncAdapter` ở Tuần 2; toàn app dùng `SyncConflictDialog`)
 - **Issue GitHub:** `#32` — [tkien-ngdinh/Glueck#32](https://github.com/tkien-ngdinh/Glueck/issues/32)
 - **Vị trí Kotlin Interface:** [SyncContracts.kt](../../app/src/main/java/com/glueck/app/core/contracts/SyncContracts.kt)
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Khung Room Outbox & WorkManager · [ ] Bản Emulator/Firebase (Tuần 2 W2-9)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Khung Room Outbox & WorkManager · [x] Bản Emulator/Firebase (#57)`
 
 ---
 

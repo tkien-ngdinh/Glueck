@@ -101,6 +101,21 @@ internal class AndroidLocalReminderScheduler(
         }) { _, _, _ -> }
     }
 
+    suspend fun revokeSharing(scheduleId: String) {
+        store.access { schedules ->
+            val current = schedules[scheduleId] ?: return@access
+            val ids = current.snapshot.reminders.map { it.occurrenceId }.toSet() + current.pendingCancellations
+            store.write(schedules + (scheduleId to StoredReminderSchedule(
+                current.snapshot.copy(reminders = emptyList()), pendingCancellations = ids,
+            )))
+            for (id in ids) alarms.cancel(scheduleId, id)
+            store.write(schedules - scheduleId)
+            registrations.value = Collections.unmodifiableList(registrations.value.filterNot {
+                it.scheduleId == scheduleId
+            })
+        }.getOrThrow()
+    }
+
     suspend fun snapshot(scheduleId: String): Result<ReminderScheduleSnapshot?> =
         store.access { it[scheduleId]?.snapshot }
 
