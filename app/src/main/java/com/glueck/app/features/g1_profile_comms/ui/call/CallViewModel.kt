@@ -111,9 +111,11 @@ class CallViewModel @Inject constructor(
             // Push (T02b) is out of scope, so the callee learns of a ring while S11 is open.
             auth.currentSession.map { it.uid }.distinctUntilChanged().collectLatest { uid ->
                 if (uid.isBlank()) return@collectLatest
-                incomingCalls.observeIncoming().catch { _message.value = errorMessageRes(it) }.collect { ringing ->
-                    if (ringing != null && callId.value == null && activeCall.callId == null) open(ringing)
-                }
+                // Combined with callId so a ring that arrives before S11 is free is not lost.
+                incomingCalls.observeIncoming()
+                    .catch { _message.value = errorMessageRes(it) }
+                    .combine(callId) { ringing, id -> ringing.takeIf { id == null } }
+                    .collect { ringing -> if (ringing != null && activeCall.callId == null) open(ringing) }
             }
         }
     }
@@ -277,7 +279,9 @@ class CallViewModel @Inject constructor(
             }
         if (unknown) {
             val running = activeCall.callId?.takeIf { it != id }
-            if (running != null) callId.value = running else showPicker()
+            // Back to null, not just the picker: an incoming call only opens while no call is selected.
+            if (running == null) activeCall.callId = null
+            callId.value = running
         }
     }
 

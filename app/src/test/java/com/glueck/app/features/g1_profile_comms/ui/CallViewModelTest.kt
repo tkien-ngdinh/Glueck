@@ -6,10 +6,12 @@ import com.glueck.app.core.contracts.CallEndReason
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallStatus
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
 import com.glueck.app.features.g1_profile_comms.ui.call.CallContent
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_CARE_RECIPIENT
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_OWNER
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_VIEW_ONLY
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +28,18 @@ class CallViewModelTest : G1ViewModelFixture() {
         assertTrue(ACTOR_CARE_RECIPIENT in ids)
         assertFalse(ACTOR_VIEW_ONLY in ids)
         assertFalse(ACTOR_OWNER in ids)
+    }
+
+    @Test
+    fun incomingCallOpensWhenTheRouteCallIdIsUnknown() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val ringing = simulator.incomingCall(ACTOR_CARE_RECIPIENT, CallMediaType.VIDEO).getOrThrow()
+        // S11 opened from Home carries a sample callId that no call has.
+        val viewModel = callViewModel(incoming = IncomingCallSource { flowOf(ringing) })
+
+        val session = viewModel.state.value.data<CallContent.Session>()
+        assertEquals(ringing.callId, session.call.callId)
+        assertTrue(session.incoming)
     }
 
     @Test

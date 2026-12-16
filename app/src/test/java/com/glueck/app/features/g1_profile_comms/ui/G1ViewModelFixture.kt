@@ -16,8 +16,10 @@ import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeContactDirectory
 import com.glueck.app.features.g1_profile_comms.data.FakeG1Simulator
 import com.glueck.app.features.g1_profile_comms.data.FakeHelpRequestRepository
+import com.glueck.app.features.g1_profile_comms.data.FakeIncomingCalls
 import com.glueck.app.features.g1_profile_comms.data.FakeOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.FakePrivateSpaceRepository
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.ui.call.ActiveCallHolder
 import com.glueck.app.features.g1_profile_comms.ui.call.CallViewModel
@@ -96,10 +98,13 @@ abstract class G1ViewModelFixture {
     protected fun profileViewModel(profileId: String? = null, io: CoroutineDispatcher = dispatcher) =
         ProfileViewModel(SavedStateHandle(mapOf("profileId" to profileId)), auth, store, store, store, io)
 
-    protected fun callViewModel(callId: String = "call-01") = CallViewModel(
+    protected fun callViewModel(
+        callId: String = "call-01",
+        incoming: IncomingCallSource = FakeIncomingCalls,
+    ) = CallViewModel(
         SavedStateHandle(mapOf("callId" to callId)), auth, calls, contacts, simulator, activeCall,
         com.glueck.app.features.g1_profile_comms.data.NoopCallMedia,
-        com.glueck.app.features.g1_profile_comms.data.FakeIncomingCalls,
+        incoming,
     )
 
     protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace)
