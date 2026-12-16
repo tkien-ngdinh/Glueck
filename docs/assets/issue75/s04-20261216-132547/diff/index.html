@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>Glueck Visual Review Report</title>
+<style>
+body { font-family: system-ui, sans-serif; background: #111112; color: #f5f5f7; margin: 24px; }
+table { border-collapse: collapse; width: 100%; margin-top: 16px; }
+th, td { border: 1px solid #2e2e32; padding: 10px; vertical-align: top; text-align: left; }
+th { background: #1c1c1e; }
+a { color: #49c8c3; }
+</style>
+</head>
+<body>
+<h1>Glueck Visual Review (Figma vs Android)</h1>
+<p>Crops separated on tall scrollable screens into <b>top (0..780dp)</b>, <b>nav (bottom 104dp)</b>, and <b>scroll (bottom 915dp)</b>.</p>
+<table>
+<thead><tr><th>Screen</th><th>Theme</th><th>Region</th><th>Mean Δ RGB</th><th>Pixels &gt; 15</th><th>Side-by-Side / Overlay / Diff</th></tr></thead>
+<tbody>
+<tr><td><b>S04</b></td><td>light</td><td>top (0..780dp)</td><td>26.12</td><td>17.59%</td><td><a href='S04_light_top_diff.png'><img src='S04_light_top_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+<tr><td><b>S04</b></td><td>light</td><td>nav (bottom 104dp)</td><td>114.78</td><td>71.98%</td><td><a href='S04_light_nav_diff.png'><img src='S04_light_nav_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+<tr><td><b>S04</b></td><td>light</td><td>scrolled content</td><td>25.57</td><td>15.42%</td><td><a href='S04_light_scroll_diff.png'><img src='S04_light_scroll_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+<tr><td><b>S04</b></td><td>dark</td><td>top (0..780dp)</td><td>25.01</td><td>23.26%</td><td><a href='S04_dark_top_diff.png'><img src='S04_dark_top_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+<tr><td><b>S04</b></td><td>dark</td><td>nav (bottom 104dp)</td><td>10.50</td><td>11.36%</td><td><a href='S04_dark_nav_diff.png'><img src='S04_dark_nav_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+<tr><td><b>S04</b></td><td>dark</td><td>scrolled content</td><td>22.02</td><td>19.08%</td><td><a href='S04_dark_scroll_diff.png'><img src='S04_dark_scroll_diff.png' style='max-width:960px;width:100%;border:1px solid #333;'/></a></td></tr>
+</tbody>
+</table>
+
+</body>
+</html>

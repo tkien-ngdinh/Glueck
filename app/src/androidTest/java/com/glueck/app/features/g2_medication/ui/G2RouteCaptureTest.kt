@@ -1,0 +1,209 @@
+package com.glueck.app.features.g2_medication.ui
+
+import android.graphics.Bitmap
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.hilt.android.EntryPointAccessors
+import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import androidx.test.platform.app.InstrumentationRegistry
+import com.glueck.app.GlueckShell
+import com.glueck.app.MainActivity
+import com.glueck.app.R
+import com.glueck.app.core.data.AppLanguagePreference
+import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.navigation.AppRoute
+import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.core.navigation.navigateToScreen
+import com.glueck.app.core.navigation.navigateToTopLevelRoute
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.After
+
+import java.io.File
+
+/** Captures production routes with synthetic medication data, theme and Easy Mode. */
+class G2RouteCaptureTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @After fun restoreFixture() {
+        EntryPointAccessors.fromApplication(compose.activity.applicationContext, G2CaptureDependencies::class.java)
+            .medications().restoreAfterVisualReview()
+    }
+
+    @Test fun lightNormal() = capture(false, false)
+    @Test fun darkNormal() = capture(true, false)
+    @Test fun lightEasy() = capture(false, true)
+    @Test fun darkEasy() = capture(true, true)
+
+    @Test fun s04LightNormal() = capture(false, false, true)
+    @Test fun s04DarkNormal() = capture(true, false, true)
+    @Test fun s04LightEasy() = capture(false, true, true)
+    @Test fun s04DarkEasy() = capture(true, true, true)
+
+    @Test fun s04SnoozeAndConfirm() = capture(false, false, true, true)
+
+    @Test fun s04Empty() = capture(false, false, true, scenario = "empty")
+    @Test fun s04ErrorRetry() = capture(false, false, true, scenario = "error")
+    @Test fun s04Loading() = capture(false, false, true, scenario = "loading")
+    @Test fun s04ReadOnly() = capture(false, false, true, scenario = "readonly")
+    @Test fun s04AccessDenied() = capture(false, false, true, scenario = "denied")
+    @Test fun s04SavedNotificationTarget() = capture(false, false, true, scenario = "target")
+    @Test fun s04DegradedPermissions() = capture(false, false, true, scenario = "permissions")
+    @Test fun s04LongEasy() = capture(false, true, true, scenario = "long")
+
+    private fun capture(dark: Boolean, easy: Boolean, onlyS04: Boolean = false, exerciseActions: Boolean = false, scenario: String = "success") {
+        val fixture = EntryPointAccessors.fromApplication(compose.activity.applicationContext, G2CaptureDependencies::class.java).medications()
+        fixture.resetForVisualReview(1797419880000L, if (scenario == "empty") 0 else if (scenario == "long") 24 else 1)
+        fixture.reviewReadError = scenario == "error"
+        fixture.reviewReadDelayMillis = if (scenario == "loading") 2000L else 0L
+        val args = InstrumentationRegistry.getArguments()
+        val language = args.getString("language", "vi")
+
+        val context = compose.activity
+        assertEquals(language, context.resources.configuration.locales[0].language)
+        lateinit var nav: NavHostController
+        compose.activityRule.scenario.onActivity {
+            it.setContent {
+                nav = rememberNavController()
+                CompositionLocalProvider(LocalG2ReviewTime provides 1797419880000L) {
+                    GlueckTheme(darkTheme = dark, easyMode = easy) {
+                        GlueckShell(
+                            languagePreference = if (language == "vi") AppLanguagePreference.VIETNAMESE else AppLanguagePreference.ENGLISH,
+                            onSelectLanguage = {}, navController = nav, easyMode = easy,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigateToTopLevelRoute(AppRoute.ProfilesComms) }
+        compose.onNode(hasText(context.getString(if (scenario == "readonly") R.string.g1_account_view_only else R.string.g1_account_owner)) and hasClickAction()).performClick()
+        if (scenario == "readonly") kotlinx.coroutines.runBlocking {
+            EntryPointAccessors.fromApplication(context.applicationContext, G2CaptureDependencies::class.java).auth().setActiveProfile("profile-self-001").getOrThrow()
+        }
+        val screenshots = File(context.filesDir, "review89").apply { mkdirs() }
+        for (screenId in listOf(ScreenId.S03, ScreenId.S04, ScreenId.S05, ScreenId.S17, ScreenId.S21)) {
+            if (onlyS04 && screenId != ScreenId.S04) continue
+            if (args.getString("screens", "S03,S04,S05,S17,S21")!!.split(",").none { it == screenId.name }) continue
+            val screen = GlueckScreen.byScreenId(screenId)
+            val argument = when (screenId) {
+                ScreenId.S05 -> "household-demo-001"
+                ScreenId.S17 -> "cs-01"
+                else -> if (scenario == "denied") "profile-other-001" else "profile-self-001"
+            }
+            compose.runOnIdle {
+                nav.navigateToScreen(screen, argument)
+                if (scenario == "target") nav.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", "occurrence-demo-001")
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(screen.routePattern, nav.currentDestination?.route)
+                assertEquals(argument, nav.currentBackStackEntry?.arguments?.getString(screen.argName!!))
+            }
+            if (screenId == ScreenId.S04 && scenario in listOf("empty", "error", "loading", "denied")) {
+                val label = context.getString(when (scenario) {
+                    "empty" -> R.string.g2_empty_intakes
+                    "denied" -> R.string.g2_access_denied
+                    "error" -> R.string.state_error_generic
+                    else -> R.string.state_loading
+                })
+                compose.waitUntil(10000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+                capture(screenshots, "${language}_S04_state_${scenario}.png")
+                if (scenario == "empty" || scenario == "denied") return
+                if (scenario == "error") {
+                    fixture.reviewReadError = false
+                    compose.onNode(hasText(context.getString(R.string.action_retry)) and hasClickAction()).performClick()
+                }
+            }
+            if (scenario == "target") {
+                compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.g2_reminder_opened)).fetchSemanticsNodes().isNotEmpty() }
+                capture(screenshots, "${language}_S04_state_saved_target.png")
+                return
+            }
+            if (screenId == ScreenId.S04) compose.waitUntil(15000) {
+                compose.onAllNodesWithText(context.getString(R.string.showcase_s04_next_up)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText(context.getString(if (screenId == ScreenId.S04) R.string.showcase_s04_title else screen.titleRes))).assertIsDisplayed()
+            capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}.png")
+            if (screenId == ScreenId.S03) {
+                compose.onAllNodes(hasSetTextAction())[0].performClick().performTextInput("Demo")
+                compose.waitForIdle()
+                capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}_ime.png")
+                InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+            compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            compose.waitForIdle()
+            capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}_scroll.png")
+            if (scenario == "long") {
+                compose.onNode(hasText("Demo 24") and hasClickAction()).performScrollTo().assertIsDisplayed()
+                capture(screenshots, "${language}_S04_state_long_end.png")
+                compose.onNode(hasText("Demo 1") and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().assertIsDisplayed()
+                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+            }
+            if (scenario == "permissions") {
+                compose.onNode(hasText(context.getString(R.string.g2_reminder_notifications_off))).performScrollTo().assertIsDisplayed()
+                compose.onNode(hasText(context.getString(R.string.g2_reminder_inexact))).performScrollTo().assertIsDisplayed()
+            }
+            if (scenario == "readonly") {
+                compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).assertDoesNotExist()
+                compose.onNode(hasText(context.getString(R.string.g2_snooze)) and hasClickAction()).assertDoesNotExist()
+            }
+            if (exerciseActions && screenId == ScreenId.S04) {
+                compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_snooze)) and hasClickAction()).performScrollTo().performClick()
+                compose.waitUntil(15000) {
+                    compose.onAllNodesWithText(context.getString(R.string.g2_status_snoozed)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().performTouchInput { doubleClick() }
+                compose.waitUntil(15000) {
+                    compose.onAllNodesWithText(context.getString(R.string.g2_status_recorded)).fetchSemanticsNodes().isNotEmpty()
+                }
+                val quantity = kotlinx.coroutines.runBlocking { fixture.stock("household-demo-001").getOrThrow().items.single().availableQuantity }
+                assertEquals(0, quantity!!.compareTo(java.math.BigDecimal("7")))
+                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_upcoming)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText("Demo A") and hasClickAction()).assertDoesNotExist()
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_past)) and hasClickAction()).performClick()
+                compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().assertIsDisplayed()
+                compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_today)) and hasClickAction()).performScrollTo().performClick()
+                compose.waitForIdle()
+                capture(screenshots, "${language}_S04_state_after_confirm.png")
+            }
+        }
+    }
+    private fun capture(screenshots: File, name: String) {
+            val snapshot = if (name.contains("saved_target")) {
+                checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            } else compose.onRoot().captureToImage().asAndroidBitmap()
+            snapshot.let { bitmap ->
+                File(screenshots, name).outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+    }
+}

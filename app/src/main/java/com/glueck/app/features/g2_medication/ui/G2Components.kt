@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckCard
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.SCHEDULE_ZONE
@@ -52,15 +54,22 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+internal val LocalG2ReviewTime = staticCompositionLocalOf<Long?> { null }
+
 @Composable
 internal fun G2Page(
     @StringRes title: Int,
     onBack: (() -> Unit)?,
+    scheduleStyle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (scheduleStyle) {
+        S04Page(onBack, content)
+        return
+    }
     val spacing = GlueckTheme.spacing
     val headerColor = MaterialTheme.colorScheme.onBackground
-    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().then(if (scheduleStyle) Modifier.glueckPageBackground() else Modifier).imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(spacing.screenPadding),
@@ -82,9 +91,9 @@ internal fun G2Page(
                     }
                 }
                 Text(
-                    stringResource(title),
+                    stringResource(if (scheduleStyle) R.string.showcase_s04_title else title),
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (scheduleStyle) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineSmall,
                     color = headerColor,
                 )
             }

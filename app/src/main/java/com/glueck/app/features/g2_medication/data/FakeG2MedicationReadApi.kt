@@ -36,13 +36,58 @@ internal const val G2_TABLET_UNIT = "viên"
 class FakeG2MedicationReadApi internal constructor(
     private val authRepository: AuthRepository,
     fixtures: FakeG2MedicationFixtures,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private var clock: () -> Long = System::currentTimeMillis,
 ) : MedicationSummaryProvider, CabinetStockQuery {
     private val mutex = Mutex()
     private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
     private val state = MutableStateFlow(fixtures)
     internal val changes = state.asStateFlow()
     private val fixtures get() = state.value
+
+    /** Reset synthetic state before route captures; never used by real repositories. */
+    @Volatile internal var reviewReadError = false
+    @Volatile internal var reviewReadDelayMillis = 0L
+
+    internal fun resetForVisualReview(now: Long, rowCount: Int = 1) {
+        clock = { now }
+        reconciledSchedules.clear()
+        reviewReadError = false
+        reviewReadDelayMillis = 0L
+        val base = demoMedicationFixtures(now)
+        val profile = base.profiles.getValue(DEMO_PROFILE_ID)
+        val original = profile.occurrences.single()
+        val medications = (0 until rowCount).map { index ->
+            profile.activeMedications.single().copy(
+                medicationId = if (index == 0) original.medicationId else "review-med-$index",
+                product = profile.activeMedications.single().product.copy(displayName = if (rowCount == 1) "Demo A" else "Demo ${index + 1}"),
+            )
+        }
+        val occurrences = medications.mapIndexed { index, medication ->
+            original.copy(
+                occurrenceId = if (index == 0) original.occurrenceId else "review-occurrence-$index",
+                scheduleId = if (index == 0) original.scheduleId else "review-schedule-$index",
+                medicationId = medication.medicationId,
+                scheduledAtEpochMillis = original.scheduledAtEpochMillis + index * 60_000L,
+                dueAtEpochMillis = original.dueAtEpochMillis + index * 60_000L,
+                status = if (rowCount > 1 && index >= rowCount / 2) MedicationOccurrenceStatus.RECORDED else MedicationOccurrenceStatus.SCHEDULED,
+            )
+        }
+        state.value = base.copy(
+            medicationGrants = base.medicationGrants + (("fake-view_only-001" to DEMO_PROFILE_ID) to FakeG2ReadGrant()),
+            profiles = base.profiles + (DEMO_PROFILE_ID to profile.copy(
+                activeMedications = medications, occurrences = occurrences,
+                currentScheduleVersions = occurrences.associate { it.scheduleId to it.scheduleVersion },
+            )),
+        )
+    }
+
+    internal fun restoreAfterVisualReview() {
+        reviewReadError = false
+        reviewReadDelayMillis = 0L
+        clock = System::currentTimeMillis
+        reconciledSchedules.clear()
+        state.value = demoMedicationFixtures(clock())
+    }
 
     @Inject
     constructor(authRepository: AuthRepository) : this(
@@ -116,6 +161,8 @@ class FakeG2MedicationReadApi internal constructor(
         }
 
     internal suspend fun today(profileId: String, scheduler: LocalReminderScheduler): List<DayIntake> = mutex.withLock {
+        if (reviewReadDelayMillis > 0) kotlinx.coroutines.delay(reviewReadDelayMillis)
+        if (reviewReadError) error("Synthetic visual review read failure")
         val (now, profile) = read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
             it to fixtures.profiles[profileId]
         }.getOrThrow()

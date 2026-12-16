@@ -55,7 +55,7 @@ internal fun MedicationTodayContent(
     schedule.rows.sortedBy { it.occurrence.occurrenceId != focusedOccurrence }.forEach { row ->
         val intake = row.occurrence
         key(intake.occurrenceId) {
-            G2Card {
+            com.glueck.app.core.ui.GlueckCard(border = null) {
                 val recorded = intake.status == MedicationOccurrenceStatus.RECORDED
                 val status = when {
                     intake.status == MedicationOccurrenceStatus.CANCELED -> R.string.g2_schedule_canceled

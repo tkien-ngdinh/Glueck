@@ -1,0 +1,8 @@
+
+com.glueck.app.review.ProductionNavCaptureTest:..
+
+Time: 6.326
+
+OK (2 tests)
+
+

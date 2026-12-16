@@ -72,7 +72,7 @@ class G2AcceptanceScreensTest {
             }
             compose.runOnIdle { nav.navigateToScreen(screen, argument) }
             compose.waitForIdle()
-            compose.onNode(hasText(context.getString(screen.titleRes))).assertIsDisplayed()
+            compose.onNode(hasText(context.getString(if (screenId == ScreenId.S04) R.string.showcase_s04_title else screen.titleRes))).assertIsDisplayed()
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
                 File(screenshots, "$screenId-$language-dark$dark-easy$easy.png").outputStream().use {
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)

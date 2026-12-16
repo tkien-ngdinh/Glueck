@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.EasyModeManager
@@ -95,12 +96,15 @@ fun GlueckShell(
     onToggleEasyMode: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val scheduleOwnsHeader = currentEntry?.destination?.route?.let { GlueckScreen.byRoutePattern(it)?.screenId == ScreenId.S04 } == true
     AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
         GlueckScaffold(
             languagePreference = languagePreference,
             onSelectLanguage = onSelectLanguage,
             easyMode = easyMode,
             onToggleEasyMode = onToggleEasyMode,
+            scheduleOwnsHeader = scheduleOwnsHeader,
             selectedRoute = selectedRoute,
             onSelectRoute = onSelectRoute,
             modifier = modifier,
@@ -116,6 +120,7 @@ private fun GlueckScaffold(
     onSelectLanguage: (AppLanguagePreference) -> Unit,
     easyMode: Boolean,
     onToggleEasyMode: (Boolean) -> Unit,
+    scheduleOwnsHeader: Boolean,
     selectedRoute: AppRoute?,
     onSelectRoute: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -137,9 +142,9 @@ private fun GlueckScaffold(
     GlueckGradientBackground(modifier = modifier) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
+            containerColor = if (scheduleOwnsHeader) MaterialTheme.colorScheme.background else Color.Transparent,
             topBar = {
-                TopAppBar(
+                if (!scheduleOwnsHeader) TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                     ),

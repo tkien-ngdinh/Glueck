@@ -1025,4 +1025,7 @@
     <string name="g2_vax_new_entry">Start another entry</string>
     <string name="g2_vax_confirm_save">Confirm vaccination information</string>
     <string name="g2_vax_reminder_opened">Appointment opened from a reminder</string>
+    <string name="g2_s04_progress">Progress of displayed schedule</string>
+    <string name="g2_s04_no_weekly_data">Weekly comparison unavailable</string>
+    <string name="g2_s04_no_weekly_short">Weekly data unavailable</string>
 </resources>
