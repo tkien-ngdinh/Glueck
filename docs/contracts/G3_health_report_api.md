@@ -41,14 +41,14 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 | `reviewedAtEpochMillis` | `Long?` | Thời điểm rà gần nhất (C12 `reviewedAt`, tùy chọn). |
 | `isStaleSource` / `staleWarningText` | `Boolean` / `String?` | Cờ cảnh báo nguồn cũ và câu cảnh báo hiển thị đầu trang nếu `isStaleSource = true`. |
 | `disclaimerText` | `String?` | Ghi chú phạm vi/loại trừ ghi chú riêng (nếu null dùng câu mặc định loại trừ `PrivateNote`). |
-| `sections` | `List<ShortReportSection>` | Danh sách tối thiểu 1 mục. Nếu `section.scope != null`, renderer kiểm thêm `CareAction.READ` trên `section.scope`; nếu `lines` rỗng thì in `emptyPlaceholder`. |
+| `sections` | `List<ShortReportSection>` | Danh sách tối thiểu 1 mục. Mỗi mục **bắt buộc** khai báo `section.scope != null` nằm trong `purpose.allowedSectionScopes`. Renderer kiểm `CareAction.READ` trên từng `section.scope` trước **và sau** khi encode; mọi dòng có `sourceScope` hoặc tiền tố nguồn mâu thuẫn (`C01`/`G2`/`C07`/`C09`/marker `C16`) đều bị từ chối với `Conflict`. |
 | `sourceRefs` | `List<String>` | Danh sách nguồn tham chiếu hoặc revision đi kèm ở chân trang. |
 
 ### Đầu ra (`RenderedPdfReport`) & Lỗi
 
 - **Thành công (`Result.success`):** `RenderedPdfReport(fileName, mimeType = "application/pdf", pdfBytes, pageCount, checksumSha256, generatedAtEpochMillis, includedScopes, excludedPrivateNotes = true)`.
-- **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng hoặc `sections` rỗng).
-- **Bảo mật:** `ShortReportRenderer` không inject `PrivateSpaceRepository`, không nhận URL tải công khai và luôn kiểm tra lại phiên sau khi dựng PDF. Consumer có thể lưu `pdfBytes` vào `DocumentRepository` (C01) hoặc chia sẻ qua `FileProvider` theo thao tác người dùng.
+- **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn — kể cả khi bị thu hồi trong lúc encode), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng, `sections` rỗng, `section.scope == null`, scope ngoài `purpose.allowedSectionScopes` hoặc payload mâu thuẫn scope).
+- **Bảo mật:** `ShortReportRenderer` không inject `PrivateSpaceRepository`, không nhận URL tải công khai, lọc/sao chép payload đã kiểm quyền trước khi encode và kiểm tra lại phiên + quyền C02 sau khi dựng PDF. Consumer có thể lưu `pdfBytes` vào `DocumentRepository` (C01) hoặc chia sẻ qua `FileProvider` theo thao tác người dùng.
 
 ### Ví dụ gọi từ C12 (`EmergencyCardViewModel` — Issue `#80`)
 

@@ -707,6 +707,12 @@
     <string name="g3_visit_companion_value">Người đi cùng: %1$s</string>
     <string name="g3_visit_no_visits">Hồ sơ này chưa có lịch khám nào.</string>
     <string name="g3_visit_export_denied">Tài khoản hiện tại không có quyền xuất báo cáo PDF (VISITS_REPORTS:EXPORT_REPORT).</string>
+    <string name="g3_visit_pdf_link_failed">Đã tạo PDF trong C01 nhưng chưa gắn được vào lịch khám. Nhấn thử liên kết lại.</string>
+    <string name="g3_visit_retry_link">Thử liên kết lại PDF</string>
+    <string name="g3_visit_partial_title">Nguồn dữ liệu chưa tải đủ</string>
+    <string name="g3_visit_partial_body">Một số phạm vi chưa tải được (%1$s) nên sẽ bị thiếu nếu tiếp tục xuất PDF. Bạn có muốn bỏ qua phần lỗi để xuất bản thiếu hay dừng lại tải lại?</string>
+    <string name="g3_visit_partial_confirm">Vẫn xuất (thiếu dữ liệu lỗi)</string>
+    <string name="g3_visit_export_stale">Dữ liệu hoặc quyền vừa thay đổi trong lúc xuất PDF. Hệ thống đã dừng để tránh xuất sai.</string>
 
     <!-- G5 Experience, Assistant & Location (S12, S13, S14, S15, S24) -->
     <string name="g5_error_signed_out">Vui lòng chọn một vai trò đăng nhập thử để xem thông tin gia đình.</string>

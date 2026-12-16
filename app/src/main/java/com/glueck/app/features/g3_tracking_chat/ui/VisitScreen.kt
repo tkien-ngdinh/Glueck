@@ -91,6 +91,9 @@ internal fun VisitRoute(
     val statusMessage by vm.statusMessage.collectAsStateWithLifecycle()
     val openedPdf by vm.openedPdf.collectAsStateWithLifecycle()
     val shareUri by vm.shareRequest.collectAsStateWithLifecycle()
+    val questionDraft by vm.questionDraft.collectAsStateWithLifecycle()
+    val pendingAttachment by vm.pendingAttachment.collectAsStateWithLifecycle()
+    val unavailableConfirmScopes by vm.unavailableConfirmScopes.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val shareChooserTitle = stringResource(R.string.g3_visit_share_pdf)
@@ -134,6 +137,15 @@ internal fun VisitRoute(
                 tone = if (msgRes == R.string.g3_visit_pdf_saved) GlueckBadgeTone.Success else GlueckBadgeTone.Warning,
             )
         }
+        if (pendingAttachment != null) {
+            GlueckButton(
+                text = stringResource(R.string.g3_visit_retry_link),
+                onClick = vm::retryPendingAttachment,
+                enabled = !busy,
+                variant = GlueckButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         val currentBundle = bundle
         if (state is UiState.Empty && visitsList.isEmpty()) {
@@ -153,9 +165,11 @@ internal fun VisitRoute(
                     Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.xl)) {
                         VisitPreparationCard(
                             visit = currentBundle.visit,
+                            questionDraft = questionDraft,
                             busy = busy,
+                            onQuestionDraftChange = vm::onQuestionDraftChanged,
                             onToggleCheck = vm::toggleChecklistItem,
-                            onAddQuestion = vm::addQuestion,
+                            onAddQuestion = { vm.addQuestion() },
                         )
                         ScopedPreviewCard(
                             preview = preview,
@@ -198,17 +212,39 @@ internal fun VisitRoute(
     openedPdf?.let { pdf ->
         PdfViewerDialog(pdf = pdf, onClose = vm::closeOpenedPdf)
     }
+
+    unavailableConfirmScopes?.let { missingScopes ->
+        val labels = missingScopes.map { stringResource(it.labelRes) }.joinToString(", ")
+        AlertDialog(
+            onDismissRequest = { if (!busy) vm.dismissPartialExportPrompt() },
+            title = { Text(stringResource(R.string.g3_visit_partial_title)) },
+            text = { Text(stringResource(R.string.g3_visit_partial_body, labels)) },
+            confirmButton = {
+                GlueckButton(
+                    text = stringResource(R.string.g3_visit_partial_confirm),
+                    onClick = vm::confirmPartialPdfExport,
+                    enabled = !busy,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissPartialExportPrompt, enabled = !busy) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun VisitPreparationCard(
     visit: VisitDetail,
+    questionDraft: String,
     busy: Boolean,
+    onQuestionDraftChange: (String) -> Unit,
     onToggleCheck: (String) -> Unit,
-    onAddQuestion: (String) -> Unit,
+    onAddQuestion: () -> Unit,
 ) {
     val spacing = GlueckTheme.spacing
-    var newQuestion by rememberSaveable(visit.visitId) { mutableStateOf("") }
 
     G3Section(stringResource(R.string.g3_visit_prep)) {
         GlueckCard {
@@ -261,18 +297,15 @@ private fun VisitPreparationCard(
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
                     GlueckTextField(
-                        value = newQuestion,
-                        onValueChange = { newQuestion = it },
+                        value = questionDraft,
+                        onValueChange = onQuestionDraftChange,
                         label = stringResource(R.string.g3_visit_question_hint),
                         modifier = Modifier.weight(1f),
                     )
                     GlueckButton(
                         text = stringResource(R.string.g3_visit_add_question),
-                        onClick = {
-                            onAddQuestion(newQuestion)
-                            newQuestion = ""
-                        },
-                        enabled = newQuestion.isNotBlank() && !busy,
+                        onClick = onAddQuestion,
+                        enabled = questionDraft.isNotBlank() && !busy,
                         variant = GlueckButtonVariant.Secondary,
                     )
                 }

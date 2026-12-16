@@ -7,10 +7,13 @@ import android.graphics.pdf.PdfDocument
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.RenderedPdfReport
+import com.glueck.app.core.contracts.ShortReportLine
 import com.glueck.app.core.contracts.ShortReportRequest
 import com.glueck.app.core.contracts.ShortReportRenderer
+import com.glueck.app.core.contracts.ShortReportSection
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -227,27 +230,34 @@ internal class G3ShortReportRenderer @Inject constructor(
         if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
         if (request.profileId.isBlank()) throw ContractError.Conflict(message = "Blank profile ID")
         if (session.activeProfileId != request.profileId) throw ContractError.Forbidden()
-
-        accessChecker.checkAccess(
-            actorId = session.uid,
-            profileId = request.profileId,
-            scope = request.purpose.requiredScope,
-            action = CareAction.EXPORT_REPORT,
-        ).getOrThrow()
-
-        val distinctSectionScopes = request.sections.mapNotNull { it.scope }.distinct()
-        for (scope in distinctSectionScopes) {
-            accessChecker.checkAccess(
-                actorId = session.uid,
-                profileId = request.profileId,
-                scope = scope,
-                action = CareAction.READ,
-            ).getOrThrow()
-        }
-
         if (request.title.isBlank() || request.sections.isEmpty()) {
             throw ContractError.Conflict(message = "Report title and sections must not be empty")
         }
+
+        val verifiedSections = validateAndSanitizeSections(request)
+        val distinctSectionScopes = verifiedSections.mapNotNull { it.scope }.distinct()
+        verifyPermissions(
+            actorId = session.uid,
+            profileId = request.profileId,
+            purposeScope = request.purpose.requiredScope,
+            sectionScopes = distinctSectionScopes,
+        )
+
+        val sanitizedRequest = ShortReportRequest(
+            profileId = request.profileId,
+            purpose = request.purpose,
+            title = request.title.trim(),
+            subtitle = request.subtitle?.trim(),
+            generatedAtEpochMillis = request.generatedAtEpochMillis,
+            reviewedAtEpochMillis = request.reviewedAtEpochMillis,
+            isStaleSource = request.isStaleSource,
+            staleWarningText = request.staleWarningText?.trim(),
+            disclaimerText = request.disclaimerText?.trim(),
+            sections = verifiedSections,
+            sourceRefs = request.sourceRefs
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !CONTAINS_PRIVATE_NOTE_MARKER.containsMatchIn(it) },
+        )
 
         val currentBeforeEncode = authRepository.currentSession.value
         if (!currentBeforeEncode.isSignedIn || currentBeforeEncode.uid != session.uid ||
@@ -256,7 +266,7 @@ internal class G3ShortReportRenderer @Inject constructor(
             throw ContractError.Forbidden()
         }
 
-        val encoded = withContext(ioDispatcher) { encoder.encode(request) }
+        val encoded = withContext(ioDispatcher) { encoder.encode(sanitizedRequest) }
         if (encoded.bytes.isEmpty()) {
             throw ContractError.Retryable("Generated PDF is empty")
         }
@@ -267,6 +277,12 @@ internal class G3ShortReportRenderer @Inject constructor(
         ) {
             throw ContractError.Forbidden()
         }
+        verifyPermissions(
+            actorId = currentAfterEncode.uid,
+            profileId = request.profileId,
+            purposeScope = request.purpose.requiredScope,
+            sectionScopes = distinctSectionScopes,
+        )
 
         val prefix = request.purpose.name.lowercase(Locale.ROOT)
         val safeProfile = request.profileId.replace(Regex("[^A-Za-z0-9_-]"), "_")
@@ -284,6 +300,89 @@ internal class G3ShortReportRenderer @Inject constructor(
         )
     }
 
+    private suspend fun verifyPermissions(
+        actorId: String,
+        profileId: String,
+        purposeScope: CareScope,
+        sectionScopes: List<CareScope>,
+    ) {
+        accessChecker.checkAccess(
+            actorId = actorId,
+            profileId = profileId,
+            scope = purposeScope,
+            action = CareAction.EXPORT_REPORT,
+        ).getOrThrow()
+
+        for (scope in sectionScopes) {
+            accessChecker.checkAccess(
+                actorId = actorId,
+                profileId = profileId,
+                scope = scope,
+                action = CareAction.READ,
+            ).getOrThrow()
+        }
+    }
+
+    private fun validateAndSanitizeSections(request: ShortReportRequest): List<ShortReportSection> =
+        request.sections.map { section ->
+            val scope = section.scope
+                ?: throw ContractError.Conflict(message = "Section '${section.heading}' must declare a non-null CareScope")
+            if (scope !in request.purpose.allowedSectionScopes) {
+                throw ContractError.Conflict(
+                    message = "Section scope ${scope.name} is not allowed for ${request.purpose.name}",
+                )
+            }
+            if (CONTAINS_PRIVATE_NOTE_MARKER.containsMatchIn(section.heading)) {
+                throw ContractError.Conflict(message = "Private notes (C16) cannot be exported in ShortReportSection")
+            }
+            val cleanLines = section.lines.map { line ->
+                if (line.sourceScope != null && line.sourceScope != scope) {
+                    throw ContractError.Conflict(
+                        message = "Line '${line.label}' declares sourceScope=${line.sourceScope.name} contradicting section scope ${scope.name}",
+                    )
+                }
+                val combined = "${line.label} ${line.value} ${line.sourceNote.orEmpty()}"
+                if (CONTAINS_PRIVATE_NOTE_MARKER.containsMatchIn(combined)) {
+                    throw ContractError.Conflict(message = "Private notes (C16) cannot be included in report lines")
+                }
+                val inferredNoteScope = inferScopeFromSourceNote(line.sourceNote)
+                if (inferredNoteScope != null && inferredNoteScope != scope) {
+                    throw ContractError.Conflict(
+                        message = "Line sourceNote '${line.sourceNote}' maps to ${inferredNoteScope.name} instead of ${scope.name}",
+                    )
+                }
+                ShortReportLine(
+                    label = line.label.trim(),
+                    value = line.value.trim(),
+                    sourceNote = line.sourceNote?.trim()?.takeIf { it.isNotEmpty() },
+                    sourceScope = scope,
+                )
+            }
+            ShortReportSection(
+                heading = section.heading.trim(),
+                lines = cleanLines,
+                scope = scope,
+                emptyPlaceholder = section.emptyPlaceholder?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+
+    private fun inferScopeFromSourceNote(sourceNote: String?): CareScope? {
+        val trimmed = sourceNote?.trim()?.uppercase(Locale.ROOT) ?: return null
+        return when {
+            trimmed.startsWith("C01") -> CareScope.PROFILE_CORE
+            trimmed.startsWith("G2") || trimmed.startsWith("C04") -> CareScope.MEDICATION
+            trimmed.startsWith("C07") -> CareScope.HEALTH_TRACKING
+            trimmed.startsWith("C09") -> CareScope.CARE_TASKS_HANDOFF
+            trimmed.startsWith("C06") -> CareScope.VISITS_REPORTS
+            trimmed.startsWith("C12") -> CareScope.EMERGENCY_CARD
+            else -> null
+        }
+    }
+
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        val CONTAINS_PRIVATE_NOTE_MARKER = Regex("\\b(private_note|private[_-]?notes|c16_private)\\b", RegexOption.IGNORE_CASE)
+    }
 }

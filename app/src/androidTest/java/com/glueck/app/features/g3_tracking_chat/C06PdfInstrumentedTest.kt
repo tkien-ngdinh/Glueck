@@ -121,7 +121,7 @@ class C06PdfInstrumentedTest {
                 ),
                 ShortReportSection(
                     heading = "Liên hệ khẩn cấp",
-                    scope = null,
+                    scope = CareScope.EMERGENCY_CARD,
                     lines = listOf(ShortReportLine("Chị Mai (Con gái)", "0903 000 111 (mẫu)")),
                 ),
             ),

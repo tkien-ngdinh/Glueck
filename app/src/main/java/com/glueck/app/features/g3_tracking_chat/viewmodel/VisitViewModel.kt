@@ -7,14 +7,17 @@ import com.glueck.app.R
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.RenderedPdfReport
 import com.glueck.app.core.contracts.VisitSummaryProvider
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3ReportFileStore
+import com.glueck.app.features.g3_tracking_chat.data.UnavailableScopesException
 import com.glueck.app.features.g3_tracking_chat.data.VisitDataScope
 import com.glueck.app.features.g3_tracking_chat.data.VisitDetail
 import com.glueck.app.features.g3_tracking_chat.data.VisitDraft
 import com.glueck.app.features.g3_tracking_chat.data.VisitGroup
+import com.glueck.app.features.g3_tracking_chat.data.VisitPdfLinkFailedException
 import com.glueck.app.features.g3_tracking_chat.data.VisitPostRecordUpdate
 import com.glueck.app.features.g3_tracking_chat.data.VisitPreparationUpdate
 import com.glueck.app.features.g3_tracking_chat.data.VisitPreview
@@ -56,6 +59,14 @@ internal data class OpenedPdfPreview(
         return result
     }
 }
+
+internal data class PendingPdfAttachment(
+    val profileId: String,
+    val visitId: String,
+    val visitTitle: String,
+    val document: MedicalDocument,
+    val report: RenderedPdfReport,
+)
 
 @HiltViewModel
 class VisitViewModel @Inject internal constructor(
@@ -104,11 +115,23 @@ class VisitViewModel @Inject internal constructor(
     private val _shareRequest = MutableStateFlow<Uri?>(null)
     internal val shareRequest = _shareRequest.asStateFlow()
 
+    private val _questionDraft = MutableStateFlow("")
+    internal val questionDraft = _questionDraft.asStateFlow()
+
+    private val _pendingAttachment = MutableStateFlow<PendingPdfAttachment?>(null)
+    internal val pendingAttachment = _pendingAttachment.asStateFlow()
+
+    private val _unavailableConfirmScopes = MutableStateFlow<List<VisitDataScope>?>(null)
+    internal val unavailableConfirmScopes = _unavailableConfirmScopes.asStateFlow()
+
     private var request: VisitRequest? = null
     private var loadJob: Job? = null
 
     fun open(profileId: String, visitId: String) {
         request = VisitRequest(profileId, visitId)
+        _questionDraft.value = ""
+        _pendingAttachment.value = null
+        _unavailableConfirmScopes.value = null
         reload()
     }
 
@@ -117,12 +140,20 @@ class VisitViewModel @Inject internal constructor(
         request = current.copy(visitId = visitId)
         _excludedItems.value = emptySet()
         _statusMessage.value = null
+        _questionDraft.value = ""
+        _pendingAttachment.value = null
+        _unavailableConfirmScopes.value = null
         reload()
     }
 
     internal fun setPeriod(days: Int) {
+        if (days !in setOf(7, 14, 30)) return
         _period.value = days
         reload()
+    }
+
+    internal fun onQuestionDraftChanged(value: String) {
+        _questionDraft.value = value
     }
 
     internal fun toggle(group: VisitGroup) {
@@ -202,7 +233,7 @@ class VisitViewModel @Inject internal constructor(
         }
     }
 
-    internal fun addQuestion(question: String) {
+    internal fun addQuestion(question: String = _questionDraft.value) {
         val clean = question.trim()
         val req = request ?: return
         val repo = visitRepository ?: return
@@ -210,6 +241,7 @@ class VisitViewModel @Inject internal constructor(
         if (clean.isEmpty() || _busy.value) return
         viewModelScope.launch {
             _busy.value = true
+            _statusMessage.value = null
             repo.updatePreparation(
                 req.profileId,
                 visit.visitId,
@@ -223,6 +255,7 @@ class VisitViewModel @Inject internal constructor(
                     questions = visit.questions + clean,
                 ),
             ).onSuccess {
+                _questionDraft.value = ""
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
@@ -231,21 +264,75 @@ class VisitViewModel @Inject internal constructor(
         }
     }
 
-    internal fun generateAndSavePdf() {
+    internal fun generateAndSavePdf(allowPartialOnUnavailable: Boolean = false) {
         val currentBundle = _bundle.value ?: return
         val reportAssembler = assembler ?: return
         if (_busy.value) return
         viewModelScope.launch {
             _busy.value = true
             _statusMessage.value = null
-            reportAssembler.exportAndSavePdf(currentBundle)
+            _unavailableConfirmScopes.value = null
+            reportAssembler.exportAndSavePdf(currentBundle, allowPartialOnUnavailable = allowPartialOnUnavailable)
                 .onSuccess {
+                    _pendingAttachment.value = null
                     _statusMessage.value = R.string.g3_visit_pdf_saved
                     reload()
                 }
                 .onFailure { error ->
-                    _statusMessage.value = g3ErrorMessage(error)
+                    when (error) {
+                        is UnavailableScopesException -> {
+                            _unavailableConfirmScopes.value = error.unavailableScopes
+                        }
+                        is VisitPdfLinkFailedException -> {
+                            _pendingAttachment.value = PendingPdfAttachment(
+                                profileId = currentBundle.visit.profileId,
+                                visitId = currentBundle.visit.visitId,
+                                visitTitle = currentBundle.visit.title,
+                                document = error.document,
+                                report = error.report,
+                            )
+                            _statusMessage.value = R.string.g3_visit_pdf_link_failed
+                            reload()
+                        }
+                        else -> _statusMessage.value = g3ErrorMessage(error)
+                    }
                 }
+            _busy.value = false
+        }
+    }
+
+    internal fun dismissPartialExportPrompt() {
+        _unavailableConfirmScopes.value = null
+    }
+
+    internal fun confirmPartialPdfExport() {
+        generateAndSavePdf(allowPartialOnUnavailable = true)
+    }
+
+    internal fun retryPendingAttachment() {
+        val pending = _pendingAttachment.value ?: return
+        val reportAssembler = assembler ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            _statusMessage.value = null
+            reportAssembler.completeVisitPdfAttachment(
+                profileId = pending.profileId,
+                visitId = pending.visitId,
+                visitTitle = pending.visitTitle,
+                savedDoc = pending.document,
+                rendered = pending.report,
+            ).onSuccess {
+                _pendingAttachment.value = null
+                _statusMessage.value = R.string.g3_visit_pdf_saved
+                reload()
+            }.onFailure { error ->
+                _statusMessage.value = if (error is VisitPdfLinkFailedException) {
+                    R.string.g3_visit_pdf_link_failed
+                } else {
+                    g3ErrorMessage(error)
+                }
+            }
             _busy.value = false
         }
     }
@@ -436,6 +523,8 @@ class VisitViewModel @Inject internal constructor(
 internal fun g3ErrorMessage(error: Throwable): Int = when (error) {
     is ContractError.Forbidden, is ContractError.Unauthenticated -> R.string.g3_permission
     is ContractError.Expired -> R.string.g3_expired
+    is ContractError.Conflict -> R.string.g3_visit_export_stale
     is ContractError.Busy -> R.string.g3_busy
+    is VisitPdfLinkFailedException -> R.string.g3_visit_pdf_link_failed
     else -> R.string.state_error_generic
 }

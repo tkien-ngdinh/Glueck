@@ -7,7 +7,15 @@ import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.HealthTimelineSnapshot
+import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.Profile
+import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.ShortReportLine
 import com.glueck.app.core.contracts.ShortReportPurpose
 import com.glueck.app.core.contracts.ShortReportRequest
@@ -23,7 +31,10 @@ import com.glueck.app.features.g1_profile_comms.model.Mood
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import java.io.File
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -195,10 +206,10 @@ class ShortReportAndVisitPdfTest {
         ).getOrThrow()
         assertTrue(reopenedBytes.contentEquals(medExport.report.pdfBytes))
 
-        // Exclude an individual health log item when HEALTH_TRACKING is selected
+        // Exclude an individual health log item when HEALTH_TRACKING is selected (use latest visit revision)
         val fullBundle = assembler.buildBundle(
             profileId = G3_DEMO_PROFILE,
-            visit = visit,
+            visit = medExport.updatedVisit,
             periodDays = 14,
             selectedScopes = setOf(VisitDataScope.PROFILE_CORE, VisitDataScope.HEALTH_TRACKING),
             selectedHealthGroups = VisitGroup.entries.toSet(),
@@ -368,5 +379,284 @@ class ShortReportAndVisitPdfTest {
         vm.savePostVisitRecord("Bác sĩ kê thêm thuốc nhỏ mắt mới", prescriptionChanged = true)
         assertEquals(VisitStatus.COMPLETED, vm.bundle.value?.visit?.status)
         assertTrue(vm.bundle.value?.visit?.prescriptionChanged == true)
+    }
+
+    @Test
+    fun shortReportRenderer_rejectsNullScopeMismatchedScopeAndPrivateMarkersBeforeEncoding() = runTest(dispatcher) {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val encodeCalls = AtomicInteger(0)
+        val countingEncoder = PdfByteEncoder { req ->
+            encodeCalls.incrementAndGet()
+            encoder.encode(req)
+        }
+        val checkedRenderer = G3ShortReportRenderer(auth, access, countingEncoder, dispatcher)
+
+        // 1. Null section scope is rejected before encoding
+        val nullScopeReq = ShortReportRequest(
+            profileId = G3_DEMO_PROFILE,
+            purpose = ShortReportPurpose.EMERGENCY_CARD,
+            title = "ICE Card",
+            generatedAtEpochMillis = now,
+            sections = listOf(
+                ShortReportSection("Unscoped Section", listOf(ShortReportLine("Key", "Val")), scope = null),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(nullScopeReq).exceptionOrNull() is ContractError.Conflict)
+
+        // 2. Disallowed section scope for purpose (e.g. CARE_CHAT or EMERGENCY_CARD inside VISIT_SUMMARY)
+        val disallowedScopeReq = nullScopeReq.copy(
+            purpose = ShortReportPurpose.VISIT_SUMMARY,
+            sections = listOf(
+                ShortReportSection("Chat", listOf(ShortReportLine("Msg", "Hi")), scope = CareScope.CARE_CHAT),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(disallowedScopeReq).exceptionOrNull() is ContractError.Conflict)
+
+        // 3. Mismatched line sourceScope vs section.scope
+        val spoofedLineScopeReq = nullScopeReq.copy(
+            sections = listOf(
+                ShortReportSection(
+                    heading = "Thuốc",
+                    scope = CareScope.MEDICATION,
+                    lines = listOf(ShortReportLine("Cân nặng", "62 kg", sourceNote = "C07 · 2026-12-15", sourceScope = CareScope.HEALTH_TRACKING)),
+                ),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(spoofedLineScopeReq).exceptionOrNull() is ContractError.Conflict)
+
+        // 4. Mismatched sourceNote prefix without sourceScope ("khai sai scope")
+        val mismatchedNoteReq = nullScopeReq.copy(
+            sections = listOf(
+                ShortReportSection(
+                    heading = "Thuốc",
+                    scope = CareScope.MEDICATION,
+                    lines = listOf(ShortReportLine("Cân nặng", "62 kg", sourceNote = "C07 · 2026-12-15")),
+                ),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(mismatchedNoteReq).exceptionOrNull() is ContractError.Conflict)
+
+        // 5. PrivateNote marker inside lines
+        val privateMarkerReq = nullScopeReq.copy(
+            sections = listOf(
+                ShortReportSection(
+                    heading = "Hồ sơ",
+                    scope = CareScope.PROFILE_CORE,
+                    lines = listOf(ShortReportLine("Ghi chú", "nội dung", sourceNote = "c16_private")),
+                ),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(privateMarkerReq).exceptionOrNull() is ContractError.Conflict)
+        assertEquals(0, encodeCalls.get())
+    }
+
+    @Test
+    fun exportAndSavePdf_stopsWhenGrantRevokedOrRevisionChangesDuringExport() = runTest(dispatcher) {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val ownerGrant = access.listVisibleProfiles(owner.uid).getOrThrow().single { it.profileId == G3_DEMO_PROFILE }
+
+        // Part A: Grant revoked during encoder.encode -> renderer fails post-encode check & C01 never called
+        var revokeOnEncode = false
+        val racingEncoder = PdfByteEncoder { req ->
+            if (revokeOnEncode) {
+                kotlinx.coroutines.runBlocking {
+                    access.upsertGrant(
+                        ownerGrant.copy(
+                            scopes = ownerGrant.scopes - CareScope.HEALTH_TRACKING,
+                            revision = ownerGrant.revision + 1L,
+                        ),
+                    )
+                }
+            }
+            encoder.encode(req)
+        }
+        val racingRenderer = G3ShortReportRenderer(auth, access, racingEncoder, dispatcher)
+        val racingAssembler = VisitReportAssembler(
+            auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
+            profileDocs, profileDocs, racingRenderer, visitRepo, dispatcher,
+        )
+
+        val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+        val bundle = racingAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.HEALTH_TRACKING), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+
+        revokeOnEncode = true
+        val revokedDuringEncode = racingAssembler.exportAndSavePdf(bundle, now)
+        assertTrue(revokedDuringEncode.exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(profileDocs.documents(DocumentQuery(targetId = G3_DEMO_PROFILE, types = setOf(DocumentType.VISIT_REPORT_PDF))).getOrThrow().isEmpty())
+
+        // Part B: Source visit modified after render but before save (pre-save snapshot guard)
+        access.upsertGrant(ownerGrant) // restore full scopes
+        revokeOnEncode = false
+        val freshBundle = racingAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.MEDICATION), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+        val mutatingRenderer = object : com.glueck.app.core.contracts.ShortReportRenderer {
+            override suspend fun renderCompactPdf(request: ShortReportRequest) =
+                racingRenderer.renderCompactPdf(request).also {
+                    // Simulate another client updating visit checklist right before C01 addDocument
+                    visitRepo.updatePreparation(
+                        G3_DEMO_PROFILE, visit.visitId, visit.revision,
+                        VisitPreparationUpdate(
+                            visit.title, visit.companionName, visit.scheduledAtEpochMillis,
+                            visit.status, visit.checklist, visit.questions + "Câu hỏi mới từ thiết bị khác",
+                        ),
+                    ).getOrThrow()
+                }
+        }
+        val staleAssembler = VisitReportAssembler(
+            auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
+            profileDocs, profileDocs, mutatingRenderer, visitRepo, dispatcher,
+        )
+        val staleErr = staleAssembler.exportAndSavePdf(freshBundle, now + 2000L).exceptionOrNull()
+        assertTrue(staleErr is ContractError.Conflict)
+        assertTrue(profileDocs.documents(DocumentQuery(targetId = G3_DEMO_PROFILE, types = setOf(DocumentType.VISIT_REPORT_PDF))).getOrThrow().isEmpty())
+    }
+
+    @Test
+    fun exportAndSavePdf_failsExplicitlyOnLinkOrAttachErrorsAndSupportsRetryWithoutDuplicate() = runTest(dispatcher) {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        var failLink = true
+        val flakyDocs = object : DocumentRepository by profileDocs {
+            override suspend fun link(documentId: String, source: SourceRef): Result<MedicalDocument> =
+                if (failLink) Result.failure(ContractError.Network("Link temporary timeout")) else profileDocs.link(documentId, source)
+        }
+        var failAttach = false
+        val flakyVisits = object : VisitRepository by visitRepo {
+            override suspend fun attachReportDocument(profileId: String, visitId: String, docRef: DocumentRevisionRef): Result<VisitDetail> =
+                if (failAttach) Result.failure(ContractError.Retryable("Attach failed")) else visitRepo.attachReportDocument(profileId, visitId, docRef)
+        }
+
+        val flakyAssembler = VisitReportAssembler(
+            auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
+            flakyDocs, profileDocs, renderer, flakyVisits, dispatcher,
+        )
+        val vm = VisitViewModel(flakyVisits, healthReadApi, flakyVisits, flakyAssembler, null)
+        vm.open(G3_DEMO_PROFILE, "visit-01")
+
+        // Step 1: documentRepository.link fails -> ViewModel reports error & exposes pending retry (never silent success!)
+        vm.generateAndSavePdf()
+        val firstFailStatus = vm.statusMessage.first { it != null }
+        vm.busy.first { !it }
+        assertEquals(R.string.g3_visit_pdf_link_failed, firstFailStatus)
+        val pending = vm.pendingAttachment.value
+        assertNotNull(pending)
+
+        // Step 2: Retry fails at attachReportDocument -> still retains pending attachment & fails explicitly
+        failLink = false
+        failAttach = true
+        vm.retryPendingAttachment()
+        vm.busy.first { !it }
+        assertEquals(R.string.g3_visit_pdf_link_failed, vm.statusMessage.value)
+        assertNotNull(vm.pendingAttachment.value)
+
+        // Step 3: Attach recovers -> retry finishes cleanly WITHOUT creating a duplicate C01 document
+        failAttach = false
+        vm.retryPendingAttachment()
+        val finalStatus = vm.statusMessage.first { it == R.string.g3_visit_pdf_saved }
+        vm.busy.first { !it }
+        assertEquals(R.string.g3_visit_pdf_saved, finalStatus)
+        assertEquals(null, vm.pendingAttachment.value)
+        val allDocs = profileDocs.documents(DocumentQuery(targetId = G3_DEMO_PROFILE, types = setOf(DocumentType.VISIT_REPORT_PDF))).getOrThrow()
+        assertEquals(1, allDocs.size)
+        assertTrue(visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow().savedReportDocIds.any { it.documentId == allDocs.single().documentId })
+    }
+
+    @Test
+    fun assemblerAndVm_distinguishUnavailableSourcesFromEmptyRestrictPeriodKeepDraftOnErrorAndListPendingChecklist() = runTest(dispatcher) {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val failingProfileRepo = object : ProfileRepository by profileDocs {
+            override suspend fun profile(profileId: String): Result<Profile> =
+                Result.failure(ContractError.Network("C01 offline"))
+        }
+        val failingTimeline = object : HealthTimelineQuery {
+            override suspend fun healthTimeline(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long): Result<HealthTimelineSnapshot> =
+                Result.failure(ContractError.Retryable("C07 down"))
+        }
+        val partialAssembler = VisitReportAssembler(
+            auth, access, failingProfileRepo, medicationApi, failingTimeline, careHandoffProvider,
+            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+        )
+        val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+
+        // Invalid periodDays rejected
+        assertTrue(
+            partialAssembler.buildBundle(G3_DEMO_PROFILE, visit, 10, setOf(VisitDataScope.MEDICATION), VisitGroup.entries.toSet(), emptySet())
+                .exceptionOrNull() is ContractError.Conflict,
+        )
+
+        val bundle = partialAssembler.buildBundle(
+            G3_DEMO_PROFILE,
+            visit,
+            14,
+            setOf(VisitDataScope.PROFILE_CORE, VisitDataScope.HEALTH_TRACKING, VisitDataScope.MEDICATION),
+            VisitGroup.entries.toSet(),
+            emptySet(),
+        ).getOrThrow()
+
+        assertEquals(ScopeLoadStatus.UNAVAILABLE, bundle.scopeStates.single { it.scope == VisitDataScope.PROFILE_CORE }.status)
+        assertEquals(ScopeLoadStatus.UNAVAILABLE, bundle.scopeStates.single { it.scope == VisitDataScope.HEALTH_TRACKING }.status)
+        assertTrue(bundle.profileLoadFailed)
+
+        // Default export blocked on unavailable scopes -> VM asks confirmation
+        var failQuestionSave = true
+        val guardVisits = object : VisitRepository by visitRepo {
+            override suspend fun updatePreparation(profileId: String, visitId: String, baseRevision: Long, update: VisitPreparationUpdate): Result<VisitDetail> =
+                if (failQuestionSave) Result.failure(ContractError.Network("Offline")) else visitRepo.updatePreparation(profileId, visitId, baseRevision, update)
+        }
+        val vm = VisitViewModel(guardVisits, failingTimeline, guardVisits, partialAssembler, null)
+        vm.open(G3_DEMO_PROFILE, "visit-01")
+
+        // Question draft preserved on failure, cleared only on success
+        vm.onQuestionDraftChanged("Có cần nhịn ăn sáng không?")
+        vm.addQuestion()
+        assertEquals("Có cần nhịn ăn sáng không?", vm.questionDraft.value)
+        failQuestionSave = false
+        vm.addQuestion()
+        assertEquals("", vm.questionDraft.value)
+
+        // Export stops with confirmation prompt, then succeeds only on explicit confirmation with warning
+        vm.generateAndSavePdf()
+        val promptScopes = vm.unavailableConfirmScopes.first { it != null }
+        vm.busy.first { !it }
+        assertTrue(promptScopes?.containsAll(listOf(VisitDataScope.PROFILE_CORE, VisitDataScope.HEALTH_TRACKING)) == true)
+        vm.confirmPartialPdfExport()
+        val confirmedStatus = vm.statusMessage.first { it != null }
+        vm.busy.first { !it }
+        assertEquals(R.string.g3_visit_pdf_saved, confirmedStatus)
+
+        val savedDoc = vm.bundle.first { (it?.savedDocuments?.size ?: 0) == 1 }!!.savedDocuments.single()
+        val text = partialAssembler.readSavedDocumentBytes(savedDoc.documentId, savedDoc.revision).getOrThrow().toString(StandardCharsets.UTF_8)
+        assertTrue(text.contains("Đã chuẩn bị="))
+        assertTrue(text.contains("Cần hoàn tất (chưa xong)="))
+        assertTrue(text.contains("Cảnh báo: Nguồn chưa tải được"))
+    }
+
+    @Test
+    fun reportFileStore_isolatesDuplicateShareFilenamesAndCleansUpOnSessionReset() = runTest(dispatcher) {
+        val tempRoot: File = Files.createTempDirectory("g3-share-test").toFile()
+        try {
+            val store = G3ReportFileStore(
+                cacheRoot = tempRoot,
+                cleanup = cleanup,
+                ioDispatcher = dispatcher,
+                uriResolver = { f -> android.net.Uri.EMPTY },
+            )
+            val f1 = store.writeShareTargetFile("visit-01-v1.pdf", "FIRST".toByteArray())
+            val f2 = store.writeShareTargetFile("visit-01-v1.pdf", "SECOND".toByteArray())
+
+            assertFalse(f1.absolutePath == f2.absolutePath)
+            assertEquals("visit-01-v1.pdf", f1.name)
+            assertEquals("visit-01-v1.pdf", f2.name)
+            assertEquals("FIRST", f1.readText())
+            assertEquals("SECOND", f2.readText())
+
+            store.clearShareCache()
+            assertFalse(f1.exists())
+            assertFalse(f2.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 }

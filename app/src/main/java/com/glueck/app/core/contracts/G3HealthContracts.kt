@@ -52,25 +52,50 @@ data class HealthTimelineEntry(
  * Purpose of a compact PDF summary rendered via [ShortReportRenderer].
  * Determines the required C02 [CareScope] for [CareAction.EXPORT_REPORT] verification.
  */
-enum class ShortReportPurpose(val requiredScope: CareScope) {
+enum class ShortReportPurpose(
+    val requiredScope: CareScope,
+    val allowedSectionScopes: Set<CareScope>,
+) {
     /** C06 visit summary / pre-visit or post-visit packet. */
-    VISIT_SUMMARY(CareScope.VISITS_REPORTS),
+    VISIT_SUMMARY(
+        requiredScope = CareScope.VISITS_REPORTS,
+        allowedSectionScopes = setOf(
+            CareScope.VISITS_REPORTS,
+            CareScope.PROFILE_CORE,
+            CareScope.MEDICATION,
+            CareScope.HEALTH_TRACKING,
+            CareScope.CARE_TASKS_HANDOFF,
+        ),
+    ),
 
     /** C12 emergency card (ICE) minimal sharable summary. */
-    EMERGENCY_CARD(CareScope.EMERGENCY_CARD),
+    EMERGENCY_CARD(
+        requiredScope = CareScope.EMERGENCY_CARD,
+        allowedSectionScopes = setOf(
+            CareScope.EMERGENCY_CARD,
+            CareScope.PROFILE_CORE,
+            CareScope.MEDICATION,
+            CareScope.HEALTH_TRACKING,
+        ),
+    ),
 }
 
-/** One line inside a [ShortReportSection], keeping explicit provenance text when available. */
+/**
+ * One line inside a [ShortReportSection], keeping explicit provenance text when available.
+ * When [sourceScope] is supplied, [ShortReportRenderer] rejects any mismatch against the parent section scope.
+ */
 data class ShortReportLine(
     val label: String,
     val value: String,
     val sourceNote: String? = null,
+    val sourceScope: CareScope? = null,
 )
 
 /**
  * One scoped section in a compact PDF summary.
- * Callers supply only already-authorized DTO fields; [CareScope] identifies the domain boundary
- * and is verified by [ShortReportRenderer] before rendering.
+ * Callers supply only already-authorized DTO fields; non-null [scope] identifies the domain boundary
+ * allowed by [ShortReportPurpose.allowedSectionScopes] and is verified by [ShortReportRenderer] before
+ * and after encoding.
  */
 data class ShortReportSection(
     val heading: String,

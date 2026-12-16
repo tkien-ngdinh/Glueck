@@ -46,6 +46,24 @@ internal enum class ScopeLoadStatus {
     UNAVAILABLE,
 }
 
+internal data class VisitSourceSnapshot(
+    val visitRevision: Long,
+    val profileRevision: Long? = null,
+    val medicationFingerprint: String? = null,
+    val healthTimelineRevision: Long? = null,
+    val careHandoffFingerprint: String? = null,
+)
+
+internal class VisitPdfLinkFailedException(
+    val document: MedicalDocument,
+    val report: RenderedPdfReport,
+    override val cause: Throwable,
+) : Exception(cause.message ?: "Saved PDF to C01 (${document.documentId}) but failed to link or attach to visit", cause)
+
+internal class UnavailableScopesException(
+    val unavailableScopes: List<VisitDataScope>,
+) : Exception("Unavailable scopes: ${unavailableScopes.joinToString { it.name }}")
+
 internal data class ScopedReportItem(
     val itemId: String,
     val scope: VisitDataScope,
@@ -67,16 +85,23 @@ internal data class VisitReportBundle(
     val fromEpochMillis: Long,
     val untilEpochMillis: Long,
     val profileSummary: Profile?,
+    val profileLoadFailed: Boolean = false,
     val scopeStates: List<VisitScopeState>,
     val healthTimelineEntries: List<HealthTimelineEntry>,
     val savedDocuments: List<MedicalDocument>,
     val canExportPdf: Boolean,
+    val sourceSnapshot: VisitSourceSnapshot = VisitSourceSnapshot(visit.revision),
 ) {
     val includedScopes: Set<VisitDataScope>
         get() = scopeStates
             .filter { it.selected && (it.status == ScopeLoadStatus.LOADED || it.status == ScopeLoadStatus.EMPTY) }
             .map { it.scope }
             .toSet()
+
+    val unavailableScopes: List<VisitDataScope>
+        get() = scopeStates
+            .filter { it.selected && it.status == ScopeLoadStatus.UNAVAILABLE }
+            .map { it.scope }
 
     val includedItems: List<ScopedReportItem>
         get() = scopeStates
@@ -117,6 +142,9 @@ internal class VisitReportAssembler @Inject constructor(
         if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
         if (profileId.isBlank()) throw ContractError.Conflict(message = "Blank profile ID")
         if (session.activeProfileId != profileId) throw ContractError.Forbidden()
+        if (periodDays !in ALLOWED_PERIOD_DAYS) {
+            throw ContractError.Conflict(message = "Unsupported periodDays: $periodDays (allowed: 7, 14, 30)")
+        }
 
         accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.READ).getOrThrow()
 
@@ -127,6 +155,11 @@ internal class VisitReportAssembler @Inject constructor(
         ).isSuccess
 
         var loadedProfile: Profile? = null
+        var profileLoadFailed = false
+        var profileRevision: Long? = null
+        var medFingerprint: String? = null
+        var healthRevision: Long? = null
+        var careFingerprint: String? = null
         val scopeStates = mutableListOf<VisitScopeState>()
         var timelineEntries: List<HealthTimelineEntry> = emptyList()
 
@@ -136,11 +169,19 @@ internal class VisitReportAssembler @Inject constructor(
             if (perm.isFailure) {
                 scopeStates += VisitScopeState(VisitDataScope.PROFILE_CORE, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
             } else {
-                val prof = profileRepository.profile(profileId).getOrNull()
+                val profResult = profileRepository.profile(profileId)
+                val historyResult = profileRepository.healthHistory(profileId)
+                val prof = profResult.getOrNull()
+                val historyList = historyResult.getOrNull()
                 loadedProfile = prof
-                val history = profileRepository.healthHistory(profileId).getOrNull().orEmpty().filter { it.draft.isActive }
-                val items = buildProfileItems(prof, history, excludedItemIds)
-                val status = if (items.isEmpty()) ScopeLoadStatus.EMPTY else ScopeLoadStatus.LOADED
+                profileLoadFailed = profResult.isFailure
+                profileRevision = prof?.revision
+                val items = buildProfileItems(prof, historyList.orEmpty().filter { it.draft.isActive }, excludedItemIds)
+                val status = when {
+                    profResult.isFailure || historyResult.isFailure -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
                 scopeStates += VisitScopeState(VisitDataScope.PROFILE_CORE, selected = true, status = status, items = items)
             }
         } else {
@@ -153,7 +194,9 @@ internal class VisitReportAssembler @Inject constructor(
             if (perm.isFailure) {
                 scopeStates += VisitScopeState(VisitDataScope.MEDICATION, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
             } else {
-                val meds = medicationProvider.currentMedications(profileId).getOrNull()
+                val medsResult = medicationProvider.currentMedications(profileId)
+                val meds = medsResult.getOrNull()
+                medFingerprint = meds?.items?.joinToString("|") { "${it.medicationId}:${it.doseText.orEmpty()}" }
                 val items = meds?.items.orEmpty().map { med ->
                     val strength = med.product.strengthText?.let { " $it" }.orEmpty()
                     val dose = med.doseText ?: "Chưa ghi hướng dẫn liều"
@@ -167,7 +210,11 @@ internal class VisitReportAssembler @Inject constructor(
                         excluded = id in excludedItemIds,
                     )
                 }
-                val status = if (meds == null) ScopeLoadStatus.UNAVAILABLE else if (items.isEmpty()) ScopeLoadStatus.EMPTY else ScopeLoadStatus.LOADED
+                val status = when {
+                    medsResult.isFailure || meds == null -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
                 scopeStates += VisitScopeState(VisitDataScope.MEDICATION, selected = true, status = status, items = items)
             }
         } else {
@@ -180,7 +227,9 @@ internal class VisitReportAssembler @Inject constructor(
             if (perm.isFailure) {
                 scopeStates += VisitScopeState(VisitDataScope.HEALTH_TRACKING, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
             } else {
-                val snapshot = healthTimelineQuery.healthTimeline(profileId, from, until).getOrNull()
+                val snapshotResult = healthTimelineQuery.healthTimeline(profileId, from, until)
+                val snapshot = snapshotResult.getOrNull()
+                healthRevision = snapshot?.revision
                 val preview = snapshot?.previewEntries(profileId, from, until, selectedHealthGroups).orEmpty()
                 timelineEntries = preview
                 val items = preview.map { entry ->
@@ -195,7 +244,11 @@ internal class VisitReportAssembler @Inject constructor(
                         excluded = id in excludedItemIds,
                     )
                 }
-                val status = if (snapshot == null) ScopeLoadStatus.UNAVAILABLE else if (items.isEmpty()) ScopeLoadStatus.EMPTY else ScopeLoadStatus.LOADED
+                val status = when {
+                    snapshotResult.isFailure || snapshot == null -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
                 scopeStates += VisitScopeState(VisitDataScope.HEALTH_TRACKING, selected = true, status = status, items = items)
             }
         } else {
@@ -210,6 +263,7 @@ internal class VisitReportAssembler @Inject constructor(
             } else {
                 val careResult = careHandoffProvider.listCareSummaries(profileId)
                 val careList = careResult.getOrNull()
+                careFingerprint = careList?.joinToString("|") { "${it.itemId}:${it.value}" }
                 val items = careList.orEmpty().map { care ->
                     ScopedReportItem(
                         itemId = care.itemId,
@@ -220,21 +274,25 @@ internal class VisitReportAssembler @Inject constructor(
                         excluded = care.itemId in excludedItemIds,
                     )
                 }
-                val status = if (careList == null) ScopeLoadStatus.UNAVAILABLE else if (items.isEmpty()) ScopeLoadStatus.EMPTY else ScopeLoadStatus.LOADED
+                val status = when {
+                    careResult.isFailure || careList == null -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
                 scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = true, status = status, items = items)
             }
         } else {
             scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
         }
 
-        // Existing saved PDF & visit note documents linked to this visit
+        // Existing saved PDF & visit note documents linked to this visit (fail loudly on real repo error)
         val savedDocs = documentRepository.documents(
             DocumentQuery(
                 targetId = profileId,
                 types = setOf(DocumentType.VISIT_REPORT_PDF, DocumentType.VISIT_NOTE),
                 linkedTo = SourceRef(SourceType.VISIT, visit.visitId),
             ),
-        ).getOrElse { emptyList() }
+        ).getOrThrow()
             .sortedByDescending { it.recordedAtEpochMillis }
 
         VisitReportBundle(
@@ -242,10 +300,18 @@ internal class VisitReportAssembler @Inject constructor(
             fromEpochMillis = from,
             untilEpochMillis = until,
             profileSummary = loadedProfile,
+            profileLoadFailed = profileLoadFailed,
             scopeStates = scopeStates,
             healthTimelineEntries = timelineEntries,
             savedDocuments = savedDocs,
             canExportPdf = canExport,
+            sourceSnapshot = VisitSourceSnapshot(
+                visitRevision = visit.revision,
+                profileRevision = profileRevision,
+                medicationFingerprint = medFingerprint,
+                healthTimelineRevision = healthRevision,
+                careHandoffFingerprint = careFingerprint,
+            ),
         )
     }
 
@@ -255,24 +321,31 @@ internal class VisitReportAssembler @Inject constructor(
 
         // Always include visit header/preparation/questions under VISITS_REPORTS scope
         val visitLines = buildList {
-            add(ShortReportLine("Lần khám", visit.title, "C06 · ${visit.visitId}"))
-            add(ShortReportLine("Ngày hẹn", formatUtcDate(visit.scheduledAtEpochMillis)))
-            visit.companionName?.let { add(ShortReportLine("Người đi cùng", it)) }
+            add(ShortReportLine("Lần khám", visit.title, "C06 · ${visit.visitId}", CareScope.VISITS_REPORTS))
+            add(ShortReportLine("Ngày hẹn", formatUtcDate(visit.scheduledAtEpochMillis), sourceScope = CareScope.VISITS_REPORTS))
+            visit.companionName?.let {
+                add(ShortReportLine("Người đi cùng", it, sourceScope = CareScope.VISITS_REPORTS))
+            }
             add(
                 ShortReportLine(
                     "Khoảng dữ liệu",
                     "${formatUtcDate(bundle.fromEpochMillis)} đến ${formatUtcDate(bundle.untilEpochMillis - DAY_MILLIS)}",
+                    sourceScope = CareScope.VISITS_REPORTS,
                 ),
             )
             val checkedItems = visit.checklist.filter { it.checked }.map { it.label }
+            val pendingItems = visit.checklist.filterNot { it.checked }.map { it.label }
             if (checkedItems.isNotEmpty()) {
-                add(ShortReportLine("Đã chuẩn bị", checkedItems.joinToString("; ")))
+                add(ShortReportLine("Đã chuẩn bị", checkedItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
+            }
+            if (pendingItems.isNotEmpty()) {
+                add(ShortReportLine("Cần hoàn tất (chưa xong)", pendingItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
             }
             visit.questions.forEachIndexed { index, q ->
-                add(ShortReportLine("Câu hỏi ${index + 1}", q))
+                add(ShortReportLine("Câu hỏi ${index + 1}", q, sourceScope = CareScope.VISITS_REPORTS))
             }
             visit.postVisitSummary?.takeIf { it.isNotBlank() }?.let {
-                add(ShortReportLine("Ghi nhận sau khám", it))
+                add(ShortReportLine("Ghi nhận sau khám", it, sourceScope = CareScope.VISITS_REPORTS))
             }
         }
         sections += ShortReportSection(
@@ -293,20 +366,31 @@ internal class VisitReportAssembler @Inject constructor(
                 }
                 sections += ShortReportSection(
                     heading = heading,
-                    lines = activeItems.map { ShortReportLine(it.label, it.value, it.sourceNote) },
+                    lines = activeItems.map {
+                        ShortReportLine(it.label, it.value, it.sourceNote, scopeState.scope.careScope)
+                    },
                     scope = scopeState.scope.careScope,
                     emptyPlaceholder = "Không có dữ liệu hoặc mục đã được người dùng bỏ chọn.",
                 )
             }
 
-        val subtitle = bundle.profileSummary?.let { p ->
-            val birth = p.birthYear?.let { " (Năm sinh: $it)" }.orEmpty()
-            "Hồ sơ: ${p.displayName}$birth"
-        } ?: "Hồ sơ: ${visit.profileId}"
+        val subtitle = when {
+            bundle.profileSummary != null -> {
+                val p = bundle.profileSummary
+                val birth = p.birthYear?.let { " (Năm sinh: $it)" }.orEmpty()
+                "Hồ sơ: ${p.displayName}$birth"
+            }
+            bundle.profileLoadFailed -> "Hồ sơ ID: ${visit.profileId} (Cảnh báo: không tải được thông tin hồ sơ C01)"
+            else -> "Hồ sơ ID: ${visit.profileId} (Không kèm thông tin hồ sơ)"
+        }
 
+        val unavailableScopes = bundle.unavailableScopes
         val sourceRefs = buildList {
             add("C06:${visit.visitId}:rev${visit.revision}")
             bundle.includedScopes.forEach { add("Scope:${it.careScope.name}") }
+            if (unavailableScopes.isNotEmpty()) {
+                add("UnavailableScopes:${unavailableScopes.joinToString(",") { it.careScope.name }}")
+            }
             add("C16:PrivateNote=EXCLUDED")
         }
 
@@ -317,7 +401,12 @@ internal class VisitReportAssembler @Inject constructor(
             subtitle = subtitle,
             generatedAtEpochMillis = generatedAtEpochMillis,
             reviewedAtEpochMillis = visit.recordedAtEpochMillis,
-            isStaleSource = false,
+            isStaleSource = unavailableScopes.isNotEmpty(),
+            staleWarningText = if (unavailableScopes.isNotEmpty()) {
+                "Cảnh báo: Nguồn chưa tải được (${unavailableScopes.joinToString { it.careScope.name }}) đã bị bỏ qua theo xác nhận."
+            } else {
+                null
+            },
             disclaimerText = "Chỉ chứa dữ liệu thuộc phạm vi đã chọn; Ghi chú riêng (C16) được loại trừ hoàn toàn.",
             sections = sections,
             sourceRefs = sourceRefs,
@@ -327,9 +416,16 @@ internal class VisitReportAssembler @Inject constructor(
     suspend fun exportAndSavePdf(
         bundle: VisitReportBundle,
         generatedAtEpochMillis: Long = System.currentTimeMillis(),
+        allowPartialOnUnavailable: Boolean = false,
     ): Result<ExportedVisitPdfResult> = g3Result {
+        if (!allowPartialOnUnavailable && bundle.unavailableScopes.isNotEmpty()) {
+            throw UnavailableScopesException(bundle.unavailableScopes)
+        }
+
         val request = toShortReportRequest(bundle, generatedAtEpochMillis)
         val rendered = shortReportRenderer.renderCompactPdf(request).getOrThrow()
+
+        verifyPreSaveAuthorizationAndSnapshot(bundle)
 
         val safeVisit = bundle.visit.visitId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val docId = "c06-visit-$safeVisit-${generatedAtEpochMillis / 1000L}".take(100)
@@ -346,27 +442,120 @@ internal class VisitReportAssembler @Inject constructor(
             ),
         ) { ByteArrayInputStream(rendered.pdfBytes) }.getOrThrow()
 
-        val visitSource = SourceRef(SourceType.VISIT, bundle.visit.visitId)
-        val linkedDoc = documentRepository.link(savedDoc.documentId, visitSource).getOrElse { savedDoc }
-        val updatedVisit = visitRepository.attachReportDocument(
-            bundle.visit.profileId,
-            bundle.visit.visitId,
-            DocumentRevisionRef(linkedDoc.documentId, linkedDoc.revision),
-        ).getOrElse { bundle.visit }
+        completeVisitPdfAttachmentSync(
+            profileId = bundle.visit.profileId,
+            visitId = bundle.visit.visitId,
+            savedDoc = savedDoc,
+            rendered = rendered,
+            generatedAtEpochMillis = generatedAtEpochMillis,
+            visitTitle = bundle.visit.title,
+        )
+    }
 
-        // Best-effort timeline event (FAKE has TimelineAdapter; live modes return NotFound which we ignore safely)
+    suspend fun completeVisitPdfAttachment(
+        profileId: String,
+        visitId: String,
+        visitTitle: String,
+        savedDoc: MedicalDocument,
+        rendered: RenderedPdfReport,
+        generatedAtEpochMillis: Long = System.currentTimeMillis(),
+    ): Result<ExportedVisitPdfResult> = g3Result {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
+        if (session.activeProfileId != profileId) throw ContractError.Forbidden()
+        accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.WRITE).getOrThrow()
+        completeVisitPdfAttachmentSync(profileId, visitId, savedDoc, rendered, generatedAtEpochMillis, visitTitle)
+    }
+
+    private suspend fun completeVisitPdfAttachmentSync(
+        profileId: String,
+        visitId: String,
+        savedDoc: MedicalDocument,
+        rendered: RenderedPdfReport,
+        generatedAtEpochMillis: Long,
+        visitTitle: String,
+    ): ExportedVisitPdfResult {
+        val visitSource = SourceRef(SourceType.VISIT, visitId)
+        val linkedDoc = documentRepository.link(savedDoc.documentId, visitSource)
+            .getOrElse { error -> throw VisitPdfLinkFailedException(savedDoc, rendered, error) }
+        val updatedVisit = visitRepository.attachReportDocument(
+            profileId,
+            visitId,
+            DocumentRevisionRef(linkedDoc.documentId, linkedDoc.revision),
+        ).getOrElse { error -> throw VisitPdfLinkFailedException(linkedDoc, rendered, error) }
+
+        // Best-effort timeline event (FAKE has TimelineAdapter; live C01 intentionally leaves timeline unimplemented and returns NotFound)
         timelineAdapter.publish(
             TimelineEvent(
-                targetId = bundle.visit.profileId,
+                targetId = profileId,
                 scope = CareScope.VISITS_REPORTS,
                 source = visitSource,
                 sourceRevision = updatedVisit.revision,
                 timestampUtcEpochMillis = generatedAtEpochMillis,
-                summary = "Xuất báo cáo PDF lần khám: ${bundle.visit.title}",
+                summary = "Xuất báo cáo PDF lần khám: $visitTitle",
             ),
         )
 
-        ExportedVisitPdfResult(linkedDoc, rendered, updatedVisit)
+        return ExportedVisitPdfResult(linkedDoc, rendered, updatedVisit)
+    }
+
+    private suspend fun verifyPreSaveAuthorizationAndSnapshot(bundle: VisitReportBundle) {
+        val profileId = bundle.visit.profileId
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
+        if (session.activeProfileId != profileId) throw ContractError.Forbidden()
+
+        accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.EXPORT_REPORT).getOrThrow()
+        accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.WRITE).getOrThrow()
+        for (scope in bundle.includedScopes) {
+            accessChecker.checkAccess(session.uid, profileId, scope.careScope, CareAction.READ).getOrThrow()
+        }
+
+        val latestVisit = visitRepository.getVisit(profileId, bundle.visit.visitId).getOrThrow()
+        if (latestVisit.revision != bundle.sourceSnapshot.visitRevision) {
+            throw ContractError.Conflict(
+                serverRevision = latestVisit.revision,
+                message = "Visit revision changed during export (${bundle.sourceSnapshot.visitRevision} -> ${latestVisit.revision})",
+            )
+        }
+
+        if (VisitDataScope.PROFILE_CORE in bundle.includedScopes) {
+            val latestProfile = profileRepository.profile(profileId).getOrThrow()
+            if (latestProfile.revision != bundle.sourceSnapshot.profileRevision) {
+                throw ContractError.Conflict(latestProfile.revision, "Profile revision changed during export")
+            }
+        }
+        if (VisitDataScope.MEDICATION in bundle.includedScopes) {
+            val latestMeds = medicationProvider.currentMedications(profileId).getOrThrow()
+            val fingerprint = latestMeds.items.joinToString("|") { "${it.medicationId}:${it.doseText.orEmpty()}" }
+            if (fingerprint != bundle.sourceSnapshot.medicationFingerprint) {
+                throw ContractError.Conflict(message = "Medication snapshot changed during export")
+            }
+        }
+        if (VisitDataScope.HEALTH_TRACKING in bundle.includedScopes) {
+            val latestHealth = healthTimelineQuery.healthTimeline(
+                profileId,
+                bundle.fromEpochMillis,
+                bundle.untilEpochMillis,
+            ).getOrThrow()
+            if (latestHealth.revision != bundle.sourceSnapshot.healthTimelineRevision) {
+                throw ContractError.Conflict(latestHealth.revision, "Health timeline revision changed during export")
+            }
+        }
+        if (VisitDataScope.CARE_TASKS_HANDOFF in bundle.includedScopes) {
+            val latestCare = careHandoffProvider.listCareSummaries(profileId).getOrThrow()
+            val fingerprint = latestCare.joinToString("|") { "${it.itemId}:${it.value}" }
+            if (fingerprint != bundle.sourceSnapshot.careHandoffFingerprint) {
+                throw ContractError.Conflict(message = "Care handoff snapshot changed during export")
+            }
+        }
+
+        val currentAfterChecks = authRepository.currentSession.value
+        if (!currentAfterChecks.isSignedIn || currentAfterChecks.uid != session.uid ||
+            currentAfterChecks.activeProfileId != profileId
+        ) {
+            throw ContractError.Forbidden()
+        }
     }
 
     suspend fun readSavedDocumentBytes(documentId: String, revision: Long?): Result<ByteArray> =
@@ -412,4 +601,8 @@ internal class VisitReportAssembler @Inject constructor(
         SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(epochMillis))
+
+    private companion object {
+        val ALLOWED_PERIOD_DAYS = setOf(7, 14, 30)
+    }
 }

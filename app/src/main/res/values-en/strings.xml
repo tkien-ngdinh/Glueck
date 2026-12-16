@@ -707,6 +707,12 @@
     <string name="g3_visit_companion_value">Companion: %1$s</string>
     <string name="g3_visit_no_visits">No visits recorded for this profile yet.</string>
     <string name="g3_visit_export_denied">Current account lacks PDF export permission (VISITS_REPORTS:EXPORT_REPORT).</string>
+    <string name="g3_visit_pdf_link_failed">PDF saved in C01 but failed to link or attach to the visit. Retry linking below.</string>
+    <string name="g3_visit_retry_link">Retry linking PDF</string>
+    <string name="g3_visit_partial_title">Incomplete data sources</string>
+    <string name="g3_visit_partial_body">Some selected scopes could not be loaded (%1$s) and will be omitted. Continue exporting without failed scopes or cancel to reload?</string>
+    <string name="g3_visit_partial_confirm">Export anyway</string>
+    <string name="g3_visit_export_stale">Source data or permissions changed during export. Export stopped cleanly.</string>
 
     <!-- G5 Experience, Assistant & Location (S12, S13, S14, S15, S24) -->
     <string name="g5_error_signed_out">Please select a demo role to view family care data.</string>
