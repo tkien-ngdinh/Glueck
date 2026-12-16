@@ -1,5 +1,14 @@
 package com.glueck.app.features.g1_profile_comms.ui.help
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import com.glueck.app.features.g1_profile_comms.ui.common.PillField
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +92,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HelpRoute(
     onBack: () -> Unit,
@@ -201,40 +211,50 @@ fun HelpRoute(
                     }
                 },
                 below = {
-                    if (noteOpen || form.note.isNotBlank()) {
-                        Gap(12)
-                        PillField(
-                            label = noteLabel,
-                            value = form.note,
-                            onValueChange = { viewModel.editForm(note = it) },
-                            enabled = !form.sending,
-                        )
-                        Gap(6)
-                        Text(
-                            stringResource(R.string.g1_s18_preview),
-                            style = figmaText(12, FontWeight.Normal, -0.4f),
-                            color = GlueckTheme.colors.textMuted,
-                        )
+                    // Focus moves before the keyboard has finished opening, so ask again as it grows:
+                    // the note and both buttons then end up above it.
+                    val intoView = remember { BringIntoViewRequester() }
+                    var typing by remember { mutableStateOf(false) }
+                    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+                    LaunchedEffect(typing, keyboard) {
+                        if (typing && keyboard > 0) intoView.bringIntoView()
                     }
-                    Gap(13)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton(
-                            stringResource(R.string.g1_cancel),
-                            onBack,
-                            style = PillStyle.Outline,
-                            height = 44.dp,
-                            textSize = 14,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PillButton(
-                            stringResource(R.string.g1_s18_send),
-                            viewModel::send,
-                            style = PillStyle.Inverse,
-                            height = 44.dp,
-                            textSize = 14,
-                            loading = form.sending,
-                            modifier = Modifier.weight(1f),
-                        )
+                    Column(Modifier.bringIntoViewRequester(intoView).onFocusChanged { typing = it.hasFocus }) {
+                        if (noteOpen || form.note.isNotBlank()) {
+                            Gap(12)
+                            PillField(
+                                label = noteLabel,
+                                value = form.note,
+                                onValueChange = { viewModel.editForm(note = it) },
+                                enabled = !form.sending,
+                            )
+                            Gap(6)
+                            Text(
+                                stringResource(R.string.g1_s18_preview),
+                                style = figmaText(12, FontWeight.Normal, -0.4f),
+                                color = GlueckTheme.colors.textMuted,
+                            )
+                        }
+                        Gap(13)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(
+                                stringResource(R.string.g1_cancel),
+                                onBack,
+                                style = PillStyle.Outline,
+                                height = 44.dp,
+                                textSize = 14,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PillButton(
+                                stringResource(R.string.g1_s18_send),
+                                viewModel::send,
+                                style = PillStyle.Inverse,
+                                height = 44.dp,
+                                textSize = 14,
+                                loading = form.sending,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 },
             )

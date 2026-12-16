@@ -42,7 +42,7 @@ Cuộc gọi trong ảnh là mô phỏng (FAKE). Chưa kiểm với khung video 
 - **Ba số liệu lấy theo file `.fig` trong repo, khác với review:**
   - Vòng quanh badge rộng `size + 40dp` (node 2062:6859/6860 và 2062:7132/7133: stroke 10 và 20), không phải `size + 30dp`.
   - Nút back của năm màn tài khoản ở `(24, 52)` (node 2062:2789, 2074:971), không phải `(16, 56)`.
-  - Ở theme Sáng, Figma vẽ stroke ngoài đè kín stroke trong nên vòng chỉ có một màu; app vẫn vẽ hai màu `#EAF8F5` + `#F5FAFF` ở S19 theo review.
+  - Ở theme Sáng, Figma vẽ stroke ngoài đè kín stroke trong nên vòng S19 chỉ có một màu `#F5FAFF`; app vẽ đúng như vậy.
 - **Đổi câu chữ:** tiêu đề S18 thành "Yêu cầu trợ giúp", hai lựa chọn thành "Đưa đi khám" và "Lấy thuốc".
 - **Ba trạng thái chưa có frame Figma:** mình không được cấp quyền sửa file Figma nên chưa tạo được frame như `AGENTS.md` yêu cầu. Nhờ @tkien-ngdinh thêm vào giúp, theo đúng màn trong code:
 

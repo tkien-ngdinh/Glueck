@@ -126,7 +126,7 @@ fun OfflinePackRoute(
                 { heroMesh() },
                 iconSize = 40.dp,
                 outer = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.08f) else Color(0xFFF5FAFF),
-                inner = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.14f) else Color(0xFFEAF8F5),
+                inner = if (isDarkTheme) Color(0xFF078A89).copy(alpha = 0.14f) else Color(0xFFF5FAFF),
             )
             Gap(23)
             Text(
