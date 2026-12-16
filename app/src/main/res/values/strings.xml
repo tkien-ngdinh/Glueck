@@ -1046,4 +1046,74 @@
     <string name="g2_vax_new_entry">Nhập bản ghi khác</string>
     <string name="g2_vax_confirm_save">Xác nhận lưu thông tin tiêm</string>
     <string name="g2_vax_reminder_opened">Hẹn tiêm từ thông báo nhắc</string>
+
+    <!-- APP Common Screens (#79: APP-PROFILE, APP-PERMISSIONS, APP-TERMS, APP-PRIVACY) -->
+    <string name="app_common_skip">Để sau</string>
+    <string name="app_common_continue">Tiếp tục</string>
+    <string name="app_common_back">Quay lại</string>
+    <string name="app_common_pending_review">Nội dung chờ duyệt</string>
+    <string name="app_common_design_draft_footer">Bản thiết kế. Nội dung chính thức cần được duyệt.</string>
+    <string name="app_common_summary_title">Tóm tắt</string>
+    <string name="app_common_hub_section">Màn chung ứng dụng (#79)</string>
+
+    <string name="app_profile_step">Bước 1/2</string>
+    <string name="app_profile_title">Thiết lập hồ sơ</string>
+    <string name="app_profile_subtitle">Chọn người bạn muốn theo dõi trên Glueck.</string>
+    <string name="app_profile_default_name">Nguyễn Minh Anh</string>
+    <string name="app_profile_rel_self">Tôi</string>
+    <string name="app_profile_rel_mother">Mẹ</string>
+    <string name="app_profile_rel_other">Khác</string>
+    <string name="app_profile_sub_self">Hồ sơ chăm sóc của tôi</string>
+    <string name="app_profile_sub_mother">Hồ sơ chăm sóc của mẹ</string>
+    <string name="app_profile_sub_other">Hồ sơ người thân khác</string>
+    <string name="app_profile_edit">Sửa</string>
+    <string name="app_profile_edit_dialog_title">Đổi tên hồ sơ</string>
+    <string name="app_profile_edit_dialog_label">Họ và tên</string>
+    <string name="app_profile_edit_save">Lưu</string>
+    <string name="app_profile_reminder_title">Nhắc lịch chăm sóc</string>
+    <string name="app_profile_reminder_sub">Xem lịch thuốc và lịch khám trong app</string>
+    <string name="app_profile_easymode_title">Chế độ chữ lớn</string>
+    <string name="app_profile_easymode_sub">Dễ xem lịch và thao tác</string>
+
+    <string name="app_permissions_step">Bước 2/2</string>
+    <string name="app_permissions_title">Quyền và thông báo</string>
+    <string name="app_permissions_subtitle">Bạn có thể thay đổi các quyền trong Cài đặt.</string>
+    <string name="app_permissions_location_title">Vị trí</string>
+    <string name="app_permissions_location_sub">Chia sẻ vị trí theo thời hạn</string>
+    <string name="app_permissions_notifications_title">Thông báo</string>
+    <string name="app_permissions_notifications_sub">Nhắc lịch thuốc và lịch khám</string>
+    <string name="app_permissions_mic_title">Micro</string>
+    <string name="app_permissions_mic_sub">Trợ lý giọng nói và cuộc gọi</string>
+    <string name="app_permissions_camera_title">Camera</string>
+    <string name="app_permissions_camera_sub">Quét đơn thuốc hoặc mã QR</string>
+    <string name="app_permissions_enter_cta">Vào Glueck</string>
+    <string name="app_permissions_open_settings_hint">Quyền đang được hệ thống quản lý. Bạn có thể mở Cài đặt ứng dụng để thu hồi hoặc cấp lại.</string>
+    <string name="app_permissions_open_settings_btn">Mở Cài đặt</string>
+    <string name="app_permissions_granted_msg">Đã cấp quyền %1$s trên hệ thống.</string>
+    <string name="app_permissions_denied_msg">Chưa cấp quyền %1$s. Bạn có thể cấp lại trong Cài đặt.</string>
+
+    <string name="app_terms_title">Điều khoản sử dụng</string>
+    <string name="app_terms_summary_body">Glueck hỗ trợ sắp xếp hồ sơ, nhắc lịch và phối hợp chăm sóc trong gia đình.
+Ứng dụng không thay thế tư vấn y tế.</string>
+    <string name="app_terms_item1_title">Sử dụng tài khoản</string>
+    <string name="app_terms_item1_body">Phần này sẽ hiển thị hướng dẫn sử dụng tài khoản Glueck.</string>
+    <string name="app_terms_item2_title">Chia sẻ hồ sơ</string>
+    <string name="app_terms_item2_body">Phần này sẽ mô tả quyền của người xem và thời hạn chia sẻ.</string>
+    <string name="app_terms_item3_title">Hỗ trợ chăm sóc</string>
+    <string name="app_terms_item3_body">Phần này sẽ nêu phạm vi và giới hạn của các tính năng chăm sóc.</string>
+    <string name="app_terms_item4_title">Trợ lý Glueck</string>
+    <string name="app_terms_item4_body">Phần này sẽ nêu cách xác nhận hành động trước khi thực hiện.</string>
+
+    <string name="app_privacy_title">Quyền riêng tư</string>
+    <string name="app_privacy_summary_body">Mục này dành cho thông tin về dữ liệu và quyền riêng tư trong Glueck.
+Bản chính thức sẽ được bổ sung sau.</string>
+    <string name="app_privacy_item1_title">Dữ liệu sử dụng</string>
+    <string name="app_privacy_item1_body">Mô tả các thông tin người dùng nhập và cách ứng dụng xử lý.</string>
+    <string name="app_privacy_item2_title">Cách dữ liệu được dùng</string>
+    <string name="app_privacy_item2_body">Mô tả dữ liệu phục vụ hồ sơ, lịch nhắc và các tính năng chăm sóc.</string>
+    <string name="app_privacy_item3_title">Ai được xem dữ liệu</string>
+    <string name="app_privacy_item3_body">Mô tả cách người dùng cấp và thu hồi quyền xem theo hồ sơ.</string>
+    <string name="app_privacy_item4_title">Lựa chọn của bạn</string>
+    <string name="app_privacy_item4_body">Giới thiệu phần cài đặt liên quan đến dữ liệu và quyền riêng tư.</string>
+    <string name="app_privacy_cta">Về cài đặt</string>
 </resources>

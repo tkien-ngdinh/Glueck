@@ -36,6 +36,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.EasyModeManager
@@ -95,17 +97,24 @@ fun GlueckShell(
     onToggleEasyMode: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
+    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
+    val hideChrome = AppCommonRoutes.isFullScreenRoute(currentRoute)
+
     AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
-        GlueckScaffold(
-            languagePreference = languagePreference,
-            onSelectLanguage = onSelectLanguage,
-            easyMode = easyMode,
-            onToggleEasyMode = onToggleEasyMode,
-            selectedRoute = selectedRoute,
-            onSelectRoute = onSelectRoute,
-            modifier = modifier,
-            destinationContent = destinationContent,
-        )
+        if (hideChrome) {
+            destinationContent(modifier.fillMaxSize())
+        } else {
+            GlueckScaffold(
+                languagePreference = languagePreference,
+                onSelectLanguage = onSelectLanguage,
+                easyMode = easyMode,
+                onToggleEasyMode = onToggleEasyMode,
+                selectedRoute = selectedRoute,
+                onSelectRoute = onSelectRoute,
+                modifier = modifier,
+                destinationContent = destinationContent,
+            )
+        }
     }
 }
 

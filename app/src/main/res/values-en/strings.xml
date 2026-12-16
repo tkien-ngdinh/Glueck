@@ -1047,4 +1047,74 @@
     <string name="g2_vax_new_entry">Start another entry</string>
     <string name="g2_vax_confirm_save">Confirm vaccination information</string>
     <string name="g2_vax_reminder_opened">Appointment opened from a reminder</string>
+
+    <!-- APP Common Screens (#79: APP-PROFILE, APP-PERMISSIONS, APP-TERMS, APP-PRIVACY) -->
+    <string name="app_common_skip">Later</string>
+    <string name="app_common_continue">Continue</string>
+    <string name="app_common_back">Go back</string>
+    <string name="app_common_pending_review">Pending review</string>
+    <string name="app_common_design_draft_footer">Design draft. Official content requires approval.</string>
+    <string name="app_common_summary_title">Summary</string>
+    <string name="app_common_hub_section">Common App Screens (#79)</string>
+
+    <string name="app_profile_step">Step 1/2</string>
+    <string name="app_profile_title">Profile setup</string>
+    <string name="app_profile_subtitle">Choose who you want to care for on Glueck.</string>
+    <string name="app_profile_default_name">Nguyễn Minh Anh</string>
+    <string name="app_profile_rel_self">Me</string>
+    <string name="app_profile_rel_mother">Mom</string>
+    <string name="app_profile_rel_other">Other</string>
+    <string name="app_profile_sub_self">My care profile</string>
+    <string name="app_profile_sub_mother">Mom\'s care profile</string>
+    <string name="app_profile_sub_other">Other family member profile</string>
+    <string name="app_profile_edit">Edit</string>
+    <string name="app_profile_edit_dialog_title">Edit profile name</string>
+    <string name="app_profile_edit_dialog_label">Full name</string>
+    <string name="app_profile_edit_save">Save</string>
+    <string name="app_profile_reminder_title">Care reminders</string>
+    <string name="app_profile_reminder_sub">View medication and visit schedules in app</string>
+    <string name="app_profile_easymode_title">Large text mode</string>
+    <string name="app_profile_easymode_sub">Easier to read schedules and tap controls</string>
+
+    <string name="app_permissions_step">Step 2/2</string>
+    <string name="app_permissions_title">Permissions &amp; alerts</string>
+    <string name="app_permissions_subtitle">You can update these permissions anytime in Settings.</string>
+    <string name="app_permissions_location_title">Location</string>
+    <string name="app_permissions_location_sub">Time-limited location sharing</string>
+    <string name="app_permissions_notifications_title">Notifications</string>
+    <string name="app_permissions_notifications_sub">Medication and visit reminders</string>
+    <string name="app_permissions_mic_title">Microphone</string>
+    <string name="app_permissions_mic_sub">Voice assistant and calls</string>
+    <string name="app_permissions_camera_title">Camera</string>
+    <string name="app_permissions_camera_sub">Scan prescriptions or QR codes</string>
+    <string name="app_permissions_enter_cta">Enter Glueck</string>
+    <string name="app_permissions_open_settings_hint">This permission is managed by Android. Open App Settings to change or revoke it.</string>
+    <string name="app_permissions_open_settings_btn">Open Settings</string>
+    <string name="app_permissions_granted_msg">%1$s permission granted.</string>
+    <string name="app_permissions_denied_msg">%1$s permission not granted. You can enable it in Settings.</string>
+
+    <string name="app_terms_title">Terms of Use</string>
+    <string name="app_terms_summary_body">Glueck helps organize records, reminders, and family care coordination.
+The app does not replace professional medical advice.</string>
+    <string name="app_terms_item1_title">Account usage</string>
+    <string name="app_terms_item1_body">This section will display guidelines for using a Glueck account.</string>
+    <string name="app_terms_item2_title">Profile sharing</string>
+    <string name="app_terms_item2_body">This section will describe viewer permissions and sharing duration.</string>
+    <string name="app_terms_item3_title">Care support</string>
+    <string name="app_terms_item3_body">This section will outline the scope and limits of care features.</string>
+    <string name="app_terms_item4_title">Glueck Assistant</string>
+    <string name="app_terms_item4_body">This section will describe action confirmation before execution.</string>
+
+    <string name="app_privacy_title">Privacy Policy</string>
+    <string name="app_privacy_summary_body">This section covers data handling and privacy in Glueck.
+Official wording will be added later.</string>
+    <string name="app_privacy_item1_title">Data used</string>
+    <string name="app_privacy_item1_body">Describes information entered by users and how the app processes it.</string>
+    <string name="app_privacy_item2_title">How data is used</string>
+    <string name="app_privacy_item2_body">Describes data used for profiles, reminders, and care features.</string>
+    <string name="app_privacy_item3_title">Who can view data</string>
+    <string name="app_privacy_item3_body">Describes how users grant and revoke profile viewing permissions.</string>
+    <string name="app_privacy_item4_title">Your choices</string>
+    <string name="app_privacy_item4_body">Introduces settings related to data management and privacy.</string>
+    <string name="app_privacy_cta">Back to settings</string>
 </resources>
