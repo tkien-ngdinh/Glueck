@@ -1,10 +1,15 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import com.glueck.app.features.g1_profile_comms.data.CallVideo
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,13 +41,14 @@ fun CallRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val controls by viewModel.controls.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val video by viewModel.video.collectAsStateWithLifecycle()
 
     G1Screen(titleRes = GlueckScreen.S11TwoWayCall.titleRes, onBack = onBack) {
         Notice(message)
         G1StateHost(state, viewModel::retry, R.string.g1_s11_empty) { content ->
             when (content) {
                 is CallContent.Picker -> Picker(content, viewModel)
-                is CallContent.Session -> Session(content, controls, viewModel)
+                is CallContent.Session -> Session(content, controls, video, viewModel)
             }
         }
     }
@@ -81,10 +87,18 @@ private fun Picker(content: CallContent.Picker, viewModel: CallViewModel) {
 }
 
 @Composable
-private fun Session(content: CallContent.Session, controls: CallControls, viewModel: CallViewModel) {
+private fun Session(
+    content: CallContent.Session,
+    controls: CallControls,
+    video: CallVideo,
+    viewModel: CallViewModel,
+) {
     val call = content.call
     val ended = call.status == CallStatus.ENDED
     val ringingIn = content.incoming && call.status == CallStatus.RINGING
+    // Not while it rings in: refusing the dialog then would reject the call before it was answered.
+    if (viewModel.hasMedia && !ended && !ringingIn) MediaPermissions(call.callId, call.mediaType, viewModel)
+    if (call.mediaType == CallMediaType.VIDEO && video.room != null && !ended) CallVideoView(video)
 
     CardColumn {
         Text(accountName(content.peerAccountId), style = MaterialTheme.typography.headlineSmall)
@@ -213,4 +227,22 @@ private fun reasonRes(reason: CallEndReason) = when (reason) {
     CallEndReason.MISSED -> R.string.g1_s11_reason_missed
     CallEndReason.PERMISSION_REVOKED -> R.string.g1_s11_reason_revoked
     CallEndReason.FAILED -> R.string.g1_s11_reason_failed
+}
+
+/** Asks once per call. Camera is optional: refused, the call carries audio only. */
+@Composable
+private fun MediaPermissions(callId: String, mediaType: CallMediaType, viewModel: CallViewModel) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        viewModel.onMediaPermissions(
+            microphone = result[Manifest.permission.RECORD_AUDIO] == true,
+            camera = result[Manifest.permission.CAMERA] == true,
+        )
+    }
+    LaunchedEffect(callId) {
+        val wanted = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (mediaType == CallMediaType.VIDEO) add(Manifest.permission.CAMERA)
+        }.toTypedArray()
+        launcher.launch(wanted)
+    }
 }

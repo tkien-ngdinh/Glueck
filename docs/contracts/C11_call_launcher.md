@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `G3 (C25, màn S25)`, `G1 (C18)`
 - **Issue GitHub:** `#28`
 - **Vị trí Kotlin Interface:** `core/contracts/CallLauncher.kt`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Bản Emulator/Firebase (#55)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Bản Emulator/Firebase (#82)`
 
 ---
 
@@ -14,7 +14,7 @@
 - Chỉ gọi 1–1. Nhóm chat chọn một người để gọi.
 - Kết quả cuộc gọi chỉ là metadata, **không chứng minh việc chăm sóc đã hoàn thành**.
 - **Không hứa nhận được cuộc gọi đến khi app bị force-stop** (hệ thống không giao FCM cho app đã bị buộc dừng).
-- Ngoài phạm vi v1: UI `S11` (#49), token production kiểm C02 (#55), báo cuộc gọi đến qua `T02b`, lịch sử/gọi lại.
+- Ngoài phạm vi v1: UI `S11` (#49), báo cuộc gọi đến qua `T02b`, lịch sử/gọi lại.
 
 ## 2. Kotlin Interface & DTO
 
@@ -106,23 +106,38 @@ callLauncher.observeCallState(callId)
 - Cuộc gọi đi đứng ở `RINGING` cho tới khi `endCall`.
 - Các hàm `simulate*` (bận, cuộc gọi đến, bên kia nhận/kết thúc, hết chuông, nối, mất mạng, lỗi) chỉ dùng cho test và màn của G1. Gói khác không import `data/` của G1.
 
-## 6. Spike LiveKit
+## 6. Bản thật (EMULATOR / FIREBASE, #82)
 
-Đã có trong PR này: `functions/src/g1_rtc/livekitToken.ts` (ký token một người, một phòng, TTL 10 phút) và `spikeToken.ts` (in token ở máy dev). Không export từ `index.ts` vì chưa kiểm Auth và C02.
+Máy chủ quyết định mọi thứ; app chỉ gọi Cloud Functions (`asia-southeast1`) và đọc `calls/{callId}`.
+
+| Thành phần | Vị trí |
+|---|---|
+| Máy trạng thái (thuần, test không cần Firebase) | `functions/src/g1_rtc/callCore.ts` |
+| Firestore store + đọc `call_policies` (cùng luật với `FirestoreAccessChecker.canCall`) | `functions/src/g1_rtc/callStore.ts` |
+| Callable `createCall` `acceptCall` `endCall` `reportCallMedia` `getCallToken`, trigger `onCallPolicyChanged`, quét `sweepRingingCalls` | `functions/src/g1_rtc/calls.ts` |
+| Đóng phòng LiveKit ở máy chủ | `functions/src/g1_rtc/livekitAdmin.ts` |
+| App: `FirebaseCallLauncher`, `FirebaseCallRemote`, `LiveKitCallMedia`, `FirestoreContactDirectory` | `features/g1_profile_comms/data/` |
+
+- **Dữ liệu:** `calls/{callId}` chỉ máy chủ ghi, hai người trong cuộc đọc (rules). `call_requests` (idempotency) và `call_busy` (một cuộc gọi chưa xong mỗi tài khoản) không client nào đọc/ghi.
+- **Token:** chỉ cấp cho người trong cuộc khi cuộc gọi đã `CONNECTING` trở đi, TTL 10 phút, một người một phòng (`call-{callId}`). Mỗi lần xin token đều kiểm lại C02; không còn quyền thì cuộc gọi chuyển `ENDED` / `PERMISSION_REVOKED` và không cấp token.
+- **Thu hồi giữa cuộc gọi:** trigger `onCallPolicyChanged` kiểm lại các cuộc gọi chưa xong của cặp đó, kết thúc cuộc gọi không còn được phép và đóng phòng LiveKit (ngắt cả hai participant). Hết hạn theo đồng hồ không đổi document nào nên được chặn ở ba chỗ: TTL token không vượt `expiresAt`; app báo lại máy chủ đúng lúc hết hạn và `reportCallMedia` kiểm lại C02; `sweepRingingCalls` mỗi phút kiểm lại các cuộc gọi đang chạy. TTL token chỉ chặn lần nối mới, không tự ngắt người đã ở trong phòng.
+- **`IN_CALL`:** mỗi bên gọi `reportCallMedia` (`CONNECTED` / `RECONNECTING` / `FAILED`) sau khi nối LiveKit; máy chủ chỉ sang `IN_CALL` khi cả hai đã `CONNECTED`.
+- **Đổ chuông:** 45 giây. Quá hạn thì `accept` trả `Conflict` và cuộc gọi là `MISSED`; bản quét mỗi phút chốt các cuộc gọi không ai mở.
+- **Cuộc gọi đến:** `T02b` ngoài phạm vi, nên S11 tự nghe `calls` có `calleeAccountId` là mình và `RINGING` khi đang mở.
+- **Đăng xuất / đổi tài khoản:** `FirebaseCallLauncher` đăng ký cleanup `c11-active-calls`: rời phòng, kết thúc các cuộc gọi đang chạy, và từ lúc đó tới khi T01 đổi phiên thì trả `Unauthenticated`.
+- **Quyền hệ thống:** `RECORD_AUDIO` bắt buộc (từ chối thì cuộc gọi kết thúc), `CAMERA` tùy chọn (từ chối thì chỉ có tiếng).
+
+### Cấu hình
 
 ```bash
 cd functions
-cp .env.example .env   # điền LIVEKIT_URL / API_KEY / API_SECRET
-npm install && npm run build
-node --env-file=.env lib/g1_rtc/spikeToken.js spike-room device-a
-node --env-file=.env lib/g1_rtc/spikeToken.js spike-room device-b
+cp .env.example .env   # LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET
+npm install && npm test   # 12 test máy trạng thái, không cần LiveKit
 ```
 
-**Chưa làm:** thêm LiveKit Android SDK và thử hai máy thật. Việc này cần sửa file build ngoài phạm vi #28:
+Production: đặt ba biến trên cho Functions (`firebase functions:secrets` hoặc `.env` của project). Thiếu cấu hình thì `getCallToken` trả `NotFound`. `sweepRingingCalls` cần gói Blaze (Cloud Scheduler); không có nó thì vẫn đúng nhờ kiểm hạn lúc `accept`, chỉ cuộc gọi không ai mở nằm `RINGING` lâu hơn.
 
-- `io.livekit:livekit-android` trong `gradle/libs.versions.toml` và `app/build.gradle.kts`;
-- repository JitPack trong `settings.gradle.kts` (dependency bắc cầu của SDK);
-- quyền `INTERNET`, `CAMERA`, `RECORD_AUDIO` trong manifest.
+Spike một người (`spikeToken.ts`) giữ lại để thử LiveKit thủ công.
 
 ## 7. Ký duyệt giữa Provider & Consumers
 

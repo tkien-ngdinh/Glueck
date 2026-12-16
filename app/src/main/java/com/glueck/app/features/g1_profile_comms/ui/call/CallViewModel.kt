@@ -3,6 +3,7 @@ package com.glueck.app.features.g1_profile_comms.ui.call
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.CallMediaType
@@ -11,6 +12,10 @@ import com.glueck.app.core.contracts.CallStatus
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.CallMedia
+import com.glueck.app.features.g1_profile_comms.data.CallVideo
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
+import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
 import com.glueck.app.features.g1_profile_comms.model.Contact
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
 import com.glueck.app.features.g1_profile_comms.model.G1Simulator
@@ -56,6 +61,8 @@ class CallViewModel @Inject constructor(
     private val contacts: ContactDirectory,
     private val simulator: G1Simulator,
     private val activeCall: ActiveCallHolder,
+    private val media: CallMedia,
+    private val incomingCalls: IncomingCallSource,
 ) : ViewModel() {
 
     private val callId = MutableStateFlow<String?>(savedState["callId"])
@@ -71,6 +78,14 @@ class CallViewModel @Inject constructor(
     val message: StateFlow<Int?> = _message.asStateFlow()
 
     val canSimulate: Boolean = simulator.isAvailable
+
+    /** True when a real call carries media, so S11 must ask for the microphone (and camera). */
+    val hasMedia: Boolean = media !== NoopCallMedia
+    val video: StateFlow<CallVideo> = media.video
+
+    private var micGranted: Boolean? = null
+    private var cameraGranted = false
+    private var lastCall: CallSessionSummary? = null
 
     /** Reused while the same tap is retried, as C11 requires. */
     private var pendingRequest: CreateCallRequest? = null
@@ -92,6 +107,17 @@ class CallViewModel @Inject constructor(
                 show(uid, id)
             }
         }
+        viewModelScope.launch {
+            // Push (T02b) is out of scope, so the callee learns of a ring while S11 is open.
+            auth.currentSession.map { it.uid }.distinctUntilChanged().collectLatest { uid ->
+                if (uid.isBlank()) return@collectLatest
+                // Combined with callId so a ring that arrives before S11 is free is not lost.
+                incomingCalls.observeIncoming()
+                    .catch { _message.value = errorMessageRes(it) }
+                    .combine(callId) { ringing, id -> ringing.takeIf { id == null } }
+                    .collect { ringing -> if (ringing != null && activeCall.callId == null) open(ringing) }
+            }
+        }
     }
 
     fun retry() = reload.update { it + 1 }
@@ -107,17 +133,69 @@ class CallViewModel @Inject constructor(
 
     fun end() = onCurrentCall { calls.endCall(it) }
 
+    /** Result of the runtime permission request. Without the microphone there is no call. */
+    fun onMediaPermissions(microphone: Boolean, camera: Boolean) {
+        micGranted = microphone
+        cameraGranted = camera
+        if (!microphone) {
+            _message.value = R.string.g1_s11_mic_denied
+            end()
+        } else {
+            joinMedia()
+        }
+    }
+
+    private fun joinMedia() {
+        val call = lastCall ?: return
+        if (micGranted != true) return
+        if (call.status != CallStatus.CONNECTING && call.status != CallStatus.IN_CALL &&
+            call.status != CallStatus.RECONNECTING
+        ) {
+            return
+        }
+        val controls = _controls.value
+        media.join(
+            call,
+            micOn = controls.micOn,
+            cameraOn = controls.cameraOn && cameraGranted && call.mediaType == CallMediaType.VIDEO,
+            speakerOn = controls.speakerOn,
+        )
+    }
+
     fun backToContacts() {
         activeCall.callId = null
+        lastCall = null
         _message.value = null
         callId.value = null
         retry()
     }
 
-    fun toggleMic() = _controls.update { it.copy(micOn = !it.micOn) }
-    fun toggleCamera() = _controls.update { it.copy(cameraOn = !it.cameraOn) }
-    fun toggleSpeaker() = _controls.update { it.copy(speakerOn = !it.speakerOn) }
-    fun switchCamera() = _controls.update { it.copy(frontCamera = !it.frontCamera) }
+    fun toggleMic() = changeControls { it.copy(micOn = !it.micOn) }.let { media.setMic(it.micOn) }
+
+    fun toggleCamera() = changeControls { it.copy(cameraOn = !it.cameraOn) }
+        .let { media.setCamera(it.cameraOn && cameraGranted) }
+
+    fun toggleSpeaker() = changeControls { it.copy(speakerOn = !it.speakerOn) }.let { media.setSpeaker(it.speakerOn) }
+
+    fun switchCamera() {
+        changeControls { it.copy(frontCamera = !it.frontCamera) }
+        media.switchCamera()
+    }
+
+    private fun changeControls(change: (CallControls) -> CallControls): CallControls {
+        val next = change(_controls.value)
+        _controls.value = next
+        lastCall?.let { activeCall.controls = it.callId to next }
+        return next
+    }
+
+    /** A new call starts from its own switches and permission answer, never the previous call's. */
+    private fun onCallChanged(call: CallSessionSummary) {
+        _controls.value = activeCall.controls?.takeIf { it.first == call.callId }?.second
+            ?: CallControls(cameraOn = call.mediaType == CallMediaType.VIDEO)
+        micGranted = null
+        cameraGranted = false
+    }
 
     // region Demo controls (FAKE only)
 
@@ -152,7 +230,6 @@ class CallViewModel @Inject constructor(
             calls.createCall(request)
                 .onSuccess {
                     pendingRequest = null
-                    _controls.value = CallControls(cameraOn = mediaType == CallMediaType.VIDEO)
                     open(it)
                 }
                 .onFailure { _message.value = errorMessageRes(it) }
@@ -193,13 +270,18 @@ class CallViewModel @Inject constructor(
             }
             .collect { call ->
                 activeCall.callId = call.callId.takeIf { call.status != CallStatus.ENDED }
+                if (lastCall?.callId != call.callId) onCallChanged(call)
+                lastCall = call
+                joinMedia()
                 val incoming = call.calleeAccountId == uid
                 val peer = if (incoming) call.callerAccountId else call.calleeAccountId
                 _state.value = UiState.Success(CallContent.Session(call, peer, incoming))
             }
         if (unknown) {
             val running = activeCall.callId?.takeIf { it != id }
-            if (running != null) callId.value = running else showPicker()
+            // Back to null, not just the picker: an incoming call only opens while no call is selected.
+            if (running == null) activeCall.callId = null
+            callId.value = running
         }
     }
 

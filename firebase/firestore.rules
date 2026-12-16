@@ -884,6 +884,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // C11 calls (G1 #82). Written only by Cloud Functions (Admin SDK); the two participants read
+    // their own call. call_requests / call_busy fall through to deny-all. A stranger and an unknown
+    // id both get permission-denied.
+    match /calls/{callId} {
+      allow read: if isSignedIn() && currentUid() in resource.data.participants;
+      allow write: if false;
+    }
+
     // Default deny-all for every other path
     match /{document=**} {
       allow read, write: if false;

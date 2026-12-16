@@ -8,4 +8,8 @@ import javax.inject.Singleton
 class ActiveCallHolder @Inject constructor() {
     @Volatile
     var callId: String? = null
+
+    /** Switches of one call, so coming back to S11 shows what the media is really doing. */
+    @Volatile
+    var controls: Pair<String, CallControls>? = null
 }
