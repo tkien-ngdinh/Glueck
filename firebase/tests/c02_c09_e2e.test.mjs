@@ -13,6 +13,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -182,5 +183,152 @@ describe("C02 + C09 Two-Account End-to-End Acceptance (#78)", () => {
 
     await assertFails(getDocs(collection(reopenedCaregiverDb, "profiles", profileId, "care_tasks")));
     await assertFails(getDoc(doc(reopenedCaregiverDb, "profiles", profileId, "handoffs", "handoff-e2e-01")));
+  });
+
+  it("preserves existing profile/household fields in create-if-absent transaction and rejects foreign owners", async () => {
+    const ownerUid = "uid-owner-preserve";
+    const otherUid = "uid-other-preserve";
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    const otherDb = testEnv.authenticatedContext(otherUid).firestore();
+
+    // 1. Seed rich existing profile & household documents
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await setDoc(doc(adminDb, "profiles", "profile-rich"), {
+        ownerAccountId: ownerUid,
+        displayName: "Ông Nội",
+        revision: 7,
+        bloodType: "O+",
+        updatedAt: Timestamp.now(),
+      });
+      await setDoc(doc(adminDb, "households", "household-rich"), {
+        ownerAccountId: ownerUid,
+        displayName: "Tủ thuốc Q1",
+        revision: 4,
+        address: "123 Nguyễn Trãi",
+        updatedAt: Timestamp.now(),
+      });
+    });
+
+    async function ensureTargetOwnedTx(db, collectionName, targetId, uid) {
+      const ref = doc(db, collectionName, targetId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists()) {
+          if (snap.data().ownerAccountId !== uid) {
+            throw new Error("FORBIDDEN_OWNER_MISMATCH");
+          }
+          return;
+        }
+        tx.set(ref, {
+          ownerAccountId: uid,
+          displayName: targetId,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+
+    // Existing rich docs remain untouched
+    await assertSucceeds(ensureTargetOwnedTx(ownerDb, "profiles", "profile-rich", ownerUid));
+    await assertSucceeds(ensureTargetOwnedTx(ownerDb, "households", "household-rich", ownerUid));
+    const afterProfile = (await getDoc(doc(ownerDb, "profiles", "profile-rich"))).data();
+    const afterHousehold = (await getDoc(doc(ownerDb, "households", "household-rich"))).data();
+    assert.equal(afterProfile.displayName, "Ông Nội");
+    assert.equal(afterProfile.revision, 7);
+    assert.equal(afterProfile.bloodType, "O+");
+    assert.equal(afterHousehold.displayName, "Tủ thuốc Q1");
+    assert.equal(afterHousehold.revision, 4);
+    assert.equal(afterHousehold.address, "123 Nguyễn Trãi");
+
+    // Non-existent profile is created cleanly by owner transaction
+    await assertSucceeds(ensureTargetOwnedTx(ownerDb, "profiles", "profile-brand-new", ownerUid));
+    const created = (await getDoc(doc(ownerDb, "profiles", "profile-brand-new"))).data();
+    assert.equal(created.ownerAccountId, ownerUid);
+
+    // Foreign owner is denied by backend rules
+    await assertFails(ensureTargetOwnedTx(otherDb, "profiles", "profile-rich", otherUid));
+    await assertFails(ensureTargetOwnedTx(otherDb, "households", "household-rich", otherUid));
+  });
+
+  it("prevents stale UI scope revoke from reactivating a REVOKED grant and composes concurrent scope revocations safely", async () => {
+    const ownerUid = "uid-owner-tx";
+    const careUid = "uid-care-tx";
+    const profileId = "profile-tx";
+    const grantId = `PROFILE__${profileId}__${careUid}`;
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profiles", profileId), {
+        ownerAccountId: ownerUid,
+        displayName: "Profile TX",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    const grantRef = doc(ownerDb, "profile_grants", grantId);
+    await assertSucceeds(
+      setDoc(grantRef, {
+        targetType: "PROFILE",
+        profileId,
+        ownerAccountId: ownerUid,
+        granteeAccountId: careUid,
+        role: "FAMILY_CAREGIVER",
+        purpose: "TX revoke test",
+        status: "ACTIVE",
+        scopes: {
+          MEDICATION: ["READ"],
+          CARE_TASKS_HANDOFF: ["READ", "WRITE"],
+        },
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    async function revokeSingleScopeTx(scopeToRemove) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await runTransaction(ownerDb, async (tx) => {
+            const snap = await tx.get(grantRef);
+            const live = snap.data();
+            if (live.status === "REVOKED" || live.status === "EXPIRED") {
+              throw new Error("CONFLICT_ALREADY_INACTIVE");
+            }
+            const remaining = { ...live.scopes };
+            delete remaining[scopeToRemove];
+            const nextStatus = Object.keys(remaining).length === 0 ? "REVOKED" : live.status;
+            tx.update(grantRef, {
+              scopes: remaining,
+              status: nextStatus,
+              revision: live.revision + 1,
+              updatedAt: serverTimestamp(),
+            });
+          });
+          return;
+        } catch (err) {
+          // Firestore Emulator evaluates `revision == resource.data.revision + 1` before returning
+          // ABORTED on concurrent writes, surfacing permission-denied on optimistic contention.
+          const isContention = err?.code === "aborted" || err?.code === "permission-denied";
+          if (!isContention || attempt === 2) throw err;
+        }
+      }
+    }
+
+    // Two concurrent revocations on different scopes compose to REVOKED with empty scopes
+    await assertSucceeds(Promise.all([
+      revokeSingleScopeTx("MEDICATION"),
+      revokeSingleScopeTx("CARE_TASKS_HANDOFF"),
+    ]));
+    const afterConcurrent = (await getDoc(grantRef)).data();
+    assert.equal(afterConcurrent.status, "REVOKED");
+    assert.deepEqual(afterConcurrent.scopes, {});
+    assert.equal(afterConcurrent.revision, 3);
+
+    // Subsequent stale UI revoke on REVOKED grant fails and never reactivates it
+    await assert.rejects(() => revokeSingleScopeTx("MEDICATION"), /CONFLICT_ALREADY_INACTIVE/);
+    const afterStale = (await getDoc(grantRef)).data();
+    assert.equal(afterStale.status, "REVOKED");
+    assert.deepEqual(afterStale.scopes, {});
+    assert.equal(afterStale.revision, 3);
   });
 });
