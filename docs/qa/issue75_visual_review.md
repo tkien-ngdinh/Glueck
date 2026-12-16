@@ -1,6 +1,6 @@
 # Issue #75 — S04 follow-up after review
 
-Updated: 2026-12-16 (Asia/Saigon). Branch `feat/75-g2-figma-screens`; pushed HEAD before these edits is `ca2fbb37f9a64f7f5f99bd6d19f0867e9f80ec29` (matches `origin/feat/75-g2-figma-screens`). Review follow-up changes are local and uncommitted. The PNG/overlay set under `s04-20261216-review-b1e00f8/` is historical evidence from an earlier source revision; it does not prove the current edits visually pass. No new capture, overlay, diff, or source manifest was generated in this run.
+Updated: 2026-12-16 (Asia/Saigon). Branch `feat/75-g2-figma-screens`; pushed HEAD before the current test-fixture edit is `4530d3e601ed64a82f3455a607b804962783ddde` (matches `origin/feat/75-g2-figma-screens`). The demo-panel entry step in `G2RouteCaptureTest.kt` is local and uncommitted. The PNG/overlay set under `s04-20261216-review-b1e00f8/` is historical evidence from an earlier source revision; it does not prove the current edits visually pass. No new capture, overlay, diff, or source manifest was generated in this run.
 
 ## Latest verification on current working tree
 
@@ -9,7 +9,7 @@ Updated: 2026-12-16 (Asia/Saigon). Branch `feat/75-g2-figma-screens`; pushed HEA
 | `:app:testDebugUnitTest` | PASS · 385/385, 0 failures/errors/skips |
 | `:app:lintDebug` | PASS |
 | `:app:assembleDebug` | PASS |
-| `:app:assembleDebugAndroidTest` | PASS; includes compilation of `G2RouteCaptureTest.kt` |
+| `:app:assembleDebugAndroidTest` | PASS; latest build compiled `G2RouteCaptureTest.kt` after adding the demo-account panel tap |
 | S04 notification-target instrumentation on device | NOT RUN; ADB 5038 could not start and no dedicated capture AVD was active/configured in the checked AVD home |
 | S04 Light/Dark × Normal/Easy recapture and current overlay/diff | NOT RUN; current screen output remains unverified visually |
 | Real notification tap / PendingIntent | NOT RUN |
@@ -30,13 +30,13 @@ $init = Join-Path $env:TEMP 'issue75-isolated-build.gradle'
 .\gradlew.bat -I $init :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=4'
 ```
 
-Build output/APKs are temporary and not in Git. SHA-256: debug APK `A1AF5F8D9EAEABE2584F530D01F1A65A31F3F739A4F6202D766DE7FF5817C10F`; AndroidTest APK `1E65CFC842FD6E6B4EC549E40F460974223DFF23ED928BAC265BC2C87132BCA7`.
+Build output/APKs are temporary and not in Git. SHA-256: debug APK `A1AF5F8D9EAEABE2584F530D01F1A65A31F3F739A4F6202D766DE7FF5817C10F`; AndroidTest APK `4BD2A48312466190E3551F49F74B23FDF9ABC45055F43E7742FF378DE4324C18`.
 ## S04 changes in this worktree
 
 - `G2NavGraph.kt`: route-owned selected tab survives loading; keep `reminderOccurrence` available while the reminder dialog is shown, and clear it when the dialog is dismissed; render action errors outside loading/error content; route inventory action in FAKE.
 - `G2Components.kt`, `S04ScheduleSections.kt`, `MedicationScheduleScreens.kt`: S04 has a distinct inventory icon, theme-aware stat/label/progress colors, route-owned tab, and the existing detail callback; removed dead `scheduleStyle` branches from the generic page.
 - `G2ViewModels.kt`, `FakeG2MedicationReadApi.kt`: expose demo access and isolate/reset FAKE fixture data; retryable FAKE write-error injection.
-- `G2RouteCaptureTest.kt`, `Issue74UiMatrixTest.kt`, `G2Previews.kt`: regression coverage for tab after snooze/reload, notification target label persistence through dialog dismissal, action error, capture state and fixture rows; keep the real MainActivity/NavHost route. The new notification assertion compiles, but instrumentation has not been rerun on a device in this follow-up.
+- `G2RouteCaptureTest.kt`, `Issue74UiMatrixTest.kt`, `G2Previews.kt`: regression coverage for tab after snooze/reload, notification target label persistence through dialog dismissal, action error, capture state and fixture rows; keep the real MainActivity/NavHost route. The test opens the demo-account panel before selecting a role, matching `G2AcceptanceScreensTest`. The new harness compiles, but instrumentation has not been rerun on a device in this follow-up.
 
 ## Review findings still open
 

@@ -111,6 +111,7 @@ class G2RouteCaptureTest {
         }
         compose.waitForIdle()
         compose.runOnIdle { nav.navigateToTopLevelRoute(AppRoute.ProfilesComms) }
+        compose.onNode(hasContentDescription(context.getString(R.string.g1_home_signed_out))).performClick()
         compose.onNode(hasText(context.getString(if (scenario == "readonly") R.string.g1_account_view_only else R.string.g1_account_owner)) and hasClickAction()).performClick()
         if (scenario == "readonly") kotlinx.coroutines.runBlocking {
             EntryPointAccessors.fromApplication(context.applicationContext, G2CaptureDependencies::class.java).auth().setActiveProfile("profile-self-001").getOrThrow()
