@@ -5,32 +5,41 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.CareRole
-import com.glueck.app.core.contracts.AccessChangeReason
-import com.glueck.app.core.contracts.CallPolicy
+import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
-import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.features.g4_care_coordination.data.CareAssetItem
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
 import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
+import com.glueck.app.features.g4_care_coordination.data.CreateGrantRequest
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.G4AccessManagementRepository
+import com.glueck.app.features.g4_care_coordination.data.G4RecentSessionRegistry
 import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -41,40 +50,83 @@ data class G4FeedbackMessage(
     val isError: Boolean = false,
 )
 
+private fun mapG4ErrorFeedback(
+    error: Throwable,
+    @StringRes defaultRes: Int = R.string.g4_common_err_action_failed,
+): G4FeedbackMessage = when (error) {
+    is ContractError.Unauthenticated -> G4FeedbackMessage(R.string.g4_common_err_unauthenticated, isError = true)
+    is ContractError.Forbidden,
+    is ContractError.Expired,
+        -> G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)
+    is ContractError.NotFound -> G4FeedbackMessage(R.string.g4_common_not_found, isError = true)
+    else -> G4FeedbackMessage(defaultRes, isError = true)
+}
+
 // ============================================================================
-// S02: Access Sharing & RBAC (C02) — Decoupled Health Scopes vs Inventory vs CallPolicy
+// S02: Access Sharing & RBAC (C02) — Decoupled Health/Care Scopes vs Inventory vs CallPolicy
 // ============================================================================
 
 data class S02UiState(
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     val householdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+    val currentActorUid: String = "",
+    val currentActorDisplayName: String = "",
+    val currentActorRole: CareRole? = null,
     val grants: List<ProfileGrant> = emptyList(),
+    val quickFillUids: Map<CareRole, String> = emptyMap(),
     val inviteeNameInput: String = "",
     val purposeInput: String = "",
     val selectedRole: CareRole = CareRole.FAMILY_CAREGIVER,
     val ttlDays: Int = 7,
     val includeHealthRead: Boolean = true,
     val includeMedicationConfirm: Boolean = true,
+    val includeCareTasksHandoff: Boolean = false,
     val includeInventoryScope: Boolean = false,
     val includeCallPolicy: Boolean = false,
+    val careTasksAccessAllowed: Boolean? = null,
+    val medicationAccessAllowed: Boolean? = null,
     val feedback: G4FeedbackMessage? = null,
 )
 
 @HiltViewModel
 class S02AccessSharingViewModel internal constructor(
-    private val fakeAccessChecker: FakeAccessChecker,
+    private val accessRepository: G4AccessManagementRepository,
+    private val accessChecker: AccessChecker,
+    private val authRepository: AuthRepository,
     savedStateHandle: SavedStateHandle,
+    private val recentSessionRegistry: G4RecentSessionRegistry,
     private val clock: () -> Long,
 ) : ViewModel() {
 
     @Inject
     constructor(
-        fakeAccessChecker: FakeAccessChecker,
+        accessRepository: G4AccessManagementRepository,
+        accessChecker: AccessChecker,
+        authRepository: AuthRepository,
         savedStateHandle: SavedStateHandle,
+        recentSessionRegistry: G4RecentSessionRegistry,
     ) : this(
-        fakeAccessChecker = fakeAccessChecker,
+        accessRepository = accessRepository,
+        accessChecker = accessChecker,
+        authRepository = authRepository,
         savedStateHandle = savedStateHandle,
+        recentSessionRegistry = recentSessionRegistry,
         clock = { System.currentTimeMillis() },
+    )
+
+    internal constructor(
+        accessRepository: G4AccessManagementRepository,
+        accessChecker: AccessChecker,
+        authRepository: AuthRepository,
+        savedStateHandle: SavedStateHandle,
+        clock: () -> Long,
+    ) : this(
+        accessRepository = accessRepository,
+        accessChecker = accessChecker,
+        authRepository = authRepository,
+        savedStateHandle = savedStateHandle,
+        recentSessionRegistry = G4RecentSessionRegistry(),
+        clock = clock,
     )
 
     private val routeProfileId: String =
@@ -84,14 +136,53 @@ class S02AccessSharingViewModel internal constructor(
     val uiState: StateFlow<S02UiState> = _uiState.asStateFlow()
 
     init {
-        refreshGrants()
+        viewModelScope.launch {
+            authRepository.currentSession.collect { session ->
+                if (session.isSignedIn && session.uid.isNotBlank()) {
+                    recentSessionRegistry.record(session.defaultRole, session.uid)
+                    if (session.defaultRole == CareRole.OWNER) {
+                        accessRepository.ensureOwnerProfileExists(_uiState.value.profileId)
+                    }
+                }
+                val currentUid = if (session.isSignedIn) session.uid else ""
+                _uiState.update {
+                    it.copy(
+                        currentActorUid = currentUid,
+                        currentActorDisplayName = if (session.isSignedIn) session.displayName else "",
+                        currentActorRole = if (session.isSignedIn) session.defaultRole else null,
+                        quickFillUids = recentSessionRegistry.recentActors.value.byRole.filterValues { uid -> uid != currentUid },
+                        careTasksAccessAllowed = null,
+                        medicationAccessAllowed = null,
+                        feedback = null,
+                    )
+                }
+                refreshGrants()
+            }
+        }
+        viewModelScope.launch {
+            recentSessionRegistry.recentActors.collect { actors ->
+                val currentUid = _uiState.value.currentActorUid
+                _uiState.update {
+                    it.copy(quickFillUids = actors.byRole.filterValues { uid -> uid != currentUid })
+                }
+            }
+        }
     }
 
+    /** Reloads grants for the active profile and household from [accessRepository]. */
     fun refreshGrants() {
         viewModelScope.launch {
             val state = _uiState.value
-            val grants = loadCombinedGrants(state.profileId, state.householdId)
-            _uiState.update { it.copy(grants = grants) }
+            accessRepository.listGrants(state.profileId, state.householdId).fold(
+                onSuccess = { grants ->
+                    _uiState.update { it.copy(grants = grants) }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(grants = emptyList(), feedback = mapG4ErrorFeedback(error))
+                    }
+                },
+            )
         }
     }
 
@@ -105,12 +196,12 @@ class S02AccessSharingViewModel internal constructor(
     fun onTtlDaysSelected(days: Int) = _uiState.update { it.copy(ttlDays = days) }
     fun onToggleHealthRead(enabled: Boolean) = _uiState.update { it.copy(includeHealthRead = enabled) }
     fun onToggleMedicationConfirm(enabled: Boolean) = _uiState.update { it.copy(includeMedicationConfirm = enabled) }
+    fun onToggleCareTasksHandoff(enabled: Boolean) = _uiState.update { it.copy(includeCareTasksHandoff = enabled) }
     fun onToggleInventoryScope(enabled: Boolean) = _uiState.update { it.copy(includeInventoryScope = enabled) }
     fun onToggleCallPolicy(enabled: Boolean) = _uiState.update { it.copy(includeCallPolicy = enabled) }
 
     /**
-     * Grants profile-scoped access (and optionally an independent [CallPolicy]) and/or
-     * a separate household-scoped [CareScope.HOUSEHOLD_INVENTORY] grant using globally unique UUIDs.
+     * Grants scoped access (profile/care scopes, household inventory, and/or CallPolicy) via [accessRepository].
      */
     fun createGrant() {
         val state = _uiState.value
@@ -130,23 +221,12 @@ class S02AccessSharingViewModel internal constructor(
             }
             return
         }
-
-        val healthScopes = linkedMapOf<CareScope, Set<CareAction>>()
-        if (state.includeHealthRead) {
-            healthScopes[CareScope.PROFILE_CORE] = setOf(CareAction.READ)
-            healthScopes[CareScope.EMERGENCY_CARD] = setOf(CareAction.READ)
-        }
-        if (state.includeMedicationConfirm) {
-            healthScopes[CareScope.MEDICATION] = if (state.selectedRole == CareRole.VIEW_ONLY) {
-                setOf(CareAction.READ)
-            } else {
-                setOf(CareAction.READ, CareAction.CONFIRM_INTAKE)
-            }
-        }
-
-        val wantsProfileGrant = healthScopes.isNotEmpty() || state.includeCallPolicy
-        val wantsInventoryGrant = state.includeInventoryScope
-        if (!wantsProfileGrant && !wantsInventoryGrant) {
+        val hasAnySelection = state.includeHealthRead ||
+                state.includeMedicationConfirm ||
+                state.includeCareTasksHandoff ||
+                state.includeInventoryScope ||
+                state.includeCallPolicy
+        if (!hasAnySelection) {
             _uiState.update {
                 it.copy(feedback = G4FeedbackMessage(R.string.g4_s02_err_no_permission_selected, isError = true))
             }
@@ -154,138 +234,147 @@ class S02AccessSharingViewModel internal constructor(
         }
 
         viewModelScope.launch {
-            val now = clock()
-            val expiresAt = if (state.ttlDays > 0) now + state.ttlDays * ONE_DAY_MILLIS else null
-
-            if (wantsProfileGrant) {
-                val callPolicy = if (state.includeCallPolicy) {
-                    CallPolicy(
-                        policyId = "call-policy-s02-${UUID.randomUUID()}",
-                        allowedAudio = true,
-                        allowedVideo = true,
-                        canInitiate = true,
-                        canReceive = true,
-                        effectiveFromEpochMillis = now - 1_000L,
-                        expiresAtEpochMillis = expiresAt,
-                    )
-                } else {
-                    null
-                }
-
-                val profileGrant = ProfileGrant(
-                    grantId = "grant-s02-${UUID.randomUUID()}",
-                    profileId = state.profileId,
-                    ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
-                    granteeAccountId = granteeId,
-                    role = state.selectedRole,
-                    purpose = purpose,
-                    scopes = healthScopes,
-                    callPolicy = callPolicy,
-                    status = GrantStatus.ACTIVE,
-                    effectiveFromEpochMillis = now - 1_000L,
-                    expiresAtEpochMillis = expiresAt,
-                    revision = 1L,
-                    updatedAtEpochMillis = now,
-                )
-                fakeAccessChecker.upsertGrant(profileGrant, AccessChangeReason.GRANTED)
-            }
-
-            if (wantsInventoryGrant) {
-                val inventoryGrant = ProfileGrant(
-                    grantId = "grant-s02-inv-${UUID.randomUUID()}",
-                    profileId = targetHouseholdId,
-                    ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
-                    granteeAccountId = granteeId,
-                    role = state.selectedRole,
-                    purpose = purpose,
-                    scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ)),
-                    callPolicy = null,
-                    status = GrantStatus.ACTIVE,
-                    effectiveFromEpochMillis = now - 1_000L,
-                    expiresAtEpochMillis = expiresAt,
-                    revision = 1L,
-                    updatedAtEpochMillis = now,
-                )
-                fakeAccessChecker.upsertGrant(inventoryGrant, AccessChangeReason.GRANTED)
-            }
-
-            val refreshed = loadCombinedGrants(state.profileId, targetHouseholdId)
-            _uiState.update {
-                it.copy(
-                    grants = refreshed,
-                    inviteeNameInput = "",
-                    purposeInput = "",
-                    feedback = G4FeedbackMessage(R.string.g4_s02_msg_grant_created),
-                )
-            }
+            val request = CreateGrantRequest(
+                profileId = state.profileId,
+                householdId = targetHouseholdId,
+                granteeAccountId = granteeId,
+                role = state.selectedRole,
+                purpose = purpose,
+                ttlDays = state.ttlDays,
+                includeHealthRead = state.includeHealthRead,
+                includeMedicationConfirm = state.includeMedicationConfirm,
+                includeCareTasksHandoff = state.includeCareTasksHandoff,
+                includeInventoryScope = state.includeInventoryScope,
+                includeCallPolicy = state.includeCallPolicy,
+            )
+            accessRepository.createGrant(request, clock()).fold(
+                onSuccess = { refreshed ->
+                    _uiState.update {
+                        it.copy(
+                            grants = refreshed,
+                            inviteeNameInput = "",
+                            purposeInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_s02_msg_grant_created),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
         }
     }
 
     /** Partially revokes a single [CareScope] while keeping remaining scopes and [CallPolicy] intact. */
     fun revokeSingleScope(grantId: String, scope: CareScope) {
+        val target = _uiState.value.grants.firstOrNull { it.grantId == grantId } ?: return
         viewModelScope.launch {
-            fakeAccessChecker.revokeScopes(grantId, setOf(scope))
-            val state = _uiState.value
-            val refreshed = loadCombinedGrants(state.profileId, state.householdId)
-            _uiState.update {
-                it.copy(
-                    grants = refreshed,
-                    feedback = G4FeedbackMessage(R.string.g4_s02_msg_scope_revoked),
-                )
-            }
+            accessRepository.revokeSingleScope(target, scope).fold(
+                onSuccess = {
+                    val state = _uiState.value
+                    val refreshed = accessRepository.listGrants(state.profileId, state.householdId)
+                        .getOrDefault(state.grants)
+                    _uiState.update {
+                        it.copy(
+                            grants = refreshed,
+                            feedback = G4FeedbackMessage(R.string.g4_s02_msg_scope_revoked),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    val state = _uiState.value
+                    val refreshed = if (error is ContractError.Conflict || error is ContractError.Expired) {
+                        accessRepository.listGrants(state.profileId, state.householdId).getOrDefault(state.grants)
+                    } else {
+                        state.grants
+                    }
+                    _uiState.update { it.copy(grants = refreshed, feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
         }
     }
 
     /** Revokes only the [CallPolicy] independently of medical data scopes. */
     fun revokeCallPolicyOnly(grant: ProfileGrant) {
         viewModelScope.launch {
-            fakeAccessChecker.revokeCallPolicy(
-                callerAccountId = grant.granteeAccountId,
-                calleeAccountId = grant.ownerAccountId,
-                profileId = grant.profileId,
+            accessRepository.revokeCallPolicyOnly(grant).fold(
+                onSuccess = {
+                    val state = _uiState.value
+                    val refreshed = accessRepository.listGrants(state.profileId, state.householdId)
+                        .getOrDefault(state.grants)
+                    _uiState.update {
+                        it.copy(
+                            grants = refreshed,
+                            feedback = G4FeedbackMessage(R.string.g4_s02_msg_call_revoked),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
             )
-            val state = _uiState.value
-            val refreshed = loadCombinedGrants(state.profileId, state.householdId)
-            _uiState.update {
-                it.copy(
-                    grants = refreshed,
-                    feedback = G4FeedbackMessage(R.string.g4_s02_msg_call_revoked),
-                )
-            }
         }
     }
 
     /** Fully revokes a grant (profile or household inventory) and its attached [CallPolicy]. */
     fun revokeFullGrant(grantId: String) {
+        val target = _uiState.value.grants.firstOrNull { it.grantId == grantId } ?: return
         viewModelScope.launch {
-            fakeAccessChecker.revokeGrant(grantId)
-            val state = _uiState.value
-            val refreshed = loadCombinedGrants(state.profileId, state.householdId)
+            accessRepository.revokeFullGrant(target).fold(
+                onSuccess = {
+                    val state = _uiState.value
+                    val refreshed = accessRepository.listGrants(state.profileId, state.householdId)
+                        .getOrDefault(state.grants)
+                    _uiState.update {
+                        it.copy(
+                            grants = refreshed,
+                            feedback = G4FeedbackMessage(R.string.g4_s02_msg_grant_revoked),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
+        }
+    }
+
+    /**
+     * Checks current signed-in actor's backend access on C09 (`CARE_TASKS_HANDOFF`) vs C04 (`MEDICATION`)
+     * via [AccessChecker] to demonstrate in-scope vs out-of-scope enforcement for two-account E2E tests.
+     */
+    fun verifyBackendAccess() {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            _uiState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_unauthenticated, isError = true))
+            }
+            return
+        }
+        val profileId = _uiState.value.profileId
+        viewModelScope.launch {
+            val careResult = accessChecker.checkAccess(
+                actorId = session.uid,
+                profileId = profileId,
+                scope = CareScope.CARE_TASKS_HANDOFF,
+                action = CareAction.READ,
+            )
+            val medResult = accessChecker.checkAccess(
+                actorId = session.uid,
+                profileId = profileId,
+                scope = CareScope.MEDICATION,
+                action = CareAction.READ,
+            )
+            val nonPolicyError = listOfNotNull(careResult.exceptionOrNull(), medResult.exceptionOrNull())
+                .firstOrNull { it !is ContractError.Forbidden && it !is ContractError.Expired }
             _uiState.update {
                 it.copy(
-                    grants = refreshed,
-                    feedback = G4FeedbackMessage(R.string.g4_s02_msg_grant_revoked),
+                    careTasksAccessAllowed = careResult.isSuccess,
+                    medicationAccessAllowed = medResult.isSuccess,
+                    feedback = nonPolicyError?.let { err -> mapG4ErrorFeedback(err) },
                 )
             }
         }
-    }
-
-    private suspend fun loadCombinedGrants(
-        profileId: String,
-        householdId: String,
-    ): List<ProfileGrant> {
-        val profileGrants = fakeAccessChecker.listGrantsForProfile(profileId)
-        val trimmedHousehold = householdId.trim()
-        val inventoryGrants = if (trimmedHousehold.isNotEmpty() && trimmedHousehold != profileId) {
-            fakeAccessChecker.listGrantsForProfile(trimmedHousehold)
-        } else {
-            emptyList()
-        }
-        return (profileGrants + inventoryGrants).distinctBy { it.grantId }
-    }
-
-    private companion object {
-        const val ONE_DAY_MILLIS = 86_400_000L
     }
 }
 
@@ -295,35 +384,104 @@ class S02AccessSharingViewModel internal constructor(
 
 data class S09UiState(
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val currentActorDisplayName: String = "",
+    val currentActorRole: CareRole? = null,
     val tasks: List<CareTaskItem> = emptyList(),
     val handoffs: List<CareHandoffItem> = emptyList(),
+    val newTaskTitle: String = "",
+    val newTaskAssignee: String = "",
+    val newTaskTime: String = "09:00",
     val newHandoffSummary: String = "",
     val addendumDrafts: Map<String, String> = emptyMap(),
     val feedback: G4FeedbackMessage? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class S09CareTasksHandoffViewModel @Inject constructor(
     private val repository: G4CareRepository,
+    private val authRepository: AuthRepository,
+    private val accessRepository: G4AccessManagementRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    internal constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = FakeG4AccessManagementRepository(FakeAccessChecker()),
+        savedStateHandle = savedStateHandle,
+    )
 
     private val profileId: String =
         savedStateHandle.get<String>("profileId") ?: FakeAccessChecker.DEFAULT_PROFILE_ID
 
     private val draftState = MutableStateFlow(S09UiState(profileId = profileId))
 
+    private val sessionKeyFlow = authRepository.currentSession
+        .map { if (it.isSignedIn) it.uid else "" }
+        .distinctUntilChanged()
+
+    private val tasksFlow = sessionKeyFlow.flatMapLatest {
+        flow {
+            draftState.update { it.copy(feedback = null) }
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeTasks(profileId).catch { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                    emit(emptyList())
+                },
+            )
+        }
+    }
+
+    private val handoffsFlow = sessionKeyFlow.flatMapLatest {
+        flow {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeHandoffs(profileId).catch { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                    emit(emptyList())
+                },
+            )
+        }
+    }
+
     val uiState: StateFlow<S09UiState> = combine(
-        repository.observeTasks(profileId),
-        repository.observeHandoffs(profileId),
+        tasksFlow,
+        handoffsFlow,
+        authRepository.currentSession,
         draftState,
-    ) { tasks, handoffs, local ->
-        local.copy(tasks = tasks, handoffs = handoffs)
+    ) { tasks, handoffs, session, local ->
+        local.copy(
+            currentActorDisplayName = if (session.isSignedIn) session.displayName else "",
+            currentActorRole = if (session.isSignedIn) session.defaultRole else null,
+            tasks = tasks,
+            handoffs = handoffs,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = S09UiState(profileId = profileId),
     )
+
+    fun onNewTaskTitleChanged(value: String) =
+        draftState.update { it.copy(newTaskTitle = value, feedback = null) }
+
+    fun onNewTaskAssigneeChanged(value: String) =
+        draftState.update { it.copy(newTaskAssignee = value, feedback = null) }
+
+    fun onNewTaskTimeChanged(value: String) =
+        draftState.update { it.copy(newTaskTime = value, feedback = null) }
 
     fun onNewHandoffSummaryChanged(value: String) =
         draftState.update { it.copy(newHandoffSummary = value, feedback = null) }
@@ -333,22 +491,54 @@ class S09CareTasksHandoffViewModel @Inject constructor(
             it.copy(addendumDrafts = it.addendumDrafts + (handoffId to value), feedback = null)
         }
 
-    fun advanceTask(taskId: String, actorName: String = "Quỳnh") {
+    /** Creates and assigns a new care task persisted in [repository]. */
+    fun createTask() {
+        val draft = draftState.value
+        if (draft.newTaskTitle.trim().isEmpty()) {
+            draftState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_err_blank_task, isError = true))
+            }
+            return
+        }
         viewModelScope.launch {
-            repository.advanceTaskStatus(taskId, actorName).fold(
+            repository.createTask(
+                profileId = profileId,
+                title = draft.newTaskTitle,
+                assigneeName = draft.newTaskAssignee,
+                scheduledTimeLabel = draft.newTaskTime,
+            ).fold(
                 onSuccess = {
-                    draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_task_updated)) }
-                },
-                onFailure = {
                     draftState.update {
-                        it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_action_failed, isError = true))
+                        it.copy(
+                            newTaskTitle = "",
+                            newTaskAssignee = "",
+                            feedback = G4FeedbackMessage(R.string.g4_s09_msg_task_created),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    draftState.update {
+                        it.copy(feedback = mapG4ErrorFeedback(error, R.string.g4_s09_err_blank_task))
                     }
                 },
             )
         }
     }
 
-    fun sendNewHandoff(authorName: String = "Quỳnh") {
+    fun advanceTask(taskId: String, actorName: String = resolvedActorName("Quỳnh")) {
+        viewModelScope.launch {
+            repository.advanceTaskStatus(taskId, actorName, profileId).fold(
+                onSuccess = {
+                    draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_task_updated)) }
+                },
+                onFailure = { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
+        }
+    }
+
+    fun sendNewHandoff(authorName: String = resolvedActorName("Quỳnh")) {
         val summary = draftState.value.newHandoffSummary
         viewModelScope.launch {
             repository.createAndSendHandoff(profileId, authorName, summary, "C09").fold(
@@ -360,35 +550,33 @@ class S09CareTasksHandoffViewModel @Inject constructor(
                         )
                     }
                 },
-                onFailure = {
+                onFailure = { error ->
                     draftState.update {
-                        it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_err_blank_note, isError = true))
+                        it.copy(feedback = mapG4ErrorFeedback(error, R.string.g4_s09_err_blank_note))
                     }
                 },
             )
         }
     }
 
-    fun acknowledgeHandoff(handoffId: String, receiverName: String = "Cô Mai") {
+    fun acknowledgeHandoff(handoffId: String, receiverName: String = resolvedActorName("Cô Mai")) {
         viewModelScope.launch {
-            repository.acknowledgeHandoff(handoffId, receiverName).fold(
+            repository.acknowledgeHandoff(handoffId, receiverName, profileId).fold(
                 onSuccess = {
                     draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_handoff_ack)) }
                 },
-                onFailure = {
-                    draftState.update {
-                        it.copy(feedback = G4FeedbackMessage(R.string.g4_common_not_found, isError = true))
-                    }
+                onFailure = { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
                 },
             )
         }
     }
 
     /** Appends an immutable addendum line to an existing handoff without modifying original text. */
-    fun appendAddendum(handoffId: String, authorName: String = "Quỳnh") {
+    fun appendAddendum(handoffId: String, authorName: String = resolvedActorName("Quỳnh")) {
         val note = draftState.value.addendumDrafts[handoffId].orEmpty()
         viewModelScope.launch {
-            repository.appendHandoffAddendum(handoffId, authorName, note).fold(
+            repository.appendHandoffAddendum(handoffId, authorName, note, profileId).fold(
                 onSuccess = {
                     draftState.update {
                         it.copy(
@@ -397,18 +585,18 @@ class S09CareTasksHandoffViewModel @Inject constructor(
                         )
                     }
                 },
-                onFailure = { err ->
-                    val res = if (err is ContractError.NotFound) {
-                        R.string.g4_common_not_found
-                    } else {
-                        R.string.g4_s09_err_blank_note
-                    }
+                onFailure = { error ->
                     draftState.update {
-                        it.copy(feedback = G4FeedbackMessage(res, isError = true))
+                        it.copy(feedback = mapG4ErrorFeedback(error, R.string.g4_s09_err_blank_note))
                     }
                 },
             )
         }
+    }
+
+    private fun resolvedActorName(fallback: String): String {
+        val session = authRepository.currentSession.value
+        return if (session.isSignedIn && session.displayName.isNotBlank()) session.displayName else fallback
     }
 }
 

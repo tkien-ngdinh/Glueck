@@ -40,7 +40,7 @@ data class HelpContent(
 )
 
 data class HelpForm(
-    val reason: HelpReason = HelpReason.PICK_UP_ITEMS,
+    val reason: HelpReason = HelpReason.TRANSPORT,
     val note: String = "",
     val recipients: Set<String> = emptySet(),
     val sending: Boolean = false,

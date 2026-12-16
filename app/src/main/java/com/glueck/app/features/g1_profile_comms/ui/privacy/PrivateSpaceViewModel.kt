@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.Mood
@@ -56,6 +57,9 @@ class PrivateSpaceViewModel @Inject constructor(
 
     /** Whether the screen must ask the device (BiometricPrompt) instead of the demo dialog. */
     val deviceAuth: Boolean = repository.requiresDeviceAuth
+
+    /** Named under the title; the notes belong to the signed-in account. */
+    val owner: UserSession get() = auth.currentSession.value
 
     private var loading: Job? = null
 
@@ -110,6 +114,10 @@ class PrivateSpaceViewModel @Inject constructor(
 
     fun editForm(text: String = _form.value.text, mood: Mood = _form.value.mood) {
         _form.value = _form.value.copy(text = text, mood = mood)
+    }
+
+    fun newNote() {
+        _form.value = NoteForm()
     }
 
     fun editNote(note: PrivateNote) {

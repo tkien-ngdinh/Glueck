@@ -68,9 +68,11 @@ fun S02AccessSharingScreen(
         onTtlSelected = viewModel::onTtlDaysSelected,
         onToggleHealthRead = viewModel::onToggleHealthRead,
         onToggleMedConfirm = viewModel::onToggleMedicationConfirm,
+        onToggleCareTasks = viewModel::onToggleCareTasksHandoff,
         onToggleInventory = viewModel::onToggleInventoryScope,
         onToggleCallPolicy = viewModel::onToggleCallPolicy,
         onCreateGrant = viewModel::createGrant,
+        onVerifyBackendAccess = viewModel::verifyBackendAccess,
         onRevokeScope = viewModel::revokeSingleScope,
         onRevokeCallPolicy = viewModel::revokeCallPolicyOnly,
         onRevokeAll = viewModel::revokeFullGrant,
@@ -90,9 +92,11 @@ fun S02AccessSharingContent(
     onTtlSelected: (Int) -> Unit,
     onToggleHealthRead: (Boolean) -> Unit,
     onToggleMedConfirm: (Boolean) -> Unit,
+    onToggleCareTasks: (Boolean) -> Unit,
     onToggleInventory: (Boolean) -> Unit,
     onToggleCallPolicy: (Boolean) -> Unit,
     onCreateGrant: () -> Unit,
+    onVerifyBackendAccess: () -> Unit,
     onRevokeScope: (String, CareScope) -> Unit,
     onRevokeCallPolicy: (ProfileGrant) -> Unit,
     onRevokeAll: (String) -> Unit,
@@ -112,6 +116,33 @@ fun S02AccessSharingContent(
             subtitle = stringResource(R.string.g4_s02_profile_label, state.profileId),
             onNavigateBack = onNavigateBack,
         )
+
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                if (state.currentActorUid.isNotBlank() && state.currentActorRole != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.g4_session_signed_in,
+                            state.currentActorDisplayName,
+                            careRoleLabel(state.currentActorRole),
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.g4_session_uid, state.currentActorUid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.g4_session_signed_out),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
 
         GlueckCard(containerColor = GlueckTheme.colors.infoContainer) {
             Text(
@@ -137,6 +168,24 @@ fun S02AccessSharingContent(
                     label = stringResource(R.string.g4_s02_invitee_label),
                     placeholder = stringResource(R.string.g4_s02_invitee_placeholder),
                 )
+                if (state.quickFillUids.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        state.quickFillUids.forEach { (role, uid) ->
+                            FilterChip(
+                                selected = state.inviteeNameInput == uid,
+                                onClick = {
+                                    onInviteeChanged(uid)
+                                    onRoleSelected(role)
+                                },
+                                label = { Text(stringResource(R.string.g4_s02_quick_fill_uid, careRoleLabel(role))) },
+                                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+                            )
+                        }
+                    }
+                }
                 GlueckTextField(
                     value = state.purposeInput,
                     onValueChange = onPurposeChanged,
@@ -207,6 +256,11 @@ fun S02AccessSharingContent(
                     checked = state.includeMedicationConfirm,
                     onCheckedChange = onToggleMedConfirm,
                 )
+                PermissionSwitchRow(
+                    label = stringResource(R.string.g4_s02_scope_care_tasks),
+                    checked = state.includeCareTasksHandoff,
+                    onCheckedChange = onToggleCareTasks,
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -249,11 +303,44 @@ fun S02AccessSharingContent(
             }
         }
 
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.g4_s02_verify_section),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                GlueckButton(
+                    text = stringResource(R.string.g4_s02_btn_verify_backend),
+                    onClick = onVerifyBackendAccess,
+                    variant = GlueckButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.careTasksAccessAllowed?.let { allowed ->
+                    GlueckStatusBadge(
+                        text = stringResource(
+                            if (allowed) R.string.g4_s02_verify_care_allowed else R.string.g4_s02_verify_care_denied,
+                        ),
+                        tone = if (allowed) GlueckBadgeTone.Success else GlueckBadgeTone.Danger,
+                    )
+                }
+                state.medicationAccessAllowed?.let { allowed ->
+                    GlueckStatusBadge(
+                        text = stringResource(
+                            if (allowed) R.string.g4_s02_verify_med_allowed else R.string.g4_s02_verify_med_denied,
+                        ),
+                        tone = if (allowed) GlueckBadgeTone.Success else GlueckBadgeTone.Danger,
+                    )
+                }
+            }
+        }
+
         // Active & historical grants list (both profile and household inventory grants)
         Text(
             text = stringResource(R.string.g4_s02_grants_list_title, state.grants.size),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
         )
 
         state.grants.forEach { grant ->
@@ -432,9 +519,11 @@ private fun PreviewS02Host(darkTheme: Boolean, easyMode: Boolean) {
             onTtlSelected = {},
             onToggleHealthRead = {},
             onToggleMedConfirm = {},
+            onToggleCareTasks = {},
             onToggleInventory = {},
             onToggleCallPolicy = {},
             onCreateGrant = {},
+            onVerifyBackendAccess = {},
             onRevokeScope = { _, _ -> },
             onRevokeCallPolicy = {},
             onRevokeAll = {},

@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsc && node --test lib/g1_rtc/callCore.test.js"
   },
   "engines": {
     "node": "20"
