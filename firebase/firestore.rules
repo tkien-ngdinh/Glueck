@@ -415,6 +415,19 @@ service cloud.firestore {
         && getAfter(movementPath).data.lot == id;
     }
 
+    // Allows transaction pre-read (`tx.get`) on a non-existent deterministic grant slot
+    // only for the verified target owner (first-time grant) or the grantee checking own slot.
+    // Foreign actors probing other users' grant IDs are denied identically whether the doc exists or not.
+    function canReadMissingGrant(grantId) {
+      let parts = grantId.split('__');
+      return isSignedIn()
+        && parts.size() == 3
+        && (
+          (parts[0] == 'PROFILE' && (parts[2] == currentUid() || isProfileOwner(parts[1])))
+          || (parts[0] == 'HOUSEHOLD' && (parts[2] == currentUid() || isHouseholdOwner(parts[1])))
+        );
+    }
+
     function hasValidGrantTargetAndScopes(grantId, data) {
       return (
         data.targetType == 'PROFILE'
@@ -432,7 +445,15 @@ service cloud.firestore {
     // --- 1. C02 Access Control Collections (Owned by G4) ---
 
     match /profile_grants/{grantId} {
-      allow read: if isSignedIn()
+      allow get: if isSignedIn()
+        && (
+          (resource != null
+            && (resource.data.ownerAccountId == currentUid()
+                || resource.data.granteeAccountId == currentUid()))
+          || (resource == null && canReadMissingGrant(grantId))
+        );
+
+      allow list: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
             || resource.data.granteeAccountId == currentUid());
 

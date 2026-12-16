@@ -331,4 +331,157 @@ describe("C02 + C09 Two-Account End-to-End Acceptance (#78)", () => {
     assert.deepEqual(afterStale.scopes, {});
     assert.equal(afterStale.revision, 3);
   });
+
+  it("creates first-time PROFILE and HOUSEHOLD grants via SDK runTransaction on non-existent grant IDs and enforces scope boundaries", async () => {
+    const ownerUid = "uid-owner-first-tx";
+    const careUid = "uid-care-first-tx";
+    const stockUid = "uid-stock-first-tx";
+    const attackerUid = "uid-attacker-first-tx";
+
+    const profileId = "profile-first-tx";
+    const householdId = "household-first-tx";
+    const otherHouseholdId = "household-other-tx";
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    const careDb = testEnv.authenticatedContext(careUid).firestore();
+    const stockDb = testEnv.authenticatedContext(stockUid).firestore();
+    const attackerDb = testEnv.authenticatedContext(attackerUid).firestore();
+
+    // 1. Owner creates profile, out-of-scope medication, and household inventory (no grants exist yet)
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profiles", profileId), {
+        ownerAccountId: ownerUid,
+        displayName: "Hồ sơ kiểm thử cấp quyền lần đầu",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profiles", profileId, "medications", "med-first-1"), {
+        name: "Amlodipine 5mg",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "households", householdId), {
+        ownerAccountId: ownerUid,
+        displayName: "Kho thuốc nhà 1",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "households", householdId, "inventory", "item-1"), {
+        name: "Paracetamol 500mg",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await setDoc(doc(adminDb, "households", otherHouseholdId), {
+        ownerAccountId: "uid-someone-else",
+        displayName: "Kho nhà khác",
+        updatedAt: Timestamp.now(),
+      });
+      await setDoc(doc(adminDb, "households", otherHouseholdId, "inventory", "item-other"), {
+        name: "Vitamin C",
+        updatedAt: Timestamp.now(),
+      });
+    });
+
+    // 2. First-time PROFILE grant via real SDK runTransaction (tx.get on non-existent grantId -> tx.set create)
+    const profileGrantId = `PROFILE__${profileId}__${careUid}`;
+    const profileGrantRef = doc(ownerDb, "profile_grants", profileGrantId);
+
+    await assertSucceeds(
+      runTransaction(ownerDb, async (tx) => {
+        const snap = await tx.get(profileGrantRef);
+        assert.equal(snap.exists(), false);
+        tx.set(profileGrantRef, {
+          targetType: "PROFILE",
+          profileId,
+          ownerAccountId: ownerUid,
+          granteeAccountId: careUid,
+          role: "FAMILY_CAREGIVER",
+          purpose: "Cấp quyền C09 lần đầu qua transaction",
+          status: "ACTIVE",
+          scopes: { CARE_TASKS_HANDOFF: ["READ", "WRITE"] },
+          effectiveFrom: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(Date.now() + 7 * 86_400_000),
+          revision: 1,
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+
+    // Grantee succeeds within CARE_TASKS_HANDOFF and is denied out-of-scope (MEDICATION & PROFILE_CORE)
+    await assertSucceeds(getDocs(collection(careDb, "profiles", profileId, "care_tasks")));
+    await assertSucceeds(
+      setDoc(doc(careDb, "profiles", profileId, "care_tasks", "task-first-1"), {
+        taskId: "task-first-1",
+        profileId,
+        title: "Kiểm tra huyết áp tối",
+        status: "PENDING",
+        createdByAccountId: careUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(careDb, "profiles", profileId, "medications", "med-first-1")));
+    await assertFails(getDoc(doc(careDb, "profiles", profileId)));
+
+    // 3. First-time HOUSEHOLD grant via real SDK runTransaction (tx.get on non-existent grantId -> tx.set create)
+    const householdGrantId = `HOUSEHOLD__${householdId}__${stockUid}`;
+    const householdGrantRef = doc(ownerDb, "profile_grants", householdGrantId);
+
+    await assertSucceeds(
+      runTransaction(ownerDb, async (tx) => {
+        const snap = await tx.get(householdGrantRef);
+        assert.equal(snap.exists(), false);
+        tx.set(householdGrantRef, {
+          targetType: "HOUSEHOLD",
+          profileId: householdId,
+          ownerAccountId: ownerUid,
+          granteeAccountId: stockUid,
+          role: "FAMILY_CAREGIVER",
+          purpose: "Cấp quyền kho thuốc lần đầu qua transaction",
+          status: "ACTIVE",
+          scopes: { HOUSEHOLD_INVENTORY: ["READ"] },
+          effectiveFrom: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(Date.now() + 7 * 86_400_000),
+          revision: 1,
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+
+    // Stock grantee reads granted household inventory only; denied other household & medical profile
+    await assertSucceeds(getDoc(doc(stockDb, "households", householdId, "inventory", "item-1")));
+    await assertFails(getDoc(doc(stockDb, "households", otherHouseholdId, "inventory", "item-other")));
+    await assertFails(getDoc(doc(stockDb, "profiles", profileId)));
+    await assertFails(getDoc(doc(stockDb, "profiles", profileId, "medications", "med-first-1")));
+
+    // 4. Security guard: foreign attacker cannot probe non-existent grants for others or self-grant
+    await assertFails(getDoc(doc(attackerDb, "profile_grants", `PROFILE__${profileId}__uid-stranger`)));
+    await assertFails(getDoc(doc(attackerDb, "profile_grants", `HOUSEHOLD__${householdId}__uid-stranger`)));
+    await assertFails(
+      runTransaction(attackerDb, async (tx) => {
+        const selfRef = doc(attackerDb, "profile_grants", `PROFILE__${profileId}__${attackerUid}`);
+        const snap = await tx.get(selfRef);
+        assert.equal(snap.exists(), false);
+        tx.set(selfRef, {
+          targetType: "PROFILE",
+          profileId,
+          ownerAccountId: attackerUid,
+          granteeAccountId: attackerUid,
+          role: "FAMILY_CAREGIVER",
+          purpose: "Forged self-grant",
+          status: "ACTIVE",
+          scopes: { CARE_TASKS_HANDOFF: ["READ", "WRITE"] },
+          effectiveFrom: serverTimestamp(),
+          expiresAt: null,
+          revision: 1,
+          updatedAt: serverTimestamp(),
+        });
+      })
+    );
+  });
 });
