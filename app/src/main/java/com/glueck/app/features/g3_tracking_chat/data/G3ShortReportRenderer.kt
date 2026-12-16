@@ -336,9 +336,13 @@ internal class G3ShortReportRenderer @Inject constructor(
                 throw ContractError.Conflict(message = "Private notes (C16) cannot be exported in ShortReportSection")
             }
             val cleanLines = section.lines.map { line ->
-                if (line.sourceScope != null && line.sourceScope != scope) {
+                val declaredLineScope = line.sourceScope
+                    ?: throw ContractError.Conflict(
+                        message = "Line '${line.label}' must declare a non-null sourceScope matching section scope ${scope.name}",
+                    )
+                if (declaredLineScope != scope) {
                     throw ContractError.Conflict(
-                        message = "Line '${line.label}' declares sourceScope=${line.sourceScope.name} contradicting section scope ${scope.name}",
+                        message = "Line '${line.label}' declares sourceScope=${declaredLineScope.name} contradicting section scope ${scope.name}",
                     )
                 }
                 val combined = "${line.label} ${line.value} ${line.sourceNote.orEmpty()}"

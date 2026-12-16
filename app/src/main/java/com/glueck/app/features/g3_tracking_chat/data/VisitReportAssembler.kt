@@ -2,6 +2,7 @@ package com.glueck.app.features.g3_tracking_chat.data
 
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -13,7 +14,9 @@ import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryEntry
 import com.glueck.app.core.contracts.HealthTimelineEntry
 import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.HealthTimelineSnapshot
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.NewDocument
 import com.glueck.app.core.contracts.Profile
@@ -48,9 +51,9 @@ internal enum class ScopeLoadStatus {
 
 internal data class VisitSourceSnapshot(
     val visitRevision: Long,
-    val profileRevision: Long? = null,
+    val profileFingerprint: String? = null,
     val medicationFingerprint: String? = null,
-    val healthTimelineRevision: Long? = null,
+    val healthTimelineFingerprint: String? = null,
     val careHandoffFingerprint: String? = null,
 )
 
@@ -86,6 +89,7 @@ internal data class VisitReportBundle(
     val untilEpochMillis: Long,
     val profileSummary: Profile?,
     val profileLoadFailed: Boolean = false,
+    val selectedHealthGroups: Set<VisitGroup> = VisitGroup.entries.toSet(),
     val scopeStates: List<VisitScopeState>,
     val healthTimelineEntries: List<HealthTimelineEntry>,
     val savedDocuments: List<MedicalDocument>,
@@ -156,9 +160,9 @@ internal class VisitReportAssembler @Inject constructor(
 
         var loadedProfile: Profile? = null
         var profileLoadFailed = false
-        var profileRevision: Long? = null
+        var profileFingerprint: String? = null
         var medFingerprint: String? = null
-        var healthRevision: Long? = null
+        var healthFingerprint: String? = null
         var careFingerprint: String? = null
         val scopeStates = mutableListOf<VisitScopeState>()
         var timelineEntries: List<HealthTimelineEntry> = emptyList()
@@ -175,8 +179,11 @@ internal class VisitReportAssembler @Inject constructor(
                 val historyList = historyResult.getOrNull()
                 loadedProfile = prof
                 profileLoadFailed = profResult.isFailure
-                profileRevision = prof?.revision
-                val items = buildProfileItems(prof, historyList.orEmpty().filter { it.draft.isActive }, excludedItemIds)
+                val activeHistory = historyList.orEmpty().filter { it.draft.isActive }
+                if (profResult.isSuccess && historyResult.isSuccess && prof != null) {
+                    profileFingerprint = computeProfileFingerprint(prof, activeHistory)
+                }
+                val items = buildProfileItems(prof, activeHistory, excludedItemIds)
                 val status = when {
                     profResult.isFailure || historyResult.isFailure -> ScopeLoadStatus.UNAVAILABLE
                     items.isEmpty() -> ScopeLoadStatus.EMPTY
@@ -196,7 +203,7 @@ internal class VisitReportAssembler @Inject constructor(
             } else {
                 val medsResult = medicationProvider.currentMedications(profileId)
                 val meds = medsResult.getOrNull()
-                medFingerprint = meds?.items?.joinToString("|") { "${it.medicationId}:${it.doseText.orEmpty()}" }
+                medFingerprint = meds?.let(::computeMedicationFingerprint)
                 val items = meds?.items.orEmpty().map { med ->
                     val strength = med.product.strengthText?.let { " $it" }.orEmpty()
                     val dose = med.doseText ?: "Chưa ghi hướng dẫn liều"
@@ -229,8 +236,8 @@ internal class VisitReportAssembler @Inject constructor(
             } else {
                 val snapshotResult = healthTimelineQuery.healthTimeline(profileId, from, until)
                 val snapshot = snapshotResult.getOrNull()
-                healthRevision = snapshot?.revision
                 val preview = snapshot?.previewEntries(profileId, from, until, selectedHealthGroups).orEmpty()
+                healthFingerprint = snapshot?.let { computeHealthFingerprint(it, preview) }
                 timelineEntries = preview
                 val items = preview.map { entry ->
                     val id = "log:${entry.source.sourceId}"
@@ -263,7 +270,7 @@ internal class VisitReportAssembler @Inject constructor(
             } else {
                 val careResult = careHandoffProvider.listCareSummaries(profileId)
                 val careList = careResult.getOrNull()
-                careFingerprint = careList?.joinToString("|") { "${it.itemId}:${it.value}" }
+                careFingerprint = careList?.let(::computeCareHandoffFingerprint)
                 val items = careList.orEmpty().map { care ->
                     ScopedReportItem(
                         itemId = care.itemId,
@@ -301,15 +308,16 @@ internal class VisitReportAssembler @Inject constructor(
             untilEpochMillis = until,
             profileSummary = loadedProfile,
             profileLoadFailed = profileLoadFailed,
+            selectedHealthGroups = selectedHealthGroups,
             scopeStates = scopeStates,
             healthTimelineEntries = timelineEntries,
             savedDocuments = savedDocs,
             canExportPdf = canExport,
             sourceSnapshot = VisitSourceSnapshot(
                 visitRevision = visit.revision,
-                profileRevision = profileRevision,
+                profileFingerprint = profileFingerprint,
                 medicationFingerprint = medFingerprint,
-                healthTimelineRevision = healthRevision,
+                healthTimelineFingerprint = healthFingerprint,
                 careHandoffFingerprint = careFingerprint,
             ),
         )
@@ -499,6 +507,12 @@ internal class VisitReportAssembler @Inject constructor(
         return ExportedVisitPdfResult(linkedDoc, rendered, updatedVisit)
     }
 
+    /**
+     * Optimistic pre-save verification executed immediately before [DocumentRepository.addDocument]:
+     * re-checks active T01 session, C02 permissions, and full rendered-field fingerprints across
+     * C01 profile + health history, G2 medications, C07 health timeline, and C09 care handoffs.
+     * Note: this is a pre-save freshness guard, not a cross-repository atomic transaction.
+     */
     private suspend fun verifyPreSaveAuthorizationAndSnapshot(bundle: VisitReportBundle) {
         val profileId = bundle.visit.profileId
         val session = authRepository.currentSession.value
@@ -521,14 +535,16 @@ internal class VisitReportAssembler @Inject constructor(
 
         if (VisitDataScope.PROFILE_CORE in bundle.includedScopes) {
             val latestProfile = profileRepository.profile(profileId).getOrThrow()
-            if (latestProfile.revision != bundle.sourceSnapshot.profileRevision) {
-                throw ContractError.Conflict(latestProfile.revision, "Profile revision changed during export")
+            val latestHistory = profileRepository.healthHistory(profileId).getOrThrow().filter { it.draft.isActive }
+            val currentFingerprint = computeProfileFingerprint(latestProfile, latestHistory)
+            if (currentFingerprint != bundle.sourceSnapshot.profileFingerprint) {
+                throw ContractError.Conflict(latestProfile.revision, "Profile or health history snapshot changed during export")
             }
         }
         if (VisitDataScope.MEDICATION in bundle.includedScopes) {
             val latestMeds = medicationProvider.currentMedications(profileId).getOrThrow()
-            val fingerprint = latestMeds.items.joinToString("|") { "${it.medicationId}:${it.doseText.orEmpty()}" }
-            if (fingerprint != bundle.sourceSnapshot.medicationFingerprint) {
+            val currentFingerprint = computeMedicationFingerprint(latestMeds)
+            if (currentFingerprint != bundle.sourceSnapshot.medicationFingerprint) {
                 throw ContractError.Conflict(message = "Medication snapshot changed during export")
             }
         }
@@ -538,14 +554,21 @@ internal class VisitReportAssembler @Inject constructor(
                 bundle.fromEpochMillis,
                 bundle.untilEpochMillis,
             ).getOrThrow()
-            if (latestHealth.revision != bundle.sourceSnapshot.healthTimelineRevision) {
-                throw ContractError.Conflict(latestHealth.revision, "Health timeline revision changed during export")
+            val latestPreview = latestHealth.previewEntries(
+                profileId,
+                bundle.fromEpochMillis,
+                bundle.untilEpochMillis,
+                bundle.selectedHealthGroups,
+            )
+            val currentFingerprint = computeHealthFingerprint(latestHealth, latestPreview)
+            if (currentFingerprint != bundle.sourceSnapshot.healthTimelineFingerprint) {
+                throw ContractError.Conflict(latestHealth.revision, "Health timeline snapshot changed during export")
             }
         }
         if (VisitDataScope.CARE_TASKS_HANDOFF in bundle.includedScopes) {
             val latestCare = careHandoffProvider.listCareSummaries(profileId).getOrThrow()
-            val fingerprint = latestCare.joinToString("|") { "${it.itemId}:${it.value}" }
-            if (fingerprint != bundle.sourceSnapshot.careHandoffFingerprint) {
+            val currentFingerprint = computeCareHandoffFingerprint(latestCare)
+            if (currentFingerprint != bundle.sourceSnapshot.careHandoffFingerprint) {
                 throw ContractError.Conflict(message = "Care handoff snapshot changed during export")
             }
         }
@@ -557,6 +580,41 @@ internal class VisitReportAssembler @Inject constructor(
             throw ContractError.Forbidden()
         }
     }
+
+    private fun computeProfileFingerprint(
+        profile: Profile,
+        activeHistory: List<HealthHistoryEntry>,
+    ): String {
+        val historyPart = activeHistory
+            .sortedWith(compareBy({ it.draft.entryId }, { it.revision }))
+            .joinToString(";") { entry ->
+                "${entry.draft.entryId}:${entry.revision}:${entry.draft.kind.name}:" +
+                    "${entry.draft.text}:${entry.draft.sourceKind.name}:${entry.draft.isActive}"
+            }
+        return "${profile.profileId}:${profile.revision}:${profile.displayName}:${profile.birthYear}|$historyPart"
+    }
+
+    private fun computeMedicationFingerprint(snapshot: MedicationSnapshot<ActiveMedication>): String =
+        snapshot.items.joinToString("|") { med ->
+            "${med.medicationId}:${med.product.displayName}:${med.product.strengthText.orEmpty()}:" +
+                "${med.doseText.orEmpty()}:${med.source.kind.name}"
+        }
+
+    private fun computeHealthFingerprint(
+        snapshot: HealthTimelineSnapshot,
+        preview: List<HealthTimelineEntry>,
+    ): String {
+        val itemsPart = preview.joinToString("|") { entry ->
+            "${entry.source.sourceType.name}:${entry.source.sourceId}:${entry.occurredAtEpochMillis}:" +
+                "${entry.recordedAtEpochMillis}:${entry.label}:${entry.recordedValue}:${entry.unit.orEmpty()}"
+        }
+        return "${snapshot.revision}|$itemsPart"
+    }
+
+    private fun computeCareHandoffFingerprint(items: List<CareHandoffSummaryItem>): String =
+        items.joinToString("|") { item ->
+            "${item.itemId}:${item.label}:${item.value}:${item.sourceNote}"
+        }
 
     suspend fun readSavedDocumentBytes(documentId: String, revision: Long?): Result<ByteArray> =
         g3Result {

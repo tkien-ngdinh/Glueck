@@ -4,6 +4,7 @@ import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -11,11 +12,16 @@ import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.HealthHistoryDraft
+import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.HealthTimelineSnapshot
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.MedicationSnapshot
+import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.Profile
 import com.glueck.app.core.contracts.ProfileRepository
+import com.glueck.app.core.contracts.RecordSourceKind
 import com.glueck.app.core.contracts.ShortReportLine
 import com.glueck.app.core.contracts.ShortReportPurpose
 import com.glueck.app.core.contracts.ShortReportRequest
@@ -121,7 +127,7 @@ class ShortReportAndVisitPdfTest {
                 ShortReportSection(
                     heading = "Thuốc đang sử dụng",
                     scope = CareScope.MEDICATION,
-                    lines = listOf(ShortReportLine("Metformin", "500mg - 1 viên sáng")),
+                    lines = listOf(ShortReportLine("Metformin", "500mg - 1 viên sáng", sourceScope = CareScope.MEDICATION)),
                 ),
             ),
             sourceRefs = listOf("ICE-reviewed:${now - 3_600_000L}"),
@@ -149,7 +155,7 @@ class ShortReportAndVisitPdfTest {
             sections = iceRequest.sections + ShortReportSection(
                 heading = "Chỉ số",
                 scope = CareScope.HEALTH_TRACKING,
-                lines = listOf(ShortReportLine("Cân nặng", "62 kg")),
+                lines = listOf(ShortReportLine("Cân nặng", "62 kg", sourceScope = CareScope.HEALTH_TRACKING)),
             ),
         )
         assertTrue(renderer.renderCompactPdf(unauthorizedSectionReq).exceptionOrNull() is ContractError.Forbidden)
@@ -400,16 +406,28 @@ class ShortReportAndVisitPdfTest {
             title = "ICE Card",
             generatedAtEpochMillis = now,
             sections = listOf(
-                ShortReportSection("Unscoped Section", listOf(ShortReportLine("Key", "Val")), scope = null),
+                ShortReportSection("Unscoped Section", listOf(ShortReportLine("Key", "Val", sourceScope = CareScope.EMERGENCY_CARD)), scope = null),
             ),
         )
         assertTrue(checkedRenderer.renderCompactPdf(nullScopeReq).exceptionOrNull() is ContractError.Conflict)
+
+        // 1b. Line missing sourceScope inside an otherwise valid section is rejected before encoding
+        val nullLineScopeReq = nullScopeReq.copy(
+            sections = listOf(
+                ShortReportSection(
+                    heading = "Thuốc",
+                    scope = CareScope.MEDICATION,
+                    lines = listOf(ShortReportLine("Thuốc A", "1 viên", sourceScope = null)),
+                ),
+            ),
+        )
+        assertTrue(checkedRenderer.renderCompactPdf(nullLineScopeReq).exceptionOrNull() is ContractError.Conflict)
 
         // 2. Disallowed section scope for purpose (e.g. CARE_CHAT or EMERGENCY_CARD inside VISIT_SUMMARY)
         val disallowedScopeReq = nullScopeReq.copy(
             purpose = ShortReportPurpose.VISIT_SUMMARY,
             sections = listOf(
-                ShortReportSection("Chat", listOf(ShortReportLine("Msg", "Hi")), scope = CareScope.CARE_CHAT),
+                ShortReportSection("Chat", listOf(ShortReportLine("Msg", "Hi", sourceScope = CareScope.CARE_CHAT)), scope = CareScope.CARE_CHAT),
             ),
         )
         assertTrue(checkedRenderer.renderCompactPdf(disallowedScopeReq).exceptionOrNull() is ContractError.Conflict)
@@ -426,13 +444,13 @@ class ShortReportAndVisitPdfTest {
         )
         assertTrue(checkedRenderer.renderCompactPdf(spoofedLineScopeReq).exceptionOrNull() is ContractError.Conflict)
 
-        // 4. Mismatched sourceNote prefix without sourceScope ("khai sai scope")
+        // 4. Mismatched sourceNote prefix even when sourceScope claims section scope ("khai sai scope")
         val mismatchedNoteReq = nullScopeReq.copy(
             sections = listOf(
                 ShortReportSection(
                     heading = "Thuốc",
                     scope = CareScope.MEDICATION,
-                    lines = listOf(ShortReportLine("Cân nặng", "62 kg", sourceNote = "C07 · 2026-12-15")),
+                    lines = listOf(ShortReportLine("Cân nặng", "62 kg", sourceNote = "C07 · 2026-12-15", sourceScope = CareScope.MEDICATION)),
                 ),
             ),
         )
@@ -444,7 +462,7 @@ class ShortReportAndVisitPdfTest {
                 ShortReportSection(
                     heading = "Hồ sơ",
                     scope = CareScope.PROFILE_CORE,
-                    lines = listOf(ShortReportLine("Ghi chú", "nội dung", sourceNote = "c16_private")),
+                    lines = listOf(ShortReportLine("Ghi chú", "nội dung", sourceNote = "c16_private", sourceScope = CareScope.PROFILE_CORE)),
                 ),
             ),
         )
@@ -513,6 +531,84 @@ class ShortReportAndVisitPdfTest {
         )
         val staleErr = staleAssembler.exportAndSavePdf(freshBundle, now + 2000L).exceptionOrNull()
         assertTrue(staleErr is ContractError.Conflict)
+        assertTrue(profileDocs.documents(DocumentQuery(targetId = G3_DEMO_PROFILE, types = setOf(DocumentType.VISIT_REPORT_PDF))).getOrThrow().isEmpty())
+    }
+
+    @Test
+    fun exportAndSavePdf_stopsWithConflictWhenHistoryMedicationTimelineOrCareChangesBeforeSave() = runTest(dispatcher) {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+
+        var mutateMedicationLabel = false
+        var mutateHealthValue = false
+        var mutateCareLabel = false
+
+        val mutatingMedProvider = object : MedicationSummaryProvider by medicationApi {
+            override suspend fun currentMedications(profileId: String): Result<MedicationSnapshot<ActiveMedication>> =
+                medicationApi.currentMedications(profileId).map { snap ->
+                    if (!mutateMedicationLabel) snap
+                    else snap.copy(
+                        items = snap.items.map {
+                            it.copy(product = it.product.copy(displayName = "${it.product.displayName} (đã sửa tên)"))
+                        },
+                    )
+                }
+        }
+        val mutatingTimeline = object : HealthTimelineQuery {
+            override suspend fun healthTimeline(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long): Result<HealthTimelineSnapshot> =
+                healthReadApi.healthTimeline(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis).map { snap ->
+                    if (!mutateHealthValue) snap
+                    else snap.copy(entries = snap.entries.map { it.copy(recordedValue = "999") }) // same revision, changed value
+                }
+        }
+        val mutatingCare = object : CareHandoffSummaryProvider {
+            override suspend fun listCareSummaries(profileId: String): Result<List<CareHandoffSummaryItem>> =
+                careHandoffProvider.listCareSummaries(profileId).map { items ->
+                    if (!mutateCareLabel) items
+                    else items.map { it.copy(label = "${it.label} (đã sửa nhãn)") } // same itemId & value, changed label
+                }
+        }
+
+        val dynamicAssembler = VisitReportAssembler(
+            auth, access, profileDocs, mutatingMedProvider, mutatingTimeline, mutatingCare,
+            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+        )
+
+        // 1. C01 HealthHistory modified after buildBundle
+        val hBundle = dynamicAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.PROFILE_CORE), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+        profileDocs.saveHealthHistory(
+            G3_DEMO_PROFILE,
+            HealthHistoryDraft("hist-race-01", HealthHistoryKind.ALLERGY, "Sulfonamide", RecordSourceKind.USER_DECLARED),
+            baseRevision = null,
+        ).getOrThrow()
+        assertTrue(dynamicAssembler.exportAndSavePdf(hBundle, now + 3000L).exceptionOrNull() is ContractError.Conflict)
+
+        // 2. G2 Medication displayName modified (same medicationId & doseText)
+        val mBundle = dynamicAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.MEDICATION), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+        mutateMedicationLabel = true
+        assertTrue(dynamicAssembler.exportAndSavePdf(mBundle, now + 4000L).exceptionOrNull() is ContractError.Conflict)
+        mutateMedicationLabel = false
+
+        // 3. C07 HealthTimeline recordedValue modified without revision bump
+        val tBundle = dynamicAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.HEALTH_TRACKING), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+        mutateHealthValue = true
+        assertTrue(dynamicAssembler.exportAndSavePdf(tBundle, now + 5000L).exceptionOrNull() is ContractError.Conflict)
+        mutateHealthValue = false
+
+        // 4. C09 CareHandoff label modified (same itemId & value)
+        val cBundle = dynamicAssembler.buildBundle(
+            G3_DEMO_PROFILE, visit, 14, setOf(VisitDataScope.CARE_TASKS_HANDOFF), VisitGroup.entries.toSet(), emptySet(),
+        ).getOrThrow()
+        mutateCareLabel = true
+        assertTrue(dynamicAssembler.exportAndSavePdf(cBundle, now + 6000L).exceptionOrNull() is ContractError.Conflict)
+        mutateCareLabel = false
+
         assertTrue(profileDocs.documents(DocumentQuery(targetId = G3_DEMO_PROFILE, types = setOf(DocumentType.VISIT_REPORT_PDF))).getOrThrow().isEmpty())
     }
 

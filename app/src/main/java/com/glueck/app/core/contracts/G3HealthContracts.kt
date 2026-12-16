@@ -82,7 +82,8 @@ enum class ShortReportPurpose(
 
 /**
  * One line inside a [ShortReportSection], keeping explicit provenance text when available.
- * When [sourceScope] is supplied, [ShortReportRenderer] rejects any mismatch against the parent section scope.
+ * Every line MUST declare [sourceScope] matching its parent [ShortReportSection.scope];
+ * [ShortReportRenderer] rejects null or contradictory scopes before encoding.
  */
 data class ShortReportLine(
     val label: String,
@@ -161,9 +162,11 @@ data class RenderedPdfReport(
 
 /**
  * Shared C06 compact PDF renderer consumed by C06 (S06) and C12 Emergency Card (S12 / #80).
- * Verifies active T01 session and C02 [CareAction.EXPORT_REPORT] on [ShortReportRequest.purpose],
- * verifies [CareAction.READ] for every non-null section [CareScope], and produces an in-memory
- * PDF without reading PrivateNote (C16).
+ * Trust boundary: callers are responsible for sourcing DTO fields only from authorized domain APIs
+ * (C01, C04/G2, C07, C09, C12); this renderer enforces active T01 session, C02 [CareAction.EXPORT_REPORT]
+ * on [ShortReportRequest.purpose], C02 [CareAction.READ] on every section scope both before and after
+ * encoding, mandatory non-null [ShortReportSection.scope] and [ShortReportLine.sourceScope] parity,
+ * and never reads PrivateNote (C16).
  */
 interface ShortReportRenderer {
     suspend fun renderCompactPdf(request: ShortReportRequest): Result<RenderedPdfReport>

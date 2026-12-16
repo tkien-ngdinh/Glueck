@@ -112,17 +112,17 @@ class C06PdfInstrumentedTest {
                 ShortReportSection(
                     heading = "Dị ứng đã biết",
                     scope = CareScope.PROFILE_CORE,
-                    lines = listOf(ShortReportLine("Dị ứng", "Penicillin (dữ liệu mẫu)")),
+                    lines = listOf(ShortReportLine("Dị ứng", "Penicillin (dữ liệu mẫu)", sourceScope = CareScope.PROFILE_CORE)),
                 ),
                 ShortReportSection(
                     heading = "Thuốc đang sử dụng",
                     scope = CareScope.MEDICATION,
-                    lines = listOf(ShortReportLine("Metformin 500mg", "1 viên sau ăn sáng")),
+                    lines = listOf(ShortReportLine("Metformin 500mg", "1 viên sau ăn sáng", sourceScope = CareScope.MEDICATION)),
                 ),
                 ShortReportSection(
                     heading = "Liên hệ khẩn cấp",
                     scope = CareScope.EMERGENCY_CARD,
-                    lines = listOf(ShortReportLine("Chị Mai (Con gái)", "0903 000 111 (mẫu)")),
+                    lines = listOf(ShortReportLine("Chị Mai (Con gái)", "0903 000 111 (mẫu)", sourceScope = CareScope.EMERGENCY_CARD)),
                 ),
             ),
             sourceRefs = listOf("ICE-reviewed:${now - 3_600_000L}"),

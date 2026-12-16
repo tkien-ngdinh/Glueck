@@ -41,14 +41,14 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 | `reviewedAtEpochMillis` | `Long?` | Thời điểm rà gần nhất (C12 `reviewedAt`, tùy chọn). |
 | `isStaleSource` / `staleWarningText` | `Boolean` / `String?` | Cờ cảnh báo nguồn cũ và câu cảnh báo hiển thị đầu trang nếu `isStaleSource = true`. |
 | `disclaimerText` | `String?` | Ghi chú phạm vi/loại trừ ghi chú riêng (nếu null dùng câu mặc định loại trừ `PrivateNote`). |
-| `sections` | `List<ShortReportSection>` | Danh sách tối thiểu 1 mục. Mỗi mục **bắt buộc** khai báo `section.scope != null` nằm trong `purpose.allowedSectionScopes`. Renderer kiểm `CareAction.READ` trên từng `section.scope` trước **và sau** khi encode; mọi dòng có `sourceScope` hoặc tiền tố nguồn mâu thuẫn (`C01`/`G2`/`C07`/`C09`/marker `C16`) đều bị từ chối với `Conflict`. |
+| `sections` | `List<ShortReportSection>` | Danh sách tối thiểu 1 mục. Mỗi mục **bắt buộc** khai báo `section.scope != null` nằm trong `purpose.allowedSectionScopes`, và mọi `ShortReportLine` trong mục **bắt buộc** khai báo `sourceScope == section.scope` (không chấp nhận `null`). Renderer kiểm `CareAction.READ` trên từng `section.scope` trước **và sau** khi encode; mọi dòng thiếu `sourceScope` hoặc có `sourceScope`/tiền tố nguồn mâu thuẫn (`C01`/`G2`/`C07`/`C09`/marker `C16`) đều bị từ chối với `Conflict`. |
 | `sourceRefs` | `List<String>` | Danh sách nguồn tham chiếu hoặc revision đi kèm ở chân trang. |
 
 ### Đầu ra (`RenderedPdfReport`) & Lỗi
 
 - **Thành công (`Result.success`):** `RenderedPdfReport(fileName, mimeType = "application/pdf", pdfBytes, pageCount, checksumSha256, generatedAtEpochMillis, includedScopes, excludedPrivateNotes = true)`.
-- **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn — kể cả khi bị thu hồi trong lúc encode), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng, `sections` rỗng, `section.scope == null`, scope ngoài `purpose.allowedSectionScopes` hoặc payload mâu thuẫn scope).
-- **Bảo mật:** `ShortReportRenderer` không inject `PrivateSpaceRepository`, không nhận URL tải công khai, lọc/sao chép payload đã kiểm quyền trước khi encode và kiểm tra lại phiên + quyền C02 sau khi dựng PDF. Consumer có thể lưu `pdfBytes` vào `DocumentRepository` (C01) hoặc chia sẻ qua `FileProvider` theo thao tác người dùng.
+- **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn — kể cả khi bị thu hồi trong lúc encode), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng, `sections` rỗng, `section.scope == null`, `line.sourceScope == null`, scope ngoài `purpose.allowedSectionScopes` hoặc payload mâu thuẫn scope).
+- **Ranh giới tin cậy & Snapshot:** `ShortReportRenderer` kiểm tra phiên T01, quyền C02 trên từng scope trước/sau encode, tính khớp `section.scope == line.sourceScope` và lọc marker C16; còn nguồn DTO đầu vào thuộc trách nhiệm consumer đọc từ API hợp lệ của từng gói (renderer không đọc `PrivateSpaceRepository`). Ở C06, trước khi gọi `DocumentRepository.addDocument`, assembler kiểm tra lại quyền C02 và đối chiếu fingerprint toàn bộ trường xuất PDF của các nguồn C01 (`profile` + `healthHistory`), G2, C07, C09 (đây là kiểm tra lạc quan trước lúc lưu, không phải transaction nguyên tử liên gói).
 
 ### Ví dụ gọi từ C12 (`EmergencyCardViewModel` — Issue `#80`)
 
@@ -68,7 +68,7 @@ val request = ShortReportRequest(
             ShortReportSection(
                 heading = "Dị ứng đã biết",
                 scope = CareScope.PROFILE_CORE,
-                lines = card.allergies.map { ShortReportLine("Dị ứng", it) },
+                lines = card.allergies.map { ShortReportLine("Dị ứng", it, sourceScope = CareScope.PROFILE_CORE) },
                 emptyPlaceholder = "Chưa khai báo dị ứng (không có nghĩa là không có).",
             )
         } else null,
@@ -76,7 +76,7 @@ val request = ShortReportRequest(
             ShortReportSection(
                 heading = "Thuốc đang sử dụng",
                 scope = CareScope.MEDICATION,
-                lines = card.activeMedications.map { ShortReportLine("Thuốc", it) },
+                lines = card.activeMedications.map { ShortReportLine("Thuốc", it, sourceScope = CareScope.MEDICATION) },
                 emptyPlaceholder = "Chưa có thuốc đang dùng được xác nhận.",
             )
         } else null,
