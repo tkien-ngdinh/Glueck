@@ -772,7 +772,7 @@
     <string name="g4_hub_subtitle">Chế độ FAKE Tuần 1 · Chọn 1 trong 5 màn hình để kiểm thử luồng quyền, bàn giao, ca và thiết bị.</string>
     <string name="g4_hub_open_action">Mở màn hình</string>
     <string name="g4_back_content_desc">Quay lại</string>
-    <string name="g4_fake_mode_badge">Dữ liệu FAKE</string>
+    <string name="g4_fake_mode_badge">C02 · C09</string>
     <string name="g4_common_err_action_failed">Không thể thực hiện thao tác ở trạng thái hiện tại.</string>
 
     <!-- S02: Access Sharing & CallPolicy -->
@@ -804,7 +804,7 @@
     <string name="g4_s02_btn_revoke_all">Thu hồi toàn bộ</string>
     <string name="g4_s02_err_missing_fields">Vui lòng nhập tài khoản người nhận và mục đích chia sẻ.</string>
     <string name="g4_s02_err_no_permission_selected">Chọn ít nhất 1 phạm vi quyền hoặc CallPolicy.</string>
-    <string name="g4_s02_msg_grant_created">Đã cấp quyền mới qua FakeAccessChecker.</string>
+    <string name="g4_s02_msg_grant_created">Đã lưu cấp quyền lên hệ thống.</string>
     <string name="g4_s02_msg_scope_revoked">Đã thu hồi một phần scope (quyền còn lại giữ nguyên).</string>
     <string name="g4_s02_msg_call_revoked">Đã thu hồi riêng CallPolicy (quyền đọc sức khỏe giữ nguyên).</string>
     <string name="g4_s02_msg_grant_revoked">Đã thu hồi toàn bộ grant và quyền gọi liên quan.</string>
@@ -949,6 +949,28 @@
     <string name="g4_replacement_status_replaced">Đã thay ca</string>
     <string name="g4_replacement_status_unfilled">Chưa có người thay</string>
     <string name="g4_replacement_status_canceled">Đã hủy</string>
+
+    <!-- G4 #78 C02 & C09 Real E2E -->
+    <string name="g4_common_err_forbidden">Truy cập bị backend từ chối: tài khoản chưa được cấp quyền hoặc quyền đã bị thu hồi.</string>
+    <string name="g4_common_err_unauthenticated">Vui lòng đăng nhập tài khoản demo để thao tác dữ liệu thật.</string>
+    <string name="g4_session_signed_in">Tài khoản hiện tại: %1$s (%2$s)</string>
+    <string name="g4_session_uid">UID: %1$s</string>
+    <string name="g4_session_signed_out">Chưa đăng nhập phiên làm việc</string>
+    <string name="g4_s02_scope_care_tasks">Việc chăm sóc &amp; bàn giao (CARE_TASKS_HANDOFF)</string>
+    <string name="g4_s02_verify_section">Kiểm tra quyền hiện hành phía Backend (C02)</string>
+    <string name="g4_s02_btn_verify_backend">Kiểm tra phạm vi được cấp</string>
+    <string name="g4_s02_verify_care_allowed">Phạm vi C09 (CARE_TASKS_HANDOFF): ĐƯỢC PHÉP</string>
+    <string name="g4_s02_verify_care_denied">Phạm vi C09 (CARE_TASKS_HANDOFF): BỊ TỪ CHỐI</string>
+    <string name="g4_s02_verify_med_allowed">Phạm vi C04 (MEDICATION): ĐƯỢC PHÉP</string>
+    <string name="g4_s02_verify_med_denied">Phạm vi C04 (MEDICATION): BỊ TỪ CHỐI (ngoài phạm vi)</string>
+    <string name="g4_s09_new_task_title">Giao việc chăm sóc mới</string>
+    <string name="g4_s09_task_title_label">Nội dung công việc</string>
+    <string name="g4_s09_task_assignee_label">Người phụ trách</string>
+    <string name="g4_s09_task_time_label">Khung giờ (vd: 14:00)</string>
+    <string name="g4_s09_btn_create_task">Giao việc</string>
+    <string name="g4_s09_msg_task_created">Đã giao việc mới và lưu lên hệ thống.</string>
+    <string name="g4_s09_err_blank_task">Vui lòng nhập nội dung công việc trước khi giao.</string>
+    <string name="g4_s02_quick_fill_uid">Điền nhanh UID %1$s</string>
     <string name="g2_household_id">Mã kho gia đình</string>
     <string name="g2_scan_image">Chọn ảnh để nhận dạng</string>
     <string name="g2_original_image">Ảnh chứng từ</string>

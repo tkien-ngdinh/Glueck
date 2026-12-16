@@ -57,6 +57,10 @@ fun S09CareTasksHandoffScreen(
         onNavigateBack = onNavigateBack,
         onAdvanceTask = viewModel::advanceTask,
         onNewHandoffChanged = viewModel::onNewHandoffSummaryChanged,
+        onNewTaskTitleChanged = viewModel::onNewTaskTitleChanged,
+        onNewTaskAssigneeChanged = viewModel::onNewTaskAssigneeChanged,
+        onNewTaskTimeChanged = viewModel::onNewTaskTimeChanged,
+        onCreateTask = viewModel::createTask,
         onSendHandoff = viewModel::sendNewHandoff,
         onAcknowledgeHandoff = viewModel::acknowledgeHandoff,
         onAddendumDraftChanged = viewModel::onAddendumDraftChanged,
@@ -75,6 +79,10 @@ fun S09CareTasksHandoffContent(
     onAcknowledgeHandoff: (String) -> Unit,
     onAddendumDraftChanged: (String, String) -> Unit,
     onAppendAddendum: (String) -> Unit,
+    onNewTaskTitleChanged: (String) -> Unit,
+    onNewTaskAssigneeChanged: (String) -> Unit,
+    onNewTaskTimeChanged: (String) -> Unit,
+    onCreateTask: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = GlueckTheme.spacing
@@ -94,11 +102,49 @@ fun S09CareTasksHandoffContent(
 
         G4FeedbackBanner(state.feedback)
 
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.g4_s09_new_task_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                GlueckTextField(
+                    value = state.newTaskTitle,
+                    onValueChange = onNewTaskTitleChanged,
+                    label = stringResource(R.string.g4_s09_task_title_label),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    GlueckTextField(
+                        value = state.newTaskAssignee,
+                        onValueChange = onNewTaskAssigneeChanged,
+                        label = stringResource(R.string.g4_s09_task_assignee_label),
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlueckTextField(
+                        value = state.newTaskTime,
+                        onValueChange = onNewTaskTimeChanged,
+                        label = stringResource(R.string.g4_s09_task_time_label),
+                        modifier = Modifier.weight(0.65f),
+                    )
+                }
+                GlueckButton(
+                    text = stringResource(R.string.g4_s09_btn_create_task),
+                    onClick = onCreateTask,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
         // Care Tasks Section
         Text(
             text = stringResource(R.string.g4_s09_tasks_section, state.tasks.size),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         state.tasks.forEach { task ->
             val tone = when (task.status) {
@@ -155,6 +201,7 @@ fun S09CareTasksHandoffContent(
             text = stringResource(R.string.g4_s09_handoff_section),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
         )
         GlueckCard {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -281,7 +328,19 @@ private fun previewS09State(): S09UiState = S09UiState(
 @Composable
 private fun PreviewS09Light() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S09CareTasksHandoffContent(previewS09State(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+        S09CareTasksHandoffContent(previewS09State(),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { _, _ -> },
+            {},
+            onNewTaskTitleChanged = {},
+            onNewTaskAssigneeChanged = {},
+            onNewTaskTimeChanged = {},
+            onCreateTask = {},
+        )
     }
 }
 
@@ -289,7 +348,19 @@ private fun PreviewS09Light() {
 @Composable
 private fun PreviewS09LightEn() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S09CareTasksHandoffContent(previewS09State(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+        S09CareTasksHandoffContent(previewS09State(),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { _, _ -> },
+            {},
+            onNewTaskTitleChanged = {},
+            onNewTaskAssigneeChanged = {},
+            onNewTaskTimeChanged = {},
+            onCreateTask = {},
+            )
     }
 }
 
@@ -297,6 +368,18 @@ private fun PreviewS09LightEn() {
 @Composable
 private fun PreviewS09DarkEasy() {
     GlueckTheme(darkTheme = true, easyMode = true) {
-        S09CareTasksHandoffContent(previewS09State(), {}, {}, {}, {}, {}, { _, _ -> }, {})
+        S09CareTasksHandoffContent(previewS09State(),
+            {},
+            {},
+            {},
+            {},
+            {},
+            { _, _ -> },
+            {},
+            onNewTaskTitleChanged = {},
+            onNewTaskAssigneeChanged = {},
+            onNewTaskTimeChanged = {},
+            onCreateTask = {},
+            )
     }
 }

@@ -773,7 +773,7 @@
     <string name="g4_hub_subtitle">Week-1 FAKE mode · Choose one of the 5 screens to verify access control, handoffs, shifts, and assets.</string>
     <string name="g4_hub_open_action">Open screen</string>
     <string name="g4_back_content_desc">Navigate back</string>
-    <string name="g4_fake_mode_badge">FAKE data</string>
+    <string name="g4_fake_mode_badge">C02 · C09</string>
     <string name="g4_common_err_action_failed">Action cannot be performed in the current state.</string>
 
     <!-- S02: Access Sharing & CallPolicy -->
@@ -805,7 +805,7 @@
     <string name="g4_s02_btn_revoke_all">Revoke All</string>
     <string name="g4_s02_err_missing_fields">Please enter both recipient account ID and sharing purpose.</string>
     <string name="g4_s02_err_no_permission_selected">Select at least one data scope or CallPolicy.</string>
-    <string name="g4_s02_msg_grant_created">New grant created via FakeAccessChecker.</string>
+    <string name="g4_s02_msg_grant_created">Access grant saved to backend.</string>
     <string name="g4_s02_msg_scope_revoked">Partial scope revoked while keeping remaining permissions active.</string>
     <string name="g4_s02_msg_call_revoked">CallPolicy revoked independently without affecting health scopes.</string>
     <string name="g4_s02_msg_grant_revoked">Full grant and attached CallPolicy revoked.</string>
@@ -950,6 +950,28 @@
     <string name="g4_replacement_status_replaced">Replaced</string>
     <string name="g4_replacement_status_unfilled">Unfilled</string>
     <string name="g4_replacement_status_canceled">Canceled</string>
+
+    <!-- G4 #78 C02 & C09 Real E2E -->
+    <string name="g4_common_err_forbidden">Access denied by backend: account lacks required scope or grant was revoked.</string>
+    <string name="g4_common_err_unauthenticated">Please sign in with a demo account to access real data.</string>
+    <string name="g4_session_signed_in">Signed in: %1$s (%2$s)</string>
+    <string name="g4_session_uid">UID: %1$s</string>
+    <string name="g4_session_signed_out">Not signed in</string>
+    <string name="g4_s02_scope_care_tasks">Care tasks &amp; handoff (CARE_TASKS_HANDOFF)</string>
+    <string name="g4_s02_verify_section">Backend Access Verification (C02)</string>
+    <string name="g4_s02_btn_verify_backend">Verify Current Scope Access</string>
+    <string name="g4_s02_verify_care_allowed">C09 Scope (CARE_TASKS_HANDOFF): ALLOWED</string>
+    <string name="g4_s02_verify_care_denied">C09 Scope (CARE_TASKS_HANDOFF): DENIED</string>
+    <string name="g4_s02_verify_med_allowed">C04 Scope (MEDICATION): ALLOWED</string>
+    <string name="g4_s02_verify_med_denied">C04 Scope (MEDICATION): DENIED (out of scope)</string>
+    <string name="g4_s09_new_task_title">Assign New Care Task</string>
+    <string name="g4_s09_task_title_label">Task title</string>
+    <string name="g4_s09_task_assignee_label">Assignee</string>
+    <string name="g4_s09_task_time_label">Scheduled time (e.g. 14:00)</string>
+    <string name="g4_s09_btn_create_task">Assign Task</string>
+    <string name="g4_s09_msg_task_created">New care task assigned and saved.</string>
+    <string name="g4_s09_err_blank_task">Please enter a task title before assigning.</string>
+    <string name="g4_s02_quick_fill_uid">Fill %1$s UID</string>
     <string name="g2_household_id">Household inventory ID</string>
     <string name="g2_scan_image">Choose image for OCR</string>
     <string name="g2_original_image">Source document image</string>
