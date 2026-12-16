@@ -10,6 +10,7 @@ Kotlin SSOT: [G3HealthContracts.kt](../../app/src/main/java/com/glueck/app/core/
 |---|---|---|
 | `VisitSummaryProvider.visitSummary(profileId, visitId)` | `VISITS_REPORTS + READ` | `VisitSummary` gồm hồ sơ, ID lần khám, tiêu đề, giờ hẹn, giờ ghi nhận và revision. ID lần khám được tra trong đúng hồ sơ yêu cầu. |
 | `HealthTimelineQuery.healthTimeline(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis)` | `HEALTH_TRACKING + READ` | `HealthTimelineSnapshot` chứa hồ sơ, khoảng truy vấn, `revision`, `updatedAtEpochMillis` và các bản ghi đã được phép đọc. Mỗi bản ghi có `SourceRef`, thời điểm diễn ra/ghi nhận, nhãn, giá trị nguyên văn và đơn vị nếu có. |
+| `ShortReportRenderer.renderCompactPdf(request)` | `purpose.requiredScope + EXPORT_REPORT` & từng `section.scope + READ` | `RenderedPdfReport` chứa `pdfBytes` (`application/pdf`), `fileName`, `pageCount`, `checksumSha256`, `includedScopes` và `excludedPrivateNotes = true`. |
 
 Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đầu và loại trừ cận cuối. Bản ghi mới nhất đứng trước. Khi trùng thời điểm, sắp theo ID nguồn tăng dần. Khoảng có hai cận bằng nhau trả danh sách rỗng.
 
@@ -24,6 +25,72 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 
 `VisitSummary` giữ metadata lần khám. Người tạo báo cáo phải chọn dữ liệu theo scope và kiểm lại quyền khi xuất hoặc chia sẻ. `PrivateNote` nằm ngoài DTO.
 
+## Renderer bản ngắn dùng chung (`ShortReportRenderer` — C06 & C12)
+
+`ShortReportRenderer` được G3 cung cấp qua Hilt ở mọi chế độ (`FAKE`, `EMULATOR`, `FIREBASE`) để dùng chung cho C06 (tóm tắt lần khám `S06`) và C12 (xuất bản ngắn Thẻ khẩn cấp `S12`, issue `#80`).
+
+### Đầu vào (`ShortReportRequest`)
+
+| Trường | Kiểu | Bắt buộc / Quy ước |
+|---|---|---|
+| `profileId` | `String` | Khác rỗng và phải trùng `activeProfileId` của phiên T01 hiện hành. |
+| `purpose` | `ShortReportPurpose` | `VISIT_SUMMARY` (kiểm `VISITS_REPORTS + EXPORT_REPORT`) hoặc `EMERGENCY_CARD` (kiểm `EMERGENCY_CARD + EXPORT_REPORT`). |
+| `title` | `String` | Tiêu đề chính của bản PDF (khác rỗng). |
+| `subtitle` | `String?` | Tên hiển thị hồ sơ / năm sinh / ngữ cảnh tóm tắt (tùy chọn). |
+| `generatedAtEpochMillis` | `Long` | Mốc thời gian tạo bản PDF (UTC epoch millis). |
+| `reviewedAtEpochMillis` | `Long?` | Thời điểm rà gần nhất (C12 `reviewedAt`, tùy chọn). |
+| `isStaleSource` / `staleWarningText` | `Boolean` / `String?` | Cờ cảnh báo nguồn cũ và câu cảnh báo hiển thị đầu trang nếu `isStaleSource = true`. |
+| `disclaimerText` | `String?` | Ghi chú phạm vi/loại trừ ghi chú riêng (nếu null dùng câu mặc định loại trừ `PrivateNote`). |
+| `sections` | `List<ShortReportSection>` | Danh sách tối thiểu 1 mục. Nếu `section.scope != null`, renderer kiểm thêm `CareAction.READ` trên `section.scope`; nếu `lines` rỗng thì in `emptyPlaceholder`. |
+| `sourceRefs` | `List<String>` | Danh sách nguồn tham chiếu hoặc revision đi kèm ở chân trang. |
+
+### Đầu ra (`RenderedPdfReport`) & Lỗi
+
+- **Thành công (`Result.success`):** `RenderedPdfReport(fileName, mimeType = "application/pdf", pdfBytes, pageCount, checksumSha256, generatedAtEpochMillis, includedScopes, excludedPrivateNotes = true)`.
+- **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng hoặc `sections` rỗng).
+- **Bảo mật:** `ShortReportRenderer` không inject `PrivateSpaceRepository`, không nhận URL tải công khai và luôn kiểm tra lại phiên sau khi dựng PDF. Consumer có thể lưu `pdfBytes` vào `DocumentRepository` (C01) hoặc chia sẻ qua `FileProvider` theo thao tác người dùng.
+
+### Ví dụ gọi từ C12 (`EmergencyCardViewModel` — Issue `#80`)
+
+```kotlin
+// Inject ShortReportRenderer qua constructor Hilt trong G5
+val request = ShortReportRequest(
+    profileId = card.profileId,
+    purpose = ShortReportPurpose.EMERGENCY_CARD,
+    title = "Thẻ thông tin khẩn cấp (ICE)",
+    subtitle = "${card.displayName} · Nhóm máu ${card.bloodType}",
+    generatedAtEpochMillis = System.currentTimeMillis(),
+    reviewedAtEpochMillis = card.sourceUpdatedAtEpochMillis,
+    isStaleSource = card.isStaleSource,
+    staleWarningText = if (card.isStaleSource) "Nguồn dữ liệu đã cũ, cần rà lại trước khi sử dụng." else null,
+    sections = listOfNotNull(
+        if (selectedFields.includeAllergies) {
+            ShortReportSection(
+                heading = "Dị ứng đã biết",
+                scope = CareScope.PROFILE_CORE,
+                lines = card.allergies.map { ShortReportLine("Dị ứng", it) },
+                emptyPlaceholder = "Chưa khai báo dị ứng (không có nghĩa là không có).",
+            )
+        } else null,
+        if (selectedFields.includeMedications) {
+            ShortReportSection(
+                heading = "Thuốc đang sử dụng",
+                scope = CareScope.MEDICATION,
+                lines = card.activeMedications.map { ShortReportLine("Thuốc", it) },
+                emptyPlaceholder = "Chưa có thuốc đang dùng được xác nhận.",
+            )
+        } else null,
+    ),
+    sourceRefs = listOf("ICE-reviewed:${card.sourceUpdatedAtEpochMillis}"),
+)
+
+val rendered = shortReportRenderer.renderCompactPdf(request).getOrElse { error ->
+    // Xử lý ContractError (Forbidden / Expired / Unauthenticated / Conflict)
+    return
+}
+// rendered.pdfBytes là PDF A4 sẵn sàng lưu hoặc chia sẻ qua FileProvider
+```
+
 ## Tham chiếu đính kèm C25
 
 - `ChatThreadAttachment.Document(docId)` giữ ID tài liệu của [C01](C01_profile_document.md). Khi mở, gọi `DocumentRepository` với phiên hiện tại để xác minh quyền và đọc nội dung.
@@ -32,13 +99,14 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 
 ## Nguồn dữ liệu hiện tại
 
-`G3DiModule` cấp cùng một `FakeG3HealthReadApi` cho hai interface trong `FAKE`. Chỉ hồ sơ `profile-self-001` của T01/C02 có dữ liệu mẫu, gồm lần khám `visit-01` và timeline revision `1`. Một hồ sơ khác đã được cấp quyền sẽ nhận timeline rỗng với metadata `null` và lỗi `NotFound` khi tra lần khám. `EMULATOR` và `FIREBASE` trả lỗi nguồn chưa cấu hình. API xuất PDF, Room/Firestore thật và tích hợp gọi hoặc mở bản đồ được triển khai ở các issue tương ứng.
+`G3DiModule` cấp `FakeG3HealthReadApi` cho `VisitSummaryProvider` / `HealthTimelineQuery` trong `FAKE`, cấp `LiveVisitRepository` cho `VisitSummaryProvider` và `LiveTrackingRepository` cho `HealthTimelineQuery` trong `EMULATOR` / `FIREBASE`, và cấp `G3ShortReportRenderer` cho `ShortReportRenderer` ở cả 3 chế độ.
 
-[Kiểm thử hợp đồng Fake](../../app/src/test/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3HealthReadApiTest.kt) dùng fixture thời gian cố định cùng Fake T01/C02 để xác minh phân quyền, lọc theo thời gian, thứ tự và tham chiếu C25.
+[Kiểm thử hợp đồng Fake](../../app/src/test/java/com/glueck/app/features/g3_tracking_chat/data/FakeG3HealthReadApiTest.kt) và bộ test C06/ShortReportRenderer xác minh phân quyền, lọc theo phạm vi/thời gian, loại trừ `PrivateNote` và tham chiếu C25.
 
 ## Ký duyệt giữa Provider & Consumers
 
 - [x] G3 (Kiên) đã mở [PR #61](https://github.com/tkien-ngdinh/Glueck/pull/61) kèm unit test cho bản Fake.
-- [ ] G5 (C12/C14) xác nhận chữ ký đọc và metadata đủ cho thẻ khẩn cấp và trợ lý.
+- [x] G3 (Kiên) bổ sung `ShortReportRenderer` (`#76`) kèm tài liệu đầu vào/đầu ra và ví dụ cho C12 (`#80`).
+- [ ] G5 (C12/C14) xác nhận chữ ký đọc, `ShortReportRenderer` và metadata đủ cho thẻ khẩn cấp và trợ lý.
 - [ ] G1 (C19) xác nhận revision và tham chiếu nguồn đáp ứng manifest của bộ hồ sơ ngoại tuyến.
-- [ ] G4 (C02) xác nhận ánh xạ scope và hành vi hết hạn khi nối nguồn thật.
+- [ ] G4 (C02) xác nhận ánh xạ scope và hành vi hết hạn khi nối nguồn thật (`#78`).

@@ -133,21 +133,25 @@ class FakeG3HealthReadApiTest {
     }
 
     @Test
-    fun di_selectsTheTimelineByModeAndKeepsVisitsUnavailableInLiveModes() = runTest {
+    fun di_selectsFakeAndLiveProvidersByMode() = runTest {
         val fake = Provider { api }
-        val liveResolution = IllegalStateException("Live timeline selected")
-        val live = Provider<LiveTrackingRepository> { throw liveResolution }
-        assertSame(api, G3DiModule.provideVisitSummaryProvider(DataSourceMode.FAKE, fake))
-        assertSame(api, G3DiModule.provideHealthTimelineQuery(DataSourceMode.FAKE, fake, live))
+        val liveTimelineResolution = IllegalStateException("Live timeline selected")
+        val liveVisitResolution = IllegalStateException("Live visits selected")
+        val liveTimeline = Provider<LiveTrackingRepository> { throw liveTimelineResolution }
+        val liveVisits = Provider<LiveVisitRepository> { throw liveVisitResolution }
+        assertSame(api, G3DiModule.provideVisitSummaryProvider(DataSourceMode.FAKE, fake, liveVisits))
+        assertSame(api, G3DiModule.provideHealthTimelineQuery(DataSourceMode.FAKE, fake, liveTimeline))
 
         val unused = Provider<FakeG3HealthReadApi> { error("Live mode accessed demo data") }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
-            val visits = G3DiModule.provideVisitSummaryProvider(mode, unused)
-            assertTrue(visits.visitSummary(PROFILE, "visit-01").exceptionOrNull() is ContractError.NotFound)
-            val selected = assertThrows(IllegalStateException::class.java) {
-                G3DiModule.provideHealthTimelineQuery(mode, unused, live)
+            val selectedVisit = assertThrows(IllegalStateException::class.java) {
+                G3DiModule.provideVisitSummaryProvider(mode, unused, liveVisits)
             }
-            assertSame(liveResolution, selected)
+            assertSame(liveVisitResolution, selectedVisit)
+            val selectedTimeline = assertThrows(IllegalStateException::class.java) {
+                G3DiModule.provideHealthTimelineQuery(mode, unused, liveTimeline)
+            }
+            assertSame(liveTimelineResolution, selectedTimeline)
         }
     }
 

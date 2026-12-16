@@ -49,6 +49,16 @@
                 android:resource="@xml/c03_photo_paths" />
         </provider>
 
+        <provider
+            android:name=".features.g3_tracking_chat.data.G3ReportFileProvider"
+            android:authorities="${applicationId}.c06.report"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/c06_report_paths" />
+        </provider>
+
         <receiver
             android:name=".core.notification.BootCompletedReceiver"
             android:exported="false">

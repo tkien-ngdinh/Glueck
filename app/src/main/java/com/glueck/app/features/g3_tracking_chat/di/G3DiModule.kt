@@ -2,22 +2,30 @@ package com.glueck.app.features.g3_tracking_chat.di
 
 import android.content.Context
 import androidx.room.Room
-import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.HealthTimelineQuery
-import com.glueck.app.core.contracts.VisitSummary
+import com.glueck.app.core.contracts.ShortReportRenderer
 import com.glueck.app.core.contracts.VisitSummaryProvider
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g3_tracking_chat.data.AndroidPdfByteEncoder
 import com.glueck.app.features.g3_tracking_chat.data.FakeG3HealthReadApi
+import com.glueck.app.features.g3_tracking_chat.data.FakeVisitRepository
+import com.glueck.app.features.g3_tracking_chat.data.G3IoDispatcher
+import com.glueck.app.features.g3_tracking_chat.data.G3ShortReportRenderer
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
 import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
+import com.glueck.app.features.g3_tracking_chat.data.LiveVisitRepository
+import com.glueck.app.features.g3_tracking_chat.data.PdfByteEncoder
+import com.glueck.app.features.g3_tracking_chat.data.VisitRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import java.io.File
 import javax.inject.Provider
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -30,12 +38,36 @@ internal object G3DiModule {
         ).build()
 
     @Provides
+    @G3IoDispatcher
+    fun provideG3IoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    @Provides
+    @Singleton
+    fun providePdfByteEncoder(impl: AndroidPdfByteEncoder): PdfByteEncoder = impl
+
+    @Provides
+    @Singleton
+    fun provideShortReportRenderer(impl: G3ShortReportRenderer): ShortReportRenderer = impl
+
+    @Provides
+    @Singleton
+    fun provideVisitRepository(
+        mode: DataSourceMode,
+        fake: Provider<FakeVisitRepository>,
+        live: Provider<LiveVisitRepository>,
+    ): VisitRepository = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
+    }
+
+    @Provides
     fun provideVisitSummaryProvider(
         mode: DataSourceMode,
         fake: Provider<FakeG3HealthReadApi>,
+        live: Provider<LiveVisitRepository>,
     ): VisitSummaryProvider = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableG3HealthReadApi
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
     }
 
     @Provides
@@ -47,9 +79,4 @@ internal object G3DiModule {
         DataSourceMode.FAKE -> fake.get()
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
     }
-}
-
-private object UnavailableG3HealthReadApi : VisitSummaryProvider {
-    override suspend fun visitSummary(profileId: String, visitId: String): Result<VisitSummary> =
-        Result.failure(ContractError.NotFound("G3 health source is not configured"))
 }

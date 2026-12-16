@@ -97,10 +97,25 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
             G3SessionGate(title, back, requiresOwner = screen.screenId != ScreenId.S06, supportsLive = screen.screenId.supportsLive) { session, demo ->
                 if (!demo) {
                     val target = G3Target(session.uid, requireNotNull(session.activeProfileId))
-                    if (arg != if (screen.screenId == ScreenId.S25) FAMILY_CHANNEL else target.profileId) {
+                    val validArg = when (screen.screenId) {
+                        ScreenId.S06 -> arg.isNotBlank()
+                        ScreenId.S25 -> arg == FAMILY_CHANNEL
+                        else -> arg == target.profileId
+                    }
+                    if (!validArg) {
                         G3Page(title, back) { G3Empty(stringResource(R.string.g3_permission)) }
                     } else key(target) {
                         when (screen.screenId) {
+                            ScreenId.S06 -> {
+                                val visit: VisitViewModel = hiltViewModel(key = "visit-${target.accountId}-${target.profileId}")
+                                VisitRoute(
+                                    profileId = target.profileId,
+                                    visitId = arg,
+                                    back = back,
+                                    vm = visit,
+                                    onOpenC17 = { navController.navigateToScreen(GlueckScreen.S17PrescriptionTransition) },
+                                )
+                            }
                             ScreenId.S07 -> LiveJournalRoute(target, back)
                             ScreenId.S08 -> LiveGrowthRoute(target, back)
                             ScreenId.S25 -> LiveChatRoute(target, back)
@@ -116,7 +131,13 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                             G3Page(title, back) { G3Empty(stringResource(R.string.g3_permission)) }
                         } else {
                             val visit: VisitViewModel = hiltViewModel(key = "visit-${session.uid}-$profileId")
-                            VisitRoute(profileId, arg, back, visit)
+                            VisitRoute(
+                                profileId = profileId,
+                                visitId = arg,
+                                back = back,
+                                vm = visit,
+                                onOpenC17 = { navController.navigateToScreen(GlueckScreen.S17PrescriptionTransition) },
+                            )
                         }
                     }
                     ScreenId.S07 -> ProfileDemoRoute(arg, destination, back) { HealthJournalRoute(back) }
@@ -138,7 +159,7 @@ private fun ProfileDemoRoute(arg: String, destination: G3Destination, back: () -
 }
 
 private val ScreenId.supportsLive: Boolean
-    get() = this == ScreenId.S07 || this == ScreenId.S08 || this == ScreenId.S25
+    get() = this == ScreenId.S06 || this == ScreenId.S07 || this == ScreenId.S08 || this == ScreenId.S25
 
 @Composable
 private fun G3SessionGate(
