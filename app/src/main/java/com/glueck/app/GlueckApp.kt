@@ -2,6 +2,7 @@ package com.glueck.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -10,19 +11,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import com.glueck.app.core.navigation.GlueckScreen
-import com.glueck.app.core.navigation.ScreenId
-import com.glueck.app.core.navigation.navigateToTopLevelRoute
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,19 +36,28 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
-import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
 import com.glueck.app.core.navigation.AppRoute
+import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.core.navigation.navigateToTopLevelRoute
 import com.glueck.app.core.ui.GlueckBottomBar
 import com.glueck.app.core.ui.GlueckGradientBackground
 import com.glueck.app.core.ui.GlueckNavItem
 import com.glueck.app.core.ui.LanguagePickerDialog
+import com.glueck.app.core.ui.LocalBottomBarHidden
+import com.glueck.app.core.ui.LocalOpenSettings
+import com.glueck.app.features.g1_profile_comms.ui.isG1FullScreenRoute
+import com.glueck.app.features.g1_profile_comms.ui.isG1RouteWithBottomBar
+import com.glueck.app.features.g2_medication.data.G2ReminderTarget
+import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun GlueckApp(
@@ -97,30 +105,26 @@ fun GlueckShell(
     onToggleEasyMode: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
-    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
-    val hideChrome = AppCommonRoutes.isFullScreenRoute(currentRoute)
-
     AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
-        if (hideChrome) {
-            destinationContent(modifier.fillMaxSize())
-        } else {
-            GlueckScaffold(
-                languagePreference = languagePreference,
-                onSelectLanguage = onSelectLanguage,
-                easyMode = easyMode,
-                onToggleEasyMode = onToggleEasyMode,
-                selectedRoute = selectedRoute,
-                onSelectRoute = onSelectRoute,
-                modifier = modifier,
-                destinationContent = destinationContent,
-            )
-        }
+        val entry by navController.currentBackStackEntryAsState()
+        GlueckScaffold(
+            currentRoute = entry?.destination?.route,
+            languagePreference = languagePreference,
+            onSelectLanguage = onSelectLanguage,
+            easyMode = easyMode,
+            onToggleEasyMode = onToggleEasyMode,
+            selectedRoute = selectedRoute,
+            onSelectRoute = onSelectRoute,
+            modifier = modifier,
+            destinationContent = destinationContent,
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GlueckScaffold(
+    currentRoute: String?,
     languagePreference: AppLanguagePreference,
     onSelectLanguage: (AppLanguagePreference) -> Unit,
     easyMode: Boolean,
@@ -132,6 +136,11 @@ private fun GlueckScaffold(
 ) {
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
+    val bottomBarHidden = remember { mutableStateOf(false) }
+    val isG4FullScreen = AppCommonRoutes.isFullScreenRoute(currentRoute)
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG4FullScreen
+    val showBottomBar = !fullScreen ||
+        (!isG4FullScreen && isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value)
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
             id = destination.route,
@@ -147,8 +156,10 @@ private fun GlueckScaffold(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
+            // Full-screen G1 and G4/APP-* frames handle system bars themselves.
+            contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
-                TopAppBar(
+                if (!fullScreen) TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                     ),
@@ -190,7 +201,7 @@ private fun GlueckScaffold(
                 )
             },
             bottomBar = {
-                GlueckBottomBar(
+                if (showBottomBar) GlueckBottomBar(
                     items = navItems,
                     selectedId = selectedRoute?.route ?: AppRoute.FamilyHome.route,
                     onSelect = { navItem ->
@@ -199,7 +210,14 @@ private fun GlueckScaffold(
                 )
             },
         ) { innerPadding ->
-            destinationContent(Modifier.padding(innerPadding))
+            CompositionLocalProvider(
+                LocalBottomBarHidden provides bottomBarHidden,
+                LocalOpenSettings provides { showLanguageDialog = true },
+            ) {
+                // The profile frame scrolls under the Liquid Glass bar; it pads its own end instead.
+                val underBar = fullScreen && !isG4FullScreen && isG1RouteWithBottomBar(currentRoute)
+                destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
+            }
         }
     }
 

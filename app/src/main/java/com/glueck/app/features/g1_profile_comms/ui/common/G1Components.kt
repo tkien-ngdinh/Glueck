@@ -1,5 +1,9 @@
 package com.glueck.app.features.g1_profile_comms.ui.common
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.glueck.app.core.ui.GlueckSwitch
+import com.glueck.app.core.auth.UserSession
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -194,7 +197,12 @@ fun ToggleRow(
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        // The row carries the semantics; the switch is the shared 44x26 one.
+        GlueckSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.size(width = 44.dp, height = 26.dp).clearAndSetSemantics {},
+        )
     }
 }
 
@@ -269,4 +277,11 @@ fun accountName(accountId: String): String = when (accountId) {
 fun formatTime(epochMillis: Long): String {
     val locale = LocalConfiguration.current.locales[0]
     return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(epochMillis))
+}
+
+/** Demo accounts are named by role in the current language; a real account keeps its own name. */
+@Composable
+fun ownerName(session: UserSession): String {
+    val roleName = accountName(session.uid)
+    return if (roleName != session.uid) roleName else session.displayName
 }

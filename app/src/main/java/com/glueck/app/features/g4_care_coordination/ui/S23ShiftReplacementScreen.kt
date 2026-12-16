@@ -3,8 +3,8 @@ package com.glueck.app.features.g4_care_coordination.ui
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,9 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,7 +74,9 @@ import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
 
 /**
  * S23 · Chuyển giao ca hỗ trợ (Figma 2062:8771 Light / 2062:8902 Dark).
- * Keeps full OPEN -> OFFER_RECEIVED -> REPLACED / UNFILLED / CANCELED state-machine controls.
+ * Binds helper selection strictly to real [ReplacementCandidate.candidateId] values,
+ * keeps offer submission separate from final replacement confirmation, and disables the CTA
+ * whenever no eligible candidate is selected.
  */
 @Composable
 fun S23ShiftReplacementScreen(
@@ -87,6 +88,9 @@ fun S23ShiftReplacementScreen(
     S23ShiftReplacementContent(
         state = state,
         onNavigateBack = onNavigateBack,
+        onSelectCandidate = viewModel::selectCandidate,
+        onHandoffNoteChanged = viewModel::onHandoffNoteChanged,
+        onSendOfferForSelected = viewModel::sendReplacementOfferForSelected,
         onRecordOffer = viewModel::recordCandidateOffer,
         onConfirmReplace = viewModel::confirmReplacement,
         onMarkUnfilled = viewModel::markUnfilled,
@@ -99,6 +103,9 @@ fun S23ShiftReplacementScreen(
 fun S23ShiftReplacementContent(
     state: S23UiState,
     onNavigateBack: () -> Unit,
+    onSelectCandidate: (String) -> Unit,
+    onHandoffNoteChanged: (String) -> Unit,
+    onSendOfferForSelected: () -> Unit,
     onRecordOffer: (String) -> Unit,
     onConfirmReplace: (String, Long) -> Unit,
     onMarkUnfilled: () -> Unit,
@@ -111,12 +118,16 @@ fun S23ShiftReplacementContent(
 
     var selectedTopMode by rememberSaveable { mutableIntStateOf(1) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedCandidateIdx by rememberSaveable { mutableIntStateOf(0) }
-    var handoffNote by rememberSaveable { mutableStateOf("") }
 
-    val receiverNames = listOf("Nguyễn Thu Hà", "Mẹ", "Trần Khánh Linh", "Nguyễn An")
-    val activeReceiverName = receiverNames.getOrElse(selectedCandidateIdx) { receiverNames.first() }
     val req = state.replacement
+    val allCandidates = req?.candidates.orEmpty()
+    val filteredCandidates = if (searchQuery.isBlank()) {
+        allCandidates
+    } else {
+        allCandidates.filter { it.displayName.contains(searchQuery.trim(), ignoreCase = true) }
+    }
+    val selectedCandidate = state.selectedCandidate
+    val activeReceiverName = selectedCandidate?.displayName ?: "—"
 
     Column(
         modifier = modifier
@@ -186,7 +197,7 @@ fun S23ShiftReplacementContent(
 
             G4FeedbackBanner(state.feedback)
 
-            // Search + Helper Avatars Card
+            // Search + Real Candidate Avatars Card
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -239,39 +250,38 @@ fun S23ShiftReplacementContent(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        S23HelperAvatar(
-                            label = stringResource(R.string.g4_figma_s02_avatar_ha),
-                            avatarRes = R.drawable.avatar_ha,
-                            selected = selectedCandidateIdx == 0,
-                            onClick = { selectedCandidateIdx = 0 },
+                    if (filteredCandidates.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.g4_s23_no_matching_candidates),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
                         )
-                        S23HelperAvatar(
-                            label = stringResource(R.string.g4_figma_s02_avatar_me),
-                            avatarRes = R.drawable.avatar_me,
-                            selected = selectedCandidateIdx == 1,
-                            onClick = { selectedCandidateIdx = 1 },
-                        )
-                        S23HelperAvatar(
-                            label = stringResource(R.string.g4_figma_s02_avatar_linh),
-                            avatarRes = R.drawable.avatar_minh_anh,
-                            selected = selectedCandidateIdx == 2,
-                            onClick = { selectedCandidateIdx = 2 },
-                        )
-                        S23HelperAvatar(
-                            label = "An",
-                            initials = "AN",
-                            selected = selectedCandidateIdx == 3,
-                            onClick = { selectedCandidateIdx = 3 },
-                        )
-                        S23AddHelperAvatar(
-                            label = stringResource(R.string.g4_figma_s02_avatar_add),
-                            onClick = { selectedCandidateIdx = 0 },
-                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            filteredCandidates.forEachIndexed { idx, candidate ->
+                                val avatarRes = when (idx % 3) {
+                                    0 -> R.drawable.avatar_ha
+                                    1 -> R.drawable.avatar_me
+                                    else -> R.drawable.avatar_minh_anh
+                                }
+                                S23HelperAvatar(
+                                    label = candidate.displayName,
+                                    avatarRes = avatarRes,
+                                    initials = initialsOf(candidate.displayName),
+                                    selected = candidate.candidateId == state.selectedCandidateId,
+                                    hasConflict = candidate.hasOverlapConflict,
+                                    onClick = { onSelectCandidate(candidate.candidateId) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -295,6 +305,18 @@ fun S23ShiftReplacementContent(
                         style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
+
+                    if (selectedCandidate?.hasOverlapConflict == true) {
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.g4_s23_candidate_overlap),
+                            tone = GlueckBadgeTone.Danger,
+                        )
+                    } else if (selectedCandidate?.offered == true) {
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.g4_s23_candidate_offered),
+                            tone = GlueckBadgeTone.Success,
+                        )
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +373,7 @@ fun S23ShiftReplacementContent(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                         ) {
-                            if (handoffNote.isEmpty()) {
+                            if (state.handoffNoteInput.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.g4_figma_s23_note_placeholder),
                                     style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
@@ -360,8 +382,8 @@ fun S23ShiftReplacementContent(
                                 )
                             }
                             BasicTextField(
-                                value = handoffNote,
-                                onValueChange = { handoffNote = it },
+                                value = state.handoffNoteInput,
+                                onValueChange = onHandoffNoteChanged,
                                 singleLine = true,
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 textStyle = GlueckTextStyles.body15Regular.scaledForEasyMode().copy(
@@ -416,7 +438,13 @@ fun S23ShiftReplacementContent(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.g4_figma_s23_info_sub),
+                            text = when {
+                                selectedCandidate?.hasOverlapConflict == true ->
+                                    stringResource(R.string.g4_s23_selected_conflict_hint)
+                                selectedCandidate?.offered == true ->
+                                    stringResource(R.string.g4_s23_selected_offered_hint)
+                                else -> stringResource(R.string.g4_figma_s23_info_sub)
+                            },
                             style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                             color = extended.textSecondary,
                         )
@@ -442,7 +470,7 @@ fun S23ShiftReplacementContent(
                 }
             }
 
-            // Below-the-fold candidate offer / commit / cancel controls from #52
+            // Below-the-fold candidate offer / explicit confirmation / cancel controls
             if (req != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -456,6 +484,7 @@ fun S23ShiftReplacementContent(
                         cand.offered -> stringResource(R.string.g4_s23_candidate_offered)
                         else -> stringResource(R.string.g4_s23_candidate_available)
                     }
+                    val isFinalized = req.status == ReplacementStatus.REPLACED || req.status == ReplacementStatus.CANCELED
                     GlueckCard(border = null) {
                         Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                             Row(
@@ -477,7 +506,7 @@ fun S23ShiftReplacementContent(
                                     },
                                 )
                             }
-                            if (req.status != ReplacementStatus.REPLACED && req.status != ReplacementStatus.CANCELED) {
+                            if (!isFinalized) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -485,12 +514,14 @@ fun S23ShiftReplacementContent(
                                     GlueckButton(
                                         text = stringResource(R.string.g4_s23_btn_record_offer),
                                         onClick = { onRecordOffer(cand.candidateId) },
+                                        enabled = !cand.hasOverlapConflict && !cand.offered,
                                         variant = GlueckButtonVariant.Secondary,
                                         modifier = Modifier.weight(1f),
                                     )
                                     GlueckButton(
                                         text = stringResource(R.string.g4_s23_btn_confirm_replace),
                                         onClick = { onConfirmReplace(cand.candidateId, req.revision) },
+                                        enabled = !cand.hasOverlapConflict && cand.offered,
                                         leadingIcon = Icons.Rounded.Check,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -523,23 +554,15 @@ fun S23ShiftReplacementContent(
             Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
-        // Bottom pinned CTA matching Figma ("Gửi yêu cầu thay ca")
+        // Bottom pinned CTA: sends offer strictly for the selected eligible candidate (never auto-confirms)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
-                onClick = {
-                    val primaryCand = req?.candidates?.firstOrNull { !it.hasOverlapConflict }
-                    if (req != null && primaryCand != null) {
-                        if (!primaryCand.offered) {
-                            onRecordOffer(primaryCand.candidateId)
-                        } else {
-                            onConfirmReplace(primaryCand.candidateId, req.revision)
-                        }
-                    }
-                },
+                onClick = onSendOfferForSelected,
+                enabled = state.canSubmitReplacementOffer,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,
@@ -563,15 +586,23 @@ fun S23ShiftReplacementContent(
 private fun S23HelperAvatar(
     label: String,
     selected: Boolean,
+    hasConflict: Boolean,
     onClick: () -> Unit,
     @DrawableRes avatarRes: Int? = null,
     initials: String = "",
 ) {
     val extended = GlueckTheme.colors
+    val borderColor = when {
+        selected && hasConflict -> extended.danger
+        selected -> MaterialTheme.colorScheme.primary
+        hasConflict -> extended.danger.copy(alpha = 0.45f)
+        else -> Color.Transparent
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            .widthIn(min = 56.dp, max = 80.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(2.dp),
@@ -580,64 +611,30 @@ private fun S23HelperAvatar(
             initials = initials,
             avatarRes = avatarRes,
             sizeDp = 50.dp,
-            borderWidth = if (selected) 2.dp else 0.dp,
-            borderColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            borderWidth = if (selected || hasConflict) 2.dp else 0.dp,
+            borderColor = borderColor,
         )
         Text(
             text = label,
             style = (if (selected) GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.Bold) else GlueckTextStyles.body12Regular).scaledForEasyMode(),
-            color = if (selected) MaterialTheme.colorScheme.onSurface else extended.textMuted,
+            color = when {
+                hasConflict -> extended.danger
+                selected -> MaterialTheme.colorScheme.onSurface
+                else -> extended.textMuted
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-@Composable
-private fun S23AddHelperAvatar(
-    label: String,
-    onClick: () -> Unit,
-) {
-    val extended = GlueckTheme.colors
-    val strokeColor = extended.borderStrong
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(2.dp),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(50.dp),
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    color = strokeColor,
-                    style = Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
-                    ),
-                )
-            }
-            Text(
-                text = "+",
-                style = MaterialTheme.typography.titleLarge,
-                color = extended.textSecondary,
-            )
-        }
-        Text(
-            text = label,
-            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
-            color = extended.textMuted,
-        )
-    }
-}
+private fun initialsOf(name: String): String =
+    name.trim().split(" ").filter { it.isNotEmpty() }.takeLast(2).map { it.first().uppercaseChar() }.joinToString("")
 
 private const val S23_PREVIEW_DEVICE = "spec:width=412dp,height=915dp,dpi=420"
 
 private fun previewS23State(): S23UiState = S23UiState(
+    selectedCandidateId = "cand-01",
     replacement = ShiftReplacementItem(
         requestId = "shift-req-01",
         shiftId = "shift-01",
@@ -649,8 +646,9 @@ private fun previewS23State(): S23UiState = S23UiState(
         revision = 1L,
         status = ReplacementStatus.OPEN,
         candidates = listOf(
-            ReplacementCandidate("c-1", "Chị Hoa", hasOverlapConflict = false, offered = false),
-            ReplacementCandidate("c-2", "Anh Tuấn", hasOverlapConflict = true),
+            ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false, offered = false),
+            ReplacementCandidate("cand-02", "Anh Tuấn", hasOverlapConflict = true),
+            ReplacementCandidate("cand-03", "Nguyễn Thu Hà", hasOverlapConflict = false, offered = false),
         ),
     ),
 )
@@ -659,7 +657,7 @@ private fun previewS23State(): S23UiState = S23UiState(
 @Composable
 private fun PreviewS23Light() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }
 
@@ -667,7 +665,7 @@ private fun PreviewS23Light() {
 @Composable
 private fun PreviewS23Dark() {
     GlueckTheme(darkTheme = true, easyMode = false) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }
 
@@ -675,6 +673,6 @@ private fun PreviewS23Dark() {
 @Composable
 private fun PreviewS23Easy() {
     GlueckTheme(darkTheme = false, easyMode = true) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }

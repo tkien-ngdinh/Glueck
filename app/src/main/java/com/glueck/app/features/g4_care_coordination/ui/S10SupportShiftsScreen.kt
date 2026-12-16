@@ -32,10 +32,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +58,8 @@ import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckSwitch
 import com.glueck.app.core.ui.GlueckTextField
-import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.core.ui.glueckPageBackground
+import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
@@ -71,7 +67,8 @@ import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
 
 /**
  * S10 · Phân ca hỗ trợ (Figma 2062:5347 Light / 2062:5475 Dark).
- * Supports shift scheduling UI alongside versioned engagement proposals and overlap-checked claims.
+ * Connects day, start time, and weekday-repeat selections directly to [S10SupportShiftsViewModel]
+ * so submitted proposals reflect the user's schedule choices.
  */
 @Composable
 fun S10SupportShiftsScreen(
@@ -83,8 +80,12 @@ fun S10SupportShiftsScreen(
     S10SupportShiftsContent(
         state = state,
         onNavigateBack = onNavigateBack,
+        onSelectDay = viewModel::onSelectDay,
+        onSelectTime = viewModel::onSelectTime,
+        onToggleRepeatWeekdays = viewModel::onToggleRepeatWeekdays,
         onCounterChanged = viewModel::onCounterProposalChanged,
         onAcceptProposal = viewModel::acceptProposal,
+        onSubmitScheduledProposal = viewModel::submitScheduledProposal,
         onSubmitCounter = viewModel::submitCounterProposal,
         onCloseEngagement = viewModel::closeEngagement,
         onClaimShift = viewModel::claimShift,
@@ -96,8 +97,12 @@ fun S10SupportShiftsScreen(
 fun S10SupportShiftsContent(
     state: S10UiState,
     onNavigateBack: () -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onSelectTime: (Int) -> Unit,
+    onToggleRepeatWeekdays: (Boolean) -> Unit,
     onCounterChanged: (String) -> Unit,
     onAcceptProposal: (Long) -> Unit,
+    onSubmitScheduledProposal: () -> Unit,
     onSubmitCounter: () -> Unit,
     onCloseEngagement: () -> Unit,
     onClaimShift: (String) -> Unit,
@@ -107,14 +112,9 @@ fun S10SupportShiftsContent(
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
 
-    var selectedDayIdx by rememberSaveable { mutableIntStateOf(0) }
-    var selectedTimeIdx by rememberSaveable { mutableIntStateOf(1) }
-    var repeatWeekdays by rememberSaveable { mutableStateOf(true) }
-
-    val days = listOf("T4" to "16", "T5" to "17", "T6" to "18", "T7" to "19", "CN" to "20")
-    val timeSlots = listOf("17:30", "18:00", "18:30")
-    val selectedTime = timeSlots[selectedTimeIdx]
+    val selectedTime = state.selectedTime
     val caregiverName = stringResource(R.string.g4_figma_s10_caregiver_default)
+    val canSubmitProposal = state.engagement != null && state.engagement.status != EngagementStatus.CLOSED
 
     Column(
         modifier = modifier
@@ -293,8 +293,8 @@ fun S10SupportShiftsContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                days.forEachIndexed { idx, (dow, dayNum) ->
-                    val isSelected = selectedDayIdx == idx
+                S10ScheduleDefaults.dayOptions.forEachIndexed { idx, option ->
+                    val isSelected = state.selectedDayIndex == idx
                     val bgColor = when {
                         isSelected && isDark -> Color.White
                         isSelected -> MaterialTheme.colorScheme.primary
@@ -315,7 +315,7 @@ fun S10SupportShiftsContent(
                         shape = RoundedCornerShape(20.dp),
                         color = bgColor,
                         border = if (!isSelected && isDark) BorderStroke(1.dp, extended.cardBorder) else null,
-                        onClick = { selectedDayIdx = idx },
+                        onClick = { onSelectDay(idx) },
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 66.dp),
@@ -326,12 +326,12 @@ fun S10SupportShiftsContent(
                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                         ) {
                             Text(
-                                text = dow,
+                                text = option.dowLabel,
                                 style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                                 color = dowColor,
                             )
                             Text(
-                                text = dayNum,
+                                text = option.dayNumber,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = numColor,
                             )
@@ -354,14 +354,14 @@ fun S10SupportShiftsContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    timeSlots.forEachIndexed { index, slot ->
-                        val isSelected = selectedTimeIdx == index
+                    S10ScheduleDefaults.timeSlots.forEachIndexed { index, slot ->
+                        val isSelected = state.selectedTimeIndex == index
                         if (isSelected) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (isDark) Color(0xFF1D2426) else Color(0xFFEAF8F5),
                                 border = BorderStroke(1.dp, if (isDark) Color(0xFF49C8C3) else Color(0xFFC5EFEF)),
-                                onClick = { selectedTimeIdx = index },
+                                onClick = { onSelectTime(index) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
@@ -390,7 +390,7 @@ fun S10SupportShiftsContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedTimeIdx = index }
+                                    .clickable { onSelectTime(index) }
                                     .padding(vertical = 6.dp),
                             ) {
                                 Text(
@@ -445,8 +445,8 @@ fun S10SupportShiftsContent(
                         )
                     }
                     GlueckSwitch(
-                        checked = repeatWeekdays,
-                        onCheckedChange = { repeatWeekdays = it },
+                        checked = state.repeatWeekdays,
+                        onCheckedChange = onToggleRepeatWeekdays,
                     )
                 }
             }
@@ -575,17 +575,15 @@ fun S10SupportShiftsContent(
             Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
-        // Bottom pinned CTA matching Figma ("Gửi đề xuất ca 18:00")
+        // Bottom pinned CTA matching Figma ("Gửi đề xuất ca 18:00") — sends selected schedule via proposal contract
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
-                onClick = {
-                    val rev = state.engagement?.proposalRevision
-                    if (rev != null) onAcceptProposal(rev)
-                },
+                onClick = onSubmitScheduledProposal,
+                enabled = canSubmitProposal,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,
@@ -625,7 +623,7 @@ private fun previewS10State(): S10UiState = S10UiState(
 @Composable
 private fun PreviewS10Light() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -633,7 +631,7 @@ private fun PreviewS10Light() {
 @Composable
 private fun PreviewS10Dark() {
     GlueckTheme(darkTheme = true, easyMode = false) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -641,6 +639,6 @@ private fun PreviewS10Dark() {
 @Composable
 private fun PreviewS10Easy() {
     GlueckTheme(darkTheme = false, easyMode = true) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }

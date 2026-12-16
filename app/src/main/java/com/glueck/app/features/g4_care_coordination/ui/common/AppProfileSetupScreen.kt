@@ -99,29 +99,51 @@ data class AppProfileSetupUiState(
  * ViewModel for `APP-PROFILE`, bridging profile setup preferences and app-wide [EasyModeManager].
  */
 @HiltViewModel
-class AppProfileSetupViewModel @Inject constructor(
-    private val easyModeManager: EasyModeManager,
+class AppProfileSetupViewModel internal constructor(
+    private val profileSetupStore: ProfileSetupPreferencesStore,
+    initialEasyMode: Boolean,
+    private val onPersistEasyMode: (Boolean) -> Unit,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        AppProfileSetupUiState(easyModeEnabled = easyModeManager.easyMode.value),
+    @Inject
+    constructor(
+        easyModeManager: EasyModeManager,
+        profileSetupStore: ProfileSetupPreferencesStore,
+    ) : this(
+        profileSetupStore = profileSetupStore,
+        initialEasyMode = easyModeManager.easyMode.value,
+        onPersistEasyMode = easyModeManager::setEasyMode,
     )
+
+    private val _uiState = MutableStateFlow(loadInitialState(initialEasyMode))
     val uiState: StateFlow<AppProfileSetupUiState> = _uiState.asStateFlow()
 
-    /** Updates the selected relationship chip. */
-    fun selectRelation(relation: ProfileSetupRelation) {
-        _uiState.update { it.copy(selectedRelation = relation) }
+    private fun loadInitialState(initialEasyMode: Boolean): AppProfileSetupUiState {
+        val saved = profileSetupStore.load()
+        return AppProfileSetupUiState(
+            displayName = saved.displayName,
+            selectedRelation = saved.selectedRelation,
+            careRemindersEnabled = saved.careRemindersEnabled,
+            easyModeEnabled = initialEasyMode,
+        )
     }
 
-    /** Toggles the care reminders preference. */
+    /** Updates the selected relationship chip and persists the draft locally. */
+    fun selectRelation(relation: ProfileSetupRelation) {
+        _uiState.update { it.copy(selectedRelation = relation) }
+        persistCurrentState(completed = false)
+    }
+
+    /** Toggles the care reminders preference and persists the draft locally. */
     fun setCareRemindersEnabled(enabled: Boolean) {
         _uiState.update { it.copy(careRemindersEnabled = enabled) }
+        persistCurrentState(completed = false)
     }
 
     /** Toggles EasyMode both in setup state and persisted [EasyModeManager]. */
     fun setEasyModeEnabled(enabled: Boolean) {
         _uiState.update { it.copy(easyModeEnabled = enabled) }
-        easyModeManager.setEasyMode(enabled)
+        onPersistEasyMode(enabled)
     }
 
     /** Opens or dismisses the inline profile name edit dialog. */
@@ -129,14 +151,32 @@ class AppProfileSetupViewModel @Inject constructor(
         _uiState.update { it.copy(isEditingName = editing) }
     }
 
-    /** Saves a non-blank display name and closes the edit dialog. */
+    /** Saves a non-blank display name, persists it locally, and closes the edit dialog. */
     fun updateDisplayName(newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isNotEmpty()) {
             _uiState.update { it.copy(displayName = trimmed, isEditingName = false) }
+            persistCurrentState(completed = false)
         } else {
             _uiState.update { it.copy(isEditingName = false) }
         }
+    }
+
+    /** Commits all profile setup fields to [ProfileSetupPreferencesStore] before leaving the screen. */
+    fun saveProfileSetup() {
+        persistCurrentState(completed = true)
+    }
+
+    private fun persistCurrentState(completed: Boolean) {
+        val current = _uiState.value
+        profileSetupStore.save(
+            SavedProfileSetup(
+                displayName = current.displayName,
+                selectedRelation = current.selectedRelation,
+                careRemindersEnabled = current.careRemindersEnabled,
+                completedSetup = completed,
+            ),
+        )
     }
 }
 
@@ -165,7 +205,10 @@ fun AppProfileSetupScreen(
         onEditNameClick = { viewModel.setEditingName(true) },
         onDismissEditName = { viewModel.setEditingName(false) },
         onSaveName = viewModel::updateDisplayName,
-        onContinue = onContinue,
+        onContinue = {
+            viewModel.saveProfileSetup()
+            onContinue()
+        },
         modifier = modifier,
     )
 }

@@ -1,10 +1,10 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import androidx.compose.ui.unit.min
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -27,15 +27,15 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 
-// Short enough that the call controls below stay on screen on a phone without scrolling.
-private val VIDEO_HEIGHT = 320.dp
-
 /** The other person full width, yourself in the corner. Only drawn while the room exists. */
 @Composable
-internal fun CallVideoView(video: CallVideo) {
+internal fun CallVideoView(video: CallVideo, modifier: Modifier = Modifier) {
     val room = video.room ?: return
     key(room) {
-        Box(Modifier.fillMaxWidth().height(VIDEO_HEIGHT), contentAlignment = Alignment.Center) {
+        // The caller sizes this: it takes what the pinned controls leave, so they never scroll away.
+        BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+            // Your own picture stays 3:4 and never covers most of a short video area.
+            val selfHeight = min(128.dp, maxHeight * 0.42f)
             TrackView(room, video.remote, Modifier.fillMaxSize())
             if (video.remote == null) {
                 Box(
@@ -48,7 +48,7 @@ internal fun CallVideoView(video: CallVideo) {
             TrackView(
                 room,
                 video.local,
-                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(width = 96.dp, height = 128.dp),
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(width = selfHeight * 0.75f, height = selfHeight),
                 mirror = true,
             )
         }

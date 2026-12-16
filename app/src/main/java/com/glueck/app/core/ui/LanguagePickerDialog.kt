@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -33,6 +34,9 @@ import androidx.compose.ui.window.Dialog
 import com.glueck.app.R
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.designsystem.GlueckTheme
+
+/** Opens the language and display settings owned by the app shell. */
+val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 fun LanguagePickerDialog(

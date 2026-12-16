@@ -690,6 +690,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             candidates = listOf(
                 ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false),
                 ReplacementCandidate("cand-02", "Anh Tuấn", hasOverlapConflict = true),
+                ReplacementCandidate("cand-03", "Nguyễn Thu Hà", hasOverlapConflict = false),
             ),
         ),
     )
