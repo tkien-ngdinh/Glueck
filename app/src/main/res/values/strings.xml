@@ -1116,4 +1116,90 @@ Bản chính thức sẽ được bổ sung sau.</string>
     <string name="app_privacy_item4_title">Lựa chọn của bạn</string>
     <string name="app_privacy_item4_body">Giới thiệu phần cài đặt liên quan đến dữ liệu và quyền riêng tư.</string>
     <string name="app_privacy_cta">Về cài đặt</string>
+
+    <!-- G4 Figma UI Strings (#79: S02, S09, S10, S22, S23) -->
+    <string name="g4_figma_s02_title">Chia sẻ hồ sơ</string>
+    <string name="g4_figma_s02_recipient_label">Người nhận</string>
+    <string name="g4_figma_s02_recipient_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s02_contact_label">Liên hệ</string>
+    <string name="g4_figma_s02_contact_default">ha@example.com</string>
+    <string name="g4_figma_s02_purpose_label">Mục đích chia sẻ</string>
+    <string name="g4_figma_s02_purpose_default">Hỗ trợ lịch khám tuần này</string>
+    <string name="g4_figma_s02_avatar_me">Mẹ</string>
+    <string name="g4_figma_s02_avatar_ha">Hà</string>
+    <string name="g4_figma_s02_avatar_linh">Linh</string>
+    <string name="g4_figma_s02_avatar_family">Gia đình</string>
+    <string name="g4_figma_s02_avatar_add">Thêm</string>
+    <string name="g4_figma_s02_toggle_view_title">Chỉ xem lịch khám</string>
+    <string name="g4_figma_s02_toggle_view_sub">Người nhận xem lịch được cấp</string>
+    <string name="g4_figma_s02_toggle_remind_title">Gửi nhắc hết hạn</string>
+    <string name="g4_figma_s02_toggle_remind_sub">Báo trước khi quyền tự hết hạn</string>
+    <string name="g4_figma_s02_ttl_banner_title">Quyền hết hạn sau 24 giờ.</string>
+    <string name="g4_figma_s02_ttl_banner_sub">Có thể thu hồi trong mục Chia sẻ.</string>
+    <string name="g4_figma_s02_cta">Xác nhận chia sẻ</string>
+    <string name="g4_figma_s02_manage_title">Quản lý quyền &amp; kiểm tra backend (#78)</string>
+
+    <string name="g4_figma_s09_title">Bàn giao chăm sóc</string>
+    <string name="g4_figma_s09_seen_pill">Đã xem</string>
+    <string name="g4_figma_s09_tab_all">Tất cả</string>
+    <string name="g4_figma_s09_tab_tasks">Việc</string>
+    <string name="g4_figma_s09_tab_notes">Ghi chú</string>
+    <string name="g4_figma_s09_hero_badge">Đang trực</string>
+    <string name="g4_figma_s09_hero_title">Hà đang phụ trách ca chiều</string>
+    <string name="g4_figma_s09_today">Hôm nay</string>
+    <string name="g4_figma_s09_yesterday">Hôm qua</string>
+    <string name="g4_figma_s09_row1_title">Đã bàn giao hồ sơ cho Hà</string>
+    <string name="g4_figma_s09_row1_sub">15:31 · Ca chiều</string>
+    <string name="g4_figma_s09_row2_title">Chuẩn bị tài liệu cho buổi khám</string>
+    <string name="g4_figma_s09_row2_sub">14:50 · Việc chưa xong</string>
+    <string name="g4_figma_s09_row3_title">Mẹ đã xác nhận lượt thuốc</string>
+    <string name="g4_figma_s09_row3_sub">11:04 · Đã ghi nhật ký</string>
+    <string name="g4_figma_s09_row4_title">Đã lưu ghi chú bàn giao</string>
+    <string name="g4_figma_s09_row4_sub">20:12 · Nguyễn Minh Anh</string>
+    <string name="g4_figma_s09_row5_title">Đã cập nhật lịch chăm sóc</string>
+    <string name="g4_figma_s09_row5_sub">09:41 · Xem sổ bàn giao</string>
+    <string name="g4_figma_s09_actions_title">Thao tác giao việc &amp; bàn giao C09</string>
+
+    <string name="g4_figma_s10_title">Lên lịch hỗ trợ</string>
+    <string name="g4_figma_s10_pill_shift">Ca chiều</string>
+    <string name="g4_figma_s10_caregiver_label">Người chăm sóc</string>
+    <string name="g4_figma_s10_caregiver_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s10_profile_label">Hồ sơ</string>
+    <string name="g4_figma_s10_profile_default">Nguyễn Minh Anh</string>
+    <string name="g4_figma_s10_expected_shift">Ca dự kiến</string>
+    <string name="g4_figma_s10_pending_confirm">Chờ người nhận
+xác nhận</string>
+    <string name="g4_figma_s10_repeat_title">Lặp lại vào ngày thường</string>
+    <string name="g4_figma_s10_repeat_sub">Thứ 2–Thứ 6</string>
+    <string name="g4_figma_s10_cta">Gửi đề xuất ca %1$s</string>
+    <string name="g4_figma_s10_details_title">Chi tiết đợt &amp; danh sách ca</string>
+
+    <string name="g4_figma_s22_title">Mượn thiết bị</string>
+    <string name="g4_figma_s22_subtitle">Quét khi nhận hoặc trả thiết bị</string>
+    <string name="g4_figma_s22_detail_pill">Chi tiết bàn giao</string>
+    <string name="g4_figma_s22_code_default">TB-018</string>
+    <string name="g4_figma_s22_code_sub">Thiết bị chăm sóc · bàn giao</string>
+    <string name="g4_figma_s22_row_code">Mã thiết bị</string>
+    <string name="g4_figma_s22_row_record">Hồ sơ mượn</string>
+    <string name="g4_figma_s22_record_default">Phiếu M-2612-18</string>
+    <string name="g4_figma_s22_row_status">Tình trạng</string>
+    <string name="g4_figma_s22_status_waiting">Chờ xác nhận nhận</string>
+    <string name="g4_figma_s22_btn_scan">Quét mã</string>
+    <string name="g4_figma_s22_btn_share">Chia sẻ mã</string>
+    <string name="g4_figma_s22_copied_msg">Đã sao chép mã thiết bị.</string>
+
+    <string name="g4_figma_s23_title">Chuyển giao ca</string>
+    <string name="g4_figma_s23_pill_duty">Ca trực</string>
+    <string name="g4_figma_s23_pill_replace">Thay ca</string>
+    <string name="g4_figma_s23_pill_history">Lịch sử</string>
+    <string name="g4_figma_s23_search_hint">Tìm người hỗ trợ</string>
+    <string name="g4_figma_s23_receiver_prefix">Người nhận · %1$s</string>
+    <string name="g4_figma_s23_handoff_time_label">Giờ bàn giao</string>
+    <string name="g4_figma_s23_handoff_day">Hôm nay</string>
+    <string name="g4_figma_s23_note_placeholder">Ghi chú bàn giao</string>
+    <string name="g4_figma_s23_info_title">Hồ sơ Minh Anh</string>
+    <string name="g4_figma_s23_info_sub">Người nhận cần xác nhận
+trước khi chuyển ca.</string>
+    <string name="g4_figma_s23_view_shift">Xem ca</string>
+    <string name="g4_figma_s23_cta">Gửi yêu cầu thay ca</string>
 </resources>

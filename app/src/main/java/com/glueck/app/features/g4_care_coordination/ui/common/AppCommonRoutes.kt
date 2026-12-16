@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTextStyles
+import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.designsystem.scaledForEasyMode
 
 /**
@@ -35,6 +36,11 @@ object AppCommonRoutes {
         PERMISSIONS,
         TERMS,
         PRIVACY,
+        GlueckScreen.S02AccessSharing.routePattern,
+        GlueckScreen.S09CareTasksHandoff.routePattern,
+        GlueckScreen.S10SupportShifts.routePattern,
+        GlueckScreen.S22SharedAssets.routePattern,
+        GlueckScreen.S23ShiftReplacement.routePattern,
     )
 
     /**

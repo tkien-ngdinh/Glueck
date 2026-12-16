@@ -1117,4 +1117,90 @@ Official wording will be added later.</string>
     <string name="app_privacy_item4_title">Your choices</string>
     <string name="app_privacy_item4_body">Introduces settings related to data management and privacy.</string>
     <string name="app_privacy_cta">Back to settings</string>
+
+    <!-- G4 Figma UI Strings (#79: S02, S09, S10, S22, S23) -->
+    <string name="g4_figma_s02_title">Share Profile</string>
+    <string name="g4_figma_s02_recipient_label">Recipient</string>
+    <string name="g4_figma_s02_recipient_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s02_contact_label">Contact</string>
+    <string name="g4_figma_s02_contact_default">ha@example.com</string>
+    <string name="g4_figma_s02_purpose_label">Sharing purpose</string>
+    <string name="g4_figma_s02_purpose_default">Support this week\'s visits</string>
+    <string name="g4_figma_s02_avatar_me">Mom</string>
+    <string name="g4_figma_s02_avatar_ha">Hà</string>
+    <string name="g4_figma_s02_avatar_linh">Linh</string>
+    <string name="g4_figma_s02_avatar_family">Family</string>
+    <string name="g4_figma_s02_avatar_add">Add</string>
+    <string name="g4_figma_s02_toggle_view_title">View schedule only</string>
+    <string name="g4_figma_s02_toggle_view_sub">Recipient views granted schedule</string>
+    <string name="g4_figma_s02_toggle_remind_title">Expiry reminder</string>
+    <string name="g4_figma_s02_toggle_remind_sub">Notify before access expires</string>
+    <string name="g4_figma_s02_ttl_banner_title">Access expires after 24 hours.</string>
+    <string name="g4_figma_s02_ttl_banner_sub">Can be revoked anytime in Sharing.</string>
+    <string name="g4_figma_s02_cta">Confirm sharing</string>
+    <string name="g4_figma_s02_manage_title">Access management &amp; backend check (#78)</string>
+
+    <string name="g4_figma_s09_title">Care Handoff</string>
+    <string name="g4_figma_s09_seen_pill">Seen</string>
+    <string name="g4_figma_s09_tab_all">All</string>
+    <string name="g4_figma_s09_tab_tasks">Tasks</string>
+    <string name="g4_figma_s09_tab_notes">Notes</string>
+    <string name="g4_figma_s09_hero_badge">On duty</string>
+    <string name="g4_figma_s09_hero_title">Hà is covering the afternoon shift</string>
+    <string name="g4_figma_s09_today">Today</string>
+    <string name="g4_figma_s09_yesterday">Yesterday</string>
+    <string name="g4_figma_s09_row1_title">Profile handed off to Hà</string>
+    <string name="g4_figma_s09_row1_sub">15:31 · Afternoon shift</string>
+    <string name="g4_figma_s09_row2_title">Prepare documents for appointment</string>
+    <string name="g4_figma_s09_row2_sub">14:50 · Pending task</string>
+    <string name="g4_figma_s09_row3_title">Mom confirmed medication dose</string>
+    <string name="g4_figma_s09_row3_sub">11:04 · Logged</string>
+    <string name="g4_figma_s09_row4_title">Saved handoff note</string>
+    <string name="g4_figma_s09_row4_sub">20:12 · Nguyễn Minh Anh</string>
+    <string name="g4_figma_s09_row5_title">Updated care schedule</string>
+    <string name="g4_figma_s09_row5_sub">09:41 · View handoff log</string>
+    <string name="g4_figma_s09_actions_title">C09 Task &amp; Handoff actions</string>
+
+    <string name="g4_figma_s10_title">Support Schedule</string>
+    <string name="g4_figma_s10_pill_shift">Afternoon</string>
+    <string name="g4_figma_s10_caregiver_label">Caregiver</string>
+    <string name="g4_figma_s10_caregiver_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s10_profile_label">Profile</string>
+    <string name="g4_figma_s10_profile_default">Nguyễn Minh Anh</string>
+    <string name="g4_figma_s10_expected_shift">Planned shift</string>
+    <string name="g4_figma_s10_pending_confirm">Waiting for
+confirmation</string>
+    <string name="g4_figma_s10_repeat_title">Repeat on weekdays</string>
+    <string name="g4_figma_s10_repeat_sub">Mon–Fri</string>
+    <string name="g4_figma_s10_cta">Send %1$s shift proposal</string>
+    <string name="g4_figma_s10_details_title">Engagement &amp; shift list</string>
+
+    <string name="g4_figma_s22_title">Borrow Asset</string>
+    <string name="g4_figma_s22_subtitle">Scan when checking out or returning</string>
+    <string name="g4_figma_s22_detail_pill">Handoff details</string>
+    <string name="g4_figma_s22_code_default">TB-018</string>
+    <string name="g4_figma_s22_code_sub">Care asset · custody</string>
+    <string name="g4_figma_s22_row_code">Asset code</string>
+    <string name="g4_figma_s22_row_record">Borrow record</string>
+    <string name="g4_figma_s22_record_default">Slip M-2612-18</string>
+    <string name="g4_figma_s22_row_status">Status</string>
+    <string name="g4_figma_s22_status_waiting">Waiting confirmation</string>
+    <string name="g4_figma_s22_btn_scan">Scan code</string>
+    <string name="g4_figma_s22_btn_share">Share code</string>
+    <string name="g4_figma_s22_copied_msg">Copied asset code.</string>
+
+    <string name="g4_figma_s23_title">Shift Handoff</string>
+    <string name="g4_figma_s23_pill_duty">Shifts</string>
+    <string name="g4_figma_s23_pill_replace">Replace</string>
+    <string name="g4_figma_s23_pill_history">History</string>
+    <string name="g4_figma_s23_search_hint">Find helper</string>
+    <string name="g4_figma_s23_receiver_prefix">Recipient · %1$s</string>
+    <string name="g4_figma_s23_handoff_time_label">Handoff time</string>
+    <string name="g4_figma_s23_handoff_day">Today</string>
+    <string name="g4_figma_s23_note_placeholder">Handoff note</string>
+    <string name="g4_figma_s23_info_title">Minh Anh\'s Profile</string>
+    <string name="g4_figma_s23_info_sub">Recipient must confirm
+before shift transfer.</string>
+    <string name="g4_figma_s23_view_shift">View shift</string>
+    <string name="g4_figma_s23_cta">Send replacement request</string>
 </resources>
