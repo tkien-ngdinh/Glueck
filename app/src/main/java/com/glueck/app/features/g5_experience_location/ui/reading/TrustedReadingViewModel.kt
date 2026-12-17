@@ -27,16 +27,39 @@ class TrustedReadingViewModel @Inject constructor(
     private val _selectedTopic = MutableStateFlow(ReadingTopic.ALL)
     val selectedTopic: StateFlow<ReadingTopic> = _selectedTopic.asStateFlow()
 
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _savedArticleIds = MutableStateFlow<Set<String>>(emptySet())
+    val savedArticleIds: StateFlow<Set<String>> = _savedArticleIds.asStateFlow()
+
+    private val _showSavedOnly = MutableStateFlow(false)
+    val showSavedOnly: StateFlow<Boolean> = _showSavedOnly.asStateFlow()
+
     private val _expandedArticleId = MutableStateFlow<String?>(null)
     val expandedArticleId: StateFlow<String?> = _expandedArticleId.asStateFlow()
+
+    private val _selectedSourceArticle = MutableStateFlow<TrustedArticle?>(null)
+    val selectedSourceArticle: StateFlow<TrustedArticle?> = _selectedSourceArticle.asStateFlow()
+
+    private val _speakingArticleId = MutableStateFlow<String?>(null)
+    val speakingArticleId: StateFlow<String?> = _speakingArticleId.asStateFlow()
 
     private val _state = MutableStateFlow<UiState<List<TrustedArticle>>>(UiState.Loading)
     val state: StateFlow<UiState<List<TrustedArticle>>> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            combine(_selectedTopic, reload) { topic, _ -> topic }.collectLatest { topic ->
-                load(topic)
+            combine(
+                _selectedTopic,
+                _searchQuery,
+                _savedArticleIds,
+                _showSavedOnly,
+                reload,
+            ) { topic, query, savedIds, savedOnly, _ ->
+                FilterParams(topic, query, savedIds, savedOnly)
+            }.collectLatest { params ->
+                load(params)
             }
         }
     }
@@ -47,15 +70,65 @@ class TrustedReadingViewModel @Inject constructor(
         _selectedTopic.value = topic
     }
 
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
     fun toggleArticle(articleId: String) {
         _expandedArticleId.value = if (_expandedArticleId.value == articleId) null else articleId
     }
 
-    private suspend fun load(topic: ReadingTopic) {
-        repository.listArticles(topic)
+    fun toggleSaveArticle(articleId: String) {
+        _savedArticleIds.update { current ->
+            if (articleId in current) current - articleId else current + articleId
+        }
+    }
+
+    fun toggleSavedOnly() {
+        _showSavedOnly.update { !it }
+    }
+
+    fun openArticleSource(article: TrustedArticle) {
+        _selectedSourceArticle.value = article
+    }
+
+    fun closeArticleSource() {
+        _selectedSourceArticle.value = null
+    }
+
+    fun toggleSpeakArticle(articleId: String) {
+        _speakingArticleId.update { current ->
+            if (current == articleId) null else articleId
+        }
+    }
+
+    fun stopSpeaking(utteranceId: String? = null) {
+        _speakingArticleId.update { current ->
+            if (utteranceId == null || current == utteranceId) null else current
+        }
+    }
+
+    private suspend fun load(params: FilterParams) {
+        repository.listArticles(params.topic)
             .onSuccess { list ->
-                _state.value = if (list.isEmpty()) UiState.Empty else UiState.Success(list)
+                val query = params.query.trim().lowercase()
+                val filtered = list.filter { article ->
+                    val matchesSaved = !params.savedOnly || article.articleId in params.savedIds
+                    val matchesQuery = query.isEmpty() ||
+                        article.title.lowercase().contains(query) ||
+                        article.summary.lowercase().contains(query) ||
+                        article.sourceOrganization.lowercase().contains(query)
+                    matchesSaved && matchesQuery
+                }
+                _state.value = if (filtered.isEmpty()) UiState.Empty else UiState.Success(filtered)
             }
             .onFailure { _state.value = UiState.Error(g5ErrorMessageRes(it)) }
     }
+
+    private data class FilterParams(
+        val topic: ReadingTopic,
+        val query: String,
+        val savedIds: Set<String>,
+        val savedOnly: Boolean,
+    )
 }

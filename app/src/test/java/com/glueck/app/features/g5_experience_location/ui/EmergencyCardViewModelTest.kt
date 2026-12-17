@@ -44,4 +44,30 @@ class EmergencyCardViewModelTest : G5ViewModelFixture() {
 
         assertEquals(UiState.Error(R.string.g5_error_forbidden), vm.state.value)
     }
+
+    @Test
+    fun openSourceAndExportShortCardRespectsShareTogglesAndStaleFlag() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = emergencyViewModel()
+
+        vm.openSource()
+        assertTrue(vm.showSourceDialog.value)
+        vm.closeSource()
+        assertFalse(vm.showSourceDialog.value)
+
+        vm.setMinimalShare(true)
+        vm.setMedsShared(false)
+        vm.toggleSimulateStale()
+        vm.exportAndOpenShortCard()
+
+        val preview = vm.shortCardPreview.value!!
+        assertTrue(preview.isStaleSource)
+        assertTrue(preview.summaryLines.any { it.contains("Nhóm máu: O+") })
+        assertTrue(preview.summaryLines.any { it.contains("Dị ứng:") })
+        assertFalse(preview.summaryLines.any { it.contains("Thuốc đang dùng:") })
+        assertFalse(preview.summaryLines.any { it.contains("Bệnh nền:") })
+
+        vm.closeShortCardPreview()
+        assertEquals(null, vm.shortCardPreview.value)
+    }
 }

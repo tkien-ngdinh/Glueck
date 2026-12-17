@@ -1,49 +1,80 @@
 package com.glueck.app.features.g5_experience_location.ui.emergency
 
+import android.content.Intent
 import android.content.res.Configuration
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.LocalPharmacy
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
-import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.designsystem.scaledForEasyMode
+import com.glueck.app.core.ui.GlueckAvatar
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
+import com.glueck.app.core.ui.GlueckCard
+import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
+import com.glueck.app.core.ui.GlueckSwitch
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
 import com.glueck.app.features.g5_experience_location.model.EmergencyContact
+import com.glueck.app.features.g5_experience_location.model.ShortEmergencyCard
+import com.glueck.app.features.g5_experience_location.ui.common.G5ActionRow
 import com.glueck.app.features.g5_experience_location.ui.common.G5BodyText
-import com.glueck.app.features.g5_experience_location.ui.common.G5CardColumn
 import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
-import com.glueck.app.features.g5_experience_location.ui.common.G5IconBox
 import com.glueck.app.features.g5_experience_location.ui.common.G5Notice
-import com.glueck.app.features.g5_experience_location.ui.common.G5Screen
-import com.glueck.app.features.g5_experience_location.ui.common.G5SectionTitle
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
 import com.glueck.app.features.g5_experience_location.ui.common.G5WarningCard
 import com.glueck.app.features.g5_experience_location.ui.common.g5FormatTime
@@ -56,15 +87,32 @@ fun EmergencyCardRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val simulateStale by viewModel.simulateStale.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val allergiesShared by viewModel.allergiesShared.collectAsStateWithLifecycle()
+    val medsShared by viewModel.medsShared.collectAsStateWithLifecycle()
+    val minimalShare by viewModel.minimalShare.collectAsStateWithLifecycle()
+    val showSourceDialog by viewModel.showSourceDialog.collectAsStateWithLifecycle()
+    val shortCardPreview by viewModel.shortCardPreview.collectAsStateWithLifecycle()
 
     EmergencyCardScreen(
         state = state,
         simulateStale = simulateStale,
         messageRes = message,
+        allergiesShared = allergiesShared,
+        medsShared = medsShared,
+        minimalShare = minimalShare,
+        showSourceDialog = showSourceDialog,
+        shortCardPreview = shortCardPreview,
         onBack = onBack,
         onRetry = viewModel::retry,
         onToggleSimulateStale = viewModel::toggleSimulateStale,
         onCall115 = viewModel::triggerEmergencyCall115,
+        onToggleAllergiesShared = viewModel::setAllergiesShared,
+        onToggleMedsShared = viewModel::setMedsShared,
+        onToggleMinimalShare = viewModel::setMinimalShare,
+        onOpenSource = viewModel::openSource,
+        onCloseSource = viewModel::closeSource,
+        onExportShortCard = viewModel::exportAndOpenShortCard,
+        onCloseShortCardPreview = viewModel::closeShortCardPreview,
     )
 }
 
@@ -73,145 +121,468 @@ fun EmergencyCardScreen(
     state: UiState<EmergencyCardSnapshot>,
     simulateStale: Boolean,
     messageRes: Int?,
+    allergiesShared: Boolean = true,
+    medsShared: Boolean = true,
+    minimalShare: Boolean = false,
+    showSourceDialog: Boolean = false,
+    shortCardPreview: ShortEmergencyCard? = null,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onToggleSimulateStale: () -> Unit,
     onCall115: () -> Unit,
+    onToggleAllergiesShared: (Boolean) -> Unit = {},
+    onToggleMedsShared: (Boolean) -> Unit = {},
+    onToggleMinimalShare: (Boolean) -> Unit = {},
+    onOpenSource: () -> Unit = {},
+    onCloseSource: () -> Unit = {},
+    onExportShortCard: () -> Unit = {},
+    onCloseShortCardPreview: () -> Unit = {},
 ) {
-    G5Screen(titleRes = GlueckScreen.S12EmergencyCard.titleRes, onBack = onBack) {
-        G5WarningCard(isDanger = true) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
-            ) {
-                Icon(imageVector = Icons.Rounded.Warning, contentDescription = null)
-                Text(
-                    text = stringResource(R.string.g5_s12_not_medical_emergency),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            GlueckButton(
-                text = stringResource(R.string.g5_s12_call_115),
-                onClick = onCall115,
-                variant = GlueckButtonVariant.Danger,
-                leadingIcon = Icons.Rounded.Call,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .glueckPageBackground(showBottomGlow = true)
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(
+                start = spacing.screenPadding,
+                end = spacing.screenPadding,
+                top = 11.dp,
+                bottom = spacing.screenPadding,
+            ),
+    ) {
+        // Back button -> y=52..96
+        GlueckCircleIconButton(
+            iconRes = R.drawable.ic_chevron_left,
+            contentDescription = stringResource(R.string.nav_back),
+            onClick = onBack,
+            sizeDp = 48.dp,
+            bordered = false,
+        )
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        // Title -> y=114..154
+        Text(
+            text = stringResource(R.string.showcase_s12_title),
+            style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.88).sp),
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.semantics { heading() },
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         G5Notice(messageRes)
 
         G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s12_empty) { card ->
-            val updatedLabel = g5FormatTime(card.sourceUpdatedAtEpochMillis)
+            Column {
+            val updatedFormatted = g5FormatTime(card.sourceUpdatedAtEpochMillis)
+
+            // ICE Card matching Figma 2062:1389 / 2062:1500 (380x98, red/pink 1dp border)
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (isDark) Color(0xFF7F413E) else Color(0xFFFECDCA)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 98.dp)
+                    .clickable(onClick = onOpenSource),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.cardPadding, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.lg),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFEE4E2)),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFD92D20)),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.showcase_s12_sos_label),
+                                style = GlueckTextStyles.label14Bold.scaledForEasyMode(),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = card.displayName,
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s12_sos_sub),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+                        Text(
+                            text = if (card.isStaleSource) {
+                                stringResource(R.string.g5_s12_stale_warning, updatedFormatted)
+                            } else {
+                                stringResource(R.string.showcase_s12_ice_updated)
+                            },
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = if (card.isStaleSource) extended.danger else extended.textMuted,
+                        )
+                    }
+                }
+            }
+
             if (card.isStaleSource) {
-                G5WarningCard(isDanger = false) {
+                Spacer(modifier = Modifier.height(10.dp))
+                G5WarningCard(
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
-                        Icon(imageVector = Icons.Rounded.Warning, contentDescription = null)
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = extended.danger,
+                        )
                         Text(
-                            text = stringResource(R.string.g5_s12_stale_warning, updatedLabel),
+                            text = stringResource(R.string.g5_s12_stale_warning, updatedFormatted),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
-            } else {
-                GlueckStatusBadge(
-                    text = stringResource(R.string.g5_s12_source_fresh, updatedLabel),
-                    tone = GlueckBadgeTone.Success,
-                    icon = Icons.Rounded.CheckCircle,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
             }
 
-            G5ChoiceChip(
-                label = stringResource(R.string.g5_s12_toggle_stale),
-                selected = simulateStale,
-                onClick = onToggleSimulateStale,
+            Spacer(modifier = Modifier.height(17.dp))
+
+            Text(
+                text = stringResource(R.string.showcase_s12_trusted_title),
+                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                color = extended.textMuted,
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .semantics { heading() },
             )
 
-            G5CardColumn {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = card.displayName,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlueckStatusBadge(
-                        text = stringResource(R.string.g5_s12_blood_type, card.bloodType),
-                        tone = GlueckBadgeTone.Danger,
-                        icon = Icons.Rounded.Bloodtype,
-                    )
-                }
+            Spacer(modifier = Modifier.height(16.dp))
 
-                HorizontalDivider()
-
-                G5SectionTitle(R.string.g5_s12_allergies)
-                card.allergies.forEach { G5BodyText(it) }
-
-                HorizontalDivider()
-
-                G5SectionTitle(R.string.g5_s12_conditions)
-                card.conditions.forEach { G5BodyText(it) }
-            }
-
-            G5CardColumn {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
-                ) {
-                    G5IconBox(icon = Icons.Rounded.LocalPharmacy)
-                    G5SectionTitle(R.string.g5_s12_medications)
-                }
-                card.activeMedications.forEach { G5BodyText(it) }
-
-                card.latestVitalsSummary?.let { vitals ->
-                    HorizontalDivider()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
-                    ) {
-                        G5IconBox(icon = Icons.Rounded.Favorite)
-                        Column {
-                            G5SectionTitle(R.string.g5_s12_latest_vitals)
-                            G5BodyText(vitals)
-                        }
-                    }
-                }
-            }
-
-            G5SectionTitle(R.string.g5_s12_contacts)
-            G5CardColumn {
-                card.contacts.forEachIndexed { index, contact ->
-                    if (index > 0) HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = contact.name, style = MaterialTheme.typography.titleSmall)
-                            G5BodyText(contact.relation, muted = true)
-                        }
-                        GlueckStatusBadge(
-                            text = contact.phone,
-                            tone = GlueckBadgeTone.Info,
-                            icon = Icons.Rounded.Call,
+            // Contact card -> y=320..468 (148dp, borderless, exact 24dp row spacing)
+            GlueckCard(
+                modifier = Modifier.heightIn(min = 148.dp),
+                shape = RoundedCornerShape(26.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                border = null,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    card.contacts.forEachIndexed { index, contact ->
+                        EmergencyContactRow(
+                            contact = contact,
+                            avatarRes = if (index == 0) R.drawable.avatar_me else R.drawable.avatar_ha,
+                            showAddAction = index > 0,
                         )
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(17.dp))
+
+            Text(
+                text = stringResource(R.string.showcase_s12_medical_section),
+                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                color = extended.textMuted,
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .semantics { heading() },
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Share card -> y=520..743 (223dp, borderless, exact 21dp row spacing)
+            GlueckCard(
+                modifier = Modifier.heightIn(min = 223.dp),
+                shape = RoundedCornerShape(26.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 21.dp, top = 18.dp, bottom = 19.dp),
+                border = null,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(21.dp)) {
+                    S12ToggleRow(
+                        iconRes = R.drawable.ic_shield_check,
+                        iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                        title = stringResource(R.string.showcase_s12_row_1_title),
+                        subtitle = stringResource(R.string.showcase_s12_row_1_sub),
+                        checked = allergiesShared,
+                        onCheckedChange = onToggleAllergiesShared,
+                        onRowClick = onOpenSource,
+                    )
+                    S12ToggleRow(
+                        iconRes = R.drawable.ic_lock,
+                        iconBg = if (isDark) Color(0xFF182D2F) else Color(0xFFEAF8F5),
+                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                        title = stringResource(R.string.showcase_s12_row_2_title),
+                        subtitle = stringResource(R.string.showcase_s12_row_2_sub),
+                        checked = medsShared,
+                        onCheckedChange = onToggleMedsShared,
+                        onRowClick = onOpenSource,
+                    )
+                    S12ToggleRow(
+                        iconRes = R.drawable.ic_nav_profiles,
+                        iconBg = if (isDark) Color(0xFF392234) else Color(0xFFFDF2FA),
+                        iconTint = if (isDark) Color(0xFFF472B6) else Color(0xFFDB2777),
+                        title = stringResource(R.string.showcase_s12_row_3_title),
+                        subtitle = stringResource(R.string.showcase_s12_row_3_sub),
+                        checked = minimalShare,
+                        onCheckedChange = onToggleMinimalShare,
+                    )
+                }
+            }
+
+            // Keep initial 915dp viewport matching Figma S12 cleanly while exposing C12 acceptance actions on scroll
+            Spacer(modifier = Modifier.height(180.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                G5ActionRow {
+                    G5ChoiceChip(
+                        label = stringResource(R.string.g5_s12_open_source),
+                        selected = false,
+                        onClick = onOpenSource,
+                    )
+                    G5ChoiceChip(
+                        label = stringResource(R.string.g5_s12_export_short),
+                        selected = shortCardPreview != null,
+                        onClick = onExportShortCard,
+                    )
+                    G5ChoiceChip(
+                        label = stringResource(R.string.g5_s12_toggle_stale),
+                        selected = simulateStale,
+                        onClick = onToggleSimulateStale,
+                    )
+                }
+
+                GlueckButton(
+                    text = stringResource(R.string.g5_s12_call_115),
+                    onClick = onCall115,
+                    variant = GlueckButtonVariant.Danger,
+                    leadingIcon = Icons.Rounded.Call,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                G5BodyText(text = stringResource(R.string.g5_s12_not_medical_emergency), muted = true)
+            }
+
+            if (showSourceDialog) {
+                AlertDialog(
+                    onDismissRequest = onCloseSource,
+                    icon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                    title = { Text(stringResource(R.string.g5_s12_source_dialog_title)) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            G5BodyText("${card.displayName} (${card.profileId})")
+                            G5BodyText(stringResource(R.string.g5_s12_blood_type, card.bloodType))
+                            G5BodyText("${stringResource(R.string.g5_s12_allergies)}: ${card.allergies.joinToString(", ")}")
+                            G5BodyText("${stringResource(R.string.g5_s12_conditions)}: ${card.conditions.joinToString(", ")}")
+                            G5BodyText("${stringResource(R.string.g5_s12_medications)}: ${card.activeMedications.joinToString("; ")}")
+                            card.latestVitalsSummary?.let {
+                                G5BodyText("${stringResource(R.string.g5_s12_latest_vitals)}: $it")
+                            }
+                            G5BodyText(
+                                text = stringResource(R.string.g5_s12_source_fresh, updatedFormatted),
+                                muted = true,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = onCloseSource) {
+                            Text(stringResource(R.string.g5_s12_close))
+                        }
+                    },
+                )
+            }
+
+            if (shortCardPreview != null) {
+                val staleBadgeText = stringResource(R.string.g5_s12_short_card_stale_badge)
+                val exportTitle = stringResource(R.string.g5_s12_short_card_export_open)
+                val shareText = buildString {
+                    appendLine(shortCardPreview.title)
+                    appendLine(shortCardPreview.subtitle)
+                    if (shortCardPreview.isStaleSource) {
+                        appendLine("[!] $staleBadgeText")
+                    }
+                    shortCardPreview.summaryLines.forEach { appendLine("• $it") }
+                }
+                AlertDialog(
+                    onDismissRequest = onCloseShortCardPreview,
+                    icon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
+                    title = { Text(stringResource(R.string.g5_s12_short_card_title)) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            if (shortCardPreview.isStaleSource) {
+                                GlueckStatusBadge(
+                                    text = staleBadgeText,
+                                    tone = GlueckBadgeTone.Danger,
+                                )
+                            }
+                            G5BodyText(shortCardPreview.subtitle, muted = true)
+                            shortCardPreview.summaryLines.forEach { line ->
+                                G5BodyText("• $line")
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, shortCardPreview.title)
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                runCatching {
+                                    context.startActivity(
+                                        Intent.createChooser(intent, exportTitle),
+                                    )
+                                }
+                                onCloseShortCardPreview()
+                            },
+                        ) {
+                            Text(exportTitle)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onCloseShortCardPreview) {
+                            Text(stringResource(R.string.g5_s12_close))
+                        }
+                    },
+                )
+            }
             }
         }
     }
 }
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun EmergencyContactRow(
+    contact: EmergencyContact,
+    @DrawableRes avatarRes: Int,
+    showAddAction: Boolean,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    val initials = contact.name.split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        GlueckAvatar(
+            initials = initials.ifEmpty { "LH" },
+            avatarRes = avatarRes,
+            sizeDp = 44.dp,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = contact.name,
+                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = contact.relation,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                color = extended.textMuted,
+            )
+        }
+        if (showAddAction) {
+            Text(
+                text = stringResource(R.string.showcase_s12_add_contact),
+                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = extended.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun S12ToggleRow(
+    @DrawableRes iconRes: Int,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onRowClick: (() -> Unit)? = null,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onRowClick != null) Modifier.clickable(onClick = onRowClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = iconBg,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                color = extended.textMuted,
+            )
+        }
+        GlueckSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+@Preview(showBackground = true, locale = "vi")
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, locale = "vi")
 @Composable
 private fun EmergencyCardScreenPreview() {
     GlueckTheme {
@@ -219,43 +590,17 @@ private fun EmergencyCardScreenPreview() {
             state = UiState.Success(
                 EmergencyCardSnapshot(
                     profileId = "profile-self-001",
-                    displayName = "Ông Nguyễn Văn An (1952)",
+                    displayName = "Nguyễn Minh Anh",
                     bloodType = "O+",
                     allergies = listOf("Penicillin", "Hải sản có vỏ"),
                     conditions = listOf("Tăng huyết áp", "Đái tháo đường type 2"),
                     activeMedications = listOf("Metformin 500mg - 1 viên sau ăn sáng"),
                     latestVitalsSummary = "Huyết áp: 128/78 mmHg",
-                    contacts = listOf(EmergencyContact("Chị Minh", "Con gái", "0903 112 233")),
-                    sourceUpdatedAtEpochMillis = 1_700_000_000_000L,
-                    isStaleSource = true,
-                ),
-            ),
-            simulateStale = true,
-            messageRes = null,
-            onBack = {},
-            onRetry = {},
-            onToggleSimulateStale = {},
-            onCall115 = {},
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun EmergencyCardEasyModePreview() {
-    GlueckTheme(easyMode = true) {
-        EmergencyCardScreen(
-            state = UiState.Success(
-                EmergencyCardSnapshot(
-                    profileId = "profile-self-001",
-                    displayName = "Ông Nguyễn Văn An (1952)",
-                    bloodType = "O+",
-                    allergies = listOf("Penicillin"),
-                    conditions = listOf("Tăng huyết áp"),
-                    activeMedications = listOf("Metformin 500mg"),
-                    latestVitalsSummary = "Huyết áp: 128/78 mmHg",
-                    contacts = listOf(EmergencyContact("Chị Minh", "Con gái", "0903 112 233")),
-                    sourceUpdatedAtEpochMillis = 1_700_000_000_000L,
+                    contacts = listOf(
+                        EmergencyContact("Mẹ", "Liên hệ gia đình", "0903 112 233"),
+                        EmergencyContact("Nguyễn Thu Hà", "Người chăm sóc", "0918 445 566"),
+                    ),
+                    sourceUpdatedAtEpochMillis = 1_760_000_000_000L,
                     isStaleSource = false,
                 ),
             ),

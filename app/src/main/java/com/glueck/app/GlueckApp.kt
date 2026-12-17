@@ -1,5 +1,6 @@
 package com.glueck.app
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,20 +39,25 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.data.AppLanguagePreference
+import com.glueck.app.core.data.AppThemeMode
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.core.data.ThemeModeManager
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.core.navigation.navigateSafe
 import com.glueck.app.core.navigation.navigateToTopLevelRoute
+import com.glueck.app.core.ui.APP_SETTINGS_ROUTE
 import com.glueck.app.core.ui.GlueckBottomBar
 import com.glueck.app.core.ui.GlueckGradientBackground
 import com.glueck.app.core.ui.GlueckNavItem
 import com.glueck.app.core.ui.LanguagePickerDialog
 import com.glueck.app.core.ui.LocalBottomBarHidden
 import com.glueck.app.core.ui.LocalOpenSettings
+import com.glueck.app.core.ui.SettingsScreen
 import com.glueck.app.features.g1_profile_comms.ui.isG1FullScreenRoute
 import com.glueck.app.features.g1_profile_comms.ui.isG1RouteWithBottomBar
 import com.glueck.app.features.g2_medication.data.G2ReminderTarget
@@ -59,16 +65,26 @@ import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
+/**
+ * Root Compose entry point hosting theme, locale, EasyMode, reminder deep links, and navigation shell.
+ */
 @Composable
 fun GlueckApp(
     languageManager: LanguageManager,
     easyModeManager: EasyModeManager,
     modifier: Modifier = Modifier,
+    themeModeManager: ThemeModeManager? = null,
     reminderTarget: StateFlow<G2ReminderTarget?>? = null,
     onReminderOpened: (G2ReminderTarget) -> Unit = {},
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
     val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
+    val themeMode = themeModeManager?.themeMode?.collectAsStateWithLifecycle()?.value ?: AppThemeMode.SYSTEM
+    val darkTheme = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
 
     val navController = rememberNavController()
     val target = reminderTarget?.collectAsStateWithLifecycle()?.value
@@ -84,18 +100,23 @@ fun GlueckApp(
         onReminderOpened(reminder)
     }
 
-    GlueckTheme(easyMode = easyMode) {
+    GlueckTheme(darkTheme = darkTheme, easyMode = easyMode) {
         GlueckShell(
             languagePreference = languagePreference,
             onSelectLanguage = languageManager::selectLanguage,
             easyMode = easyMode,
             onToggleEasyMode = easyModeManager::setEasyMode,
+            themeMode = themeMode,
+            onSelectThemeMode = { themeModeManager?.setThemeMode(it) },
             modifier = modifier,
             navController = navController,
         )
     }
 }
 
+/**
+ * Navigation shell coordinating chrome visibility across G1, G4/common, and G5 full-screen routes.
+ */
 @Composable
 fun GlueckShell(
     languagePreference: AppLanguagePreference,
@@ -103,16 +124,50 @@ fun GlueckShell(
     modifier: Modifier = Modifier,
     easyMode: Boolean = false,
     onToggleEasyMode: (Boolean) -> Unit = {},
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onSelectThemeMode: (AppThemeMode) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
-    AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
-        val entry by navController.currentBackStackEntryAsState()
+    val navEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navEntry?.destination?.route
+    val isG5Home = currentRoute == "g5_experience_location" || currentRoute == "home-widget"
+    val isG5Detail = currentRoute in setOf(
+        "emergency/{profileId}",
+        "assistant/{profileId}",
+        "reading",
+        "location-sharing",
+        APP_SETTINGS_ROUTE,
+    )
+
+    AppNavHost(
+        navController = navController,
+        settingsScreen = { onBack ->
+            SettingsScreen(
+                themeMode = themeMode,
+                onSelectThemeMode = onSelectThemeMode,
+                languagePreference = languagePreference,
+                onSelectLanguage = onSelectLanguage,
+                easyMode = easyMode,
+                onToggleEasyMode = onToggleEasyMode,
+                onBack = onBack,
+                onSignOut = {
+                    navController.navigate(AppRoute.ProfilesComms.route) {
+                        popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
+            )
+        },
+    ) { selectedRoute, onSelectRoute, destinationContent ->
         GlueckScaffold(
-            currentRoute = entry?.destination?.route,
+            currentRoute = currentRoute,
             languagePreference = languagePreference,
             onSelectLanguage = onSelectLanguage,
             easyMode = easyMode,
             onToggleEasyMode = onToggleEasyMode,
+            onOpenSettings = { navController.navigateSafe(APP_SETTINGS_ROUTE) },
+            showTopBar = !isG5Home && !isG5Detail,
+            showBottomBar = !isG5Detail,
             selectedRoute = selectedRoute,
             onSelectRoute = onSelectRoute,
             modifier = modifier,
@@ -129,6 +184,9 @@ private fun GlueckScaffold(
     onSelectLanguage: (AppLanguagePreference) -> Unit,
     easyMode: Boolean,
     onToggleEasyMode: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    showTopBar: Boolean,
+    showBottomBar: Boolean,
     selectedRoute: AppRoute?,
     onSelectRoute: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -139,8 +197,9 @@ private fun GlueckScaffold(
     val bottomBarHidden = remember { mutableStateOf(false) }
     val isG4FullScreen = AppCommonRoutes.isFullScreenRoute(currentRoute)
     val fullScreen = isG1FullScreenRoute(currentRoute) || isG4FullScreen
-    val showBottomBar = !fullScreen ||
-        (!isG4FullScreen && isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value)
+    val effectiveTopBar = showTopBar && !fullScreen
+    val effectiveBottomBar = showBottomBar &&
+        (!fullScreen || (!isG4FullScreen && isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value))
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
             id = destination.route,
@@ -159,63 +218,76 @@ private fun GlueckScaffold(
             // Full-screen G1 and G4/APP-* frames handle system bars themselves.
             contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
-                if (!fullScreen) TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                    ),
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
+                if (effectiveTopBar) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                        ),
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.shell_version),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.shell_version),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sliders_horizontal),
+                                    contentDescription = stringResource(R.string.app_settings_title),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { showLanguageDialog = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_globe),
-                                contentDescription = stringResource(R.string.shell_language_button_desc),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    },
-                )
+                            IconButton(onClick = { showLanguageDialog = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_globe),
+                                    contentDescription = stringResource(R.string.shell_language_button_desc),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        },
+                    )
+                }
             },
             bottomBar = {
-                if (showBottomBar) GlueckBottomBar(
-                    items = navItems,
-                    selectedId = selectedRoute?.route ?: AppRoute.FamilyHome.route,
-                    onSelect = { navItem ->
-                        AppRoute.topLevelRoutes.firstOrNull { it.route == navItem.id }?.let(onSelectRoute)
-                    },
-                )
+                if (effectiveBottomBar) {
+                    GlueckBottomBar(
+                        items = navItems,
+                        selectedId = selectedRoute?.route ?: AppRoute.FamilyHome.route,
+                        onSelect = { navItem ->
+                            AppRoute.topLevelRoutes.firstOrNull { it.route == navItem.id }?.let(onSelectRoute)
+                        },
+                    )
+                }
             },
         ) { innerPadding ->
             CompositionLocalProvider(
                 LocalBottomBarHidden provides bottomBarHidden,
                 LocalOpenSettings provides { showLanguageDialog = true },
             ) {
-                // The profile frame scrolls under the Liquid Glass bar; it pads its own end instead.
-                val underBar = fullScreen && !isG4FullScreen && isG1RouteWithBottomBar(currentRoute)
+                // Full-screen frames and routes without a top bar manage their own edge-to-edge padding.
+                val underBar = (fullScreen && !isG4FullScreen && isG1RouteWithBottomBar(currentRoute)) ||
+                    !effectiveTopBar
                 destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
             }
         }
