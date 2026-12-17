@@ -1,6 +1,9 @@
 package com.glueck.app.features.g2_medication.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -13,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.glueck.app.R
 import com.glueck.app.core.contracts.MedicationOccurrence
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
@@ -95,13 +99,15 @@ internal fun MedicationTodayContent(
                     }
                 }
                 if (intake.isOpen() && schedule.mayConfirm) {
-                    GlueckButton(
-                        stringResource(R.string.g2_confirm_intake),
-                        { onConfirm(intake) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = action.busyId == null,
-                    )
-                    G2SecondaryButton(R.string.g2_snooze, { onSnooze(intake) }, enabled = action.busyId == null)
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlueckButton(
+                            stringResource(R.string.g2_confirm_intake),
+                            { onConfirm(intake) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = action.busyId == null,
+                        )
+                        G2SecondaryButton(R.string.g2_snooze, { onSnooze(intake) }, enabled = action.busyId == null)
+                    }
                 }
                 if (intake.isOpen() && schedule.maySchedule) {
                     ScheduleEditor(intake, action.busyId == null, onRevise)
