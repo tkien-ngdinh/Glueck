@@ -168,10 +168,7 @@ fun GlueckShell(
                 onBack = onBack,
                 onSignOut = {
                     onSignOutRequested()
-                    navController.navigate(AppRoute.ProfilesComms.route) {
-                        popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                        launchSingleTop = true
-                    }
+                    navController.popBackStack(navController.graph.startDestinationId, inclusive = false)
                 },
             )
         },
