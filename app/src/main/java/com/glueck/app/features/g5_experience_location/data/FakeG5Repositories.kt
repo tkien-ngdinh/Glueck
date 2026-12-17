@@ -13,6 +13,7 @@ import com.glueck.app.core.contracts.SyncAdapter
 import com.glueck.app.core.contracts.SyncOperation
 import com.glueck.app.core.contracts.SyncResult
 import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.features.g5_experience_location.model.AssistantActionItem
 import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
@@ -106,15 +107,15 @@ class FakeEmergencyCardRepository internal constructor(
         return Result.success(
             EmergencyCardSnapshot(
                 profileId = profileId,
-                displayName = "Ông Nguyễn Văn An (1952)",
+                displayName = "Nguyễn Minh Anh",
                 bloodType = "O+",
                 allergies = listOf("Penicillin", "Hải sản có vỏ"),
                 conditions = listOf("Tăng huyết áp", "Đái tháo đường type 2"),
                 activeMedications = activeMeds,
                 latestVitalsSummary = latestVitals,
                 contacts = listOf(
-                    EmergencyContact("Chị Minh (Con gái)", "Người giám hộ chính", "0903 112 233"),
-                    EmergencyContact("Anh Hùng (Con trai)", "Hỗ trợ gần nhà", "0918 445 566"),
+                    EmergencyContact("Mẹ", "Liên hệ gia đình", "0903 112 233"),
+                    EmergencyContact("Nguyễn Thu Hà", "Người chăm sóc", "0918 445 566"),
                 ),
                 sourceUpdatedAtEpochMillis = effectiveUpdatedAt,
                 isStaleSource = isStale,
@@ -288,6 +289,23 @@ class FakeVietnameseAssistantRepository internal constructor(
         val actionNum = seq.incrementAndGet()
 
         val pendingAction = when {
+            normalized.contains("hồ sơ khám") ||
+                normalized.contains("4 giờ chiều") ||
+                normalized.contains("nhắc việc cho hà") -> {
+                AssistantPendingAction(
+                    actionId = "act-$actionNum",
+                    kind = AssistantActionKind.CREATE_MEDICATION_REMINDER,
+                    title = "3 mục · cần xác nhận",
+                    summary = "Chuẩn bị hồ sơ · Nhắc lúc 16:00 · Nhắn cho Hà",
+                    detail = "Dữ liệu chỉ được áp dụng khi bạn bấm Xác nhận.",
+                    targetScreen = ScreenId.S04,
+                    items = listOf(
+                        AssistantActionItem("Chuẩn bị hồ sơ", "Mẹ · lịch khám hôm nay", "1 việc"),
+                        AssistantActionItem("Nhắc lúc 16:00", "Nhắc trên thiết bị này", "16:00"),
+                        AssistantActionItem("Nhắn cho Hà", "Kênh chăm sóc gia đình", "1 tin"),
+                    ),
+                )
+            }
             normalized.contains("tủ thuốc") ||
                 normalized.contains("kho") ||
                 normalized.contains("tồn") ||
@@ -346,14 +364,16 @@ class FakeVietnameseAssistantRepository internal constructor(
             }
         }
 
-        val replyText = when (pendingAction.kind) {
-            AssistantActionKind.CHECK_CABINET_STOCK ->
+        val replyText = when {
+            pendingAction.items.isNotEmpty() ->
+                "Mình đã chuẩn bị các hành động.\nHãy kiểm tra trước khi xác nhận."
+            pendingAction.kind == AssistantActionKind.CHECK_CABINET_STOCK ->
                 "Tôi đã tra cứu thông tin tủ thuốc gia đình. Vui lòng xem thẻ xác nhận bên dưới trước khi thực hiện."
-            AssistantActionKind.LOG_VITAL_NOTE ->
+            pendingAction.kind == AssistantActionKind.LOG_VITAL_NOTE ->
                 "Tôi đã chuẩn bị bản ghi chỉ số huyết áp cho hồ sơ. Hãy kiểm tra và xác nhận trước khi lưu."
-            AssistantActionKind.OPEN_EMERGENCY_CARD ->
+            pendingAction.kind == AssistantActionKind.OPEN_EMERGENCY_CARD ->
                 "Bạn có thể mở ngay Thẻ khẩn cấp bằng thẻ xác nhận bên dưới."
-            AssistantActionKind.CREATE_MEDICATION_REMINDER ->
+            else ->
                 "Tôi đã tóm tắt thuốc đang dùng và chuẩn bị đề xuất nhắc uống lúc 19:00. Vui lòng xác nhận để áp dụng."
         }
 
@@ -385,24 +405,47 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
     private val articles = listOf(
         TrustedArticle(
             articleId = "art-01",
-            title = "Theo dõi huyết áp tại nhà đúng cách cho người cao tuổi",
-            summary = "Hướng dẫn tư thế đo, thời điểm đo chuẩn và cách ghi nhận kết quả giúp bác sĩ đánh giá chính xác.",
-            body = "Đo huyết áp vào cùng khung giờ sáng và tối mỗi ngày, nghỉ ngơi ít nhất 5 phút trước khi đo. " +
-                "Đặt vòng bít ngang tim, không uống cà phê hoặc hút thuốc trước đo 30 phút. " +
-                "Ghi lại cả chỉ số tâm thu, tâm trương và nhịp tim kèm bối cảnh đo để người thân và bác sĩ theo dõi xu hướng.",
-            topic = ReadingTopic.CHRONIC_CARE,
-            sourceOrganization = "Hội Tim mạch học Việt Nam & Bộ Y tế",
+            title = "Chuẩn bị hồ sơ đi khám",
+            summary = "Hướng dẫn sắp xếp đơn thuốc, kết quả xét nghiệm và chỉ số đo tại nhà trước buổi khám.",
+            body = "Mang theo toa thuốc hiện hành, sổ đo huyết áp 7 ngày gần nhất và thẻ bảo hiểm y tế. " +
+                "Kiểm tra danh sách câu hỏi cần trao đổi với bác sĩ trước khi đến phòng khám.",
+            topic = ReadingTopic.ELDERLY_CARE,
+            sourceOrganization = "Nguồn đính kèm",
             verifiedBy = "BS. CKII Trần Minh Quân",
-            publishedDateLabel = "11/2026",
+            publishedDateLabel = "18/12",
             referenceCode = "BYT-THH-2026-01",
             readMinutes = 4,
         ),
         TrustedArticle(
             articleId = "art-02",
-            title = "Nguyên tắc 5 đúng khi nhắc người thân uống thuốc mỗi ngày",
-            summary = "Đúng người, đúng thuốc, đúng liều, đúng đường dùng và đúng giờ để giảm sai sót khi nhiều người cùng chăm sóc.",
-            body = "Khi nhiều thành viên cùng hỗ trợ chăm sóc một người lớn tuổi, việc ghi nhận ngay sau khi uống thuốc giúp tránh uống trùng liều. " +
-                "Luôn kiểm tra tên thuốc, hàm lượng trên vỉ/lọ và đối chiếu đơn thuốc hiện hành trước khi xác nhận.",
+            title = "Sắp xếp hồ sơ",
+            summary = "Cách phân loại đơn thuốc, kết quả xét nghiệm và giấy ra viện theo từng thành viên gia đình.",
+            body = "Đặt hồ sơ theo thứ tự thời gian mới nhất ở trên cùng và đánh dấu dị ứng thuốc ngoài bìa.",
+            topic = ReadingTopic.ELDERLY_CARE,
+            sourceOrganization = "Bộ Y tế Việt Nam",
+            verifiedBy = "Hội đồng Chuyên môn",
+            publishedDateLabel = "18/12",
+            referenceCode = "BYT-HS-2026-02",
+            readMinutes = 3,
+        ),
+        TrustedArticle(
+            articleId = "art-03",
+            title = "Theo dõi sinh hoạt",
+            summary = "Đo huyết áp vào cùng khung giờ sáng và tối mỗi ngày, nghỉ ngơi ít nhất 5 phút trước khi đo.",
+            body = "Đặt vòng bít ngang tim, không uống cà phê hoặc hút thuốc trước đo 30 phút. " +
+                "Ghi lại chỉ số tâm thu, tâm trương và nhịp tim kèm bối cảnh đo để bác sĩ theo dõi xu hướng.",
+            topic = ReadingTopic.CHRONIC_CARE,
+            sourceOrganization = "Hội Tim mạch học Việt Nam",
+            verifiedBy = "BS. CKII Trần Minh Quân",
+            publishedDateLabel = "11/2026",
+            referenceCode = "BYT-THH-2026-03",
+            readMinutes = 4,
+        ),
+        TrustedArticle(
+            articleId = "art-04",
+            title = "Chuẩn bị tái khám",
+            summary = "Nguyên tắc 5 đúng khi nhắc người thân uống thuốc và đối chiếu đơn trước lịch tái khám.",
+            body = "Đúng người, đúng thuốc, đúng liều, đúng đường dùng và đúng giờ giúp giảm sai sót khi nhiều người cùng chăm sóc.",
             topic = ReadingTopic.MEDICATION_SAFETY,
             sourceOrganization = "Cục Quản lý Dược - Bộ Y tế",
             verifiedBy = "DS. CKI Nguyễn Thu Hà",
@@ -411,30 +454,16 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             readMinutes = 3,
         ),
         TrustedArticle(
-            articleId = "art-03",
-            title = "Phòng ngừa té ngã trong sinh hoạt gia đình cho người lớn tuổi",
-            summary = "Cải thiện ánh sáng hành lang, lắp tay vịn nhà tắm và sắp xếp vật dụng trong tầm với an toàn.",
-            body = "Phần lớn tai nạn té ngã ở người cao tuổi xảy ra trong phòng tắm và lối đi thiếu sáng ban đêm. " +
-                "Sử dụng thảm chống trượt, đèn cảm biến ban đêm và giày dép có đế bám tốt giúp giảm đáng kể nguy cơ chấn thương.",
+            articleId = "art-05",
+            title = "Chăm sóc gia đình",
+            summary = "Phòng ngừa té ngã trong sinh hoạt gia đình cho người lớn tuổi với ánh sáng và tay vịn an toàn.",
+            body = "Sử dụng thảm chống trượt, đèn cảm biến ban đêm và giày dép có đế bám tốt giúp giảm đáng kể nguy cơ chấn thương.",
             topic = ReadingTopic.FALL_PREVENTION,
             sourceOrganization = "Tổ chức Y tế Thế giới (WHO)",
             verifiedBy = "WHO Ageing & Health Guide",
             publishedDateLabel = "09/2026",
             referenceCode = "WHO-FALL-2026-03",
             readMinutes = 5,
-        ),
-        TrustedArticle(
-            articleId = "art-04",
-            title = "Dấu hiệu cảnh báo cần liên hệ y tế ngay ở người bệnh mạn tính",
-            summary = "Nhận biết sớm các dấu hiệu bất thường như khó thở, đau tức ngực, lú lẫn đột ngột hoặc tụt đường huyết.",
-            body = "Gia đình cần chuẩn bị sẵn Thẻ khẩn cấp ghi rõ dị ứng thuốc, bệnh nền và số điện thoại người giám hộ. " +
-                "Khi xuất hiện đau ngực, yếu liệt nửa người, khó thở hoặc ngất, cần gọi cấp cứu 115 ngay lập tức.",
-            topic = ReadingTopic.ELDERLY_CARE,
-            sourceOrganization = "Bộ Y tế Việt Nam",
-            verifiedBy = "Hội đồng Chuyên môn Cấp cứu",
-            publishedDateLabel = "11/2026",
-            referenceCode = "BYT-CC-2026-12",
-            readMinutes = 4,
         ),
     )
 
