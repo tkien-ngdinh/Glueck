@@ -1,66 +1,79 @@
-# Issue #75 — S04 visual review
+# Issue #75 — S03, S04, S05, S17, S21 visual review
 
-Updated: 2026-12-17 (Asia/Saigon). Branch `feat/75-g2-figma-screens`. Evidence below was generated on source commit `ea1a5f3ce7141cb8051c0673ec3afa6ab486f9b8` (S04 Figma alignment on top of `737f826`); `source-manifest.json` records that SHA, a clean `app/src` tree and the APK hashes. Only this last capture run is kept in the repository.
+Updated: 2026-12-17 (Asia/Saigon). Branch `feat/75-g2-figma-screens`. Evidence was generated on source commit `f84e33530b5a9cf926646b2ff4dcc4d7f8229568` (`source-manifest.json` lists SHA-256 of every app source file and both APKs; `dirtyAppSourceFiles` is empty).
 
-Scope of this PR is **S04 only** (`Refs #75`). S03, S05, S17 and S21 are not part of it and issue #75 is not complete.
-
-## Verification on `ea1a5f3`
+## Verification on `f84e335`
 
 | Check | Result |
 |---|---|
 | `:app:testDebugUnitTest` | PASS · 385/385, 0 failures/errors/skips |
-| `:app:lintDebug` | PASS |
+| `:app:lintDebug` | PASS · 0 errors |
 | `:app:assembleDebug`, `:app:assembleDebugAndroidTest` | PASS |
-| `G2RouteCaptureTest` on emulator (real MainActivity/NavHost route) | PASS · 9/9: Light/Dark × Normal/Easy, `s04SnoozeAndConfirm`, `s04SavedNotificationTarget`, `s04ActionError`, `s04DegradedPermissions`, `s04Controls` (search, bell, details, past filter) |
-| S04 Light/Dark × Normal/Easy capture, overlay/diff vs Figma | Generated · 4/4, plus scroll, saved-target, action-error, after-confirm, search, reminders, details and filter states |
+| `G2RouteCaptureTest` on emulator (real MainActivity/NavHost routes) | PASS · 4/4: Light/Dark × Normal/Easy, each capturing S03, S04, S05, S17, S21 |
+| Overlay/diff vs Figma | Generated for all five screens, Light and Dark |
+| S04 extra scenarios (snooze/confirm, saved target, action error, degraded permissions, controls) | Last run on `ea1a5f3` (9/9); not re-run here |
 | Real system notification tap / PendingIntent | NOT RUN |
 | Persisted pending-write retry integration | NOT RUN |
-| S03/S05/S17/S21 | NOT RUN; eight source PNGs remain absent |
-
-`SavedNotificationTarget` asserts that the line "Hẹn từ thông báo nhắc" is visible while the reminder dialog is open and gone after it is closed; the capture shows the line and the dark progress track in `#183435`.
+| S03 with DAV results | NOT CAPTURED — see "Known gaps" |
 
 ## Environment
 
-Headless emulator (`-no-window`), AVD `Glueck75Capture`: API 37.2 (`google/sdk_gphone16k_x86_64`), 1080×2400, 420 dpi, x86_64, font scale 1.0, locale `vi-VN` (see `device_env.txt`). Windows, Temurin JDK 21 (`C:\Users\tranl\.gradle\jdks\eclipse_adoptium-21-amd64-windows.2`), Python 3.15 with Pillow.
-
-Fixtures use a fixed review clock (`2026-12-16`, occurrence at 19:18 +07) while the local reminder scheduler reads the device clock. A capture run after that occurrence has passed makes confirm fail with "no permission / expired" (`s04SnoozeAndConfirm`). The emulator was therefore started with `-qemu -rtc base=2026-12-16T11:20:00` and automatic time disabled. Reproduce:
+Headless emulator (`-no-window`), AVD `Glueck75Capture`: API 37.2, 1080×2400, 420 dpi, font scale 1.0, locale `vi-VN` (`device_env.txt`). Fixtures use a fixed review clock (2026-12-16), so the emulator RTC is set to the same day:
 
 ```powershell
 $env:ANDROID_AVD_HOME = 'D:\glueck75-avd'
 emulator -avd Glueck75Capture -port 5584 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -qemu -rtc base=2026-12-16T11:20:00
-.\scripts\run_visual_review.ps1 -Serial emulator-5584 -Screens S04 -Themes light,dark -RequireEasy `
-  -TestClass "com.glueck.app.features.g2_medication.ui.G2RouteCaptureTest#s04LightNormal,...#s04DarkEasy,...#s04SnoozeAndConfirm,...#s04SavedNotificationTarget,...#s04ActionError" `
+.\scripts\run_visual_review.ps1 -Serial emulator-5584 -Screens S03,S04,S05,S17,S21 -RequireEasy `
+  -TestClass "com.glueck.app.features.g2_medication.ui.G2RouteCaptureTest#lightNormal,...#darkNormal,...#lightEasy,...#darkEasy" `
   -OutputDir docs\assets\issue75\<run>
 ```
 
-Evidence: [overlay/diff](../assets/issue75/s04-20261217-final-ea1a5f3/diff/index.html) · [Android captures](../assets/issue75/s04-20261217-final-ea1a5f3/android/) · [manifest](../assets/issue75/s04-20261217-final-ea1a5f3/source-manifest.json).
+Evidence: [overlay/diff](../assets/issue75/g2-20261217-all5/diff/index.html) · [Android captures](../assets/issue75/g2-20261217-all5/android/) · [instrumentation log](../assets/issue75/g2-20261217-all5/instrumentation.log). Figma references are cropped 1:1 from `docs/assets/figma/G2_board.png` into `docs/assets/figma/S0x_{light,dark}.png` (method validated pixel-exact on S04).
 
-## S04 changes in this PR
+## Per-screen table
 
-- Header (matches frame): search button filters rows by medicine name; reminder bell shows a dot when notifications are off or alarms are inexact and toggles the reminder panel; demo avatar (FAKE profile only). The back button and the inventory shortcut were removed from the header: S04 is a bottom-nav destination, and the inventory (Kho thuốc) is reached from the **Chi tiết** dialog.
-- Tabs sit directly under the title. Overview: month pill, two stats, "N lượt sắp đến", **Chi tiết** dialog (counts by state, inventory link) and a three-part progress bar (taken / upcoming / other) computed from the loaded rows.
-- Lists: short status labels (Sắp đến, Đang chờ, Đã đặt, Quá giờ, Đã uống), past rows with "Hôm nay · buổi tối" subtitles, **Tất cả** filter dropdown (All / Taken / Canceled) and **Xem cả lịch** (switches to the Đã qua tab when more than three past rows exist).
-- Route behavior kept from earlier rounds: tab survives snooze/reload, `reminderOccurrence` kept until the dialog is dismissed, action errors visible outside the dialog, dark track `#183435`.
-- Tests: `G2RouteCaptureTest` signs out first, opens the demo panel, and covers the new controls.
-
-## Remaining differences from Figma
-
-| Region | Difference | Reason |
-|---|---|---|
-| Overview stats | Trend chips ("↑ 8% so với tuần trước") and weekly totals are not shown; the cards show today's counts and "Chưa có dữ liệu tuần" | Needs week-over-week history; the day schedule API (`today(profileId)`) returns one day and `core/contracts/` must not change here. No values are invented |
-| Month pill | Display-only, no chevron | No other month can be loaded |
-| Subtitles of upcoming rows | Show dose guidance instead of "Hồ sơ của mẹ" / "Nhắc trong 12 phút" | Single profile per route; dose text is the clinically relevant line |
-| Avatar | Photo only for the FAKE demo profile; hidden for real profiles | No portrait on this route's contract |
-| Row highlight | The frame's highlighted middle row is not reproduced | Visual hover state with no meaning in the app |
-| Fixture | Captures use 6 synthetic rows (Demo 1–6), not the frame's sample names/times | FAKE data |
-
-Raw diff against the Figma PNGs (mean ΔRGB · % pixels > 15); the top region includes the system status bar, so these are not a visual approval:
-
-| | top | nav | scroll |
+| Screen | Route / Compose | Figma (file `2vbh4lukNRRKH7iwZkuGGT`) | Android captures (Light/Dark, Normal/Easy) |
 |---|---|---|---|
-| Light | 10.52 · 8.92% | 114.73 · 71.98% | 9.23 · 7.10% |
-| Dark | 10.22 · 9.98% | 10.45 · 11.37% | 9.99 · 9.63% |
+| S03 Nhập thuốc / DAV | `importScreen` · `MedicationImportScreen.kt` | `2062-3219` / `2062-3437` | `vi_S03_{light,dark}_{normal,easy}[_ime,_scroll].png` |
+| S04 Lịch uống thuốc | `today` · `S04ScheduleSections.kt` | `2062-645` / `2062-928` | `vi_S04_*` |
+| S05 Kho thuốc | `stock` · `G2FigmaScreens.kt` (`G2TitlePage`, `HouseholdInventoryContent`) | `2062-3659` / `2062-3991` | `vi_S05_*` |
+| S17 Đối chiếu đơn | `transition` · `G2FigmaScreens.kt` (`S17Page`, `PrescriptionTransitionContent`) | `2062-6651` / `2062-6743` | `vi_S17_*` |
+| S21 Sổ tiêm chủng | `vaccination` · `G2FigmaScreens.kt` (`VaccinationFigmaContent`) + `S04Page` header | `2062-7581` / `2062-7864` | `vi_S21_*` |
 
-The Light nav region is still divergent and belongs to the shared bottom bar (UI foundation, #69), as do the inactive-tab text color, icon tile gradient and Light status-label text.
+## What changed
 
-S04 is ready for review. It is **not** a full Figma PASS because of the rows above, and not merge approval. Issue #75 stays open for S03/S05/S17/S21.
+- **S05:** teal hero "Kho thuốc gia đình N lô" with the five shortcut buttons, "Tổng quan" card (valid vs attention lots), "Lô thuốc cần theo dõi" rows sorted by urgency with Còn hạn / Sắp hết hạn / Đã hết hạn / Hết hàng badges. Purchase drafts, retry and error feedback remain below.
+- **S21:** shared S04 header (search filters by name, bell toggles reminder status), tabs Sắp tiêm / Đã tiêm / Tất cả, overview card, progress bar, upcoming list, done list with filter and "Xem lịch sử tiêm". Row tap opens details with certificate open/attach. Real (non-demo) profiles keep the existing saved-vaccination forms below the header.
+- **S17:** centered hero "N thay đổi", comparison card (previous/follow-up prescription, one row per medicine with Giữ lịch / Đổi lịch / Dừng lịch / Chưa rõ and old→new times), note banner, pinned actions.
+- **S03:** back button + search pill, import-kind chips, "Danh mục DAV" card with three info tiles (filled from the selected DAV drug) and Chụp ảnh / Chọn ảnh, results card, manual entry and confirm unchanged. All OCR/DAV/save logic and test tags (`s03-dav-input`, `s03-dav-results`, `s03-dav-empty`) are preserved.
+
+## Known gaps vs Figma (no invented data)
+
+| Screen | Gap | Reason |
+|---|---|---|
+| S03 | Capture shows "Không mở được nguồn DAV" instead of results | The DAV catalog is provisioned outside the APK (`davSnapshot`); the emulator has none. Results/selected states are exercised by `DavS03InstrumentedTest`, not captured here |
+| S03 | Scope chips (Tất cả / Theo tên / Số ĐK / Số lô), "Nguồn" and "Gần đây" rows, mic button | No backing search-scope, source or history feature; chips show the real import kind (Đơn thuốc / Hóa đơn) |
+| S05 | Import/issue/history/count/adjust shortcuts are inert; no 7-day chart or trend %; no household avatars row | No stock-movement history API; contracts are frozen |
+| S05 | Lot tile letter instead of tinted drug icons; fixture shows two lots, not the frame's three | FAKE data |
+| S17 | "Xem đơn" / "Áp dụng thay đổi" are disabled | No write contract for applying a change set from this route |
+| S17 | Frame's date/profile rows replaced by prescription ids | Change set carries ids/revisions, not date or name |
+| S21 | Trend chips absent; month pill display-only; fixture has one saved dose, so counts differ from the frame | No weekly data; FAKE data |
+| S04 | Unchanged from the previous round: trend chips, display-only month pill, synthetic Demo rows, shared bottom bar (#69) | See earlier QA notes |
+
+## Diff vs Figma
+
+Mean ΔRGB · % pixels > 15. Top regions include the system status bar and the shell title bar ("Glueck v0.1"), so these figures are not a visual approval.
+
+| Screen | Theme | Region | ΔRGB | % |
+|---|---|---|---|---|
+| S03 | Light / Dark | full | 37.24 / 32.84 | 30.42 / 26.89 |
+| S04 | Light / Dark | top | 10.33 / 10.22 | 9.00 / 9.98 |
+| S04 | Light / Dark | nav | 114.73 / 10.45 | 71.98 / 11.37 |
+| S04 | Light / Dark | scroll | 10.39 / 9.99 | 8.76 / 9.63 |
+| S05 | Light / Dark | top | 37.73 / 32.17 | 37.18 / 33.72 |
+| S05 | Light / Dark | scroll | 49.43 / 29.31 | 34.02 / 29.98 |
+| S17 | Light / Dark | full | 20.65 / 16.35 | 18.00 / 16.38 |
+| S21 | Light / Dark | top | 19.91 / 20.91 | 21.48 / 23.46 |
+| S21 | Light / Dark | scroll | 29.70 / 17.75 | 20.72 / 18.03 |
+
+Open items: reviewer approval, CI green, `Closes #75` in the PR body (only once the gaps above are accepted).
