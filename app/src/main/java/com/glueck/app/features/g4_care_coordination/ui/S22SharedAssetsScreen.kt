@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -137,7 +138,7 @@ fun S22SharedAssetsContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Top bar: Back circle + "Chi tiết bàn giao" pill
@@ -206,7 +207,7 @@ fun S22SharedAssetsContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp, horizontal = 20.dp),
+                        .padding(vertical = 16.dp, horizontal = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -214,7 +215,7 @@ fun S22SharedAssetsContent(
                         shape = RoundedCornerShape(24.dp),
                         color = Color.White,
                         border = if (!isDark) BorderStroke(1.dp, Color(0xFFEAECF0)) else null,
-                        modifier = Modifier.size(204.dp),
+                        modifier = Modifier.size(216.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -293,7 +294,7 @@ fun S22SharedAssetsContent(
             }
 
             // Below-the-fold mock QR input & asset inventory list from #52
-            Spacer(modifier = Modifier.height(104.dp))
+            Spacer(modifier = Modifier.height(180.dp))
 
             GlueckCard(border = null) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -511,23 +512,23 @@ private fun S22QrCodeMatrix(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val cells = 21
         val cell = size.minDimension / cells
-        val radius = CornerRadius(cell * 0.28f, cell * 0.28f)
 
         fun drawFinder(ox: Int, oy: Int) {
-            for (y in 0 until 7) {
-                for (x in 0 until 7) {
-                    val isBorder = x == 0 || x == 6 || y == 0 || y == 6
-                    val isCore = x in 2..4 && y in 2..4
-                    if (isBorder || isCore) {
-                        drawRoundRect(
-                            color = ink,
-                            topLeft = Offset((ox + x) * cell, (oy + y) * cell),
-                            size = Size(cell * 0.92f, cell * 0.92f),
-                            cornerRadius = radius,
-                        )
-                    }
-                }
-            }
+            val stroke = cell
+            val half = stroke / 2f
+            drawRoundRect(
+                color = ink,
+                topLeft = Offset(ox * cell + half, oy * cell + half),
+                size = Size(7f * cell - stroke, 7f * cell - stroke),
+                cornerRadius = CornerRadius(cell * 1.35f, cell * 1.35f),
+                style = Stroke(width = stroke),
+            )
+            drawRoundRect(
+                color = ink,
+                topLeft = Offset((ox + 2f) * cell, (oy + 2f) * cell),
+                size = Size(3f * cell, 3f * cell),
+                cornerRadius = CornerRadius(cell * 0.55f, cell * 0.55f),
+            )
         }
 
         drawFinder(0, 0)
@@ -541,11 +542,10 @@ private fun S22QrCodeMatrix(modifier: Modifier = Modifier) {
                 if (inFinder || inCenterLogo) continue
                 val hash = (x * 31 + y * 17 + x * y * 7) % 11
                 if (hash in setOf(0, 2, 3, 5, 7, 9)) {
-                    drawRoundRect(
+                    drawRect(
                         color = ink,
                         topLeft = Offset(x * cell, y * cell),
-                        size = Size(cell * 0.88f, cell * 0.88f),
-                        cornerRadius = radius,
+                        size = Size(cell * 0.96f, cell * 0.96f),
                     )
                 }
             }

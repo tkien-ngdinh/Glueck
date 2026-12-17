@@ -163,7 +163,7 @@ fun S02AccessSharingContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Top bar: circular back button + Bước 2/2 pill
             Row(
@@ -201,8 +201,8 @@ fun S02AccessSharingContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // 5 Avatar quick selectors: Mẹ, Hà, Linh, GD (Gia đình), + Thêm
                     Row(
@@ -286,8 +286,8 @@ fun S02AccessSharingContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     S02ToggleRow(
                         iconRes = R.drawable.ic_smartphone,
@@ -361,7 +361,7 @@ fun S02AccessSharingContent(
             // ================================================================
             // Below-the-fold #78 C02 Scope Controls, Backend Verification & Grants
             // ================================================================
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(48.dp))
 
             Text(
                 text = stringResource(R.string.g4_figma_s02_manage_title),
@@ -593,8 +593,8 @@ private fun S02RecipientAvatarItem(
             initials = initials,
             avatarRes = avatarRes,
             sizeDp = 50.dp,
-            borderWidth = if (selected) 2.dp else 0.dp,
-            borderColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            borderWidth = 0.dp,
+            borderColor = Color.Transparent,
         )
         Text(
             text = label,
@@ -663,8 +663,8 @@ private fun S02StackedFieldBox(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
                 text = label,

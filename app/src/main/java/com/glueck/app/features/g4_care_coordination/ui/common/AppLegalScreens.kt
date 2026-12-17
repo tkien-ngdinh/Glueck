@@ -162,7 +162,7 @@ private fun AppLegalDocumentContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = stringResource(titleRes),
@@ -170,22 +170,22 @@ private fun AppLegalDocumentContent(
                 color = MaterialTheme.colorScheme.onBackground,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Summary card with subtle teal rim matching Figma
+            // Summary card matching Figma surface (#1C1C1E in Dark)
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = extended.navPillBorder.copy(alpha = if (isDark) 0.40f else 0.85f),
+                    color = if (isDark) extended.cardBorder else extended.navPillBorder.copy(alpha = 0.85f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -221,7 +221,7 @@ private fun AppLegalDocumentContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Numbered draft clauses card
             Surface(
@@ -231,8 +231,8 @@ private fun AppLegalDocumentContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     sections.forEach { section ->
                         Row(
@@ -273,7 +273,7 @@ private fun AppLegalDocumentContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = stringResource(R.string.app_common_design_draft_footer),

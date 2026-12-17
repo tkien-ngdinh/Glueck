@@ -255,7 +255,7 @@ fun AppPermissionsContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Headline & subtitle
             Text(
@@ -263,14 +263,14 @@ fun AppPermissionsContent(
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.96).sp),
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.app_permissions_subtitle),
                 style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(11.dp))
 
             // 4 System Permission rows card
             Surface(
@@ -280,8 +280,8 @@ fun AppPermissionsContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     PermissionToggleRow(
                         iconRes = R.drawable.ic_map_pin,

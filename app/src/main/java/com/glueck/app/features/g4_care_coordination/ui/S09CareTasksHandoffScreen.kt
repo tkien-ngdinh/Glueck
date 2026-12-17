@@ -39,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -52,7 +55,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.Cyan925
+import com.glueck.app.core.designsystem.Cyan975
 import com.glueck.app.core.designsystem.GlueckTextStyles
+import com.glueck.app.core.designsystem.Teal650
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckBadgeTone
@@ -198,7 +205,24 @@ fun S09CareTasksHandoffContent(
                 .fillMaxWidth()
                 .heightIn(min = 104.dp)
                 .clip(heroShape)
-                .glueckProfileHeroMesh(cornerRadius = 26.dp),
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val base = Brush.linearGradient(
+                        colors = listOf(Cyan975, Cyan925, Teal650),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h),
+                    )
+                    val glow = Brush.radialGradient(
+                        colors = listOf(Color(0xFF4AA6A4).copy(alpha = 0.65f), Color.Transparent),
+                        center = Offset(w * 0.92f, h * 0.10f),
+                        radius = w * 0.42f,
+                    )
+                    onDrawBehind {
+                        drawRect(brush = base)
+                        drawRect(brush = glow)
+                    }
+                },
         ) {
             Column(
                 modifier = Modifier
@@ -276,8 +300,8 @@ fun S09CareTasksHandoffContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = stringResource(R.string.g4_figma_s09_today),
@@ -288,7 +312,7 @@ fun S09CareTasksHandoffContent(
 
                 if (selectedTab != 1) {
                     S09FeedRow(
-                        iconRes = R.drawable.ic_vault_box,
+                        iconRes = R.drawable.ic_s09_cube,
                         iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFEDE9FE),
                         iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF6D28D9),
                         title = stringResource(R.string.g4_figma_s09_row1_title),
@@ -319,7 +343,7 @@ fun S09CareTasksHandoffContent(
 
                 if (selectedTab != 2) {
                     S09FeedRow(
-                        iconRes = R.drawable.ic_briefcase,
+                        iconRes = R.drawable.ic_s09_card,
                         iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
                         iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
                         title = stringResource(R.string.g4_figma_s09_row3_title),
@@ -609,7 +633,7 @@ private fun S09FeedRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -617,9 +641,9 @@ private fun S09FeedRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .glueckBrandMarkMesh(cornerRadius = 22.dp),
+                        .glueckBrandMarkMesh(cornerRadius = 20.dp),
                 ) {
                     Icon(
                         painter = painterResource(iconRes),
@@ -632,7 +656,7 @@ private fun S09FeedRow(
                 Surface(
                     shape = CircleShape,
                     color = iconBg,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

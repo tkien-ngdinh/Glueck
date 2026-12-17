@@ -127,7 +127,7 @@ fun S10SupportShiftsContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             // Top bar: Back circle + "Ca chiều" pill
             Row(
@@ -182,8 +182,8 @@ fun S10SupportShiftsContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +251,7 @@ fun S10SupportShiftsContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -318,10 +318,10 @@ fun S10SupportShiftsContent(
                         onClick = { onSelectDay(idx) },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 66.dp),
+                            .heightIn(min = 72.dp),
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 10.dp),
+                            modifier = Modifier.padding(vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                         ) {
@@ -350,16 +350,16 @@ fun S10SupportShiftsContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     S10ScheduleDefaults.timeSlots.forEachIndexed { index, slot ->
                         val isSelected = state.selectedTimeIndex == index
                         if (isSelected) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (isDark) Color(0xFF1D2426) else Color(0xFFEAF8F5),
+                                color = if (isDark) Color(0xFF2F2D2F) else Color(0xFFEAF8F5),
                                 border = BorderStroke(1.dp, if (isDark) Color(0xFF49C8C3) else Color(0xFFC5EFEF)),
                                 onClick = { onSelectTime(index) },
                                 modifier = Modifier
@@ -414,7 +414,7 @@ fun S10SupportShiftsContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
@@ -452,7 +452,7 @@ fun S10SupportShiftsContent(
             }
 
             // Below-the-fold engagement & shift controls from #52
-            Spacer(modifier = Modifier.height(72.dp))
+            Spacer(modifier = Modifier.height(160.dp))
 
             Text(
                 text = stringResource(R.string.g4_figma_s10_details_title),

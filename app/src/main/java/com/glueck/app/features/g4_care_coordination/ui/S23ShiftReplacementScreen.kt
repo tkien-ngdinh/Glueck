@@ -3,6 +3,7 @@ package com.glueck.app.features.g4_care_coordination.ui
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -141,7 +144,7 @@ fun S23ShiftReplacementContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Top bar: Back circle + 3 mode pills (Ca trực | Thay ca | Lịch sử)
             Row(
@@ -281,6 +284,10 @@ fun S23ShiftReplacementContent(
                                     onClick = { onSelectCandidate(candidate.candidateId) },
                                 )
                             }
+                            S23AddHelperAvatar(
+                                label = stringResource(R.string.g4_figma_s02_avatar_add),
+                                onClick = { searchQuery = "" },
+                            )
                         }
                     }
                 }
@@ -296,9 +303,9 @@ fun S23ShiftReplacementContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 22.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.g4_figma_s23_receiver_prefix, activeReceiverName),
@@ -330,8 +337,8 @@ fun S23ShiftReplacementContent(
                         Text(
                             text = "18",
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 52.sp,
-                                lineHeight = 58.sp,
+                                fontSize = 48.sp,
+                                lineHeight = 50.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -359,15 +366,13 @@ fun S23ShiftReplacementContent(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.Transparent,
                         border = BorderStroke(1.dp, extended.cardBorder),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 42.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -472,7 +477,7 @@ fun S23ShiftReplacementContent(
 
             // Below-the-fold candidate offer / explicit confirmation / cancel controls
             if (req != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(140.dp))
                 if (req.handoffNote.isNotBlank()) {
                     GlueckCard(border = null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -640,6 +645,50 @@ private fun S23HelperAvatar(
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun S23AddHelperAvatar(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val extended = GlueckTheme.colors
+    val strokeColor = extended.borderStrong
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .widthIn(min = 56.dp, max = 80.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(2.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(50.dp),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = strokeColor,
+                    style = Stroke(
+                        width = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                    ),
+                )
+            }
+            Text(
+                text = "+",
+                style = MaterialTheme.typography.titleLarge,
+                color = extended.textSecondary,
+            )
+        }
+        Text(
+            text = label,
+            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+            color = extended.textMuted,
+            maxLines = 1,
         )
     }
 }

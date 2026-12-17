@@ -61,7 +61,9 @@ import com.glueck.app.core.designsystem.Cyan200
 import com.glueck.app.core.designsystem.Cyan300
 import com.glueck.app.core.designsystem.Cyan700
 import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.Cyan925
 import com.glueck.app.core.designsystem.Cyan950
+import com.glueck.app.core.designsystem.Cyan975
 import com.glueck.app.core.designsystem.Teal450
 import com.glueck.app.core.designsystem.Teal50
 import com.glueck.app.core.designsystem.GlueckTextStyles
@@ -281,7 +283,7 @@ fun AppProfileSetupContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Headline & subtitle
             Text(
@@ -289,14 +291,14 @@ fun AppProfileSetupContent(
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.96).sp),
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.app_profile_subtitle),
                 style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Main profile hero preview card
             Surface(
@@ -317,7 +319,7 @@ fun AppProfileSetupContent(
                                 val h = size.height
                                 val baseBrush = if (isDark) {
                                     Brush.linearGradient(
-                                        colors = listOf(Cyan950, Cyan800, Cyan700),
+                                        colors = listOf(Cyan975, Cyan925, Cyan800),
                                         start = Offset(0f, 0f),
                                         end = Offset(w, h),
                                     )
@@ -330,7 +332,7 @@ fun AppProfileSetupContent(
                                 }
                                 val glow = Brush.radialGradient(
                                     colors = if (isDark) {
-                                        listOf(Teal450.copy(alpha = 0.35f), Color.Transparent)
+                                        listOf(Cyan700.copy(alpha = 0.22f), Color.Transparent)
                                     } else {
                                         listOf(extended.onHeroGradient.copy(alpha = 0.55f), Color.Transparent)
                                     },
@@ -444,8 +446,8 @@ fun AppProfileSetupContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
