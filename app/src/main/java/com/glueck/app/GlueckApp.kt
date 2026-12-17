@@ -25,6 +25,8 @@ import com.glueck.app.core.ui.LocalBottomBarHidden
 import com.glueck.app.core.ui.LocalOpenSettings
 import com.glueck.app.features.g1_profile_comms.ui.isG1FullScreenRoute
 import com.glueck.app.features.g1_profile_comms.ui.isG1RouteWithBottomBar
+import com.glueck.app.features.g2_medication.ui.isG2FullScreenRoute
+import com.glueck.app.features.g2_medication.ui.isG2RouteWithBottomBar
 import androidx.compose.runtime.LaunchedEffect
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
@@ -199,9 +201,11 @@ private fun GlueckScaffold(
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
     val bottomBarHidden = remember { mutableStateOf(false) }
-    val fullScreen = isG1FullScreenRoute(currentRoute) || isG3FullScreenRoute(currentRoute)
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG2FullScreenRoute(currentRoute) ||
+        isG3FullScreenRoute(currentRoute)
+    val frameWithBar = isG1RouteWithBottomBar(currentRoute) || isG2RouteWithBottomBar(currentRoute)
     val effectiveTopBar = showTopBar && !fullScreen
-    val effectiveBottomBar = showBottomBar && (!fullScreen || (isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value))
+    val effectiveBottomBar = showBottomBar && (!fullScreen || (frameWithBar && !bottomBarHidden.value))
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
             id = destination.route,
@@ -217,7 +221,7 @@ private fun GlueckScaffold(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
-            // Full-screen G1 frames handle the system bars themselves.
+            // Full-screen G1 and G2 frames handle the system bars themselves.
             contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
                 if (effectiveTopBar) {
@@ -287,8 +291,8 @@ private fun GlueckScaffold(
                 LocalBottomBarHidden provides bottomBarHidden,
                 LocalOpenSettings provides { showLanguageDialog = true },
             ) {
-                // The profile frame scrolls under the Liquid Glass bar; it pads its own end instead.
-                val underBar = (fullScreen && isG1RouteWithBottomBar(currentRoute)) || !effectiveTopBar
+                // Frames with the floating bar scroll under it and pad their own end instead.
+                val underBar = (fullScreen && frameWithBar) || !effectiveTopBar
                 destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
             }
         }

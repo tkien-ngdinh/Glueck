@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,8 +25,17 @@ import com.glueck.app.R
 import com.glueck.app.core.notification.AndroidExactAlarmPermission
 import com.glueck.app.core.notification.REMINDER_CHANNEL
 
+/**
+ * Reminder permission/precision state. [expanded] false hides the panel (the S04 bell shows a dot instead);
+ * [onDegraded] reports whether notifications are off or alarms are inexact.
+ */
 @Composable
-internal fun S04ReminderPermissions(inexact: Boolean) {
+internal fun S04ReminderPermissions(
+    inexact: Boolean,
+    expanded: Boolean = true,
+    onDegraded: (Boolean) -> Unit = {},
+    showReady: Boolean = false,
+) {
     val context = LocalContext.current
     var notifications by remember(context) { mutableStateOf(context.reminderNotificationsEnabled()) }
     var exact by remember(context) { mutableStateOf(AndroidExactAlarmPermission(context).hasExactAlarmPermission()) }
@@ -38,7 +48,10 @@ internal fun S04ReminderPermissions(inexact: Boolean) {
         exact = AndroidExactAlarmPermission(context).hasExactAlarmPermission()
     }
 
-    if (!notifications || !exact || inexact) {
+    val degraded = !notifications || !exact || inexact
+    LaunchedEffect(degraded) { onDegraded(degraded) }
+    if (expanded && !degraded && showReady) G2Card { G2Feedback(R.string.g2_s04_reminders_ready) }
+    if (expanded && degraded) {
         G2Card {
             if (!notifications) {
                 G2Feedback(R.string.g2_reminder_notifications_off)

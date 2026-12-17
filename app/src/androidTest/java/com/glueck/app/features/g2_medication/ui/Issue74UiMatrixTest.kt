@@ -179,7 +179,7 @@ class Issue74UiMatrixTest {
                             MedicationUseSource(MedicationUseSourceKind.CONFIRMED_PRESCRIPTION, "ui-source", now))
                         MedicationTodayContent(DaySchedule(listOf(DayIntake(occurrence)),
                             mayConfirm = true, maySchedule = true, demo = false), G2ActionState(),
-                            { confirmed.incrementAndGet() }, {}, null, now = now)
+                            { confirmed.incrementAndGet() }, {}, now = now)
                     }
                     "C05" -> {
                         HouseholdInventoryContent(listOf(StockLot("UI-LOT", "ui-stock", product,

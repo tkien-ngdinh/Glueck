@@ -21,6 +21,9 @@ data class DavCatalogDrug(
     val rank: Double?,
 )
 
+/** Which field an S03 search looks at. */
+enum class DavScope { ALL, NAME, REGISTRATION }
+
 /** Separate immutable catalog, never part of T03's Room outbox database. */
 class DavCatalogDao internal constructor(
     private val catalogFile: File,
@@ -33,8 +36,27 @@ class DavCatalogDao internal constructor(
     private val driver = BundledSQLiteDriver()
     @Volatile private var verified = false
 
-    fun search(query: String): List<DavCatalogDrug> {
+    /** [DavScope.ALL] falls back to the registration number, which the FTS table does not index. */
+    fun search(query: String, scope: DavScope = DavScope.ALL): List<DavCatalogDrug> {
         val expression = DavSearchQuery.toMatchExpression(query) ?: return emptyList()
+        return when (scope) {
+            DavScope.ALL -> match(expression).ifEmpty { if (query.any(Char::isDigit)) byRegistration(query) else emptyList() }
+            DavScope.NAME -> match("name : ($expression)")
+            DavScope.REGISTRATION -> byRegistration(query)
+        }
+    }
+
+    private fun byRegistration(query: String): List<DavCatalogDrug> {
+        val literal = query.trim().replace(Regex("[\\\\%_]")) { "\\" + it.value }
+        return connection().use { db ->
+            db.prepare(BY_REGISTRATION_SQL).use { statement ->
+                statement.bindText(1, "%$literal%")
+                buildList { while (statement.step()) add(statement.drug(rankColumn = null)) }
+            }
+        }
+    }
+
+    private fun match(expression: String): List<DavCatalogDrug> {
         return connection().use { db ->
             timed("query") {
                 db.prepare(SEARCH_SQL).use { statement ->
@@ -147,6 +169,8 @@ class DavCatalogDao internal constructor(
             "WHERE medicines_fts MATCH ? ORDER BY score,rowid LIMIT 5) " +
             "SELECT $COLUMNS,c.score FROM candidates c JOIN medicines m ON m.source_id=c.rowid " +
             "ORDER BY c.score,c.rowid"
+        const val BY_REGISTRATION_SQL = "SELECT $COLUMNS FROM medicines m WHERE m.registration_number LIKE ? ESCAPE '\\' " +
+            "ORDER BY length(m.registration_number),m.source_id LIMIT 5"
         const val BY_ID_SQL = "SELECT $COLUMNS FROM medicines m WHERE m.source_id=?"
     }
 }
