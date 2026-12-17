@@ -572,9 +572,16 @@
     <string name="g3_visit_tag_followup">Follow-up</string><string name="g3_visit_tag_appointment">Appointment</string><string name="g3_visit_tag_saved">Saved</string><string name="g3_visit_tag_patient">Minh Anh</string>
     <string name="g3_visit_row_date">Visit date</string><string name="g3_visit_row_time">Appointment</string><string name="g3_visit_row_medication">Medication</string><string name="g3_visit_row_measurements">Recent measurements</string><string name="g3_visit_row_documents">Documents</string><string name="g3_visit_row_notes">Notes</string>
     <string name="g3_visit_summary_heading">Visit summary</string><string name="g3_visit_items_count">%1$d items</string>
+    <string name="g3_visit_files_count">%1$d files</string>
+    <string name="g3_visit_profile_short">Minh Anh\'s profile</string>
     <string name="g3_journal">Health journal</string>
     <string name="g3_journal_hint">Review measurements, activity and sleep</string>
     <string name="g3_growth">Child growth</string>
+    <string name="g3_growth_dashboard_title">Growth</string>
+    <string name="g3_growth_record_action">Log</string>
+    <string name="g3_growth_history_action">History</string>
+    <string name="g3_growth_reference">Reference</string>
+    <string name="g3_growth_who_chart_note">Age-referenced growth chart · WHO</string>
     <string name="g3_growth_hint">Review measurements by age</string>
     <string name="g3_settings">Settings</string>
     <string name="g3_recorded">Recorded</string>
@@ -646,6 +653,7 @@
     <string name="g3_daily_progress">Daily progress</string>
     <string name="g3_no_record">No reading</string>
     <string name="g3_goal_journal_source">Readings from the health journal</string>
+    <string name="g3_goal_version_note">Goal version history is kept</string>
     <string name="g3_goal_preview_note">The new goal starts on %1$s. Earlier weeks keep their original goal.</string>
     <string name="g3_goal_target">Steps per day</string>
     <string name="g3_family_channel">Family</string>
@@ -653,7 +661,8 @@
     <string name="g3_chat_contact">Mai</string>
     <string name="g3_demo_chat">Demo conversation</string>
     <string name="g3_family_name">Minh Anh\'s family</string>
-    <string name="g3_family_status">Ha is typing...</string>
+    <string name="g3_family_status">Ha is typing…</string>
+    <string name="g3_chat_input_placeholder">Message family</string>
     <string name="g3_latest_growth">Latest weight</string>
     <string name="g3_who_label">WHO</string>
     <string name="g3_growth_profile_label">Profile</string>

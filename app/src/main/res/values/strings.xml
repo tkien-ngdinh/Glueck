@@ -572,9 +572,16 @@
     <string name="g3_visit_tag_followup">Tái khám</string><string name="g3_visit_tag_appointment">Hẹn</string><string name="g3_visit_tag_saved">Đã lưu</string><string name="g3_visit_tag_patient">Minh Anh</string>
     <string name="g3_visit_row_date">Ngày khám</string><string name="g3_visit_row_time">Giờ hẹn</string><string name="g3_visit_row_medication">Đơn thuốc</string><string name="g3_visit_row_measurements">Chỉ số gần nhất</string><string name="g3_visit_row_documents">Tài liệu</string><string name="g3_visit_row_notes">Ghi chú</string>
     <string name="g3_visit_summary_heading">Bộ thông tin khám</string><string name="g3_visit_items_count">%1$d mục</string>
+    <string name="g3_visit_files_count">%1$d tệp</string>
+    <string name="g3_visit_profile_short">Hồ sơ Minh Anh</string>
     <string name="g3_journal">Nhật ký sức khỏe</string>
     <string name="g3_journal_hint">Xem lại số đo, vận động và giấc ngủ</string>
     <string name="g3_growth">Mốc mẹ bé</string>
+    <string name="g3_growth_dashboard_title">Tăng trưởng</string>
+    <string name="g3_growth_record_action">Ghi số đo</string>
+    <string name="g3_growth_history_action">Lịch sử</string>
+    <string name="g3_growth_reference">Tham chiếu</string>
+    <string name="g3_growth_who_chart_note">Biểu đồ tham chiếu theo tuổi · WHO</string>
     <string name="g3_growth_hint">Theo dõi số đo của bé qua từng mốc</string>
     <string name="g3_settings">Cài đặt</string>
     <string name="g3_recorded">Đã ghi</string>
@@ -646,6 +653,7 @@
     <string name="g3_daily_progress">Tiến độ từng ngày</string>
     <string name="g3_no_record">Chưa có bản ghi</string>
     <string name="g3_goal_journal_source">Dữ liệu từ Nhật ký sức khỏe</string>
+    <string name="g3_goal_version_note">Lịch sử các phiên bản vẫn được lưu</string>
     <string name="g3_goal_preview_note">Mục tiêu mới bắt đầu từ %1$s. Các tuần trước giữ mục tiêu đã áp dụng.</string>
     <string name="g3_goal_target">Số bước mỗi ngày</string>
     <string name="g3_family_channel">Gia đình</string>
@@ -653,7 +661,8 @@
     <string name="g3_chat_contact">Chị Mai</string>
     <string name="g3_demo_chat">Hội thoại mẫu</string>
     <string name="g3_family_name">Gia đình Minh Anh</string>
-    <string name="g3_family_status">Hà đang nhập...</string>
+    <string name="g3_family_status">Hà đang nhập…</string>
+    <string name="g3_chat_input_placeholder">Nhắn cho gia đình</string>
     <string name="g3_latest_growth">Cân nặng gần nhất</string>
     <string name="g3_who_label">WHO</string>
     <string name="g3_growth_profile_label">Hồ sơ</string>

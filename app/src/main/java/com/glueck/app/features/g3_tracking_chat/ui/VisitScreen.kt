@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
@@ -39,14 +41,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.MailOutline
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.Square
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -66,18 +65,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.contracts.MedicalDocument
@@ -86,10 +96,12 @@ import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckCard
+import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.core.ui.UiStateHost
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.ScopeLoadStatus
 import com.glueck.app.features.g3_tracking_chat.data.ScopedReportItem
@@ -149,41 +161,53 @@ internal fun VisitRoute(
     }
 
     val currentBundle = bundle
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .glueckPageBackground(showBottomGlow = true)
+            .statusBarsPadding()
+            .padding(top = 11.dp),
+    ) {
         VisitSummaryTopBar(back, { showHelpDialog = true }, { showOptionsDialog = true })
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (state is UiState.Empty && visitsList.isEmpty()) {
-                G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
+                Box(Modifier.padding(16.dp)) {
+                    G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
+                }
             } else {
                 UiStateHost(state, vm::reload) { preview ->
                     if (currentBundle != null) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            Spacer(Modifier.height(14.dp))
                             VisitSummaryTitle(currentBundle.visit)
+                            Spacer(Modifier.height(17.dp))
                             VisitRouteSummaryCard(
                                 visit = currentBundle.visit,
                                 bundle = currentBundle,
                                 onSelectVisit = { showOptionsDialog = true },
                             )
                             statusMessage?.let { msgRes ->
+                                Spacer(Modifier.height(12.dp))
                                 GlueckStatusBadge(
                                     text = stringResource(msgRes),
                                     tone = if (msgRes == R.string.g3_visit_pdf_saved) GlueckBadgeTone.Success else GlueckBadgeTone.Warning,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
                             if (pendingAttachment != null) {
+                                Spacer(Modifier.height(12.dp))
                                 GlueckButton(
                                     text = stringResource(R.string.g3_visit_retry_link),
                                     onClick = vm::retryPendingAttachment,
                                     enabled = !busy,
                                     variant = GlueckButtonVariant.Secondary,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            // Keep detailed C06 prep/PDF workflow cards accessible via scroll below the Figma summary viewport.
+                            Spacer(Modifier.height(140.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 GlueckButton(
                                     text = stringResource(R.string.g3_visit_new),
                                     onClick = { showCreateDialog = true },
@@ -219,21 +243,50 @@ internal fun VisitRoute(
                                     onOpenC17 = onOpenC17,
                                 )
                             }
+                            Spacer(Modifier.height(16.dp))
                         }
                     } else {
-                        LegacyReportPreview(preview)
+                        Box(Modifier.padding(16.dp)) { LegacyReportPreview(preview) }
                     }
                 }
             }
         }
-        Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
-            GlueckButton(
-                text = if (busy) stringResource(R.string.g3_visit_generating_pdf) else stringResource(R.string.g3_visit_export_pdf),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 30.dp),
+        ) {
+            val ctaEnabled = !busy && currentBundle?.canExportPdf == true
+            Button(
                 onClick = vm::generateAndSavePdf,
-                enabled = !busy && currentBundle?.canExportPdf == true,
-                loading = busy,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+                enabled = ctaEnabled,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GlueckTheme.colors.saveCtaSurface,
+                    contentColor = GlueckTheme.colors.onSaveCta,
+                    disabledContainerColor = GlueckTheme.colors.saveCtaSurface.copy(alpha = 0.5f),
+                    disabledContentColor = GlueckTheme.colors.onSaveCta.copy(alpha = 0.7f),
+                ),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        color = GlueckTheme.colors.onSaveCta,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    text = if (busy) stringResource(R.string.g3_visit_generating_pdf) else stringResource(R.string.g3_visit_export_pdf),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.30).sp,
+                    ),
+                )
+            }
         }
     }
 
@@ -299,69 +352,342 @@ internal fun VisitRoute(
 
 @Composable
 private fun VisitSummaryTopBar(back: () -> Unit, help: () -> Unit, options: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.nav_back)) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val iconTint = if (isDark) ComposeColor(0xFFD4D4D8) else ComposeColor(0xFF344054)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlueckCircleIconButton(
+            iconRes = R.drawable.ic_chevron_left,
+            contentDescription = stringResource(R.string.nav_back),
+            sizeDp = 48.dp,
+            bordered = false,
+            onClick = back,
+        )
         Spacer(Modifier.weight(1f))
-        IconButton(help) { Icon(Icons.Rounded.HelpOutline, stringResource(R.string.g3_visit_help)) }
-        IconButton(options) { Icon(Icons.Rounded.MailOutline, stringResource(R.string.g3_report_options)) }
+        Surface(
+            onClick = help,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.height(40.dp).semantics { role = Role.Button },
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                    text = stringResource(R.string.g3_visit_help),
+                    color = iconTint,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.40).sp,
+                    ),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(
+            onClick = options,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.size(48.dp).semantics { role = Role.Button },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.MailOutline,
+                    contentDescription = stringResource(R.string.g3_report_options),
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun VisitSummaryTitle(visit: VisitDetail) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(R.string.g3_visit), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        G3Note(stringResource(R.string.g3_visit_profile_date, visit.title, G3Date(visit.scheduledAtEpochMillis, compact = true)))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.g3_visit),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 32.sp,
+                lineHeight = 36.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.99).sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = stringResource(
+                R.string.g3_visit_profile_date,
+                stringResource(R.string.g3_visit_profile_short),
+                G3DateNumeric(visit.scheduledAtEpochMillis),
+            ),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.sp,
+                letterSpacing = (-0.08).sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 private fun VisitRouteSummaryCard(visit: VisitDetail, bundle: VisitReportBundle, onSelectVisit: () -> Unit) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     val surface = MaterialTheme.colorScheme.surface
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface)) {
-        Canvas(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(118.dp)) {
-            drawRoundRect(ComposeColor(0xFFE9EEF3), cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()))
-            val route = Path().apply {
-                moveTo(size.width * .22f, size.height * .8f)
-                cubicTo(size.width * .27f, size.height * .55f, size.width * .35f, size.height * .74f, size.width * .42f, size.height * .38f)
-                lineTo(size.width * .72f, size.height * .38f)
-            }
-            drawPath(route, ComposeColor(0xFF7AC9B6), style = Stroke(width = 4.dp.toPx()))
-            drawCircle(ComposeColor(0xFF111827), 5.dp.toPx(), Offset(size.width * .72f, size.height * .38f))
-            drawCircle(ComposeColor(0xFF111827), 5.dp.toPx(), Offset(size.width * .22f, size.height * .8f))
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.RadioButtonChecked, null, modifier = Modifier.size(14.dp))
-                Text(stringResource(R.string.g3_visit_home), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.g3_visit_departure_time), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Square, null, modifier = Modifier.size(14.dp))
-                Text(stringResource(R.string.g3_visit_clinic), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleSmall)
-                Text(G3Time(visit.scheduledAtEpochMillis), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(R.string.g3_visit_tag_followup, R.string.g3_visit_tag_appointment, R.string.g3_visit_tag_saved, R.string.g3_visit_tag_patient).forEach { tag ->
-                    Text(stringResource(tag), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
+    val inkPrimary = MaterialTheme.colorScheme.onSurface
+    val rowMuted = if (isDark) ComposeColor(0xFFB4B4BB) else ComposeColor(0xFF475467)
+    val pillBg = if (isDark) ComposeColor(0xFF28282B) else ComposeColor(0xFFF2F4F7)
+    val pillText = if (isDark) ComposeColor(0xFFD4D4D8) else ComposeColor(0xFF344054)
+    val docColor = if (isDark) ComposeColor(0xFF75E0A7) else ComposeColor(0xFF067647)
+    val dividerColor = if (isDark) ComposeColor(0xFF28282B) else ComposeColor(0xFFF2F4F7)
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Card 1: Map + Home/Clinic route + 4 tags
+        Surface(shape = RoundedCornerShape(24.dp), color = surface, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val mapBg = if (isDark) ComposeColor(0xFF1A1F2B) else ComposeColor(0xFFEDF1F6)
+                        val blockBg = if (isDark) ComposeColor(0xFF0F131B) else ComposeColor(0xFFF8FAFC)
+                        val parkBg = if (isDark) ComposeColor(0xFF12291F) else ComposeColor(0xFFD8F0E1)
+                        val treeBg = if (isDark) ComposeColor(0xFF173826) else ComposeColor(0xFFBFE6CF)
+                        val roadBorder = if (isDark) ComposeColor(0xFF1E2430) else ComposeColor(0xFFDCE3EC)
+                        val roadFill = if (isDark) ComposeColor(0xFF283041) else ComposeColor.White
+
+                        drawRect(mapBg)
+                        val r = CornerRadius(6.dp.toPx())
+                        // City blocks matching Figma grid
+                        drawRoundRect(blockBg, Offset(size.width * 0.03f, -12.dp.toPx()), Size(size.width * 0.16f, 44.dp.toPx()), r)
+                        drawRoundRect(blockBg, Offset(size.width * 0.27f, -12.dp.toPx()), Size(size.width * 0.19f, 44.dp.toPx()), r)
+                        drawRoundRect(blockBg, Offset(size.width * 0.52f, -12.dp.toPx()), Size(size.width * 0.15f, 44.dp.toPx()), r)
+                        drawRoundRect(blockBg, Offset(size.width * 0.73f, -12.dp.toPx()), Size(size.width * 0.26f, 44.dp.toPx()), r)
+
+                        drawRoundRect(blockBg, Offset(size.width * 0.03f, 48.dp.toPx()), Size(size.width * 0.16f, 74.dp.toPx()), r)
+                        drawRoundRect(parkBg, Offset(size.width * 0.27f, 48.dp.toPx()), Size(size.width * 0.19f, 74.dp.toPx()), r)
+                        drawCircle(treeBg, 7.dp.toPx(), Offset(size.width * 0.32f, 70.dp.toPx()))
+                        drawCircle(treeBg, 8.dp.toPx(), Offset(size.width * 0.39f, 94.dp.toPx()))
+                        drawCircle(treeBg, 5.dp.toPx(), Offset(size.width * 0.42f, 62.dp.toPx()))
+                        drawRoundRect(blockBg, Offset(size.width * 0.52f, 48.dp.toPx()), Size(size.width * 0.15f, 74.dp.toPx()), r)
+                        drawRoundRect(blockBg, Offset(size.width * 0.73f, 48.dp.toPx()), Size(size.width * 0.26f, 74.dp.toPx()), r)
+
+                        // Roads: outer border + inner street
+                        val roadY1 = 36.dp.toPx()
+                        val roadX1 = size.width * 0.233f
+                        val roadX2 = size.width * 0.70f
+                        val roadXMid = size.width * 0.49f
+                        drawLine(roadBorder, Offset(0f, roadY1), Offset(size.width, roadY1), strokeWidth = 16.dp.toPx())
+                        drawLine(roadBorder, Offset(roadX1, 0f), Offset(roadX1, size.height), strokeWidth = 16.dp.toPx())
+                        drawLine(roadBorder, Offset(roadX2, 0f), Offset(roadX2, size.height), strokeWidth = 16.dp.toPx())
+                        drawLine(roadBorder, Offset(roadXMid, 0f), Offset(roadXMid, size.height), strokeWidth = 9.dp.toPx())
+
+                        drawLine(roadFill, Offset(0f, roadY1), Offset(size.width, roadY1), strokeWidth = 12.dp.toPx())
+                        drawLine(roadFill, Offset(roadX1, 0f), Offset(roadX1, size.height), strokeWidth = 12.dp.toPx())
+                        drawLine(roadFill, Offset(roadX2, 0f), Offset(roadX2, size.height), strokeWidth = 12.dp.toPx())
+                        drawLine(roadFill, Offset(roadXMid, 0f), Offset(roadXMid, size.height), strokeWidth = 6.dp.toPx())
+
+                        // Route L-path with smooth rounded corner
+                        val startY = 90.dp.toPx()
+                        val cornerR = 8.dp.toPx()
+                        val route = Path().apply {
+                            moveTo(roadX1, startY)
+                            lineTo(roadX1, roadY1 + cornerR)
+                            quadraticTo(roadX1, roadY1, roadX1 + cornerR, roadY1)
+                            lineTo(roadX2, roadY1)
+                        }
+                        drawPath(
+                            route,
+                            ComposeColor(0xFFAEE8DE),
+                            style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                        drawPath(
+                            route,
+                            ComposeColor(0xFF101828),
+                            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                        // Start hollow circle marker
+                        drawCircle(ComposeColor.White, 8.dp.toPx(), Offset(roadX1, startY))
+                        drawCircle(ComposeColor(0xFF101828), 6.dp.toPx(), Offset(roadX1, startY), style = Stroke(4.dp.toPx()))
+                        // End rounded square marker
+                        val endSize = 15.dp.toPx()
+                        drawRoundRect(
+                            ComposeColor(0xFF101828),
+                            topLeft = Offset(roadX2 - endSize / 2f, roadY1 - endSize / 2f),
+                            size = Size(endSize, endSize),
+                            cornerRadius = CornerRadius(4.dp.toPx()),
+                        )
+                    }
+                    val streetColor = if (isDark) ComposeColor(0xFF5B6577) else ComposeColor(0xFF98A2B3)
+                    Text(
+                        text = "Đ. SỐ 5",
+                        color = streetColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 42.dp),
+                    )
+                    Text(
+                        text = "Đ. TRUNG TÂM",
+                        color = streetColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 74.dp, top = 46.dp)
+                            .graphicsLayer { rotationZ = 90f },
+                    )
+                }
+
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            Modifier.width(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(9.dp)
+                                    .border(3.dp, inkPrimary, CircleShape),
+                            )
+                            Box(
+                                Modifier
+                                    .size(width = 2.dp, height = 12.dp)
+                                    .background(if (isDark) ComposeColor(0xFF2C2C2F) else ComposeColor(0xFFEAECF0), CircleShape),
+                            )
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(inkPrimary),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = stringResource(R.string.g3_visit_home),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.30).sp),
+                                    color = inkPrimary,
+                                )
+                                Text(
+                                    text = stringResource(R.string.g3_visit_departure_time),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = (-0.51).sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = stringResource(R.string.g3_visit_clinic),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.34).sp),
+                                    color = inkPrimary,
+                                )
+                                Text(
+                                    text = G3Time(visit.scheduledAtEpochMillis),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = (-0.41).sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            R.string.g3_visit_tag_followup,
+                            R.string.g3_visit_tag_appointment,
+                            R.string.g3_visit_tag_saved,
+                            R.string.g3_visit_tag_patient,
+                        ).forEach { tag ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .padding(horizontal = 11.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(tag),
+                                    color = pillText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-0.50).sp,
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        val rows = listOf(
-            R.string.g3_visit_row_date to G3Date(visit.scheduledAtEpochMillis, compact = true),
-            R.string.g3_visit_row_time to G3Time(visit.scheduledAtEpochMillis),
-            R.string.g3_visit_row_medication to stringResource(R.string.g3_visit_items_count, bundle.includedItems.count { it.scope == VisitDataScope.MEDICATION }),
-            R.string.g3_visit_row_measurements to stringResource(R.string.g3_visit_items_count, bundle.healthTimelineEntries.size),
-            R.string.g3_visit_row_documents to stringResource(R.string.g3_visit_items_count, bundle.savedDocuments.size),
-            R.string.g3_visit_row_notes to stringResource(R.string.g3_visit_items_count, visit.questions.size),
-        )
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { (label, value) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { G3Note(stringResource(label)); Text(value, style = MaterialTheme.typography.bodyMedium) } }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().clickable(onClick = onSelectVisit).padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column { Text(stringResource(R.string.g3_visit_summary_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold); G3Note(visit.title) }
-                Text(stringResource(R.string.g3_visit_items_count, bundle.includedItems.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+
+        // Card 2: 6-row table + total summary
+        Surface(shape = RoundedCornerShape(24.dp), color = surface, modifier = Modifier.fillMaxWidth()) {
+            val medCount = bundle.includedItems.count { it.scope == VisitDataScope.MEDICATION }
+            val docCount = bundle.savedDocuments.size + visit.linkedNoteDocIds.size
+            val rows = listOf(
+                Triple(R.string.g3_visit_row_date, G3DateNumeric(visit.scheduledAtEpochMillis, compact = true), rowMuted),
+                Triple(R.string.g3_visit_row_time, G3Time(visit.scheduledAtEpochMillis), rowMuted),
+                Triple(R.string.g3_visit_row_medication, stringResource(R.string.g3_visit_items_count, medCount), rowMuted),
+                Triple(R.string.g3_visit_row_measurements, stringResource(R.string.g3_visit_items_count, bundle.healthTimelineEntries.size), rowMuted),
+                Triple(R.string.g3_visit_row_documents, stringResource(R.string.g3_visit_files_count, docCount), docColor),
+                Triple(R.string.g3_visit_row_notes, stringResource(R.string.g3_visit_items_count, visit.questions.size), rowMuted),
+            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rows.forEach { (label, value, valueColor) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(label),
+                                color = rowMuted,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, letterSpacing = (-0.40).sp),
+                            )
+                            Text(
+                                text = value,
+                                color = valueColor,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, letterSpacing = (-0.40).sp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = onSelectVisit),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.g3_visit_summary_heading),
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.47).sp),
+                            color = inkPrimary,
+                        )
+                        Text(
+                            text = stringResource(R.string.g3_visit_profile_short),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = (-0.42).sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.g3_visit_items_count, bundle.includedItems.size),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.82).sp),
+                        color = inkPrimary,
+                    )
+                }
             }
         }
     }

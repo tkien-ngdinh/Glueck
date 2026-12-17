@@ -11,7 +11,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.espresso.Espresso
 import com.glueck.app.MainActivity
 import com.glueck.app.R
 import java.io.File
@@ -48,6 +47,7 @@ class Issue77VisualCaptureTest {
         if (exists(R.string.g3_open_demo)) clickWhenAvailable(R.string.g3_open_demo)
         compose.waitUntil(15_000L) { exists(R.string.g3_visit) }
 
+        val backMatcher = hasContentDescription(activity.getString(R.string.nav_back)) and hasClickAction()
         listOf(
             ScreenRoute(Screen.R06, R.string.g3_visit),
             ScreenRoute(Screen.R07, R.string.g3_journal),
@@ -58,7 +58,13 @@ class Issue77VisualCaptureTest {
             clickWhenAvailable(titleRes)
             compose.waitForIdle()
             captureRoot("vi_${screen.name}_${if (dark) "dark" else "light"}_normal.png")
-            Espresso.pressBack()
+            if (compose.onAllNodes(backMatcher).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onAllNodes(backMatcher).onFirst().performClick()
+            } else {
+                compose.runOnUiThread {
+                    compose.activity.onBackPressedDispatcher.onBackPressed()
+                }
+            }
             compose.waitUntil(15_000L) { exists(R.string.g3_visit) }
         }
     }
@@ -78,6 +84,10 @@ class Issue77VisualCaptureTest {
         }
         if (compose.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodes(skip).onFirst().performClick()
+            compose.waitUntil(15_000L) {
+                compose.onAllNodes(demo).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodes(home).fetchSemanticsNodes().isNotEmpty()
+            }
         }
         if (compose.onAllNodes(demo).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodes(demo).onFirst().performClick()

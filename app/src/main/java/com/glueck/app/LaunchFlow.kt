@@ -129,6 +129,7 @@ internal fun GlueckLaunchGate(
 
     when {
         forceEnterApp -> content()
+        holdSplashForCapture -> GlueckSplashScreen()
         forceIntroForCapture -> GlueckIntroPager(
             onSkip = {
                 preferences.edit { putBoolean(INTRO_COMPLETE_KEY, true) }

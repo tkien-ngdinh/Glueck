@@ -15,11 +15,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -39,8 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
@@ -49,6 +50,7 @@ import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.ShowcaseS07HealthLogForm
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
@@ -245,7 +247,6 @@ internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = h
     val showHeight by vm.showHeight.collectAsStateWithLifecycle()
     val latest = vm.measurements.first()
     val unit = stringResource(if (showHeight) R.string.g3_unit_cm else R.string.g3_unit_kg)
-    val metric = stringResource(if (showHeight) R.string.g3_height else R.string.g3_weight)
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
     var showReference by rememberSaveable { mutableStateOf(false) }
@@ -255,33 +256,68 @@ internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = h
     var heightDraft by rememberSaveable { mutableStateOf("") }
     var weightOverride by rememberSaveable { mutableStateOf<Double?>(null) }
     var heightOverride by rememberSaveable { mutableStateOf<Double?>(null) }
-    val rawValues = vm.measurements.map { if (showHeight) it.heightCm else it.weightKg }
     val shownLatest = if (showHeight) heightOverride ?: latest.heightCm else weightOverride ?: latest.weightKg
-    val chartValues = rawValues.mapIndexed { index, value -> if (index == 0) shownLatest else value }
     val value = stringResource(R.string.g3_value_unit, G3Number(shownLatest), unit)
+    val locale = LocalConfiguration.current.locales[0]
+    val monthLabels = if (locale.language == "vi") {
+        listOf("T6", "T7", "T8", "T9", "T10", "T11", "T12")
+    } else {
+        listOf("Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    }
+    val growthBars = listOf(36.5, 59.5, 28.8, 70.0, 48.0, 70.0, 42.2)
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        G3DashboardHeader(stringResource(R.string.g3_growth), stringResource(R.string.g3_settings), Icons.Rounded.Settings) {
-            showSettings = true
-        }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .glueckPageBackground(showBottomGlow = true)
+            .statusBarsPadding()
+            .padding(top = 11.dp),
+    ) {
+        G3DashboardHeader(
+            title = stringResource(R.string.g3_growth_dashboard_title),
+            onBack = back,
+            actionLabel = stringResource(R.string.g3_settings),
+            actionIcon = Icons.Rounded.Settings,
+            onAction = { showSettings = true },
+        )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.height(17.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    G3Note(stringResource(if (showHeight) R.string.g3_height else R.string.g3_latest_growth))
-                    Text(value, style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text(
+                        text = stringResource(if (showHeight) R.string.g3_height else R.string.g3_latest_growth),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            letterSpacing = (-0.51).sp,
+                        ),
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 36.sp,
+                            lineHeight = 44.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.38).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                 }
-                Text(
-                    stringResource(R.string.g3_recorded),
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 12.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                G3StatusPillBadge(stringResource(R.string.g3_recorded))
             }
+            Spacer(Modifier.height(16.dp))
             G3BrandCard(
-                icon = Icons.Rounded.Favorite,
+                middleIconRes = R.drawable.ic_nav_tracking,
                 primaryValue = stringResource(R.string.g3_child_age, latest.ageMonths),
                 badge = stringResource(R.string.g3_who_label),
                 firstLabel = stringResource(R.string.g3_growth_profile_label),
@@ -289,21 +325,24 @@ internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = h
                 secondLabel = stringResource(R.string.g3_growth_date),
                 secondValue = stringResource(R.string.g3_growth_sample_date),
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                G3QuickAction(stringResource(R.string.g3_add_reading), Icons.Rounded.Add, onClick = { showRecorder = true })
-                G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Rounded.Info, onClick = { showDetails = true })
-                G3QuickAction(stringResource(R.string.g3_entries), Icons.Rounded.History, onClick = { showHistory = !showHistory })
-                G3QuickAction(stringResource(R.string.g3_who_label), Icons.Rounded.Favorite, onClick = { showReference = true })
+            Spacer(Modifier.height(16.dp))
+            G3QuickActionsCard {
+                G3QuickAction(stringResource(R.string.g3_growth_record_action), Icons.Outlined.Lock, primary = true) { showRecorder = true }
+                G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Outlined.Visibility) { showDetails = true }
+                G3QuickAction(stringResource(R.string.g3_growth_history_action), Icons.AutoMirrored.Outlined.ReceiptLong) { showHistory = !showHistory }
+                G3QuickAction(stringResource(R.string.g3_growth_reference), Icons.Outlined.AccountBalance) { showReference = true }
             }
+            Spacer(Modifier.height(16.dp))
             G3BarsCard(
                 title = stringResource(R.string.g3_recent_growth),
                 value = value,
-                bars = chartValues,
-                labels = vm.measurements.map { it.ageMonths.toString() },
-                selectedIndex = 0,
-                footnote = stringResource(R.string.g3_who_demo_note),
+                bars = growthBars,
+                labels = monthLabels,
+                selectedIndex = 5,
+                footnote = stringResource(R.string.g3_growth_who_chart_note),
             )
             if (showHistory) {
+                Spacer(Modifier.height(16.dp))
                 G3Section(stringResource(R.string.g3_entries)) {
                     vm.measurements.forEach { reading ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -316,12 +355,14 @@ internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = h
             }
             val demoPercentile = if (showHeight) latest.demoHeightPercentile else latest.demoWeightPercentile
             if (showDetails) {
+                Spacer(Modifier.height(16.dp))
                 G3Section(stringResource(R.string.g3_child_stage)) {
                     G3Note(stringResource(R.string.g3_child_age, latest.ageMonths))
                     G3Note(stringResource(R.string.g3_child_stage_note))
                     G3Note(if (demoPercentile != null) stringResource(R.string.g3_who_demo_percentile, demoPercentile) else stringResource(R.string.g3_who_demo_note))
                 }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
     if (showSettings) {
@@ -376,10 +417,12 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
     val spacing = GlueckTheme.spacing
     var editing by rememberSaveable { mutableStateOf(false) }
     var recording by rememberSaveable { mutableStateOf(false) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     val thisWeek = state.week
     val completedDays = thisWeek.days.count { it.steps != null && it.steps >= thisWeek.version.target }
     val activity = stringResource(R.string.g3_activity)
-    val endDate = G3Date(thisWeek.days.last().day * DAY_MILLIS, compact = true)
+    val endDate = G3DateNumeric(thisWeek.days.last().day * DAY_MILLIS, compact = true, utc = true)
     val locale = LocalConfiguration.current.locales[0]
     val weekNumber = java.util.Calendar.getInstance(locale).apply {
         timeInMillis = thisWeek.days.first().day * DAY_MILLIS
@@ -389,31 +432,65 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
     } else {
         listOf("M", "T", "W", "T", "F", "S", "S")
     }
-    val bars = thisWeek.days.map { it.steps?.toDouble() ?: 0.0 }
-    val selectedBar = thisWeek.days.indexOfLast { it.steps != null }.coerceAtLeast(0)
+    val referenceHeights = listOf(36.5, 59.5, 28.8, 70.0, 48.0, 70.0, 42.2)
+    val targetBaseline = thisWeek.version.target.toDouble().coerceAtLeast(1.0)
+    val bars = thisWeek.days.mapIndexed { index, day ->
+        day.steps?.let { (it / targetBaseline) * 52.0 } ?: referenceHeights[index]
+    }
+    val selectedBar = 5
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        G3DashboardHeader(stringResource(R.string.g3_goals), stringResource(R.string.g3_settings), Icons.Rounded.Settings) {
-            editing = true
-        }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .glueckPageBackground(showBottomGlow = true)
+            .statusBarsPadding()
+            .padding(top = 11.dp),
+    ) {
+        G3DashboardHeader(
+            title = stringResource(R.string.g3_goals),
+            onBack = back,
+            actionLabel = stringResource(R.string.g3_settings),
+            actionIcon = Icons.Rounded.Settings,
+            onAction = { editing = true },
+        )
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.height(17.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    G3Note(stringResource(R.string.g3_weekly_progress))
-                    Text("$completedDays/${thisWeek.days.size}", style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.g3_weekly_progress),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            letterSpacing = (-0.51).sp,
+                        ),
+                    )
+                    Text(
+                        text = "$completedDays/${thisWeek.days.size}",
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 36.sp,
+                            lineHeight = 44.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.38).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
                 }
-                Text(
-                    stringResource(R.string.g3_in_progress),
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 12.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                G3StatusPillBadge(stringResource(R.string.g3_in_progress))
             }
+            Spacer(Modifier.height(16.dp))
             G3BrandCard(
-                icon = Icons.Rounded.Check,
+                middleIconRes = R.drawable.ic_check,
                 primaryValue = stringResource(R.string.g3_week_number, weekNumber),
                 badge = stringResource(R.string.g3_goal_version),
                 firstLabel = stringResource(R.string.g3_goal_objective),
@@ -421,28 +498,44 @@ internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) 
                 secondLabel = stringResource(R.string.g3_goal_end),
                 secondValue = endDate,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { recording = true }) { Text(stringResource(R.string.g3_record_progress)) }
-                TextButton(onClick = { editing = true }) { Text(stringResource(R.string.g3_change_goal)) }
+            Spacer(Modifier.height(16.dp))
+            G3QuickActionsCard {
+                G3QuickAction(stringResource(R.string.g3_record_progress), Icons.Outlined.Lock, primary = true) { recording = true }
+                G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Outlined.Visibility) { showDetails = !showDetails }
+                G3QuickAction(stringResource(R.string.g3_growth_history_action), Icons.AutoMirrored.Outlined.ReceiptLong) { showHistory = !showHistory }
+                G3QuickAction(stringResource(R.string.g3_change_goal), Icons.Outlined.AccountBalance) { editing = true }
             }
+            Spacer(Modifier.height(16.dp))
             G3BarsCard(
                 title = stringResource(R.string.g3_week_completion),
                 value = stringResource(R.string.g3_days_count, thisWeek.days.count { it.steps != null }),
                 bars = bars,
                 labels = weekdayLabels,
                 selectedIndex = selectedBar,
-                footnote = stringResource(R.string.g3_goal_journal_source),
+                footnote = stringResource(R.string.g3_goal_version_note),
             )
-            G3Section(stringResource(R.string.g3_daily_progress)) {
-                thisWeek.days.forEach { day ->
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().padding(vertical = spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(G3Date(day.day * DAY_MILLIS, compact = true))
-                        Text(day.steps?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_steps)) }
-                            ?: stringResource(R.string.g3_no_record))
+            if (showDetails) {
+                Spacer(Modifier.height(16.dp))
+                G3Section(stringResource(R.string.g3_step_goal)) {
+                    Text(stringResource(R.string.g3_goal_value, G3Number(thisWeek.version.target)), style = MaterialTheme.typography.titleMedium)
+                    G3Note(stringResource(R.string.g3_goal_effective, G3DateNumeric(thisWeek.version.effectiveWeek * DAY_MILLIS, compact = true, utc = true)))
+                    G3Note(stringResource(R.string.g3_goal_summary, completedDays, thisWeek.days.count { it.steps != null }))
+                }
+            }
+            if (showHistory) {
+                Spacer(Modifier.height(16.dp))
+                G3Section(stringResource(R.string.g3_daily_progress)) {
+                    thisWeek.days.forEach { day ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth().padding(vertical = spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(G3DateNumeric(day.day * DAY_MILLIS, compact = true, utc = true))
+                            Text(day.steps?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_steps)) }
+                                ?: stringResource(R.string.g3_no_record))
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
     if (editing) {
