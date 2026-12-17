@@ -1193,4 +1193,5 @@
     <string name="g2_s03_tile_none">Not chosen</string>
     <string name="g2_s03_tile_reg">Reg. no.</string>
     <string name="g2_s03_results">Matching results</string>
+    <string name="g2_s03_tile_strength">Strength</string>
 </resources>

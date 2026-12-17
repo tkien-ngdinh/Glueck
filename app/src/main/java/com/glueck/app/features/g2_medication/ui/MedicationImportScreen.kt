@@ -143,7 +143,7 @@ internal fun MedicationImportContent(
         val none = stringResource(R.string.g2_s03_tile_none)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             S03Tile(stringResource(R.string.g2_drug_name), selected?.medicineName ?: none, Modifier.weight(1f))
-            S03Tile(stringResource(R.string.g2_strength), selected?.strengthText ?: none, Modifier.weight(1f))
+            S03Tile(stringResource(R.string.g2_s03_tile_strength), selected?.strengthText ?: none, Modifier.weight(1f))
             S03Tile(stringResource(R.string.g2_s03_tile_reg), selected?.registrationNumber ?: none, Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))

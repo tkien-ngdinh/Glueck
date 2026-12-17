@@ -1194,4 +1194,5 @@
     <string name="g2_s03_tile_none">Chưa chọn</string>
     <string name="g2_s03_tile_reg">Số ĐK</string>
     <string name="g2_s03_results">Kết quả phù hợp</string>
+    <string name="g2_s03_tile_strength">Quy cách</string>
 </resources>
