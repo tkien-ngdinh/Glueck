@@ -13,6 +13,8 @@ import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.C03CameraFiles
 import com.glueck.app.features.g2_medication.data.C03Image
 import com.glueck.app.features.g2_medication.data.DavCatalogDrug
+import com.glueck.app.features.g2_medication.data.DavCatalogSample
+import com.glueck.app.features.g2_medication.data.DavScope
 import com.glueck.app.features.g2_medication.data.DavCatalogRepository
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.G2Access
@@ -46,6 +48,7 @@ internal data class ImportForm(
     val form: String = "",
     val ingredient: String = "",
     val query: String = "",
+    val scope: DavScope = DavScope.ALL,
     val catalog: UiState<Unit> = UiState.Loading,
     val lookup: UiState<List<DavCatalogDrug>>? = null,
     val selected: DavCatalogDrug? = null,
@@ -88,6 +91,7 @@ internal class MedicationImportViewModel(
     private val prepareImage: (suspend (PendingEvidence) -> C03Image)? = null,
     private val scanImage: (suspend (C03Image) -> List<String>)? = null,
     private val cameraFiles: C03CameraFiles? = null,
+    private val searchScoped: (suspend (String, DavScope) -> List<DavCatalogDrug>)? = null,
 ) : G2ScreenViewModel(access) {
     @Inject
     constructor(
@@ -97,8 +101,8 @@ internal class MedicationImportViewModel(
         catalog: DavCatalogRepository,
         ocr: MedicationOcr,
         cameraFiles: C03CameraFiles,
-    ) : this(savedState, access, writes, catalog::prepare, catalog::searchTopFive,
-        ocr::prepare, ocr::read, cameraFiles)
+    ) : this(savedState, access, writes, catalog::prepare, { catalog.searchTopFive(it) },
+        ocr::prepare, ocr::read, cameraFiles, { query, scope -> catalog.searchTopFive(query, scope) })
 
     private val profileId = savedState.get<String>("profileId").orEmpty()
     val screen = load {
@@ -173,7 +177,7 @@ internal class MedicationImportViewModel(
         if (value.isBlank()) return
         searchJob = viewModelScope.launch {
             delay(DAV_SEARCH_DEBOUNCE_MILLIS)
-            val lookup = g2Result { searchDav(value).take(5) }.fold(
+            val lookup = g2Result { (searchScoped?.invoke(value, draft.value.scope) ?: searchDav(value)).take(5) }.fold(
                 onSuccess = { if (it.isEmpty()) UiState.Empty else UiState.Success(it) },
                 onFailure = { UiState.Error(R.string.g2_dav_source_error) },
             )
@@ -182,13 +186,22 @@ internal class MedicationImportViewModel(
         }
     }
 
+    fun setScope(scope: DavScope) {
+        val current = draft.value
+        if (current.saving || current.saved != null || current.scope == scope) return
+        draft.update { it.copy(scope = scope) }
+        if (current.query.isNotBlank() && current.selected == null) search(current.query)
+    }
+
     fun retryDav() {
         val current = draft.value
         if (current.catalog is UiState.Error) prepareCatalog() else search(current.query)
     }
 
     fun select(drug: DavCatalogDrug) = edit {
-        if (drug in (it.lookup as? UiState.Success)?.data.orEmpty()) it.copy(selected = drug) else it
+        val offered = (it.lookup as? UiState.Success)?.data.orEmpty() +
+            if (it.demo && it.query.isBlank()) DavCatalogSample.frameEntries else emptyList()
+        if (drug in offered) it.copy(selected = drug) else it
     }
 
     fun clearMatch() = edit { it.copy(selected = null) }

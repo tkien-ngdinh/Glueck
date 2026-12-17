@@ -24,6 +24,8 @@ import com.glueck.app.core.ui.LocalBottomBarHidden
 import com.glueck.app.core.ui.LocalOpenSettings
 import com.glueck.app.features.g1_profile_comms.ui.isG1FullScreenRoute
 import com.glueck.app.features.g1_profile_comms.ui.isG1RouteWithBottomBar
+import com.glueck.app.features.g2_medication.ui.isG2FullScreenRoute
+import com.glueck.app.features.g2_medication.ui.isG2RouteWithBottomBar
 import androidx.compose.runtime.LaunchedEffect
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
@@ -104,8 +106,6 @@ fun GlueckShell(
     onToggleEasyMode: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
-    val currentEntry by navController.currentBackStackEntryAsState()
-    val scheduleOwnsHeader = currentEntry?.destination?.route?.let { GlueckScreen.byRoutePattern(it)?.screenId == ScreenId.S04 } == true
     AppNavHost(navController = navController) { selectedRoute, onSelectRoute, destinationContent ->
         val entry by navController.currentBackStackEntryAsState()
         GlueckScaffold(
@@ -114,7 +114,6 @@ fun GlueckShell(
             onSelectLanguage = onSelectLanguage,
             easyMode = easyMode,
             onToggleEasyMode = onToggleEasyMode,
-            scheduleOwnsHeader = scheduleOwnsHeader,
             selectedRoute = selectedRoute,
             onSelectRoute = onSelectRoute,
             modifier = modifier,
@@ -131,7 +130,6 @@ private fun GlueckScaffold(
     onSelectLanguage: (AppLanguagePreference) -> Unit,
     easyMode: Boolean,
     onToggleEasyMode: (Boolean) -> Unit,
-    scheduleOwnsHeader: Boolean,
     selectedRoute: AppRoute?,
     onSelectRoute: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -140,8 +138,9 @@ private fun GlueckScaffold(
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
     val bottomBarHidden = remember { mutableStateOf(false) }
-    val fullScreen = isG1FullScreenRoute(currentRoute)
-    val showBottomBar = !fullScreen || (isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value)
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG2FullScreenRoute(currentRoute)
+    val frameWithBar = isG1RouteWithBottomBar(currentRoute) || isG2RouteWithBottomBar(currentRoute)
+    val showBottomBar = !fullScreen || (frameWithBar && !bottomBarHidden.value)
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
             id = destination.route,
@@ -156,11 +155,11 @@ private fun GlueckScaffold(
     GlueckGradientBackground(modifier = modifier) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = if (scheduleOwnsHeader) MaterialTheme.colorScheme.background else Color.Transparent,
-            // Full-screen G1 frames handle the system bars themselves.
+            containerColor = Color.Transparent,
+            // Full-screen G1 and G2 frames handle the system bars themselves.
             contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
-                if (!scheduleOwnsHeader && !fullScreen) TopAppBar(
+                if (!fullScreen) TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                     ),
@@ -215,8 +214,8 @@ private fun GlueckScaffold(
                 LocalBottomBarHidden provides bottomBarHidden,
                 LocalOpenSettings provides { showLanguageDialog = true },
             ) {
-                // The profile frame scrolls under the Liquid Glass bar; it pads its own end instead.
-                val underBar = fullScreen && isG1RouteWithBottomBar(currentRoute)
+                // Frames with the floating bar scroll under it and pad their own end instead.
+                val underBar = fullScreen && frameWithBar
                 destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
             }
         }

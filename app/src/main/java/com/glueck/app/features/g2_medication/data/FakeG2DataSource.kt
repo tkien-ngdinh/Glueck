@@ -38,6 +38,9 @@ internal object DavCatalogSample {
         row(3L, "Demo C", null, null),
     )
 
+    /** The two rows the S03 frame shows before anything is typed; offered only to the FAKE profile. */
+    val frameEntries = listOf(row(101L, "Mục thuốc A", null, null), row(102L, "Mục thuốc B", null, null))
+
     private fun row(id: Long, name: String, strength: String?, manufacturer: String?) = DavCatalogDrug(
         sourceId = id,
         medicineName = name,

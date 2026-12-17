@@ -28,6 +28,10 @@ import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
+import com.glueck.app.features.g2_medication.data.demoStockMovement
+import com.glueck.app.features.g1_profile_comms.ui.common.BackButton
+import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
+import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 
 /** G2 tab and five destinations using the route IDs and arguments from #35. */
 fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
@@ -75,7 +79,12 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val form by viewModel.form.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        G2BarePage(back, showBack = !((screen as? UiState.Success)?.data == true)) {
+        val ready = (screen as? UiState.Success)?.data == true
+        FigmaPage {
+            if (!ready) {
+                BackButton(back)
+                Gap(14)
+            }
             G2Content(screen, R.string.g2_unavailable, viewModel::reload) { mayWrite ->
                 if (!mayWrite) {
                     G2Feedback(R.string.g2_import_read_only, error = true)
@@ -88,6 +97,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                         strength = viewModel::setStrength,
                         form = viewModel::setForm,
                         search = viewModel::search,
+                        scope = viewModel::setScope,
                         retryDav = viewModel::retryDav,
                         select = viewModel::select,
                         clearMatch = viewModel::clearMatch,
@@ -181,11 +191,21 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val purchases by viewModel.purchases.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        val inventoryDemo = hiltViewModel<G2HomeViewModel>().demo
-        G2TitlePage(R.string.g2_s05_title, demo = inventoryDemo) {
+        val home = hiltViewModel<G2HomeViewModel>()
+        val inventoryDemo = home.demo
+        // A real household does not say which profile a receipt belongs to, so the active one is used.
+        val session by home.session.collectAsStateWithLifecycle()
+        val importProfile = if (inventoryDemo) DEMO_PROFILE_ID else session.activeProfileId
+        val openImport: (() -> Unit)? = importProfile?.let { id -> { navController.navigateToScreen(importScreen, id) } }
+        InventoryPage(inventoryDemo, openImport) {
             G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
             G2Content(screen, R.string.g2_empty_stock, viewModel::reload) {
-                HouseholdInventoryContent(it, onAddLot = if (inventoryDemo) ({ navController.navigateToScreen(importScreen, DEMO_PROFILE_ID) }) else null)
+                HouseholdInventoryContent(
+                    it,
+                    movement = demoStockMovement.takeIf { inventoryDemo },
+                    onAddLot = openImport,
+                    onProfiles = if (inventoryDemo) ({ navController.navigateToTopLevelRoute(AppRoute.ProfilesComms) }) else null,
+                )
             }
             action.errorRes?.let { G2Feedback(it, error = true) }
             (purchases as? UiState.Error)?.messageResId?.let { G2Feedback(it, error = true) }
@@ -197,7 +217,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     composable(transition.routePattern, transition.navArguments) {
         val viewModel = hiltViewModel<PrescriptionTransitionViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
-        S17Page(back, bottom = { S17Actions() }) {
+        TransitionPage(back, (screen as? UiState.Success)?.data) {
             G2Content(screen, R.string.g2_empty_changeset, viewModel::reload) { PrescriptionTransitionContent(it) }
         }
     }
@@ -217,7 +237,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
             demo = vaxData?.demo == true, title = R.string.screen_s21_title,
             searching = vaxSearching, onToggleSearch = { vaxSearching = !vaxSearching; if (!vaxSearching) vaxQuery = "" },
             query = vaxQuery, onQueryChange = { vaxQuery = it },
-            remindersDegraded = false, onBell = { vaxBell = !vaxBell },
+            // The dot marks planned doses in the FAKE log; a real profile reports reminder problems in its own panel.
+            remindersDegraded = vaxData?.demo == true && vaxData.log.planned.isNotEmpty(), onBell = { vaxBell = !vaxBell },
         ) {
             G2Content(screen, R.string.g2_empty_vax, viewModel::reload) { data ->
                 var open by remember { mutableStateOf<Pair<String, DocumentRevisionRef>?>(null) }
@@ -226,6 +247,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     viewModel.openCertificate(id, ref)
                 }
                 if (data.demo) {
+                    S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
                 } else {
                     S04ReminderPermissions(inexact = false)

@@ -46,12 +46,14 @@ class FakeG2MedicationReadApi internal constructor(
     private val fixtures get() = state.value
 
     /** Reset synthetic state before route captures; never used by real repositories. */
+    private var reviewFrame = false
     @Volatile internal var reviewReadError = false
     @Volatile internal var reviewWriteError = false
     @Volatile internal var reviewReadDelayMillis = 0L
 
     internal fun resetForVisualReview(now: Long, rowCount: Int = 1) {
         clock = { now }
+        reviewFrame = false
         reconciledSchedules.clear()
         reviewReadError = false
         reviewWriteError = false
@@ -85,7 +87,36 @@ class FakeG2MedicationReadApi internal constructor(
         )
     }
 
+    /** The six S04 rows printed in the frame: three to come, three from yesterday. [now] is 19:18. */
+    internal fun resetForFrameReview(now: Long) {
+        resetForVisualReview(now, 6)
+        reviewFrame = true
+        val minute = 60_000L
+        val today = demoDay(now).timeInMillis
+        val yesterday = demoDay(now, -1).timeInMillis
+        val rows = listOf(
+            FrameDose("Thuốc A", null, now + 12 * minute, MedicationOccurrenceStatus.SCHEDULED),
+            FrameDose("Thuốc B", "Hồ sơ của mẹ", today + 20 * 60 * minute, MedicationOccurrenceStatus.SNOOZED),
+            FrameDose("Thuốc C", "Hồ sơ của Minh Anh", today + 21 * 60 * minute, MedicationOccurrenceStatus.SCHEDULED),
+            FrameDose("Thuốc A", null, yesterday + 8 * 60 * minute, MedicationOccurrenceStatus.RECORDED),
+            FrameDose("Thuốc B", null, yesterday + 12 * 60 * minute, MedicationOccurrenceStatus.RECORDED),
+            FrameDose("Thuốc C", null, yesterday + 20 * 60 * minute, MedicationOccurrenceStatus.CANCELED),
+        )
+        val profile = state.value.profiles.getValue(DEMO_PROFILE_ID)
+        state.value = state.value.copy(profiles = state.value.profiles + (DEMO_PROFILE_ID to profile.copy(
+            activeMedications = profile.activeMedications.mapIndexed { index, item ->
+                item.copy(product = item.product.copy(displayName = rows[index].name), doseText = rows[index].note)
+            },
+            occurrences = profile.occurrences.mapIndexed { index, item ->
+                item.copy(scheduledAtEpochMillis = rows[index].at, dueAtEpochMillis = rows[index].at, status = rows[index].status)
+            },
+        )))
+    }
+
+    private class FrameDose(val name: String, val note: String?, val at: Long, val status: MedicationOccurrenceStatus)
+
     internal fun restoreAfterVisualReview() {
+        reviewFrame = false
         reviewReadError = false
         reviewWriteError = false
         reviewReadDelayMillis = 0L
@@ -172,12 +203,12 @@ class FakeG2MedicationReadApi internal constructor(
             it to fixtures.profiles[profileId]
         }.getOrThrow()
         if (profile == null) return@withLock emptyList()
-        val start = demoDay(now).timeInMillis
+        val start = demoDay(now, if (reviewFrame) -1 else 0).timeInMillis
         val end = demoDay(now, 1).timeInMillis
         val medications = profile.activeMedications.associateBy(ActiveMedication::medicationId)
         val eligible = profile.occurrences.filter {
-            it.medicationId in medications && it.status != MedicationOccurrenceStatus.CANCELED &&
-                (it.status == MedicationOccurrenceStatus.RECORDED ||
+            it.medicationId in medications && (reviewFrame || it.status != MedicationOccurrenceStatus.CANCELED) &&
+                (it.status == MedicationOccurrenceStatus.RECORDED || it.status == MedicationOccurrenceStatus.CANCELED ||
                     profile.currentScheduleVersions[it.scheduleId] == it.scheduleVersion)
         }
         if (scheduler is AndroidLocalReminderScheduler) {
@@ -209,8 +240,9 @@ class FakeG2MedicationReadApi internal constructor(
         start: Long,
         end: Long,
     ): List<DayIntake> {
-        val recorded = eligible.filter { it.status == MedicationOccurrenceStatus.RECORDED }
-        val pending = eligible.filterNot { it.status == MedicationOccurrenceStatus.RECORDED }
+        val closed = setOf(MedicationOccurrenceStatus.RECORDED, MedicationOccurrenceStatus.CANCELED)
+        val recorded = eligible.filter { it.status in closed }
+        val pending = eligible.filterNot { it.status in closed }
         val rows = recorded + pending.groupBy { it.scheduleId to it.scheduleVersion }.flatMap { (key, occurrences) ->
             val (baseId, version) = key
             val scope = scheduler.scope(profileId, baseId) ?: return@flatMap emptyList()
@@ -492,7 +524,7 @@ internal fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
                 items = listOf(CabinetStockItem(DEMO_STOCK_ID, product, BigDecimal(8), firstLot.unit, BigDecimal(8))),
             ),
         ),
-        lots = mapOf(householdId to listOf(firstLot, secondLot)),
+        lots = mapOf(householdId to listOf(firstLot, secondLot) + demoFrameLots(now)),
         allocations = mapOf(occurrence.occurrenceId to StockAllocation(householdId, firstLot.lotId, BigDecimal.ONE)),
     )
 }

@@ -63,7 +63,7 @@ private fun S17Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyM
 @Composable
 private fun S21Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyMode: Boolean) =
     G2PreviewPage(R.string.screen_s21_title, easyMode) {
-        VaccinationLogContent(VaccinationScreenData(demoVaccinations(PREVIEW_TIME)), G2ActionState(), { _, _ -> }, {})
+        VaccinationFigmaContent(VaccinationScreenData(demoVaccinations(PREVIEW_TIME)), G2ActionState(), 0, {}, "", { _, _ -> }, {}, { _, _ -> })
     }
 
 @Composable

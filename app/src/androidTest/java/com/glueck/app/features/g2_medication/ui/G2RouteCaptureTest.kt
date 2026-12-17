@@ -89,7 +89,7 @@ class G2RouteCaptureTest {
             scenario == "success" && !exerciseActions -> 6 // three open and three recorded, matching the frame counts
             else -> 1
         }
-        fixture.resetForVisualReview(1797419880000L, rowCount)
+        if (rowCount == 6) fixture.resetForFrameReview(1797423480000L) else fixture.resetForVisualReview(1797423480000L, rowCount)
         fixture.reviewReadError = scenario == "error"
         fixture.reviewWriteError = scenario == "action-error"
         fixture.reviewReadDelayMillis = if (scenario == "loading") 2000L else 0L
@@ -106,7 +106,7 @@ class G2RouteCaptureTest {
         compose.activityRule.scenario.onActivity {
             it.setContent {
                 nav = rememberNavController()
-                CompositionLocalProvider(LocalG2ReviewTime provides 1797419880000L) {
+                CompositionLocalProvider(LocalG2ReviewTime provides 1797423480000L) {
                     GlueckTheme(darkTheme = dark, easyMode = easy) {
                         GlueckShell(
                             languagePreference = if (language == "vi") AppLanguagePreference.VIETNAMESE else AppLanguagePreference.ENGLISH,
