@@ -174,7 +174,16 @@ internal fun VisitRoute(
         ) {
             if (state is UiState.Empty && visitsList.isEmpty()) {
                 Box(Modifier.padding(16.dp)) {
-                    G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
+                        GlueckButton(
+                            text = stringResource(R.string.g3_visit_new),
+                            onClick = { showCreateDialog = true },
+                            variant = GlueckButtonVariant.Secondary,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             } else {
                 UiStateHost(state, vm::reload) { preview ->

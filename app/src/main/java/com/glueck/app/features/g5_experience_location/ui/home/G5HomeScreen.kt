@@ -114,7 +114,14 @@ fun G5HomeRoute(
         onToggleEasyMode = viewModel::setEasyMode,
         onSignIn = viewModel::signIn,
         onRetry = viewModel::retry,
-        onOpenScreen = { screen -> onOpen(screen, screen.defaultSampleArg) },
+        onOpenScreen = { screen ->
+            val arg = if (screen.argName == "profileId") {
+                session.activeProfileId ?: screen.defaultSampleArg
+            } else {
+                screen.defaultSampleArg
+            }
+            onOpen(screen, arg)
+        },
         onOpenSettings = onOpenSettings,
         onOpenConflictDialog = viewModel::openConflictDialog,
         onDismissConflictDialog = viewModel::dismissConflictDialog,
