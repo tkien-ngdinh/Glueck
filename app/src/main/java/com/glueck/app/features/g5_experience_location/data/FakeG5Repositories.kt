@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.data
 
+import androidx.appcompat.app.AppCompatDelegate
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CabinetStockQuery
 import com.glueck.app.core.contracts.CareAction
@@ -29,6 +30,7 @@ import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,6 +38,13 @@ import javax.inject.Singleton
 private const val ONE_HOUR_MILLIS = 3_600_000L
 private const val TWENTY_FOUR_HOURS_MILLIS = 24L * ONE_HOUR_MILLIS
 private const val SEVEN_DAYS_MILLIS = 7L * TWENTY_FOUR_HOURS_MILLIS
+
+private fun isEnglishLocale(): Boolean {
+    val appLocale = AppCompatDelegate.getApplicationLocales().get(0)
+    return (appLocale ?: Locale.getDefault()).language.equals("en", ignoreCase = true)
+}
+
+private fun tr(vi: String, en: String): String = if (isEnglishLocale()) en else vi
 
 @Singleton
 class FakeEmergencyCardRepository internal constructor(
@@ -83,14 +92,17 @@ class FakeEmergencyCardRepository internal constructor(
             val dose = med.doseText?.let { " - $it" }.orEmpty()
             "${med.product.displayName}$strength$dose"
         }.ifEmpty {
-            listOf("Metformin 500mg - 1 viên sau ăn sáng", "Amlodipine 5mg - 1 viên buổi tối")
+            listOf(
+                tr("Metformin 500mg - 1 viên sau ăn sáng", "Metformin 500mg - 1 tablet after breakfast"),
+                tr("Amlodipine 5mg - 1 viên buổi tối", "Amlodipine 5mg - 1 tablet in the evening"),
+            )
         }
 
         val latestEntry = timelineResult?.entries?.firstOrNull()
         val latestVitals = latestEntry?.let { entry ->
             val unit = entry.unit?.let { " $it" }.orEmpty()
             "${entry.label}: ${entry.recordedValue}$unit"
-        } ?: "Huyết áp: 128/78 mmHg"
+        } ?: tr("Huyết áp: 128/78 mmHg", "Blood pressure: 128/78 mmHg")
 
         val baseUpdated = listOfNotNull(
             medsResult?.updatedAtEpochMillis,
@@ -109,13 +121,13 @@ class FakeEmergencyCardRepository internal constructor(
                 profileId = profileId,
                 displayName = "Nguyễn Minh Anh",
                 bloodType = "O+",
-                allergies = listOf("Penicillin", "Hải sản có vỏ"),
-                conditions = listOf("Tăng huyết áp", "Đái tháo đường type 2"),
+                allergies = listOf("Penicillin", tr("Hải sản có vỏ", "Shellfish")),
+                conditions = listOf(tr("Tăng huyết áp", "Hypertension"), tr("Đái tháo đường type 2", "Type 2 Diabetes")),
                 activeMedications = activeMeds,
                 latestVitalsSummary = latestVitals,
                 contacts = listOf(
-                    EmergencyContact("Mẹ", "Liên hệ gia đình", "0903 112 233"),
-                    EmergencyContact("Nguyễn Thu Hà", "Người chăm sóc", "0918 445 566"),
+                    EmergencyContact(tr("Mẹ", "Mom"), tr("Liên hệ gia đình", "Family contact"), "0903 112 233"),
+                    EmergencyContact("Nguyễn Thu Hà", tr("Người chăm sóc", "Caregiver"), "0918 445 566"),
                 ),
                 sourceUpdatedAtEpochMillis = effectiveUpdatedAt,
                 isStaleSource = isStale,
@@ -177,8 +189,8 @@ class FakeFamilyHomeRepository internal constructor(
             queue.add(
                 FamilyQueueItem(
                     id = "queue-sync-conflict",
-                    title = "Cần xử lý $conflictCount xung đột đồng bộ",
-                    subtitle = "Chạm để đối chiếu bản trên máy và máy chủ",
+                    title = tr("Cần xử lý $conflictCount xung đột đồng bộ", "Resolve $conflictCount sync conflicts"),
+                    subtitle = tr("Chạm để đối chiếu bản trên máy và máy chủ", "Tap to compare local and server versions"),
                     category = QueueCategory.SYNC,
                     urgent = true,
                     targetScreen = ScreenId.S13,
@@ -192,7 +204,7 @@ class FakeFamilyHomeRepository internal constructor(
                 FamilyQueueItem(
                     id = "queue-med-${nextMed.occurrenceId}",
                     title = "${nextMed.product.displayName} ${nextMed.product.strengthText.orEmpty()}".trim(),
-                    subtitle = nextMed.doseText ?: "Liều thuốc sắp tới cần xác nhận",
+                    subtitle = nextMed.doseText ?: tr("Liều thuốc sắp tới cần xác nhận", "Upcoming dose needs confirmation"),
                     category = QueueCategory.MEDICATION,
                     urgent = true,
                     targetScreen = ScreenId.S14,
@@ -202,8 +214,8 @@ class FakeFamilyHomeRepository internal constructor(
             queue.add(
                 FamilyQueueItem(
                     id = "queue-med-default",
-                    title = "Kiểm tra lịch uống thuốc buổi tối",
-                    subtitle = "Nhắc người thân xác nhận liều 19:00",
+                    title = tr("Kiểm tra lịch uống thuốc buổi tối", "Check evening medication schedule"),
+                    subtitle = tr("Nhắc người thân xác nhận liều 19:00", "Remind family member to confirm 19:00 dose"),
                     category = QueueCategory.MEDICATION,
                     urgent = false,
                     targetScreen = ScreenId.S14,
@@ -218,7 +230,7 @@ class FakeFamilyHomeRepository internal constructor(
                 FamilyQueueItem(
                     id = "queue-health-${latestVital.source.sourceId}",
                     title = "${latestVital.label}: ${latestVital.recordedValue}$unit",
-                    subtitle = "Chỉ số sức khỏe ghi nhận gần nhất",
+                    subtitle = tr("Chỉ số sức khỏe ghi nhận gần nhất", "Most recent health reading"),
                     category = QueueCategory.HEALTH,
                     urgent = false,
                     targetScreen = ScreenId.S12,
@@ -230,8 +242,8 @@ class FakeFamilyHomeRepository internal constructor(
             queue.add(
                 FamilyQueueItem(
                     id = "queue-location-active",
-                    title = "Đang chia sẻ vị trí ($visibleLocations phiên)",
-                    subtitle = "Có giới hạn thời gian - có thể dừng ngay",
+                    title = tr("Đang chia sẻ vị trí ($visibleLocations phiên)", "Sharing location ($visibleLocations active)"),
+                    subtitle = tr("Có giới hạn thời gian - có thể dừng ngay", "Time-limited - stop anytime"),
                     category = QueueCategory.LOCATION,
                     urgent = false,
                     targetScreen = ScreenId.S24,
@@ -295,14 +307,14 @@ class FakeVietnameseAssistantRepository internal constructor(
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.CREATE_MEDICATION_REMINDER,
-                    title = "3 mục · cần xác nhận",
-                    summary = "Chuẩn bị hồ sơ · Nhắc lúc 16:00 · Nhắn cho Hà",
-                    detail = "Dữ liệu chỉ được áp dụng khi bạn bấm Xác nhận.",
+                    title = tr("3 mục · cần xác nhận", "3 items · confirm"),
+                    summary = tr("Chuẩn bị hồ sơ · Nhắc lúc 16:00 · Nhắn cho Hà", "Prepare docs · Remind 16:00 · Message Ha"),
+                    detail = tr("Dữ liệu chỉ được áp dụng khi bạn bấm Xác nhận.", "Changes apply only after you tap Confirm."),
                     targetScreen = ScreenId.S04,
                     items = listOf(
-                        AssistantActionItem("Chuẩn bị hồ sơ", "Mẹ · lịch khám hôm nay", "1 việc"),
-                        AssistantActionItem("Nhắc lúc 16:00", "Nhắc trên thiết bị này", "16:00"),
-                        AssistantActionItem("Nhắn cho Hà", "Kênh chăm sóc gia đình", "1 tin"),
+                        AssistantActionItem(tr("Chuẩn bị hồ sơ", "Prepare documents"), tr("Mẹ · lịch khám hôm nay", "Mom · today's visit"), tr("1 việc", "1 task")),
+                        AssistantActionItem(tr("Nhắc lúc 16:00", "Remind at 16:00"), tr("Nhắc trên thiết bị này", "On this device"), "16:00"),
+                        AssistantActionItem(tr("Nhắn cho Hà", "Message Ha"), tr("Kênh chăm sóc gia đình", "Family care channel"), tr("1 tin", "1 msg")),
                     ),
                 )
             }
@@ -316,9 +328,9 @@ class FakeVietnameseAssistantRepository internal constructor(
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.CHECK_CABINET_STOCK,
-                    title = "Xác nhận kiểm tra tủ thuốc gia đình",
-                    summary = "Hiện có $lowCount mục sắp hết hoặc cần bổ sung trong tủ thuốc chung.",
-                    detail = "Mở danh sách kiểm tra tồn kho thuốc và ghi nhận mục cần mua thêm?",
+                    title = tr("Xác nhận kiểm tra tủ thuốc gia đình", "Confirm cabinet stock check"),
+                    summary = tr("Hiện có $lowCount mục sắp hết hoặc cần bổ sung trong tủ thuốc chung.", "$lowCount item(s) are low or need restocking."),
+                    detail = tr("Mở danh sách kiểm tra tồn kho thuốc và ghi nhận mục cần mua thêm?", "Open medicine stock list to review items to restock?"),
                     targetScreen = ScreenId.S05,
                 )
             }
@@ -330,9 +342,9 @@ class FakeVietnameseAssistantRepository internal constructor(
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.LOG_VITAL_NOTE,
-                    title = "Xác nhận ghi chỉ số huyết áp",
-                    summary = "Chuẩn bị lưu chỉ số tham khảo: 126/78 mmHg vào nhật ký sức khỏe.",
-                    detail = "Dữ liệu chỉ được lưu khi bạn bấm Xác nhận bên dưới.",
+                    title = tr("Xác nhận ghi chỉ số huyết áp", "Confirm blood pressure log"),
+                    summary = tr("Chuẩn bị lưu chỉ số tham khảo: 126/78 mmHg vào nhật ký sức khỏe.", "Ready to save reading: 126/78 mmHg to health journal."),
+                    detail = tr("Dữ liệu chỉ được lưu khi bạn bấm Xác nhận bên dưới.", "Saved only after you tap Confirm below."),
                     targetScreen = ScreenId.S07,
                 )
             }
@@ -344,9 +356,9 @@ class FakeVietnameseAssistantRepository internal constructor(
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.OPEN_EMERGENCY_CARD,
-                    title = "Xác nhận mở Thẻ khẩn cấp",
-                    summary = "Mở nhanh thông tin nhóm máu, dị ứng và liên hệ khẩn cấp của hồ sơ.",
-                    detail = "Lưu ý: Thẻ khẩn cấp chỉ hỗ trợ tra cứu nhanh, không thay thế gọi 115.",
+                    title = tr("Xác nhận mở Thẻ khẩn cấp", "Confirm opening Emergency Card"),
+                    summary = tr("Mở nhanh thông tin nhóm máu, dị ứng và liên hệ khẩn cấp của hồ sơ.", "Quickly view blood type, allergies, and emergency contacts."),
+                    detail = tr("Lưu ý: Thẻ khẩn cấp chỉ hỗ trợ tra cứu nhanh, không thay thế gọi 115.", "Note: Emergency Card is for quick reference and does not replace calling 115."),
                     targetScreen = ScreenId.S12,
                 )
             }
@@ -356,9 +368,9 @@ class FakeVietnameseAssistantRepository internal constructor(
                 AssistantPendingAction(
                     actionId = "act-$actionNum",
                     kind = AssistantActionKind.CREATE_MEDICATION_REMINDER,
-                    title = "Xác nhận đặt nhắc uống thuốc",
-                    summary = "Đề xuất tạo nhắc lịch 19:00 cho $medName.",
-                    detail = "Trợ lý không tự ý thay đổi lịch thuốc nếu chưa có xác nhận từ bạn.",
+                    title = tr("Xác nhận đặt nhắc uống thuốc", "Confirm medication reminder"),
+                    summary = tr("Đề xuất tạo nhắc lịch 19:00 cho $medName.", "Proposed 19:00 reminder for $medName."),
+                    detail = tr("Trợ lý không tự ý thay đổi lịch thuốc nếu chưa có xác nhận từ bạn.", "Assistant never changes your schedule without your confirmation."),
                     targetScreen = ScreenId.S04,
                 )
             }
@@ -366,15 +378,15 @@ class FakeVietnameseAssistantRepository internal constructor(
 
         val replyText = when {
             pendingAction.items.isNotEmpty() ->
-                "Mình đã chuẩn bị các hành động.\nHãy kiểm tra trước khi xác nhận."
+                tr("Mình đã chuẩn bị các hành động.\nHãy kiểm tra trước khi xác nhận.", "I've prepared these actions.\nPlease review before confirming.")
             pendingAction.kind == AssistantActionKind.CHECK_CABINET_STOCK ->
-                "Tôi đã tra cứu thông tin tủ thuốc gia đình. Vui lòng xem thẻ xác nhận bên dưới trước khi thực hiện."
+                tr("Tôi đã tra cứu thông tin tủ thuốc gia đình. Vui lòng xem thẻ xác nhận bên dưới trước khi thực hiện.", "I checked the family medicine cabinet. Please review and confirm below.")
             pendingAction.kind == AssistantActionKind.LOG_VITAL_NOTE ->
-                "Tôi đã chuẩn bị bản ghi chỉ số huyết áp cho hồ sơ. Hãy kiểm tra và xác nhận trước khi lưu."
+                tr("Tôi đã chuẩn bị bản ghi chỉ số huyết áp cho hồ sơ. Hãy kiểm tra và xác nhận trước khi lưu.", "I prepared the blood pressure entry. Please review and confirm to save.")
             pendingAction.kind == AssistantActionKind.OPEN_EMERGENCY_CARD ->
-                "Bạn có thể mở ngay Thẻ khẩn cấp bằng thẻ xác nhận bên dưới."
+                tr("Bạn có thể mở ngay Thẻ khẩn cấp bằng thẻ xác nhận bên dưới.", "You can open the Emergency Card using the card below.")
             else ->
-                "Tôi đã tóm tắt thuốc đang dùng và chuẩn bị đề xuất nhắc uống lúc 19:00. Vui lòng xác nhận để áp dụng."
+                tr("Tôi đã tóm tắt thuốc đang dùng và chuẩn bị đề xuất nhắc uống lúc 19:00. Vui lòng xác nhận để áp dụng.", "I summarized your current medications and prepared a 19:00 reminder proposal. Please confirm to apply.")
         }
 
         return Result.success(

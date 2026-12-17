@@ -206,7 +206,7 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, onView: () -> Unit) {
                         }
                         Spacer(Modifier.height(8.2.dp))
                         FrameText(stringResource(label), Modifier.wrapContentWidth(unbounded = true), style = frameText(12, FontWeight.Medium, -0.57f),
-                            color = Color.White, maxLines = 1, softWrap = false)
+                            color = Color.White, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -218,7 +218,7 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, onView: () -> Unit) {
         ) {
             Box(Modifier.heightIn(min = 32.dp).widthIn(min = 79.1.dp).background(Color.White.copy(alpha = if (isDarkTheme) 0.08f else 0.18f), CircleShape)
                 .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                FrameText(stringResource(R.string.g2_s05_view_stock), style = frameText(12, FontWeight.SemiBold, -0.43f), color = Color.White, maxLines = 1)
+                FrameText(stringResource(R.string.g2_s05_view_stock), style = frameText(12, FontWeight.SemiBold, -0.43f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

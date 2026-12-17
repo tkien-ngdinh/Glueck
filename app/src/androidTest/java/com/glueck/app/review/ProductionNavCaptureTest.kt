@@ -65,21 +65,26 @@ class ProductionNavCaptureTest {
     private fun enterThroughIntroIfNeeded() {
         val activity = compose.activity
         val skipMatcher = hasContentDescription(activity.getString(R.string.launch_skip))
-        val demoMatcher = hasText(activity.getString(R.string.launch_demo_sign_in))
+        val brandDemoMatcher = hasContentDescription(activity.getString(R.string.g1_home_signed_out))
+        val ownerRoleMatcher = hasText(activity.getString(R.string.g1_account_owner))
         val homeMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
             hasContentDescription(activity.getString(R.string.nav_g5_home))
 
         compose.waitUntil(15_000L) {
             compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(demoMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(brandDemoMatcher).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodes(homeMatcher).fetchSemanticsNodes().isNotEmpty()
         }
 
         if (compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty()) {
             compose.onNode(skipMatcher).assertIsDisplayed().performClick()
         }
-        if (compose.onAllNodes(demoMatcher).fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNode(demoMatcher).assertIsDisplayed().performClick()
+        if (compose.onAllNodes(brandDemoMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(brandDemoMatcher).assertIsDisplayed().performClick()
+            compose.waitUntil(10_000L) {
+                compose.onAllNodes(ownerRoleMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(ownerRoleMatcher).performClick()
         }
 
         compose.waitUntil(15_000L) { compose.onAllNodes(homeMatcher).fetchSemanticsNodes().isNotEmpty() }

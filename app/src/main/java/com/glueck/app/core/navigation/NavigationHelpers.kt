@@ -28,8 +28,14 @@ fun NavDestination?.isAtTopLevelRoot(destination: AppRoute): Boolean =
 fun NavController.navigateToTopLevelRoute(destination: AppRoute) {
     if (currentDestination.isAtTopLevelRoot(destination)) return
 
+    val startId = graph.findStartDestination().id
+    if (destination.route == graph.findStartDestination().route) {
+        popBackStack(startId, inclusive = false)
+        return
+    }
+
     navigate(destination.route) {
-        popUpTo(graph.findStartDestination().id) {
+        popUpTo(startId) {
             saveState = true
         }
         launchSingleTop = true

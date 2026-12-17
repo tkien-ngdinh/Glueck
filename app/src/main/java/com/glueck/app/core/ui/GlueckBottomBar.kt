@@ -71,7 +71,7 @@ fun GlueckBottomBar(
     showLabels: Boolean = false,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    val capsuleShape = RoundedCornerShape(36.dp)
+    val capsuleShape = RoundedCornerShape(30.dp)
 
     val containerBgModifier = if (isDark) {
         val navSurfaceBrush = Brush.verticalGradient(
@@ -127,7 +127,7 @@ fun GlueckBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -137,14 +137,14 @@ fun GlueckBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 372.dp)
-                .heightIn(min = 72.dp),
+                .heightIn(min = 60.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(capsuleShape)
                     .then(containerBgModifier)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -157,7 +157,7 @@ fun GlueckBottomBar(
                         showLabels = showLabels,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
-                            Modifier.width(88.dp)
+                            Modifier.width(82.dp)
                         } else {
                             Modifier.weight(1f)
                         },
@@ -195,7 +195,7 @@ private fun GlueckNavBarItem(
         label = "navLabelColor",
     )
 
-    val pillShape = RoundedCornerShape(28.dp)
+    val pillShape = RoundedCornerShape(24.dp)
     val pillModifier = if (isSelected) {
         if (isDark) {
             val darkPillBrush = Brush.verticalGradient(
@@ -237,7 +237,7 @@ private fun GlueckNavBarItem(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = if (showLabels) spacing.minTouchTarget else 56.dp)
+            .heightIn(min = spacing.minTouchTarget)
             .clip(pillShape)
             .then(pillModifier)
             .clickable(
