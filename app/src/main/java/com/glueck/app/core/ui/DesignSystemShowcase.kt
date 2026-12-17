@@ -1710,6 +1710,11 @@ fun ShowcaseS07HealthLogForm(
     modifier: Modifier = Modifier,
     usePhotoAvatar: Boolean = true,
     onSave: () -> Unit = {},
+    onBack: () -> Unit = {},
+    onHistory: () -> Unit = {},
+    onSaveValues: (systolic: Int, diastolic: Int, date: String, timeSlot: Int) -> Unit = { _, _, _, _ -> },
+    saveEnabled: Boolean = true,
+    errorMessage: String? = null,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -1720,6 +1725,7 @@ fun ShowcaseS07HealthLogForm(
     var dateText by rememberSaveable { mutableStateOf("18/12") }
     var timeSlot by rememberSaveable { mutableIntStateOf(0) }
     var saveFeedbackCount by rememberSaveable { mutableIntStateOf(0) }
+    var inputError by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -1745,6 +1751,7 @@ fun ShowcaseS07HealthLogForm(
                     contentDescription = null,
                     sizeDp = 48.dp,
                     bordered = false,
+                    onClick = onBack,
                 )
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1754,7 +1761,7 @@ fun ShowcaseS07HealthLogForm(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = null,
-                        onClick = {},
+                        onClick = onHistory,
                         modifier = Modifier.size(width = 132.dp, height = 40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1884,6 +1891,13 @@ fun ShowcaseS07HealthLogForm(
                         compactLabelSize = true,
                     )
                 }
+                if (inputError || errorMessage != null) {
+                    Text(
+                        text = errorMessage ?: stringResource(R.string.showcase_s07_invalid_bp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
 
@@ -1895,9 +1909,18 @@ fun ShowcaseS07HealthLogForm(
         ) {
             Button(
                 onClick = {
-                    saveFeedbackCount++
-                    onSave()
+                    val systolicValue = systolic.filter(Char::isDigit).toIntOrNull()
+                    val diastolicValue = diastolic.filter(Char::isDigit).toIntOrNull()
+                    if (systolicValue == null || diastolicValue == null || systolicValue !in 40..250 || diastolicValue !in 20..150) {
+                        inputError = true
+                    } else {
+                        inputError = false
+                        saveFeedbackCount++
+                        onSave()
+                        onSaveValues(systolicValue, diastolicValue, dateText, timeSlot)
+                    }
                 },
+                enabled = saveEnabled,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,

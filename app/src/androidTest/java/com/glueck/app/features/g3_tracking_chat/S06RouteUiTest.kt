@@ -99,12 +99,36 @@ class S06RouteUiTest {
 
     private fun navigateToS06() {
         val act = composeRule.activity
+        val prepTitle = act.getString(R.string.g3_visit_prep)
+        val prepMatcher = hasText(prepTitle)
         val trackingLabel = act.getString(R.string.nav_g3_health)
         val tabMatcher = hasClickAction().and(
             hasContentDescription(trackingLabel)
                 .or(hasText(trackingLabel))
                 .or(hasAnyDescendant(hasContentDescription(trackingLabel))),
         )
+        val skipMatcher = hasContentDescription(act.getString(R.string.launch_skip))
+        val demoSignInMatcher = hasText(act.getString(R.string.launch_demo_sign_in))
+        composeRule.waitUntil(15_000L) {
+            composeRule.onAllNodes(prepMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(tabMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(demoSignInMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (composeRule.onAllNodes(prepMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onAllNodes(prepMatcher).onFirst().performScrollTo().assertIsDisplayed()
+            return
+        }
+        if (composeRule.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onAllNodes(skipMatcher).onFirst().performClick()
+            composeRule.waitUntil(10_000L) {
+                composeRule.onAllNodes(demoSignInMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodes(tabMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        if (composeRule.onAllNodes(demoSignInMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onAllNodes(demoSignInMatcher).onFirst().performClick()
+        }
         composeRule.waitUntil(10_000L) {
             composeRule.onAllNodes(tabMatcher).fetchSemanticsNodes().isNotEmpty()
         }
@@ -123,11 +147,10 @@ class S06RouteUiTest {
         }
         composeRule.onAllNodes(hasText(visitTitle)).onFirst().performClick()
 
-        val prepTitle = act.getString(R.string.g3_visit_prep)
         composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodes(hasText(prepTitle)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(prepMatcher).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodes(hasText(prepTitle)).onFirst().performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(prepMatcher).onFirst().performScrollTo().assertIsDisplayed()
     }
 
     private fun saveRootPng(dir: File, name: String) {

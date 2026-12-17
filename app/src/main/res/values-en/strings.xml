@@ -2,6 +2,29 @@
 <resources>
     <string name="app_name">Glueck</string>
 
+    <!-- Splash, onboarding and sign-in -->
+    <string name="launch_splash_description">Glueck logo on a dark background</string>
+    <string name="launch_skip">Skip introduction</string>
+    <string name="launch_continue">Continue</string>
+    <string name="launch_start">Get started</string>
+    <string name="launch_create_account">Create account</string>
+    <string name="launch_sign_in">Sign in</string>
+    <string name="launch_welcome_back">Welcome back</string>
+    <string name="launch_sign_in_subtitle">Sign in to continue caring.</string>
+    <string name="launch_email">Email address</string>
+    <string name="launch_password">Password</string>
+    <string name="launch_sign_in_error">Could not sign in. Check your email and password, then try again.</string>
+    <string name="launch_demo_sign_in">Try a sample family profile</string>
+    <string name="launch_intro_1_title">Your family\'s health\nrecords</string>
+    <string name="launch_intro_1_body">Keep health records, appointments and medicines\nso they are easy to find.</string>
+    <string name="launch_intro_1_description">Family records, appointments, medication reminders and the Glueck assistant.</string>
+    <string name="launch_intro_2_title">Care for loved ones\ntogether</string>
+    <string name="launch_intro_2_body">Share tasks and reminders with family.\nReview each action before you confirm it.</string>
+    <string name="launch_intro_2_description">A preparation card, follow-up appointment and family message.</string>
+    <string name="launch_intro_3_title">Care at the right\ntime</string>
+    <string name="launch_intro_3_body">Follow medication, appointments and support\non one shared family schedule.</string>
+    <string name="launch_intro_3_description">A reminder for the next medication dose and the family care schedule.</string>
+
     <!-- App shell -->
     <string name="shell_version">v0.1</string>
     <string name="shell_language_button_desc">Select app language</string>
@@ -206,6 +229,7 @@
     <string name="showcase_s07_noon">Noon</string>
     <string name="showcase_s07_evening">Evening</string>
     <string name="showcase_s07_action_save">Save reading</string>
+    <string name="showcase_s07_invalid_bp">Enter a valid blood pressure (systolic 40–250, diastolic 20–150 mmHg).</string>
 
     <string name="showcase_s01_badge">Family profile</string>
     <string name="showcase_s01_sub">Care profile - Ho Chi Minh</string>
@@ -541,11 +565,28 @@
     <string name="g3_expired">Access has expired</string>
     <string name="g3_busy">The recipient is busy</string>
     <string name="g3_visit">Visit preparation</string>
-    <string name="g3_visit_hint">Prepare records for a follow-up</string>
+    <string name="g3_visit_hint">Prepare records for a follow-up</string>    <string name="g3_visit_export_pdf">Export PDF</string>
+    <string name="g3_visit_help">Help</string>
+    <string name="g3_visit_profile_date">%1$s · %2$s</string>
+    <string name="g3_visit_home">Home</string><string name="g3_visit_clinic">Clinic</string><string name="g3_visit_departure_time">3:00 PM</string>
+    <string name="g3_visit_tag_followup">Follow-up</string><string name="g3_visit_tag_appointment">Appointment</string><string name="g3_visit_tag_saved">Saved</string><string name="g3_visit_tag_patient">Minh Anh</string>
+    <string name="g3_visit_row_date">Visit date</string><string name="g3_visit_row_time">Appointment</string><string name="g3_visit_row_medication">Medication</string><string name="g3_visit_row_measurements">Recent measurements</string><string name="g3_visit_row_documents">Documents</string><string name="g3_visit_row_notes">Notes</string>
+    <string name="g3_visit_summary_heading">Visit summary</string><string name="g3_visit_items_count">%1$d items</string>
+    <string name="g3_visit_files_count">%1$d files</string>
+    <string name="g3_visit_profile_short">Minh Anh\'s profile</string>
     <string name="g3_journal">Health journal</string>
     <string name="g3_journal_hint">Review measurements, activity and sleep</string>
     <string name="g3_growth">Child growth</string>
+    <string name="g3_growth_dashboard_title">Growth</string>
+    <string name="g3_growth_record_action">Log</string>
+    <string name="g3_growth_history_action">History</string>
+    <string name="g3_growth_reference">Reference</string>
+    <string name="g3_growth_who_chart_note">Age-referenced growth chart · WHO</string>
     <string name="g3_growth_hint">Review measurements by age</string>
+    <string name="g3_settings">Settings</string>
+    <string name="g3_recorded">Recorded</string>
+    <string name="g3_growth_details">Details</string>
+    <string name="g3_recent_growth">Recent measurements</string>
     <string name="g3_goals">Activity goal</string>
     <string name="g3_goals_hint">Review weekly step counts</string>
     <string name="g3_chat">Family chat</string>
@@ -564,6 +605,9 @@
     <string name="g3_height">Height</string>
     <string name="g3_steps">Steps</string>
     <string name="g3_sleep">Sleep</string>
+    <string name="g3_systolic">Systolic</string>
+    <string name="g3_diastolic">Diastolic</string>
+    <string name="g3_unit_mmhg">mmHg</string>
     <string name="g3_walking">Walking</string>
     <string name="g3_unit_kg">kg</string>
     <string name="g3_unit_cm">cm</string>
@@ -609,15 +653,46 @@
     <string name="g3_daily_progress">Daily progress</string>
     <string name="g3_no_record">No reading</string>
     <string name="g3_goal_journal_source">Readings from the health journal</string>
+    <string name="g3_goal_version_note">Goal version history is kept</string>
     <string name="g3_goal_preview_note">The new goal starts on %1$s. Earlier weeks keep their original goal.</string>
     <string name="g3_goal_target">Steps per day</string>
     <string name="g3_family_channel">Family</string>
     <string name="g3_care_channel">Care team</string>
     <string name="g3_chat_contact">Mai</string>
     <string name="g3_demo_chat">Demo conversation</string>
-    <string name="g3_chat_family_intro">Can you take Dad to his follow-up tomorrow morning?</string>
-    <string name="g3_chat_family_reply">Yes. I’ll bring his health journal.</string>
-    <string name="g3_chat_family_followup">I put the appointment slip in his folder.</string>
+    <string name="g3_family_name">Minh Anh\'s family</string>
+    <string name="g3_family_status">Ha is typing…</string>
+    <string name="g3_chat_input_placeholder">Message family</string>
+    <string name="g3_latest_growth">Latest weight</string>
+    <string name="g3_who_label">WHO</string>
+    <string name="g3_growth_profile_label">Profile</string>
+    <string name="g3_growth_date">Measured</string>
+    <string name="g3_growth_sample_date">18/12</string>
+    <string name="g3_child_name">Linh</string>
+    <string name="g3_weekly_progress">Progress this week</string>
+    <string name="g3_in_progress">In progress</string>
+    <string name="g3_week_number">Week %1$d</string>
+    <string name="g3_goal_version">V2</string>
+    <string name="g3_goal_objective">Goal</string>
+    <string name="g3_activity">Activity</string>
+    <string name="g3_goal_end">Ends</string>
+    <string name="g3_record_progress">Log progress</string>
+    <string name="g3_week_completion">Completed this week</string>
+    <string name="g3_days_count">%1$d days</string>
+    <string name="g3_chat_today">Today</string>
+    <string name="g3_chat_family_intro">I’ve prepared the folder.</string>
+    <string name="g3_chat_family_reply">I’ll pick Mom up at 3:00 PM. Thanks, Ha!</string>
+    <string name="g3_chat_family_followup">I’ll share my location when I’m on the way.</string>
+    <string name="g3_visit_card_title">Mom’s appointment</string>
+    <string name="g3_chat_open_visit">Open</string>
+    <string name="g3_care_today">Care tasks today</string>
+    <string name="g3_care_prepare_file">Ha · Prepare the folder</string>
+    <string name="g3_care_drive_mom">An · Take Mom to the appointment</string>
+    <string name="g3_task_done">Done</string>
+    <string name="g3_task_waiting">Waiting</string>
+    <string name="g3_suggestion_send_file">Send file</string>
+    <string name="g3_suggestion_reminder">Remind</string>
+    <string name="g3_suggestion_share_location">Share location</string>
     <string name="g3_chat_care_intro">Let’s note when he rested before the handoff.</string>
     <string name="g3_no_channel">Chat channel not found</string>
     <string name="g3_message">Message</string>

@@ -2,6 +2,29 @@
 <resources>
     <string name="app_name">Glueck</string>
 
+    <!-- Splash, onboarding and sign-in -->
+    <string name="launch_splash_description">Logo Glueck trên nền tối</string>
+    <string name="launch_skip">Bỏ qua giới thiệu</string>
+    <string name="launch_continue">Tiếp tục</string>
+    <string name="launch_start">Bắt đầu</string>
+    <string name="launch_create_account">Tạo tài khoản</string>
+    <string name="launch_sign_in">Đăng nhập</string>
+    <string name="launch_welcome_back">Chào mừng trở lại</string>
+    <string name="launch_sign_in_subtitle">Đăng nhập để tiếp tục chăm sóc.</string>
+    <string name="launch_email">Địa chỉ email</string>
+    <string name="launch_password">Mật khẩu</string>
+    <string name="launch_sign_in_error">Không thể đăng nhập. Kiểm tra email và mật khẩu rồi thử lại.</string>
+    <string name="launch_demo_sign_in">Dùng thử với hồ sơ mẫu</string>
+    <string name="launch_intro_1_title">Hồ sơ sức khỏe\ncủa gia đình</string>
+    <string name="launch_intro_1_body">Lưu hồ sơ, lịch khám và thuốc của người thân\nđể xem lại khi cần.</string>
+    <string name="launch_intro_1_description">Hồ sơ gia đình, lịch khám, nhắc uống thuốc và trợ lý Glueck.</string>
+    <string name="launch_intro_2_title">Cùng chăm sóc\nngười thân</string>
+    <string name="launch_intro_2_body">Chia sẻ việc cần làm và nhắc lịch với gia đình.\nBạn xem lại trước khi xác nhận hành động.</string>
+    <string name="launch_intro_2_description">Thẻ chuẩn bị hồ sơ, lịch tái khám và tin nhắn gia đình.</string>
+    <string name="launch_intro_3_title">Việc chăm sóc\nđúng lúc</string>
+    <string name="launch_intro_3_body">Theo dõi lịch thuốc, lịch khám và cả hỗ trợ\ntrên một lịch chung của gia đình.</string>
+    <string name="launch_intro_3_description">Đồng hồ nhắc lượt thuốc tiếp theo và lịch chăm sóc gia đình.</string>
+
     <!-- App shell -->
     <string name="shell_version">v0.1</string>
     <string name="shell_language_button_desc">Chọn ngôn ngữ ứng dụng</string>
@@ -206,6 +229,7 @@
     <string name="showcase_s07_noon">Trưa</string>
     <string name="showcase_s07_evening">Tối</string>
     <string name="showcase_s07_action_save">Lưu chỉ số</string>
+    <string name="showcase_s07_invalid_bp">Nhập huyết áp hợp lệ (tâm thu 40–250, tâm trương 20–150 mmHg).</string>
 
     <string name="showcase_s01_badge">Hồ sơ gia đình</string>
     <string name="showcase_s01_sub">Hồ sơ chăm sóc - Hồ Chí Minh</string>
@@ -541,11 +565,28 @@
     <string name="g3_expired">Quyền truy cập đã hết hạn</string>
     <string name="g3_busy">Người nhận đang bận</string>
     <string name="g3_visit">Hành trình khám</string>
-    <string name="g3_visit_hint">Chuẩn bị dữ liệu cho lần tái khám</string>
+    <string name="g3_visit_hint">Chuẩn bị dữ liệu cho lần tái khám</string>    <string name="g3_visit_export_pdf">Xuất PDF</string>
+    <string name="g3_visit_help">Trợ giúp</string>
+    <string name="g3_visit_profile_date">%1$s · %2$s</string>
+    <string name="g3_visit_home">Nhà</string><string name="g3_visit_clinic">Phòng khám</string><string name="g3_visit_departure_time">15:00</string>
+    <string name="g3_visit_tag_followup">Tái khám</string><string name="g3_visit_tag_appointment">Hẹn</string><string name="g3_visit_tag_saved">Đã lưu</string><string name="g3_visit_tag_patient">Minh Anh</string>
+    <string name="g3_visit_row_date">Ngày khám</string><string name="g3_visit_row_time">Giờ hẹn</string><string name="g3_visit_row_medication">Đơn thuốc</string><string name="g3_visit_row_measurements">Chỉ số gần nhất</string><string name="g3_visit_row_documents">Tài liệu</string><string name="g3_visit_row_notes">Ghi chú</string>
+    <string name="g3_visit_summary_heading">Bộ thông tin khám</string><string name="g3_visit_items_count">%1$d mục</string>
+    <string name="g3_visit_files_count">%1$d tệp</string>
+    <string name="g3_visit_profile_short">Hồ sơ Minh Anh</string>
     <string name="g3_journal">Nhật ký sức khỏe</string>
     <string name="g3_journal_hint">Xem lại số đo, vận động và giấc ngủ</string>
     <string name="g3_growth">Mốc mẹ bé</string>
+    <string name="g3_growth_dashboard_title">Tăng trưởng</string>
+    <string name="g3_growth_record_action">Ghi số đo</string>
+    <string name="g3_growth_history_action">Lịch sử</string>
+    <string name="g3_growth_reference">Tham chiếu</string>
+    <string name="g3_growth_who_chart_note">Biểu đồ tham chiếu theo tuổi · WHO</string>
     <string name="g3_growth_hint">Theo dõi số đo của bé qua từng mốc</string>
+    <string name="g3_settings">Cài đặt</string>
+    <string name="g3_recorded">Đã ghi</string>
+    <string name="g3_growth_details">Chi tiết</string>
+    <string name="g3_recent_growth">Số đo gần đây</string>
     <string name="g3_goals">Mục tiêu sinh hoạt</string>
     <string name="g3_goals_hint">Theo dõi số bước theo tuần</string>
     <string name="g3_chat">Trò chuyện gia đình</string>
@@ -564,6 +605,9 @@
     <string name="g3_height">Chiều cao</string>
     <string name="g3_steps">Bước chân</string>
     <string name="g3_sleep">Giấc ngủ</string>
+    <string name="g3_systolic">Tâm thu</string>
+    <string name="g3_diastolic">Tâm trương</string>
+    <string name="g3_unit_mmhg">mmHg</string>
     <string name="g3_walking">Đi bộ</string>
     <string name="g3_unit_kg">kg</string>
     <string name="g3_unit_cm">cm</string>
@@ -609,15 +653,46 @@
     <string name="g3_daily_progress">Tiến độ từng ngày</string>
     <string name="g3_no_record">Chưa có bản ghi</string>
     <string name="g3_goal_journal_source">Dữ liệu từ Nhật ký sức khỏe</string>
+    <string name="g3_goal_version_note">Lịch sử các phiên bản vẫn được lưu</string>
     <string name="g3_goal_preview_note">Mục tiêu mới bắt đầu từ %1$s. Các tuần trước giữ mục tiêu đã áp dụng.</string>
     <string name="g3_goal_target">Số bước mỗi ngày</string>
     <string name="g3_family_channel">Gia đình</string>
     <string name="g3_care_channel">Chăm sóc</string>
     <string name="g3_chat_contact">Chị Mai</string>
     <string name="g3_demo_chat">Hội thoại mẫu</string>
-    <string name="g3_chat_family_intro">Sáng mai em đưa ba đi tái khám được không?</string>
-    <string name="g3_chat_family_reply">Được chị. Em sẽ mang theo sổ theo dõi.</string>
-    <string name="g3_chat_family_followup">Chị để giấy hẹn trong túi hồ sơ rồi nhé.</string>
+    <string name="g3_family_name">Gia đình Minh Anh</string>
+    <string name="g3_family_status">Hà đang nhập…</string>
+    <string name="g3_chat_input_placeholder">Nhắn cho gia đình</string>
+    <string name="g3_latest_growth">Cân nặng gần nhất</string>
+    <string name="g3_who_label">WHO</string>
+    <string name="g3_growth_profile_label">Hồ sơ</string>
+    <string name="g3_growth_date">Ngày đo</string>
+    <string name="g3_growth_sample_date">18/12</string>
+    <string name="g3_child_name">Bé Linh</string>
+    <string name="g3_weekly_progress">Tiến độ tuần này</string>
+    <string name="g3_in_progress">Đang làm</string>
+    <string name="g3_week_number">Tuần %1$d</string>
+    <string name="g3_goal_version">V2</string>
+    <string name="g3_goal_objective">Mục tiêu</string>
+    <string name="g3_activity">Vận động</string>
+    <string name="g3_goal_end">Kết thúc</string>
+    <string name="g3_record_progress">Ghi tiến độ</string>
+    <string name="g3_week_completion">Hoàn thành trong tuần</string>
+    <string name="g3_days_count">%1$d ngày</string>
+    <string name="g3_chat_today">Hôm nay</string>
+    <string name="g3_chat_family_intro">Mình đã chuẩn bị hồ sơ rồi.</string>
+    <string name="g3_chat_family_reply">Mình sẽ đón mẹ lúc 15:00. Cảm ơn Hà!</string>
+    <string name="g3_chat_family_followup">Mình sẽ gửi vị trí khi tới.</string>
+    <string name="g3_visit_card_title">Lịch khám của mẹ</string>
+    <string name="g3_chat_open_visit">Mở</string>
+    <string name="g3_care_today">Việc chăm sóc hôm nay</string>
+    <string name="g3_care_prepare_file">Hà · Chuẩn bị hồ sơ</string>
+    <string name="g3_care_drive_mom">An · Đưa mẹ đi khám</string>
+    <string name="g3_task_done">Xong</string>
+    <string name="g3_task_waiting">Chờ</string>
+    <string name="g3_suggestion_send_file">Gửi hồ sơ</string>
+    <string name="g3_suggestion_reminder">Nhắc việc</string>
+    <string name="g3_suggestion_share_location">Chia sẻ vị trí</string>
     <string name="g3_chat_care_intro">Mình ghi lại giờ nghỉ của bác trước khi bàn giao nhé.</string>
     <string name="g3_no_channel">Không tìm thấy kênh trò chuyện</string>
     <string name="g3_message">Tin nhắn</string>

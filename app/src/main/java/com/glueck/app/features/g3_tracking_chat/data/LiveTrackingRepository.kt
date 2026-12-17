@@ -75,16 +75,46 @@ internal class LiveTrackingRepository @Inject constructor(
         }
     }
 
-    suspend fun addJournal(target: G3Target, metric: HealthMetric, value: Double): Result<Unit> =
+    suspend fun addJournal(
+        target: G3Target,
+        metric: HealthMetric,
+        value: Double,
+        occurredAtEpochMillis: Long = System.currentTimeMillis(),
+    ): Result<Unit> =
         g3Result {
             if (!validReading(metric, value)) throw ContractError.Conflict(message = "Invalid health reading")
             add(target, CareScope.HEALTH_TRACKING, "health_logs", mapOf(
                 "metric" to metric.name,
                 "value" to value,
-                "occurredAtEpochMillis" to System.currentTimeMillis(),
+                "occurredAtEpochMillis" to occurredAtEpochMillis,
                 "source" to "MANUAL",
             ))
         }
+
+    suspend fun addBloodPressure(
+        target: G3Target,
+        systolic: Int,
+        diastolic: Int,
+        occurredAtEpochMillis: Long,
+    ): Result<Unit> = g3Result {
+        if (!validReading(HealthMetric.BloodPressureSystolic, systolic.toDouble()) ||
+            !validReading(HealthMetric.BloodPressureDiastolic, diastolic.toDouble())
+        ) throw ContractError.Conflict(message = "Invalid blood pressure reading")
+        access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
+        val records = collection(target, "health_logs")
+        val common = mapOf("occurredAtEpochMillis" to occurredAtEpochMillis, "source" to "MANUAL")
+        val batch = firebase.firestore.batch()
+        batch.set(records.document(UUID.randomUUID().toString()), common + mapOf(
+            "metric" to HealthMetric.BloodPressureSystolic.name,
+            "value" to systolic,
+        ))
+        batch.set(records.document(UUID.randomUUID().toString()), common + mapOf(
+            "metric" to HealthMetric.BloodPressureDiastolic.name,
+            "value" to diastolic,
+        ))
+        batch.commit().await()
+        access.assertCurrent(target)
+    }
 
     suspend fun addGrowth(target: G3Target, reading: GrowthMeasurement): Result<Unit> = g3Result {
         if (!reading.isValid) throw ContractError.Conflict(message = "Invalid growth measurement")
@@ -174,4 +204,6 @@ internal fun validReading(metric: HealthMetric, value: Double): Boolean = when (
     HealthMetric.Weight -> value in 0.1..500.0
     HealthMetric.Steps -> value in 0.0..100_000.0 && value % 1.0 == 0.0
     HealthMetric.Sleep -> value in 0.0..24.0
+    HealthMetric.BloodPressureSystolic -> value in 40.0..250.0 && value % 1.0 == 0.0
+    HealthMetric.BloodPressureDiastolic -> value in 20.0..150.0 && value % 1.0 == 0.0
 }

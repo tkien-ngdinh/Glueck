@@ -17,8 +17,10 @@ internal const val DAY_MILLIS = 86_400_000L
 
 internal enum class HealthMetric(val label: Int, val unit: Int, val seed: List<Double>) {
     Weight(R.string.g3_weight, R.string.g3_unit_kg, listOf(62.8, 62.5, 62.7, 62.3, 62.6, 62.2, 62.4)),
-    Steps(R.string.g3_steps, R.string.g3_unit_steps, listOf(3680.0, 4750.0, 4150.0, 5630.0, 5190.0, 6420.0, 4820.0)),
+    Steps(R.string.g3_steps, R.string.g3_unit_steps, listOf(3680.0, 4750.0, 4150.0, 5630.0, 5190.0, 6420.0, 5120.0)),
     Sleep(R.string.g3_sleep, R.string.g3_unit_hours, listOf(6.5, 7.2, 6.8, 7.5, 7.1, 7.6, 7.3)),
+    BloodPressureSystolic(R.string.g3_systolic, R.string.g3_unit_mmhg, listOf(118.0, 120.0, 117.0, 121.0, 119.0, 120.0, 120.0)),
+    BloodPressureDiastolic(R.string.g3_diastolic, R.string.g3_unit_mmhg, listOf(78.0, 80.0, 77.0, 81.0, 79.0, 80.0, 80.0)),
 }
 
 internal data class HealthReading(
@@ -90,7 +92,7 @@ class FakeG3DataSource internal constructor(internal val today: Long) {
         HealthMetric.entries.flatMap { metric ->
             (0..13).mapNotNull { i ->
                 val day = today - 13 + i
-                val skippedStepDay = metric == HealthMetric.Steps && (day + 3) % 7 == 3L
+                val skippedStepDay = metric == HealthMetric.Steps && day < thisWeek && (day + 3) % 7 == 3L
                 if (skippedStepDay) null
                 else HealthReading(metric, metric.seed[i % 7], day * DAY_MILLIS + 28_800_000)
             }
@@ -122,6 +124,13 @@ class FakeG3DataSource internal constructor(internal val today: Long) {
 
     internal fun addReading(metric: HealthMetric, value: Double, at: Long) {
         _health.update { it + HealthReading(metric, value, at, manuallyAdded = true) }
+    }
+
+    internal fun addBloodPressure(systolic: Int, diastolic: Int, at: Long) {
+        _health.update { readings ->
+            readings + HealthReading(HealthMetric.BloodPressureSystolic, systolic.toDouble(), at, manuallyAdded = true) +
+                HealthReading(HealthMetric.BloodPressureDiastolic, diastolic.toDouble(), at, manuallyAdded = true)
+        }
     }
 
     internal fun scheduleTarget(target: Int) {
