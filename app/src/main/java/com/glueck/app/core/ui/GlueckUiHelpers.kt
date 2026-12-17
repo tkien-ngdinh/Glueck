@@ -341,6 +341,171 @@ fun Modifier.glueckProfileHeroMesh(cornerRadius: Dp = 30.dp): Modifier = compose
 }
 
 /**
+ * S14 Proposed Action Banner mesh gradient matching Figma 2062:5910 / 2062:6061.
+ */
+fun Modifier.glueckAssistantBannerMesh(cornerRadius: Dp = 20.dp): Modifier = composed {
+    drawWithCache {
+        val w = size.width
+        val h = size.height
+        val rPx = cornerRadius.toPx()
+        val baseLinear = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF03777B),
+                Color(0xFF048486),
+                Color(0xFF058E8D),
+            ),
+            start = Offset(0f, h * 0.4f),
+            end = Offset(w, h * 0.8f),
+        )
+        val bottomAquaCenter = Offset(w * 0.24f, h * 1.02f)
+        val bottomLeftAqua = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF92E8E5).copy(alpha = 0.92f),
+                Color(0xFF53C9C7).copy(alpha = 0.65f),
+                Color.Transparent,
+            ),
+            center = bottomAquaCenter,
+            radius = w * 0.44f,
+        )
+        val topRightCenter = Offset(w * 0.92f, h * 0.06f)
+        val topRightMint = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFA8E5DD).copy(alpha = 0.95f),
+                Color(0xFF5BBAB5).copy(alpha = 0.50f),
+                Color.Transparent,
+            ),
+            center = topRightCenter,
+            radius = w * 0.30f,
+        )
+        val topLeftCenter = Offset(w * 0.22f, h * 0.04f)
+        val topLeftNavy = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF081B54),
+                Color(0xFF0C2E6B).copy(alpha = 0.95f),
+                Color(0xFF0B4672).copy(alpha = 0.50f),
+                Color.Transparent,
+            ),
+            center = topLeftCenter,
+            radius = w * 0.46f,
+        )
+        onDrawBehind {
+            drawRect(brush = baseLinear)
+            withTransform({
+                scale(scaleX = 1.25f, scaleY = 0.48f, pivot = bottomAquaCenter)
+            }) {
+                drawRect(
+                    brush = bottomLeftAqua,
+                    topLeft = Offset(-w, -h),
+                    size = Size(w * 3f, h * 3f),
+                )
+            }
+            withTransform({
+                scale(scaleX = 1.1f, scaleY = 0.55f, pivot = topRightCenter)
+            }) {
+                drawRect(
+                    brush = topRightMint,
+                    topLeft = Offset(-w, -h),
+                    size = Size(w * 3f, h * 3f),
+                )
+            }
+            withTransform({
+                scale(scaleX = 1.35f, scaleY = 0.42f, pivot = topLeftCenter)
+            }) {
+                drawRect(
+                    brush = topLeftNavy,
+                    topLeft = Offset(-w, -h),
+                    size = Size(w * 3f, h * 3f),
+                )
+            }
+            val strokePx = 1.dp.toPx()
+            val inset = strokePx / 2f
+            val ringR = (rPx - inset).coerceAtLeast(0f)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.25f),
+                topLeft = Offset(inset, inset),
+                size = Size(w - strokePx, h - strokePx),
+                cornerRadius = CornerRadius(ringR, ringR),
+                style = Stroke(width = strokePx),
+            )
+        }
+    }
+}
+
+/**
+ * S14 Header avatar orb gradient matching Figma 2062:5874.
+ */
+fun Modifier.glueckAssistantOrbMesh(): Modifier = composed {
+    drawWithCache {
+        val w = size.width
+        val h = size.height
+        val baseLinear = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF084E70),
+                Color(0xFF03797A),
+                Color(0xFF0A8C8B),
+            ),
+            start = Offset.Zero,
+            end = Offset(w, h),
+        )
+        val topLeftNavy = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF031954),
+                Color(0xFF09326C).copy(alpha = 0.90f),
+                Color.Transparent,
+            ),
+            center = Offset(w * 0.22f, h * 0.18f),
+            radius = w * 0.62f,
+        )
+        val bottomLeftAqua = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF68CECE).copy(alpha = 0.92f),
+                Color(0xFF2AA3A3).copy(alpha = 0.55f),
+                Color.Transparent,
+            ),
+            center = Offset(w * 0.28f, h * 0.92f),
+            radius = w * 0.58f,
+        )
+        val topRightHighlight = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF6BC7C2).copy(alpha = 0.45f),
+                Color.Transparent,
+            ),
+            center = Offset(w * 0.88f, h * 0.18f),
+            radius = w * 0.40f,
+        )
+        onDrawBehind {
+            drawRect(brush = baseLinear)
+            drawRect(brush = topLeftNavy)
+            drawRect(brush = bottomLeftAqua)
+            drawRect(brush = topRightHighlight)
+        }
+    }
+}
+
+/**
+ * S14 Bottom composer 3D spherical teal orb matching Figma 2062:6012.
+ */
+fun Modifier.glueckMicOrbMesh(): Modifier = composed {
+    drawWithCache {
+        val w = size.width
+        val h = size.height
+        val sphereBrush = Brush.radialGradient(
+            0.00f to Color(0xFF9BEAE8),
+            0.24f to Color(0xFF53BDBF),
+            0.55f to Color(0xFF037B7D),
+            0.85f to Color(0xFF004D50),
+            1.00f to Color(0xFF003B3E),
+            center = Offset(w * 0.34f, h * 0.30f),
+            radius = w * 0.82f,
+        )
+        onDrawBehind {
+            drawRect(color = Color(0xFF004346))
+            drawRect(brush = sphereBrush)
+        }
+    }
+}
+
+/**
  * S13 Brand Mark dedicated artwork gradient + highlight ring matching Figma 2062:2036..2038.
  */
 fun Modifier.glueckBrandMarkMesh(cornerRadius: Dp = 14.dp): Modifier = composed {

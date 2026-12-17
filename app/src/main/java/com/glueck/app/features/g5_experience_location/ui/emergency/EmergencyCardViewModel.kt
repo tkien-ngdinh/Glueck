@@ -8,6 +8,7 @@ import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
+import com.glueck.app.features.g5_experience_location.model.ShortEmergencyCard
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -40,6 +41,21 @@ class EmergencyCardViewModel @Inject constructor(
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
 
+    private val _allergiesShared = MutableStateFlow(true)
+    val allergiesShared: StateFlow<Boolean> = _allergiesShared.asStateFlow()
+
+    private val _medsShared = MutableStateFlow(true)
+    val medsShared: StateFlow<Boolean> = _medsShared.asStateFlow()
+
+    private val _minimalShare = MutableStateFlow(false)
+    val minimalShare: StateFlow<Boolean> = _minimalShare.asStateFlow()
+
+    private val _showSourceDialog = MutableStateFlow(false)
+    val showSourceDialog: StateFlow<Boolean> = _showSourceDialog.asStateFlow()
+
+    private val _shortCardPreview = MutableStateFlow<ShortEmergencyCard?>(null)
+    val shortCardPreview: StateFlow<ShortEmergencyCard?> = _shortCardPreview.asStateFlow()
+
     init {
         viewModelScope.launch {
             combine(
@@ -65,6 +81,64 @@ class EmergencyCardViewModel @Inject constructor(
 
     fun triggerEmergencyCall115() {
         _message.value = R.string.g5_s12_call_115_triggered
+    }
+
+    fun setAllergiesShared(enabled: Boolean) {
+        _allergiesShared.value = enabled
+    }
+
+    fun setMedsShared(enabled: Boolean) {
+        _medsShared.value = enabled
+    }
+
+    fun setMinimalShare(enabled: Boolean) {
+        _minimalShare.value = enabled
+    }
+
+    fun openSource() {
+        _showSourceDialog.value = true
+    }
+
+    fun closeSource() {
+        _showSourceDialog.value = false
+    }
+
+    /**
+     * Generates and opens a fixture short emergency card (C12) while waiting for #76's renderer.
+     */
+    fun exportAndOpenShortCard() {
+        val snapshot = (_state.value as? UiState.Success)?.data ?: return
+        val lines = buildList {
+            add("Họ tên: ${snapshot.displayName}")
+            add("Nhóm máu: ${snapshot.bloodType}")
+            if (_allergiesShared.value && snapshot.allergies.isNotEmpty()) {
+                add("Dị ứng: ${snapshot.allergies.joinToString(", ")}")
+            }
+            if (!_minimalShare.value && snapshot.conditions.isNotEmpty()) {
+                add("Bệnh nền: ${snapshot.conditions.joinToString(", ")}")
+            }
+            if (_medsShared.value && snapshot.activeMedications.isNotEmpty()) {
+                add("Thuốc đang dùng: ${snapshot.activeMedications.joinToString("; ")}")
+            }
+            if (!_minimalShare.value && !snapshot.latestVitalsSummary.isNullOrBlank()) {
+                add("Chỉ số gần nhất: ${snapshot.latestVitalsSummary}")
+            }
+            snapshot.contacts.firstOrNull()?.let { contact ->
+                add("Liên hệ khẩn cấp: ${contact.name} (${contact.phone})")
+            }
+        }
+        _shortCardPreview.value = ShortEmergencyCard(
+            profileId = snapshot.profileId,
+            title = snapshot.displayName,
+            subtitle = if (_minimalShare.value) "Bản chia sẻ tối thiểu (fixture C12)" else "Bản ngắn thẻ khẩn cấp (fixture C12)",
+            summaryLines = lines,
+            isStaleSource = snapshot.isStaleSource,
+            sourceUpdatedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,
+        )
+    }
+
+    fun closeShortCardPreview() {
+        _shortCardPreview.value = null
     }
 
     private suspend fun load(uid: String, activeProfileId: String?, simulateStale: Boolean) {
