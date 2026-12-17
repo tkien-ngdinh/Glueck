@@ -121,7 +121,7 @@ internal fun MedicationImportContent(
             }
         }
     }
-    Row(Modifier.selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ImportKind.entries.forEach { kind ->
             val label = if (kind == ImportKind.PRESCRIPTION) R.string.g2_prescription else R.string.g2_receipt
             S03Chip(stringResource(label), form.kind == kind, canChangeKind) { actions.kind(kind) }
