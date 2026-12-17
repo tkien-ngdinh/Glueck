@@ -39,9 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -55,11 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
-import com.glueck.app.core.designsystem.Cyan800
-import com.glueck.app.core.designsystem.Cyan925
-import com.glueck.app.core.designsystem.Cyan975
 import com.glueck.app.core.designsystem.GlueckTextStyles
-import com.glueck.app.core.designsystem.Teal650
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckBadgeTone
@@ -205,24 +198,7 @@ fun S09CareTasksHandoffContent(
                 .fillMaxWidth()
                 .heightIn(min = 104.dp)
                 .clip(heroShape)
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val base = Brush.linearGradient(
-                        colors = listOf(Cyan975, Cyan925, Teal650),
-                        start = Offset(0f, 0f),
-                        end = Offset(w, h),
-                    )
-                    val glow = Brush.radialGradient(
-                        colors = listOf(Color(0xFF4AA6A4).copy(alpha = 0.65f), Color.Transparent),
-                        center = Offset(w * 0.92f, h * 0.10f),
-                        radius = w * 0.42f,
-                    )
-                    onDrawBehind {
-                        drawRect(brush = base)
-                        drawRect(brush = glow)
-                    }
-                },
+                .glueckProfileHeroMesh(cornerRadius = 26.dp),
         ) {
             Column(
                 modifier = Modifier
@@ -391,7 +367,7 @@ fun S09CareTasksHandoffContent(
         // ====================================================================
         // Below-the-fold #78 C09 Interactive Task Assignment & Append-Only Handoffs
         // ====================================================================
-        Spacer(modifier = Modifier.height(104.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = stringResource(R.string.g4_figma_s09_actions_title),

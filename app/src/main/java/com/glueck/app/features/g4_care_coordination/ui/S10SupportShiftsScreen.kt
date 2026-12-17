@@ -25,6 +25,16 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.glueck.app.core.designsystem.Cyan100
+import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.Gold300
+import com.glueck.app.core.designsystem.Slate600
+import com.glueck.app.core.designsystem.Slate900
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +103,7 @@ fun S10SupportShiftsScreen(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun S10SupportShiftsContent(
     state: S10UiState,
@@ -111,6 +122,7 @@ fun S10SupportShiftsContent(
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
 
     val selectedTime = state.selectedTime
     val caregiverName = stringResource(R.string.g4_figma_s10_caregiver_default)
@@ -145,6 +157,7 @@ fun S10SupportShiftsContent(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    onClick = { showDetailsSheet = true },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) {
                     Box(
@@ -200,14 +213,14 @@ fun S10SupportShiftsContent(
                                 modifier = Modifier
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF101828) else Color.White),
+                                    .background(if (isDark) Slate900 else extended.onHeroGradient),
                             )
                         }
                         Column {
                             Text(
                                 text = stringResource(R.string.g4_figma_s10_caregiver_label),
                                 style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
-                                color = Color(0xFFCAF0E9),
+                                color = Cyan100,
                             )
                             Text(
                                 text = caregiverName,
@@ -226,13 +239,13 @@ fun S10SupportShiftsContent(
                                 .padding(horizontal = 4.dp)
                                 .size(12.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (isDark) Color(0xFF3E6363) else Color(0xFFFDE68A)),
+                                .background(if (isDark) Cyan800 else Gold300),
                         )
                         Column {
                             Text(
                                 text = stringResource(R.string.g4_figma_s10_profile_label),
                                 style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
-                                color = Color(0xFFCAF0E9),
+                                color = Cyan100,
                             )
                             Text(
                                 text = stringResource(R.string.g4_figma_s10_profile_default),
@@ -259,7 +272,7 @@ fun S10SupportShiftsContent(
                                 Text(
                                     text = stringResource(R.string.g4_figma_s10_expected_shift),
                                     style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
-                                    color = Color(0xFFCAF0E9),
+                                    color = Cyan100,
                                 )
                                 Text(
                                     text = selectedTime,
@@ -301,12 +314,12 @@ fun S10SupportShiftsContent(
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val dowColor = when {
-                        isSelected && isDark -> Color(0xFF475467)
+                        isSelected && isDark -> Slate600
                         isSelected -> Color.White.copy(alpha = 0.85f)
                         else -> extended.textMuted
                     }
                     val numColor = when {
-                        isSelected && isDark -> Color(0xFF101828)
+                        isSelected && isDark -> Slate900
                         isSelected -> Color.White
                         else -> MaterialTheme.colorScheme.onSurface
                     }
@@ -359,8 +372,8 @@ fun S10SupportShiftsContent(
                         if (isSelected) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (isDark) Color(0xFF2F2D2F) else Color(0xFFEAF8F5),
-                                border = BorderStroke(1.dp, if (isDark) Color(0xFF49C8C3) else Color(0xFFC5EFEF)),
+                                color = if (isDark) extended.cardBorder else extended.statTintPrimary,
+                                border = BorderStroke(1.dp, extended.navPillBorder),
                                 onClick = { onSelectTime(index) },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -420,14 +433,14 @@ fun S10SupportShiftsContent(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+                        color = extended.statTintPrimary,
                         modifier = Modifier.size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_repeat),
                                 contentDescription = null,
-                                tint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                                tint = extended.onBrandSoft,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -451,8 +464,48 @@ fun S10SupportShiftsContent(
                 }
             }
 
-            // Below-the-fold engagement & shift controls from #52
-            Spacer(modifier = Modifier.height(160.dp))
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
+        }
+
+        // Bottom pinned CTA matching Figma ("Gửi đề xuất ca 18:00") — sends selected schedule via proposal contract
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
+        ) {
+            Button(
+                onClick = onSubmitScheduledProposal,
+                enabled = canSubmitProposal,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extended.saveCtaSurface,
+                    contentColor = extended.onSaveCta,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.g4_figma_s10_cta, selectedTime),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extended.onSaveCta,
+                )
+            }
+        }
+    }
+
+    if (showDetailsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showDetailsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
 
             Text(
                 text = stringResource(R.string.g4_figma_s10_details_title),
@@ -572,32 +625,7 @@ fun S10SupportShiftsContent(
                 }
             }
 
-            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
-        }
-
-        // Bottom pinned CTA matching Figma ("Gửi đề xuất ca 18:00") — sends selected schedule via proposal contract
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
-        ) {
-            Button(
-                onClick = onSubmitScheduledProposal,
-                enabled = canSubmitProposal,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = extended.saveCtaSurface,
-                    contentColor = extended.onSaveCta,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 54.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.g4_figma_s10_cta, selectedTime),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extended.onSaveCta,
-                )
+                Spacer(modifier = Modifier.height(spacing.lg))
             }
         }
     }

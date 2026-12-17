@@ -312,10 +312,10 @@ fun S02AccessSharingContent(
             // TTL Info Callout Card matching Figma
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = if (isDark) Color(0xFF131D1E) else MaterialTheme.colorScheme.surface,
+                color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isDark) Color(0xFF214A4A) else Color(0xFFD0ECE8),
+                    color = extended.navPillBorder.copy(alpha = if (isDark) 0.45f else 0.85f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -361,7 +361,7 @@ fun S02AccessSharingContent(
             // ================================================================
             // Below-the-fold #78 C02 Scope Controls, Backend Verification & Grants
             // ================================================================
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = stringResource(R.string.g4_figma_s02_manage_title),
@@ -704,14 +704,14 @@ private fun S02ToggleRow(
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+            color = extended.statTintPrimary,
             modifier = Modifier.size(44.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                    tint = extended.onBrandSoft,
                     modifier = Modifier.size(20.dp),
                 )
             }

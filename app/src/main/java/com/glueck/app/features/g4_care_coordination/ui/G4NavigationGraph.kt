@@ -5,6 +5,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.navigation.navigateSafe
 import com.glueck.app.core.navigation.navigateToScreen
 import com.glueck.app.core.navigation.navigateToTopLevelRoute
@@ -67,7 +68,14 @@ fun NavGraphBuilder.g4CareCoordinationGraph(navController: NavHostController) {
         route = GlueckScreen.S23ShiftReplacement.routePattern,
         arguments = GlueckScreen.S23ShiftReplacement.navArguments,
     ) {
-        S23ShiftReplacementScreen(onNavigateBack = { navController.popBackStackSafe() })
+        S23ShiftReplacementScreen(
+            onNavigateBack = { navController.popBackStackSafe() },
+            onOpenInviteHelper = {
+                navController.navigateSafe(
+                    GlueckScreen.byScreenId(ScreenId.S02).createRoute(FakeAccessChecker.DEFAULT_PROFILE_ID),
+                )
+            },
+        )
     }
 
     composable(AppCommonRoutes.PROFILE_SETUP) {

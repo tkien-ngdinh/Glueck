@@ -27,6 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.glueck.app.core.designsystem.Slate900
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,9 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -98,7 +102,7 @@ fun S22SharedAssetsScreen(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun S22SharedAssetsContent(
     state: S22UiState,
@@ -114,6 +118,7 @@ fun S22SharedAssetsContent(
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    var showHandoverSheet by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var copiedNotice by remember { mutableStateOf(false) }
 
@@ -157,6 +162,7 @@ fun S22SharedAssetsContent(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    onClick = { showHandoverSheet = true },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) {
                     Box(
@@ -214,8 +220,8 @@ fun S22SharedAssetsContent(
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = Color.White,
-                        border = if (!isDark) BorderStroke(1.dp, Color(0xFFEAECF0)) else null,
-                        modifier = Modifier.size(216.dp),
+                        border = if (!isDark) BorderStroke(1.dp, extended.cardBorder) else null,
+                        modifier = Modifier.size(224.dp),
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -293,8 +299,81 @@ fun S22SharedAssetsContent(
                 }
             }
 
-            // Below-the-fold mock QR input & asset inventory list from #52
-            Spacer(modifier = Modifier.height(180.dp))
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
+        }
+
+        // Bottom Dual Pill CTA Row matching Figma ("Quét mã" | "Chia sẻ mã")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
+                onClick = {
+                    val code = state.qrInput.ifBlank { primaryAsset?.qrCode ?: "GLUECK-ASSET-BP01" }
+                    onQrChanged(code)
+                    onCheckInQr()
+                },
+                modifier = Modifier
+                    .weight(0.42f)
+                    .heightIn(min = 54.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = stringResource(R.string.g4_figma_s22_btn_scan),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Button(
+                onClick = { copyToClipboard("asset_qr", primaryAsset?.qrCode ?: assetCodeDisplay) },
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extended.saveCtaSurface,
+                    contentColor = extended.onSaveCta,
+                ),
+                modifier = Modifier
+                    .weight(0.58f)
+                    .heightIn(min = 54.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_share),
+                        contentDescription = null,
+                        tint = extended.onSaveCta,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.g4_figma_s22_btn_share),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extended.onSaveCta,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showHandoverSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showHandoverSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
 
             GlueckCard(border = null) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -392,65 +471,7 @@ fun S22SharedAssetsContent(
                 }
             }
 
-            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
-        }
-
-        // Bottom Dual Pill CTA Row matching Figma ("Quét mã" | "Chia sẻ mã")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
-                onClick = {
-                    val code = state.qrInput.ifBlank { primaryAsset?.qrCode ?: "GLUECK-ASSET-BP01" }
-                    onQrChanged(code)
-                    onCheckInQr()
-                },
-                modifier = Modifier
-                    .weight(0.42f)
-                    .heightIn(min = 54.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.g4_figma_s22_btn_scan),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            Button(
-                onClick = { copyToClipboard("asset_qr", primaryAsset?.qrCode ?: assetCodeDisplay) },
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = extended.saveCtaSurface,
-                    contentColor = extended.onSaveCta,
-                ),
-                modifier = Modifier
-                    .weight(0.58f)
-                    .heightIn(min = 54.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_share),
-                        contentDescription = null,
-                        tint = extended.onSaveCta,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.g4_figma_s22_btn_share),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = extended.onSaveCta,
-                    )
-                }
+                Spacer(modifier = Modifier.height(spacing.lg))
             }
         }
     }
@@ -508,7 +529,7 @@ private fun S22MetaCopyRow(
  */
 @Composable
 private fun S22QrCodeMatrix(modifier: Modifier = Modifier) {
-    val ink = Color(0xFF0F172A)
+    val ink = Slate900
     Canvas(modifier = modifier) {
         val cells = 21
         val cell = size.minDimension / cells

@@ -84,6 +84,7 @@ import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
 @Composable
 fun S23ShiftReplacementScreen(
     onNavigateBack: () -> Unit,
+    onOpenInviteHelper: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: S23ShiftReplacementViewModel = hiltViewModel(),
 ) {
@@ -91,6 +92,7 @@ fun S23ShiftReplacementScreen(
     S23ShiftReplacementContent(
         state = state,
         onNavigateBack = onNavigateBack,
+        onOpenInviteHelper = onOpenInviteHelper,
         onSelectCandidate = viewModel::selectCandidate,
         onHandoffNoteChanged = viewModel::onHandoffNoteChanged,
         onSendOfferForSelected = viewModel::sendReplacementOfferForSelected,
@@ -106,6 +108,7 @@ fun S23ShiftReplacementScreen(
 fun S23ShiftReplacementContent(
     state: S23UiState,
     onNavigateBack: () -> Unit,
+    onOpenInviteHelper: () -> Unit,
     onSelectCandidate: (String) -> Unit,
     onHandoffNoteChanged: (String) -> Unit,
     onSendOfferForSelected: () -> Unit,
@@ -286,7 +289,7 @@ fun S23ShiftReplacementContent(
                             }
                             S23AddHelperAvatar(
                                 label = stringResource(R.string.g4_figma_s02_avatar_add),
-                                onClick = { searchQuery = "" },
+                                onClick = onOpenInviteHelper,
                             )
                         }
                     }
@@ -405,10 +408,10 @@ fun S23ShiftReplacementContent(
             // Profile Confirmation Info Banner matching Figma
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = if (isDark) Color(0xFF131D1E) else MaterialTheme.colorScheme.surface,
+                color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isDark) Color(0xFF214A4A) else Color(0xFFD0ECE8),
+                    color = extended.navPillBorder.copy(alpha = if (isDark) 0.45f else 0.85f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -475,9 +478,9 @@ fun S23ShiftReplacementContent(
                 }
             }
 
-            // Below-the-fold candidate offer / explicit confirmation / cancel controls
-            if (req != null) {
-                Spacer(modifier = Modifier.height(140.dp))
+            // Candidate offer, explicit confirmation & cancel controls shown on "Ca trực" / "Lịch sử" tabs or via "Xem ca"
+            if (selectedTopMode != 1 && req != null) {
+                Spacer(modifier = Modifier.height(4.dp))
                 if (req.handoffNote.isNotBlank()) {
                     GlueckCard(border = null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -722,7 +725,7 @@ private fun previewS23State(): S23UiState = S23UiState(
 @Composable
 private fun PreviewS23Light() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }
 
@@ -730,7 +733,7 @@ private fun PreviewS23Light() {
 @Composable
 private fun PreviewS23Dark() {
     GlueckTheme(darkTheme = true, easyMode = false) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }
 
@@ -738,6 +741,6 @@ private fun PreviewS23Dark() {
 @Composable
 private fun PreviewS23Easy() {
     GlueckTheme(darkTheme = false, easyMode = true) {
-        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
+        S23ShiftReplacementContent(previewS23State(), {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {})
     }
 }
