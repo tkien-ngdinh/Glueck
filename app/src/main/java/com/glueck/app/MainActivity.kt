@@ -19,6 +19,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.data.ThemeModeManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -34,6 +36,12 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var easyModeManager: EasyModeManager
+
+    @Inject
+    lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var dataSourceMode: DataSourceMode
 
     @Inject
     lateinit var themeModeManager: ThemeModeManager
@@ -91,6 +99,8 @@ class MainActivity : AppCompatActivity() {
             GlueckApp(
                 languageManager = languageManager,
                 easyModeManager = easyModeManager,
+                authRepository = authRepository,
+                dataSourceMode = dataSourceMode,
                 themeModeManager = themeModeManager,
                 reminderTarget = reminderTarget,
                 onReminderOpened = { reminderTarget.compareAndSet(it, null) },

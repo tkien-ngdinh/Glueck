@@ -176,13 +176,20 @@ internal class FakeVisitRepository internal constructor(
     }
 
     private fun seedDemoVisits(now: Long) {
+        val tomorrowAt1530 = java.util.Calendar.getInstance().apply {
+            timeInMillis = now + DAY_MILLIS
+            set(java.util.Calendar.HOUR_OF_DAY, 15)
+            set(java.util.Calendar.MINUTE, 30)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val demoVisits = linkedMapOf(
             "visit-01" to VisitDetail(
                 profileId = G3_DEMO_PROFILE,
                 visitId = "visit-01",
                 title = "Tái khám định kỳ (mẫu)",
                 companionName = "Chị Mai (Con gái)",
-                scheduledAtEpochMillis = now + DAY_MILLIS,
+                scheduledAtEpochMillis = tomorrowAt1530,
                 recordedAtEpochMillis = now,
                 status = VisitStatus.PLANNED,
                 revision = 1L,

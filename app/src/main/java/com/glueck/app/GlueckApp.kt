@@ -52,6 +52,8 @@ import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.AppThemeMode
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.data.ThemeModeManager
 import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import com.glueck.app.core.designsystem.GlueckTheme
@@ -69,6 +71,8 @@ import com.glueck.app.core.ui.SettingsScreen
 fun GlueckApp(
     languageManager: LanguageManager,
     easyModeManager: EasyModeManager,
+    authRepository: AuthRepository,
+    dataSourceMode: DataSourceMode,
     modifier: Modifier = Modifier,
     themeModeManager: ThemeModeManager? = null,
     reminderTarget: StateFlow<G2ReminderTarget?>? = null,
@@ -98,16 +102,22 @@ fun GlueckApp(
     }
 
     GlueckTheme(darkTheme = darkTheme, easyMode = easyMode) {
-        GlueckShell(
-            languagePreference = languagePreference,
-            onSelectLanguage = languageManager::selectLanguage,
-            easyMode = easyMode,
-            onToggleEasyMode = easyModeManager::setEasyMode,
-            themeMode = themeMode,
-            onSelectThemeMode = { themeModeManager?.setThemeMode(it) },
-            modifier = modifier,
-            navController = navController,
-        )
+        GlueckLaunchGate(
+            auth = authRepository,
+            dataSourceMode = dataSourceMode,
+            forceEnterApp = target != null,
+        ) {
+            GlueckShell(
+                languagePreference = languagePreference,
+                onSelectLanguage = languageManager::selectLanguage,
+                easyMode = easyMode,
+                onToggleEasyMode = easyModeManager::setEasyMode,
+                themeMode = themeMode,
+                onSelectThemeMode = { themeModeManager?.setThemeMode(it) },
+                modifier = modifier,
+                navController = navController,
+            )
+        }
     }
 }
 
@@ -189,7 +199,7 @@ private fun GlueckScaffold(
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
     val bottomBarHidden = remember { mutableStateOf(false) }
-    val fullScreen = isG1FullScreenRoute(currentRoute)
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG3FullScreenRoute(currentRoute)
     val effectiveTopBar = showTopBar && !fullScreen
     val effectiveBottomBar = showBottomBar && (!fullScreen || (isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value))
     val navItems = AppRoute.topLevelRoutes.map { destination ->
@@ -295,6 +305,15 @@ private fun GlueckScaffold(
             onToggleEasyMode = onToggleEasyMode,
             onDismiss = { showLanguageDialog = false },
         )
+    }
+}
+
+private fun isG3FullScreenRoute(route: String?): Boolean {
+    if (route == null) return false
+    return listOf(ScreenId.S06, ScreenId.S07, ScreenId.S08, ScreenId.S20, ScreenId.S25).any { screenId ->
+        val pattern = GlueckScreen.byScreenId(screenId).routePattern
+        val routePrefix = pattern.substringBefore("{")
+        route == pattern || (routePrefix != pattern && route.startsWith(routePrefix))
     }
 }
 
