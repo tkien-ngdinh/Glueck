@@ -146,7 +146,7 @@ private fun GlueckScaffold(
     var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
     val bottomBarHidden = remember { mutableStateOf(false) }
-    val fullScreen = isG1FullScreenRoute(currentRoute)
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG3FullScreenRoute(currentRoute)
     val showBottomBar = !fullScreen || (isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value)
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
@@ -239,6 +239,15 @@ private fun GlueckScaffold(
             onToggleEasyMode = onToggleEasyMode,
             onDismiss = { showLanguageDialog = false },
         )
+    }
+}
+
+private fun isG3FullScreenRoute(route: String?): Boolean {
+    if (route == null) return false
+    return listOf(ScreenId.S06, ScreenId.S07, ScreenId.S08, ScreenId.S20, ScreenId.S25).any { screenId ->
+        val pattern = GlueckScreen.byScreenId(screenId).routePattern
+        val routePrefix = pattern.substringBefore("{")
+        route == pattern || (routePrefix != pattern && route.startsWith(routePrefix))
     }
 }
 
