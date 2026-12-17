@@ -4,7 +4,7 @@
 > **Lưu ý từ bảng điểm lớp trước (`h07-GK` & `Project`):** Thầy hỏi để kiểm tra **bạn có thật sự tự code phần của mình không**, có hiểu **lý do kỹ thuật** và **chủ điểm môn học (`W01–W11`)** đằng sau code không. Không cần học thuộc lòng văn mẫu — chỉ cần làm theo **3 bước tự ôn (30–45 phút/người)** dưới đây:
 > 1. **Đọc mục A & B** của gói mình, mở thử từng file theo số dòng trên IDE để nhớ vị trí code.
 > 2. **Tự trả lời thành tiếng mục C** (mỗi câu 2–3 ý ngắn gọn: *làm gì → dùng công nghệ nào của môn học → tại sao làm vậy*).
-> 3. **Nếu thầy hỏi câu chung về tổng thể app** *(ví dụ: "Sao có vài màn G5/G1 chưa chạy Firebase?")*: Nhớ đáp đúng 1 ý thống nhất với Kiên — *"25/25 màn đều đã xong UI Figma + `DataSourceMode.FAKE` (5 màn/người); buổi Milestone hôm nay ưu tiên nghiệm thu 15+ luồng lõi chạy thật `FIREBASE`, phần real mở rộng chốt nốt trước đóng băng 20/12."*
+> 3. **Nếu thầy hỏi câu chung về tổng thể app** *(ví dụ: "Sao có vài màn G5/G1 chưa chạy Firebase?")*: Nhớ đáp đúng 1 ý thống nhất với Kiên — *"25/25 màn đều đã xong UI Figma + `DataSourceMode.FAKE` (5 màn/người); đến `main` (`1b9b878`) đã `41/45 issues Done`, `403/403` unit tests và `48/48` Rules E2E pass. Buổi Milestone hôm nay ưu tiên nghiệm thu các luồng lõi chạy thật `FIREBASE` (và `C11` LiveKit qua Emulator `0.0.0.0`), phần real mở rộng và `T02b` FCM (`PR #105` giữ Draft sau demo) chốt nốt trước đóng băng 20/12."*
 
 ---
 
@@ -15,7 +15,8 @@
 - **`T01` Auth & Cleanup (`W08` Firebase Auth):** Quản lý vòng đời đăng nhập và `SessionCleanupRegistry` (tự động xóa sạch dữ liệu phiên nhạy cảm khi đăng xuất/đổi người dùng).
 - **`C16` Bảo mật Sinh trắc (`W10` Biometric Auth):** Kết hợp `BiometricPrompt` với mã hóa cục bộ **AES-GCM** sử dụng khóa trong **Android Keystore phần cứng**.
 - **`C19` Bộ hồ sơ ngoại tuyến (`W08` Services/WorkManager):** Tải đóng gói hồ sơ kèm manifest & **SHA-256 checksum** để kiểm tra toàn vẹn tệp khi mở lại lúc mất mạng.
-- **`C11` Gọi Video 1–1 Real-time (`#82` Done):** Dùng **LiveKit Android SDK** + server cấp token trên Cloud Functions có kiểm tra quyền `CallPolicy` (tách biệt với quyền đọc hồ sơ y tế) và ngắt cuộc gọi khi bị thu hồi quyền.
+- **`C11` Gọi Video 1–1 Real-time (`#82` Done):** Dùng **LiveKit Android SDK** + server cấp token có kiểm tra quyền `CallPolicy` (tách biệt với quyền đọc hồ sơ y tế) và ngắt cuộc gọi khi bị thu hồi quyền. *(Note thực tế trên `main` `e6b3973`: Project Firebase đang dùng gói **Spark Free** chưa bật Blaze nên Cloud Functions chưa lên Cloud; gọi `C11` thật chỉ chạy khi nối **Emulator `0.0.0.0` (`PR #102`) + LiveKit Cloud** và máy nhận `S11` mở sẵn do `T02b` FCM đang ở `PR #105`)*.
+- **Lưu ý G1 còn `Unavailable` ở real mode:** `TimelineAdapter` (`C01`, `ProfileViewModel` tự ẩn mượt) và `HelpRequestRepository` (`C18`) đang bind `Unavailable*` trong `G1DiModule` (L123–208).
 
 ### B. Shortcut Code & PR chính chủ (Mở ngay khi thầy kiểm tra Git/Code)
 - **PR tiêu biểu đã merge:** `#88` (`T01 + C01` thật), `#91` (`C16 + C19` thật), `#94` (`C11` LiveKit `#82`), `#98` (5 màn `G1` + Account UI `#73`).
@@ -37,14 +38,14 @@
    → Gợi ý: `android-ci.yml` (unit test, lint, build APK artifact), `functions-ci.yml`, `secret-scan.yml` chặn commit file mật (`google-services.json`, `.env`).
 
 ### D. Checklist Riêng Cho Uyên Khi Ngồi Bấm Máy Song Song Với Kiên (Live Demo)
-- **Trước giờ lên demo (tối 17/12 khi chạy `#85`):**
-  1. Kiểm tra chắc chắn APK cuối cùng đã merge `#75, #77, #79, #80` và pass `#83, #84` (cũng đúng vai trò **Release Lead** của Uyên).
-  2. Chuẩn bị 2 máy Android thật đã đăng nhập sẵn tài khoản **Kiên** (máy chiếu chính) và tài khoản **người hỗ trợ / Uyên** (máy đối ứng — đặc biệt dùng chính máy thật `API 36` của Uyên cho màn gọi **LiveKit `C11`**), tắt hết thông báo Messenger/Zalo, và **đảm bảo đã nạp file `dav_catalog.sqlite` + `.sha256` vào `filesDir`** của máy demo.
-  3. Ghim sẵn dữ liệu gia đình của Kiên (đơn thuốc mẫu của mẹ cho `C03`, bộ hồ sơ offline đã tải sẵn `C19`, chỉ số `C07` và biểu đồ WHO cháu nhỏ `C08`, lịch sử khám `C06`).
+- **Trước giờ lên demo (verify trên `main` `1b9b878` — `#85`):**
+  1. Đã merge xong `#75/#99`, `#77/#100`, `#79/#96`, `#80/#101`, `#83`, `#84/#103`, `PR #102` và `PR #104` (dòng Ngôn ngữ riêng + giãn nút `S04`); hiện chỉ giữ `PR #105` (`#81` FCM) ở Draft chờ merge ngay sau demo.
+  2. Chuẩn bị 2 máy Android thật: máy chính chiếu thầy đăng nhập **`owner@glueck.local`** (nhớ bật khóa màn hình/vân tay cho `BiometricPrompt` `C16`), máy phụ của Uyên đăng nhập **`external_helper@glueck.local`** (bắt buộc email `DemoAccounts` để có `activeProfileId = "profile-self-001"` + `CareRole.OWNER`; nếu dùng APK `FAKE` dự phòng thì chạm logo Login chọn *"Chủ hồ sơ"*), tắt hết thông báo cá nhân, và **nạp sẵn `dav_catalog.sqlite` + `.sha256` vào `filesDir`** của máy demo.
+  3. Ghim sẵn dữ liệu cho `profile-self-001`: đơn thuốc mẫu `C03`, **liều `S04` tạo đúng ngày `18/12`** (liều ngày cũ trong Firestore hết hạn lúc 0h; `FAKE` đã fix ở `PR #104`), **copy sẵn `householdId` cho `S05`**, bộ offline `C19`, chỉ số `C07` + **WHO `C08` trên `profile-self-001`**, và **`visit-01` cho `S06`**. Nếu muốn demo thật `C11` LiveKit thì phải chạy nối **Emulator `0.0.0.0` + LiveKit Cloud** và mở sẵn `S11` trên máy Uyên.
 - **Quy tắc tay bấm lúc Kiên thuyết minh:**
-  1. **Đi đúng 4 Cảnh theo nhịp Kiên nói** — không bấm nhanh vượt lời thoại của Kiên, cũng không bấm thừa sang màn ngoài kịch bản.
-  2. **Vùng CẤM BẤM trên APK `DataSourceMode.FIREBASE`:** Tuyệt đối **không bấm** vào `C14` (Trợ lý AI), `C24` (Vị trí bản đồ), `C13`, `C12/C15` (khi `G5DiModule` còn `Unavailable*` ở `FIREBASE`), `C18` (Yêu cầu trợ giúp), các nút ghi ở `S10/S22/S23`, `S17` nút Xem/Áp dụng, hoặc 4 nút phụ trên `S05` — tránh hiện thông báo *"Unavailable / Not connected"* trước mặt thầy.
-  3. **Khi chuyển cảnh Ngắt mạng (`C19`):** Kéo thanh thông báo bật Chế độ máy bay thật nhanh rồi mở ngay tab Hồ sơ → Bộ ngoại tuyến; sau khi Kiên nói xong phần offline thì bật lại Wi-Fi/4G ngay để kịp chạy Cảnh 4 (`C25` Chat & `C06` PDF).
+  1. **Đi đúng 4 Cảnh theo nhịp Kiên nói** — không bấm nhanh vượt lời thoại của Kiên, cũng không bấm thừa sang màn ngoài kịch bản. Vào **`SettingsScreen` qua Avatar trên `S13` Home** (vì `TopAppBar` nút Quả cầu ẩn ở các màn full-screen Figma) rồi bấm thẳng dòng **`"Ngôn ngữ"`** riêng (đã tách ở `PR #104`) để mở dialog đổi VI/EN.
+  2. **Vùng CẤM BẤM trên APK `FIREBASE` / `EMULATOR` (`main` `1b9b878`):** Tuyệt đối **không bấm** vào `C14` AI, `C24` GPS, `C12/C15` (còn `Unavailable*` ở `G5DiModule`), `C18` Trợ giúp (`G1`), `S20` Mục tiêu (bị chặn `supportsLive = false` ở `G3NavGraph`), các nút ghi ở `S10/S22/S23`, `S17` nút Xem/Áp dụng, hoặc 4 nút phụ trên `S05` — và **không bấm gọi `C11`** nếu chạy APK `FIREBASE` Spark thuần hoặc `FAKE` không nối Emulator `0.0.0.0`.
+  3. **Khi chuyển cảnh Ngắt mạng (`C19`):** Kéo thanh thông báo bật Chế độ máy bay thật nhanh rồi mở ngay tab Hồ sơ → Bộ ngoại tuyến; sau khi Kiên nói xong phần offline thì bật lại Wi-Fi/4G ngay để kịp chạy Cảnh 4 (`C25` Chat & `C06` PDF). Lưu ý ở `S07` màn mở đầu là form nhập (nút `Lịch sử` mới có biểu đồ), còn ở `S06` nút Mở/Chia sẻ PDF và lọc loại trừ nằm ở phần cuộn xuống dưới.
 
 ---
 
@@ -57,9 +58,9 @@
 - **`C04` & `C05` Chống trừ kho trùng lặp (`W08` Firestore Transaction):** Dùng transaction kết hợp khóa chống trùng (`occurrenceId` / `g2_intake_postings`) để dù 2 người nhà bấm xác nhận cùng lúc cũng chỉ trừ tồn kho đúng 1 lần.
 
 ### B. Shortcut Code & PR chính chủ (Mở ngay khi thầy kiểm tra Git/Code)
-- **PR tiêu biểu:** `#44` (DAV FTS5 catalog), `#86` (`T02a` Alarm + DAV), `#93` (G2 OCR, kho thuốc, tiêm chủng `#74`), `#99` (PR `#75` UI 5 màn G2 đang hoàn tất merge).
-- **Files cần mở thuộc vị trí (kèm số dòng):**
-  - `.../features/g2_medication/data/DavCatalogDao.kt` (`DavCatalogDao` L25, `search` L36, `prepare()` kiểm tra SHA-256 L73)
+- **PR tiêu biểu:** `#44` (DAV FTS5 catalog), `#86` (`T02a` Alarm + DAV), `#93` (G2 OCR, kho thuốc, tiêm chủng `#74`), `#99` (`#75` UI 5 màn G2 — đã merge) + fix `#102/#103/#104` (giữ `householdId`, polish S04/S05/S21, giãn nút `S04` & nhắc ngày trước ở `FAKE`). *(Lưu ý thực tế ở `FIREBASE`: `S04` cần liều đúng ngày `18/12`; trên `S05`, thống kê tuần `"Đã nhập 12 / Đã cấp 8 hộp"` là số mẫu cố định, 4 nút phụ + nút `S17` chưa nối action).*
+- **Files cần mở thuộc vị trí (kèm số dòng `main` `1b9b878`):**
+  - `.../features/g2_medication/data/DavCatalogDao.kt` (`DavCatalogDao` L28, `search` L40, `prepare()` kiểm tra SHA-256 L95)
   - `.../features/g2_medication/data/AndroidLocalReminderScheduler.kt` (L18) & `core/notification/BootCompletedReceiver.kt`
   - `.../features/g2_medication/data/FirestoreG2Store.kt` (`createIntake` L100, `reviseIntake` L158)
   - `.../features/g2_medication/data/MedicationOcr.kt`
@@ -80,10 +81,10 @@
 ### A. Điểm sáng & Chủ điểm môn học phải nói được
 - **`C02` Phân quyền 5 vai trò & Server-side Enforcement (`W08` Firebase Security):** Kiểm soát 5 vai trò (`OWNER`, `CARE_RECIPIENT`, `FAMILY_CAREGIVER`, `EXTERNAL_HELPER`, `VIEW_ONLY`) đồng bộ cả ở Kotlin Contract (`FirestoreAccessChecker`) lẫn **hơn 900 dòng `firestore.rules` và `storage.rules`**. Quyền cấp theo `Scope × Action` và có **TTL (thời hạn)**; thu hồi quyền phát sinh hiệu lực tức thì.
 - **`C09` Sổ bàn giao bất biến (`append-only`):** Mọi bản bàn giao ca không cho phép ghi đè/xóa lịch sử cũ; nếu cần sửa đổi phải ghi thêm `addendum` có dấu thời gian và người ghi.
-- **`T02b` FCM Push Event Router (`W08` Remote Notifications — đang chốt trong `#81`):** Nguyên tắc **Zero-PII Push** (`PushPayloadSanitizer`) — thông báo đẩy chỉ mang mã sự kiện/ID để app tự fetch theo quyền, tuyệt đối không nhúng tên bệnh/thuốc/tọa độ vào payload FCM.
+- **`T02b` FCM Push Event Router (`W08` Remote Notifications — `PR #105` `#81` giữ Draft sau demo):** Nguyên tắc **Zero-PII Push** (`PushPayloadSanitizer`) — thông báo đẩy chỉ mang mã sự kiện/ID để app tự fetch theo quyền, tuyệt đối không nhúng tên bệnh/thuốc/tọa độ vào payload FCM. Đã hoàn thiện `21/21` Functions unit tests + `8/8` (`50/50`) Rules + `1/1` Emulator push E2E + `standaloneServer.ts` (chạy được với Spark Free). *(Trên `main` `1b9b878`, `G4DiModule` L98–155 vẫn bind `UnavailablePushEventRouter`, còn `C10/C22/C23` fail closed trong `FirestoreG4CareRepository` L374–390).*
 
 ### B. Shortcut Code & PR chính chủ (Mở ngay khi thầy kiểm tra Git/Code)
-- **PR tiêu biểu:** `#42` (Firebase Project + Emulator setup), `#43` (`AccessChecker` contract), `#87` (`FirestoreAccessChecker` + Rules `#54`), `#95` (`C02` & `C09` E2E `#78`), `#96` (PR `#79` UI 5 màn G4 + 4 màn chung).
+- **PR tiêu biểu:** `#42` (Firebase Project + Emulator setup), `#43` (`AccessChecker` contract), `#87` (`FirestoreAccessChecker` + Rules `#54`), `#95` (`C02` & `C09` E2E `#78`), `#96` (`#79` UI 5 màn G4 + 4 màn chung — đã merge) + `#83` (`7/7` bộ Rules/E2E = `48/48` tests & `403/403` app unit tests). *(Đang mở `PR #105` `#81` giữ merge ngay sau demo).*
 - **Files cần mở thuộc vị trí (kèm số dòng):**
   - `firebase/firestore.rules` (`isGrantValidNow` L101, `hasDocumentAccess` L147, `match /profile_grants/` L447, `match /handoffs/` L757) & `firebase/storage.rules`
   - `.../features/g4_care_coordination/data/FirestoreAccessChecker.kt` (`FirestoreAccessChecker` L108)
@@ -106,10 +107,10 @@
 ### A. Điểm sáng & Chủ điểm môn học phải nói được
 - **Design System & Accessibility (`W05–W06` Compose + Figma):** Xây dựng trọn bộ `GlueckTheme` (`Color`, `Type`, `Shape`, `Spacing`) theo Figma Glueck hỗ trợ **Sáng/Tối**, chế độ chữ lớn **`EasyTypography` (`EasyMode`)**, vùng chạm tối thiểu `48dp` và hỗ trợ TalkBack.
 - **`T03` Sync Core Offline-First (`W07–W08` Room + WorkManager):** Thiết kế `SyncOutboxEntity` trong `GlueckDatabase` sử dụng **`operationId` làm khóa chính (idempotent)** để chống ghi lặp khi retry, kết hợp `WorkManager` (`SyncOutboxWorker`) và phát hiện xung đột phiên bản `baseRevision` (`SyncConflictDialog`) để người dùng tự rà lại chứ không âm thầm ghi đè.
-- **`C12` Thẻ khẩn cấp & `C15` Bài đọc TTS (`#80`):** Trong PR `#101`, Thẻ ICE nối với `ShortReportRenderer` cảnh báo nguồn cũ và Bài đọc hỗ trợ lọc chủ đề + nghe đọc bằng **Android `TextToSpeech` (`TTS`)** trên **fixture `FAKE`**; cùng với `SettingsScreen` + `ThemeModeManager` (Sáng/Tối). *(Lưu ý: `C13` Glance Widget, `C14` AI Speech và `C24` Maps hiện mới dừng ở UI Figma + `FAKE`, chưa nối SDK/Cloud thật).*
+- **`S13` Home Fallback & Search Sheet + `C12/C15` (`#80, #84`):** Ở `PR #102, #103, #104` (đều đã merge vào `main` `1b9b878`), `UnavailableFamilyHomeRepository` (`S13`) đã sửa thành fallback rỗng sạch kèm bộ đếm sync `T03` thật, thanh Search mở Quick-Filter `ModalBottomSheet`, nối `APP-LOGIN` Figma thật, bottom bar `60dp`, tách dòng **`"Ngôn ngữ"`** riêng trong `SettingsScreen` và tool `scripts/run_visual_review.ps1`. Ở `PR #101` (`#80`), Thẻ ICE `C12` và Bài đọc TTS `C15` hoạt động trên **fixture `FAKE`** cùng `SettingsScreen` (Sáng/Tối, `EasyMode`, VI/EN). *(Lưu ý thực tế trên `main` `1b9b878`: `C12, C14, C15, C24` vẫn bind `Unavailable*` ở `EMULATOR`/`FIREBASE` trong `UnavailableG5Sources.kt`, và `build.gradle.kts` chưa gắn Glance/Maps SDK).*
 
 ### B. Shortcut Code & PR chính chủ (Mở ngay khi thầy kiểm tra Git/Code)
-- **PR tiêu biểu:** `#47` (Design System), `#48` (`T03` SyncCore + Room Outbox `#32`), `#89` (Nền Compose & bộ asset Figma `#69`), `#92` (`Room + WorkManager` nối Emulator `#57`), `#101` (UI G5 + C12/C15 `#80`).
+- **PR tiêu biểu:** `#47` (Design System), `#48` (`T03` SyncCore + Room Outbox `#32`), `#89` (Nền Compose & bộ asset Figma `#69`), `#92` (`Room + WorkManager` nối Emulator `#57`), `#101` (`#80` UI G5 + C12/C15), `#102, #103, #104` (`#84, #85` UI QA, `S13` Home/Search, `APP-LOGIN`, `Settings` Ngôn ngữ — đều đã merge).
 - **Files cần mở thuộc vị trí (kèm số dòng):**
   - `app/src/main/java/com/glueck/app/core/designsystem/Theme.kt` (`GlueckTheme` L251/L269) & `Type.kt` (`scaledForEasyMode()` L294)
   - `app/src/main/java/com/glueck/app/core/database/GlueckDatabase.kt` (`SyncOutboxEntity` L19, `SyncOutboxDao` L38)
