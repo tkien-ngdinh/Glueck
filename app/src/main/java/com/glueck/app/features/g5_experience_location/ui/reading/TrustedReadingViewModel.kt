@@ -102,8 +102,10 @@ class TrustedReadingViewModel @Inject constructor(
         }
     }
 
-    fun stopSpeaking() {
-        _speakingArticleId.value = null
+    fun stopSpeaking(utteranceId: String? = null) {
+        _speakingArticleId.update { current ->
+            if (utteranceId == null || current == utteranceId) null else current
+        }
     }
 
     private suspend fun load(params: FilterParams) {

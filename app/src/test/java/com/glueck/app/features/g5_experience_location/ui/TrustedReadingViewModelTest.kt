@@ -52,5 +52,13 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
         assertEquals(firstArticle.articleId, vm.speakingArticleId.value)
         vm.toggleSpeakArticle(firstArticle.articleId)
         assertEquals(null, vm.speakingArticleId.value)
+
+        // Stale utteranceId from another article does not stop active TTS
+        val secondArticle = vm.state.value.data<List<TrustedArticle>>()[1]
+        vm.toggleSpeakArticle(secondArticle.articleId)
+        vm.stopSpeaking(firstArticle.articleId)
+        assertEquals(secondArticle.articleId, vm.speakingArticleId.value)
+        vm.stopSpeaking(secondArticle.articleId)
+        assertEquals(null, vm.speakingArticleId.value)
     }
 }

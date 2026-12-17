@@ -144,6 +144,12 @@ fun GlueckShell(
                 easyMode = easyMode,
                 onToggleEasyMode = onToggleEasyMode,
                 onBack = onBack,
+                onSignOut = {
+                    navController.navigate(AppRoute.ProfilesComms.route) {
+                        popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
             )
         },
     ) { selectedRoute, onSelectRoute, destinationContent ->

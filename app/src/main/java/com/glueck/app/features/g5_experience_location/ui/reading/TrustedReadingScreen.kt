@@ -116,12 +116,16 @@ fun TrustedReadingRoute(
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
-                viewModel.stopSpeaking()
+                viewModel.stopSpeaking(utteranceId)
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                viewModel.stopSpeaking()
+                viewModel.stopSpeaking(utteranceId)
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                viewModel.stopSpeaking(utteranceId)
             }
         })
         ttsInstance = engine
