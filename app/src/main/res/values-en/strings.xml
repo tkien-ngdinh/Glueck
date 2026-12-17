@@ -1637,4 +1637,14 @@ before shift transfer.</string>
     <string name="app_settings_devices_sub">1 active</string>
     <string name="app_settings_logout">Log out</string>
     <string name="app_settings_action_feedback">Settings updated</string>
+    <!-- T02b Generic Non-Sensitive Push Notification Titles (#81, Zero-PHI/PII) -->
+    <string name="push_channel_events_name">Care event notifications</string>
+    <string name="push_body_open_app">Open Glueck to view details.</string>
+    <string name="push_title_call_incoming">Incoming call</string>
+    <string name="push_title_call_revoked">Call ended</string>
+    <string name="push_title_call_missed">Missed call</string>
+    <string name="push_title_help_request">New help request</string>
+    <string name="push_title_chat_message">New family message</string>
+    <string name="push_title_access_changed">Profile access updated</string>
+    <string name="push_title_sync_hint">Data sync update</string>
 </resources>

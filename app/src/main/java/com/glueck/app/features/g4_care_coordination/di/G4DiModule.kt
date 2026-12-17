@@ -1,10 +1,7 @@
 package com.glueck.app.features.g4_care_coordination.di
 
 import com.glueck.app.core.contracts.AccessChecker
-import com.glueck.app.core.contracts.ContractError
-import com.glueck.app.core.contracts.PushEventPayload
 import com.glueck.app.core.contracts.PushEventRouter
-import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.AccessManagementStore
@@ -13,6 +10,7 @@ import com.glueck.app.features.g4_care_coordination.data.AuthenticatedSessionPro
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.FirebasePushEventRouter
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAuthenticatedSessionProvider
 import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
@@ -28,8 +26,6 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import javax.inject.Provider
 import javax.inject.Singleton
 
@@ -90,17 +86,18 @@ abstract class G4DiModule {
         }
 
         /**
-         * Provides [PushEventRouter] according to [mode]; fails closed in non-FAKE modes
-         * until FCM Functions integration lands in #81.
+         * Provides [PushEventRouter] lazily according to [mode]:
+         * [FakePushEventRouter] in FAKE mode and [FirebasePushEventRouter] in EMULATOR/FIREBASE modes (#81).
          */
         @Provides
         @Singleton
         fun providePushEventRouter(
             mode: DataSourceMode,
             fake: Provider<FakePushEventRouter>,
+            firebase: Provider<FirebasePushEventRouter>,
         ): PushEventRouter = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailablePushEventRouter
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firebase.get()
         }
 
         /**
@@ -131,25 +128,4 @@ abstract class G4DiModule {
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
         }
     }
-}
-
-private object UnavailablePushEventRouter : PushEventRouter {
-    override val routedEvents: Flow<PushRouteResult> = emptyFlow()
-
-    override suspend fun parseAndValidateRawData(
-        rawData: Map<String, String>,
-    ): Result<PushEventPayload> = unavailable()
-
-    override suspend fun routeEvent(
-        payload: PushEventPayload,
-        serverNowEpochMillis: Long?,
-    ): Result<PushRouteResult> = unavailable()
-
-    override suspend fun routeRawData(
-        rawData: Map<String, String>,
-        serverNowEpochMillis: Long?,
-    ): Result<PushRouteResult> = unavailable()
-
-    private fun <T> unavailable(): Result<T> =
-        Result.failure(ContractError.NotFound("T02b PushEventRouter is not configured for this data mode"))
 }

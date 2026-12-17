@@ -1638,4 +1638,14 @@ trước khi chuyển ca.</string>
     <string name="app_settings_devices_sub">1 đang dùng</string>
     <string name="app_settings_logout">Đăng xuất</string>
     <string name="app_settings_action_feedback">Đã cập nhật cài đặt</string>
+    <!-- T02b Generic Non-Sensitive Push Notification Titles (#81, Zero-PHI/PII) -->
+    <string name="push_channel_events_name">Thông báo sự kiện chăm sóc</string>
+    <string name="push_body_open_app">Mở Glueck để xem chi tiết.</string>
+    <string name="push_title_call_incoming">Có cuộc gọi đến</string>
+    <string name="push_title_call_revoked">Cuộc gọi đã kết thúc</string>
+    <string name="push_title_call_missed">Bạn có cuộc gọi nhỡ</string>
+    <string name="push_title_help_request">Có yêu cầu trợ giúp mới</string>
+    <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
+    <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
+    <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
 </resources>

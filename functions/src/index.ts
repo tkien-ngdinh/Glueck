@@ -26,3 +26,6 @@ export {
   onCallPolicyChangedFn as onCallPolicyChanged,
   sweepRingingCallsFn as sweepRingingCalls,
 } from "./g1_rtc/calls";
+
+// T02b FCM Push Event Router (G4, #81).
+export { dispatchPushEvent } from "./g4_push/dispatchPushEvent";

@@ -12,6 +12,10 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.notification.PushPayloadSanitizer
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenManager
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenStore
+import com.glueck.app.features.g4_care_coordination.data.FirebasePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
 import com.glueck.app.features.g4_care_coordination.di.G4DiModule
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -279,17 +284,92 @@ class PushEventRouterTest {
     }
 
     @Test
-    fun `di module provides fake only in FAKE mode and fails closed otherwise`() = runTest {
-        assertSame(router, G4DiModule.providePushEventRouter(DataSourceMode.FAKE, Provider { router }))
-
-        val failIfInstantiated = Provider<FakePushEventRouter> {
+    fun `di module provides fake in FAKE mode and FirebasePushEventRouter in EMULATOR and FIREBASE modes`() = runTest {
+        val realRouter = FirebasePushEventRouter(auth, accessChecker, object : ServerTimeProvider { override suspend fun currentServerTimeMillis(uid: String): Long? = fakeNow })
+        val failIfFakeUsed = Provider<FakePushEventRouter> {
             error("FakePushEventRouter must not be instantiated outside FAKE mode")
         }
-        for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
-            val realModeRouter = G4DiModule.providePushEventRouter(mode, failIfInstantiated)
-            val result = realModeRouter.routeRawData(emptyMap())
-            assertTrue(result.exceptionOrNull() is ContractError.NotFound)
+        val failIfFirebaseUsed = Provider<FirebasePushEventRouter> {
+            error("FirebasePushEventRouter must not be instantiated in FAKE mode")
         }
+
+        assertSame(
+            router,
+            G4DiModule.providePushEventRouter(DataSourceMode.FAKE, Provider { router }, failIfFirebaseUsed),
+        )
+        for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
+            val resolved = G4DiModule.providePushEventRouter(mode, failIfFakeUsed, Provider { realRouter })
+            assertSame(realRouter, resolved)
+        }
+    }
+
+    @Test
+    fun `firebase push router authorizes caregiver chat with isSimulated false and blocks out-of-scope or revoked`() = runTest {
+        val realRouter = FirebasePushEventRouter(auth, accessChecker, object : ServerTimeProvider { override suspend fun currentServerTimeMillis(uid: String): Long? = fakeNow })
+
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+        val allowed = realRouter.routeRawData(
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-real-chat-01",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CHAT_MESSAGE_NEW.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "channel-family-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CHAT_MESSAGE.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+                PushPayloadSanitizer.KEY_PROFILE_ID to FakeAccessChecker.DEFAULT_PROFILE_ID,
+            ),
+        ).getOrThrow()
+        assertEquals("channels/channel-family-01", allowed.deepLinkRoute)
+        assertEquals(PushRouteDirective.NAVIGATE, allowed.directive)
+        assertFalse(allowed.isSimulated)
+
+        // Out-of-scope VIEW_ONLY account must be denied
+        auth.signInDemo(CareRole.VIEW_ONLY).getOrThrow()
+        val denied = realRouter.routeRawData(
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-real-chat-02",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CHAT_MESSAGE_NEW.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "channel-family-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CHAT_MESSAGE.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+                PushPayloadSanitizer.KEY_PROFILE_ID to FakeAccessChecker.DEFAULT_PROFILE_ID,
+            ),
+        )
+        assertTrue(denied.exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    @Test
+    fun `fcm token manager registers hashed token for signed-in user and cleans up on sign-out`() = runTest {
+        val cleanup = SessionCleanupRegistry()
+        val sessionAuth = FakeAuthRepository(cleanup)
+        val stored = linkedMapOf<String, String>()
+        val memoryStore = object : FcmTokenStore {
+            override suspend fun saveToken(uid: String, tokenId: String, token: String) {
+                stored["$uid/$tokenId"] = token
+            }
+            override suspend fun deleteToken(uid: String, tokenId: String) {
+                stored.remove("$uid/$tokenId")
+            }
+        }
+        val manager = FcmTokenManager(sessionAuth, DataSourceMode.EMULATOR, memoryStore, cleanup)
+
+        // Unauthenticated registration rejected
+        assertTrue(
+            manager.registerToken("valid_android_fcm_token_0123456789").exceptionOrNull() is ContractError.Unauthenticated,
+        )
+
+        // Short/invalid token rejected
+        sessionAuth.signInDemo(CareRole.OWNER).getOrThrow()
+        assertTrue(manager.registerToken("short").exceptionOrNull() is ContractError.Forbidden)
+
+        // Valid token saved under SHA-256 tokenId
+        val rawToken = "valid_android_fcm_token_0123456789"
+        manager.registerToken(rawToken).getOrThrow()
+        val expectedKey = "${sessionAuth.currentSession.value.uid}/${FcmTokenManager.hashTokenId(rawToken)}"
+        assertEquals(rawToken, stored[expectedKey])
+
+        // Sign-out triggers SessionCleanupRegistry and removes previous owner's token
+        sessionAuth.signOut()
+        assertTrue(stored.isEmpty())
     }
 
     @Test
@@ -363,6 +443,27 @@ class PushEventRouterTest {
                 parseResult.exceptionOrNull() is ContractError.Forbidden,
             )
         }
+    }
+
+    @Test
+    fun `firebase push router fails closed with Retryable when server time is unavailable`() = runTest {
+        val unavailableClock = object : ServerTimeProvider {
+            override suspend fun currentServerTimeMillis(uid: String): Long? = null
+        }
+        val realRouter = FirebasePushEventRouter(auth, accessChecker, unavailableClock)
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+
+        val result = realRouter.routeRawData(
+            mapOf(
+                PushPayloadSanitizer.KEY_EVENT_ID to "evt-null-clock-01",
+                PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CHAT_MESSAGE_NEW.name,
+                PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "channel-family-01",
+                PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CHAT_MESSAGE.wireValue,
+                PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+                PushPayloadSanitizer.KEY_PROFILE_ID to FakeAccessChecker.DEFAULT_PROFILE_ID,
+            ),
+        )
+        assertTrue(result.exceptionOrNull() is ContractError.Retryable)
     }
 
     companion object {

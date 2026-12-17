@@ -5,7 +5,7 @@
 - **Issue GitHub:** `#26`
 - **Vị trí Kotlin Interface:** `app/src/main/java/com/glueck/app/core/contracts/PushEventRouter.kt`
 - **Khung Cloud Function:** `functions/src/g4_push/dispatchPushEvent.ts`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [ ] Tích hợp FCM token thật (#54)`
+- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Hoàn thiện FCM Functions, Rules & Android FCM Router (#81)`
 
 ---
 
@@ -49,6 +49,16 @@ Mọi sự kiện đều bắt buộc 5 trường nền: `eventId`, `eventType`,
 - Khung `functions/src/g4_push/dispatchPushEvent.ts` chạy ở chế độ stub (Spark / Local Emulator), kiểm tra `Authorization: Bearer ...` + allowlist + trường bắt buộc và trả `200 OK` kèm envelope FCM data-only; việc gọi `admin.messaging()` với FCM token vật lý thực hiện ở `#54`.
 
 ---
+
+
+### 4.1. Triển khai miễn phí không nâng Blaze (`#81` — Spark / Local Emulator / Render Free Tier)
+- API gửi FCM qua `firebase-admin/messaging` (`sendEachForMulticast`) **miễn phí trên gói Spark** và không yêu cầu thẻ thanh toán; chỉ lệnh `firebase deploy --only functions` mới đòi nâng Blaze.
+- Do đó `functions/src/g4_push/` tách lõi kiểm tra quyền C02 (`pushCore.ts`, `pushStore.ts`) dùng chung cho 2 cổng:
+  1. **Firebase Functions (`dispatchPushEvent` trong `functions/src/index.ts`):** Chạy trực tiếp trên **Firebase Local Emulator (`:5001`)** và xanh `functions-ci.yml`.
+  2. **Standalone Node HTTP Server (`functions/src/g4_push/standaloneServer.ts`):** Chỉ dùng `node:http` thuần + `firebase-admin` (Service Account của project Spark), có thể deploy miễn phí trên **Render Free Tier** hoặc chạy cục bộ bằng `npm run serve:standalone` mà không cần gói Blaze.
+- **Lưu trữ Firestore đi kèm (`firebase/firestore.rules`):**
+  - `users/{uid}/fcm_tokens/{tokenId}` (`tokenId = SHA-256(token)`): Chỉ chính chủ `uid` đọc/ghi/xóa; Android `FcmTokenManager` tự xóa token khi đăng xuất / đổi tài khoản qua `SessionCleanupRegistry`.
+  - `users/{uid}/push_inbox/{eventId}`: Chỉ Admin SDK ghi payload sạch (8 trường allowlist, Zero-PHI/PII); chỉ chính chủ `uid` được đọc để kiểm chứng nhận sự kiện trên Emulator và đồng bộ hộp thư.
 
 ## 5. Ký duyệt giữa Provider & Consumers
 - [x] Provider (`Quỳnh · G4`) mở PR kèm unit test phân tuyến C11/C18/C25, thu hồi quyền sau push & lọc payload sạch
