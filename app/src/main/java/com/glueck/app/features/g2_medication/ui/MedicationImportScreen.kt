@@ -192,7 +192,7 @@ private fun S03Search(query: String, onQuery: (String) -> Unit, enabled: Boolean
             Spacer(Modifier.width(8.dp))
             // Voice search has no recognizer behind it yet: drawn as in the frame, announced as unavailable, not tappable.
             Box(Modifier.size(34.dp).background(if (isDarkTheme) Charcoal800 else Slate100, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.g2_s03_mic_unavailable), Modifier.size(16.dp), tint = GlueckTheme.colors.textSecondary)
+                Icon(painterResource(R.drawable.ic_s03_mic), stringResource(R.string.g2_s03_mic_unavailable), Modifier.size(16.dp), tint = GlueckTheme.colors.textSecondary)
             }
         }
     }

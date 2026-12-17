@@ -7,6 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.glueck.app.core.ui.APP_SETTINGS_ROUTE
 import com.glueck.app.core.ui.glueckScreenEnterTransition
 import com.glueck.app.core.ui.glueckScreenExitTransition
 import com.glueck.app.core.ui.rememberPrefersReducedMotion
@@ -19,6 +20,7 @@ import com.glueck.app.features.g4_care_coordination.ui.g4CareCoordinationGraph
 @Composable
 fun AppNavHost(
     navController: NavHostController,
+    settingsScreen: @Composable (onBack: () -> Unit) -> Unit = {},
     layout: @Composable (
         selectedRoute: AppRoute?,
         onSelectRoute: (AppRoute) -> Unit,
@@ -45,6 +47,10 @@ fun AppNavHost(
             g2MedicationGraph(navController)
             g3TrackingChatGraph(navController)
             g4CareCoordinationGraph(navController)
+
+            composable(APP_SETTINGS_ROUTE) {
+                settingsScreen { navController.popBackStackSafe() }
+            }
 
             GlueckScreen.allScreens.filterNot {
                 it.packageOwner == GlueckPackage.G1 ||

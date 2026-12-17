@@ -7,8 +7,10 @@ import androidx.navigation.compose.composable
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.core.navigation.navigateSafe
 import com.glueck.app.core.navigation.navigateToScreen
 import com.glueck.app.core.navigation.popBackStackSafe
+import com.glueck.app.core.ui.APP_SETTINGS_ROUTE
 import com.glueck.app.features.g5_experience_location.ui.assistant.AssistantRoute
 import com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardRoute
 import com.glueck.app.features.g5_experience_location.ui.home.G5HomeRoute
@@ -25,10 +27,16 @@ fun NavGraphBuilder.g5ExperienceLocationGraph(navController: NavController) {
     val s24 = GlueckScreen.byScreenId(ScreenId.S24)
 
     composable(AppRoute.FamilyHome.route) {
-        G5HomeRoute(onOpen = { screen, arg -> navController.navigateToScreen(screen, arg) })
+        G5HomeRoute(
+            onOpen = { screen, arg -> navController.navigateToScreen(screen, arg) },
+            onOpenSettings = { navController.navigateSafe(APP_SETTINGS_ROUTE) },
+        )
     }
     g5Screen(s13) {
-        G5HomeRoute(onOpen = { screen, arg -> navController.navigateToScreen(screen, arg) })
+        G5HomeRoute(
+            onOpen = { screen, arg -> navController.navigateToScreen(screen, arg) },
+            onOpenSettings = { navController.navigateSafe(APP_SETTINGS_ROUTE) },
+        )
     }
     g5Screen(s12) { EmergencyCardRoute(onBack = back) }
     g5Screen(s14) { AssistantRoute(onBack = back) }

@@ -21,6 +21,15 @@ data class EmergencyCardSnapshot(
     val isStaleSource: Boolean,
 )
 
+data class ShortEmergencyCard(
+    val profileId: String,
+    val title: String,
+    val subtitle: String,
+    val summaryLines: List<String>,
+    val isStaleSource: Boolean,
+    val sourceUpdatedAtEpochMillis: Long,
+)
+
 enum class QueueCategory {
     MEDICATION,
     HEALTH,
@@ -60,6 +69,12 @@ enum class AssistantActionKind {
     CHECK_CABINET_STOCK,
 }
 
+data class AssistantActionItem(
+    val title: String,
+    val subtitle: String,
+    val trailing: String,
+)
+
 data class AssistantPendingAction(
     val actionId: String,
     val kind: AssistantActionKind,
@@ -67,6 +82,7 @@ data class AssistantPendingAction(
     val summary: String,
     val detail: String,
     val targetScreen: ScreenId? = null,
+    val items: List<AssistantActionItem> = emptyList(),
 )
 
 data class AssistantMessage(

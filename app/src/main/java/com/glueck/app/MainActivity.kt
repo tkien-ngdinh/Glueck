@@ -19,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
+import com.glueck.app.core.data.ThemeModeManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -33,6 +34,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var easyModeManager: EasyModeManager
+
+    @Inject
+    lateinit var themeModeManager: ThemeModeManager
 
     @Inject internal lateinit var reminderSessions: G2ReminderSessions
     @Inject lateinit var reminderReconcile: ReminderReconcileDispatcher
@@ -64,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         languageManager.syncOnLaunch()
         easyModeManager.syncOnLaunch()
+        themeModeManager.syncOnLaunch()
         handledReminder = savedInstanceState?.getString(HANDLED_REMINDER)
         openedAlarm.value = intent.openReminder(packageName)?.takeUnless { it.key() == handledReminder }
         lifecycleScope.launch {
@@ -86,6 +91,7 @@ class MainActivity : AppCompatActivity() {
             GlueckApp(
                 languageManager = languageManager,
                 easyModeManager = easyModeManager,
+                themeModeManager = themeModeManager,
                 reminderTarget = reminderTarget,
                 onReminderOpened = { reminderTarget.compareAndSet(it, null) },
             )
