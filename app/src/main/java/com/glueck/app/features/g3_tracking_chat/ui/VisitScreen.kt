@@ -13,14 +13,41 @@ import android.os.ProxyFileDescriptorCallback
 import android.os.storage.StorageManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.MailOutline
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.Square
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -38,11 +65,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
@@ -98,6 +132,8 @@ internal fun VisitRoute(
     val context = LocalContext.current
     val shareChooserTitle = stringResource(R.string.g3_visit_share_pdf)
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showOptionsDialog by rememberSaveable { mutableStateOf(false) }
+    var showHelpDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(shareUri) {
         val uri = shareUri ?: return@LaunchedEffect
@@ -112,89 +148,92 @@ internal fun VisitRoute(
         vm.consumeShareRequest()
     }
 
-    G3Page(stringResource(R.string.g3_visit), back) {
-        if (visitsList.isNotEmpty()) {
-            G3Section(stringResource(R.string.g3_visit_picker)) {
-                G3Choices(
-                    items = visitsList,
-                    selected = { it.visitId == bundle?.visit?.visitId },
-                    label = { it.title },
-                    onChoose = { vm.selectVisit(it.visitId) },
-                )
-            }
-        }
-
-        GlueckButton(
-            text = stringResource(R.string.g3_visit_new),
-            onClick = { showCreateDialog = true },
-            variant = GlueckButtonVariant.Secondary,
-            enabled = !busy,
-        )
-
-        statusMessage?.let { msgRes ->
-            GlueckStatusBadge(
-                text = stringResource(msgRes),
-                tone = if (msgRes == R.string.g3_visit_pdf_saved) GlueckBadgeTone.Success else GlueckBadgeTone.Warning,
-            )
-        }
-        if (pendingAttachment != null) {
-            GlueckButton(
-                text = stringResource(R.string.g3_visit_retry_link),
-                onClick = vm::retryPendingAttachment,
-                enabled = !busy,
-                variant = GlueckButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        val currentBundle = bundle
-        if (state is UiState.Empty && visitsList.isEmpty()) {
-            G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
-        } else {
-            G3Section(stringResource(R.string.g3_report_options)) {
-                G3Choices(listOf(7, 14, 30), { it == period }, { stringResource(R.string.g3_n_days, it) }, vm::setPeriod)
-                G3Choices(VisitDataScope.entries, { it in scopes }, { stringResource(it.labelRes) }, vm::toggleScope)
-                if (VisitDataScope.HEALTH_TRACKING in scopes) {
-                    G3Choices(VisitGroup.entries, { it in groups }, { stringResource(it.label) }, vm::toggle)
-                }
-                G3Note(stringResource(R.string.g3_visit_private_excluded))
-            }
-
-            UiStateHost(state, vm::reload) { preview ->
-                if (currentBundle != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.xl)) {
-                        VisitPreparationCard(
-                            visit = currentBundle.visit,
-                            questionDraft = questionDraft,
-                            busy = busy,
-                            onQuestionDraftChange = vm::onQuestionDraftChanged,
-                            onToggleCheck = vm::toggleChecklistItem,
-                            onAddQuestion = { vm.addQuestion() },
-                        )
-                        ScopedPreviewCard(
-                            preview = preview,
-                            bundle = currentBundle,
-                            busy = busy,
-                            onToggleExclude = vm::toggleExcludeItem,
-                            onGeneratePdf = vm::generateAndSavePdf,
-                        )
-                        SavedPdfDocumentsCard(
-                            docs = currentBundle.savedDocuments,
-                            busy = busy,
-                            onOpen = vm::openSavedPdf,
-                            onShare = vm::prepareSharePdf,
-                        )
-                        PostVisitOutcomeCard(
-                            visit = currentBundle.visit,
-                            busy = busy,
-                            onSaveOutcome = vm::savePostVisitRecord,
-                            onOpenC17 = onOpenC17,
-                        )
+    val currentBundle = bundle
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+        VisitSummaryTopBar(back, { showHelpDialog = true }, { showOptionsDialog = true })
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (state is UiState.Empty && visitsList.isEmpty()) {
+                G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
+            } else {
+                UiStateHost(state, vm::reload) { preview ->
+                    if (currentBundle != null) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            VisitSummaryTitle(currentBundle.visit)
+                            VisitRouteSummaryCard(
+                                visit = currentBundle.visit,
+                                bundle = currentBundle,
+                                onSelectVisit = { showOptionsDialog = true },
+                            )
+                            statusMessage?.let { msgRes ->
+                                GlueckStatusBadge(
+                                    text = stringResource(msgRes),
+                                    tone = if (msgRes == R.string.g3_visit_pdf_saved) GlueckBadgeTone.Success else GlueckBadgeTone.Warning,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                            if (pendingAttachment != null) {
+                                GlueckButton(
+                                    text = stringResource(R.string.g3_visit_retry_link),
+                                    onClick = vm::retryPendingAttachment,
+                                    enabled = !busy,
+                                    variant = GlueckButtonVariant.Secondary,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                )
+                            }
+                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                GlueckButton(
+                                    text = stringResource(R.string.g3_visit_new),
+                                    onClick = { showCreateDialog = true },
+                                    variant = GlueckButtonVariant.Secondary,
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                VisitPreparationCard(
+                                    visit = currentBundle.visit,
+                                    questionDraft = questionDraft,
+                                    busy = busy,
+                                    onQuestionDraftChange = vm::onQuestionDraftChanged,
+                                    onToggleCheck = vm::toggleChecklistItem,
+                                    onAddQuestion = { vm.addQuestion() },
+                                )
+                                ScopedPreviewCard(
+                                    preview = preview,
+                                    bundle = currentBundle,
+                                    busy = busy,
+                                    onToggleExclude = vm::toggleExcludeItem,
+                                    onGeneratePdf = vm::generateAndSavePdf,
+                                )
+                                SavedPdfDocumentsCard(
+                                    docs = currentBundle.savedDocuments,
+                                    busy = busy,
+                                    onOpen = vm::openSavedPdf,
+                                    onShare = vm::prepareSharePdf,
+                                )
+                                PostVisitOutcomeCard(
+                                    visit = currentBundle.visit,
+                                    busy = busy,
+                                    onSaveOutcome = vm::savePostVisitRecord,
+                                    onOpenC17 = onOpenC17,
+                                )
+                            }
+                        }
+                    } else {
+                        LegacyReportPreview(preview)
                     }
-                } else {
-                    LegacyReportPreview(preview)
                 }
             }
+        }
+        Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
+            GlueckButton(
+                text = if (busy) stringResource(R.string.g3_visit_generating_pdf) else stringResource(R.string.g3_visit_export_pdf),
+                onClick = vm::generateAndSavePdf,
+                enabled = !busy && currentBundle?.canExportPdf == true,
+                loading = busy,
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 
@@ -206,6 +245,29 @@ internal fun VisitRoute(
                 vm.createVisit(title, companion, daysAhead)
                 showCreateDialog = false
             },
+        )
+    }
+
+    if (showOptionsDialog) {
+        VisitReportOptionsDialog(
+            visits = visitsList,
+            selectedVisitId = currentBundle?.visit?.visitId,
+            period = period,
+            scopes = scopes,
+            groups = groups,
+            onSelectVisit = vm::selectVisit,
+            onSetPeriod = vm::setPeriod,
+            onToggleScope = vm::toggleScope,
+            onToggleGroup = vm::toggle,
+            onDismiss = { showOptionsDialog = false },
+        )
+    }
+    if (showHelpDialog) {
+        AlertDialog(
+            onDismissRequest = { showHelpDialog = false },
+            title = { Text(stringResource(R.string.g3_visit_help)) },
+            text = { G3Note(stringResource(R.string.g3_visit_private_excluded)) },
+            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 
@@ -233,6 +295,96 @@ internal fun VisitRoute(
             },
         )
     }
+}
+
+@Composable
+private fun VisitSummaryTopBar(back: () -> Unit, help: () -> Unit, options: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.nav_back)) }
+        Spacer(Modifier.weight(1f))
+        IconButton(help) { Icon(Icons.Rounded.HelpOutline, stringResource(R.string.g3_visit_help)) }
+        IconButton(options) { Icon(Icons.Rounded.MailOutline, stringResource(R.string.g3_report_options)) }
+    }
+}
+
+@Composable
+private fun VisitSummaryTitle(visit: VisitDetail) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.g3_visit), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        G3Note(stringResource(R.string.g3_visit_profile_date, visit.title, G3Date(visit.scheduledAtEpochMillis, compact = true)))
+    }
+}
+
+@Composable
+private fun VisitRouteSummaryCard(visit: VisitDetail, bundle: VisitReportBundle, onSelectVisit: () -> Unit) {
+    val surface = MaterialTheme.colorScheme.surface
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(surface)) {
+        Canvas(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(118.dp)) {
+            drawRoundRect(ComposeColor(0xFFE9EEF3), cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()))
+            val route = Path().apply {
+                moveTo(size.width * .22f, size.height * .8f)
+                cubicTo(size.width * .27f, size.height * .55f, size.width * .35f, size.height * .74f, size.width * .42f, size.height * .38f)
+                lineTo(size.width * .72f, size.height * .38f)
+            }
+            drawPath(route, ComposeColor(0xFF7AC9B6), style = Stroke(width = 4.dp.toPx()))
+            drawCircle(ComposeColor(0xFF111827), 5.dp.toPx(), Offset(size.width * .72f, size.height * .38f))
+            drawCircle(ComposeColor(0xFF111827), 5.dp.toPx(), Offset(size.width * .22f, size.height * .8f))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.RadioButtonChecked, null, modifier = Modifier.size(14.dp))
+                Text(stringResource(R.string.g3_visit_home), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.g3_visit_departure_time), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Square, null, modifier = Modifier.size(14.dp))
+                Text(stringResource(R.string.g3_visit_clinic), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleSmall)
+                Text(G3Time(visit.scheduledAtEpochMillis), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(R.string.g3_visit_tag_followup, R.string.g3_visit_tag_appointment, R.string.g3_visit_tag_saved, R.string.g3_visit_tag_patient).forEach { tag ->
+                    Text(stringResource(tag), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val rows = listOf(
+            R.string.g3_visit_row_date to G3Date(visit.scheduledAtEpochMillis, compact = true),
+            R.string.g3_visit_row_time to G3Time(visit.scheduledAtEpochMillis),
+            R.string.g3_visit_row_medication to stringResource(R.string.g3_visit_items_count, bundle.includedItems.count { it.scope == VisitDataScope.MEDICATION }),
+            R.string.g3_visit_row_measurements to stringResource(R.string.g3_visit_items_count, bundle.healthTimelineEntries.size),
+            R.string.g3_visit_row_documents to stringResource(R.string.g3_visit_items_count, bundle.savedDocuments.size),
+            R.string.g3_visit_row_notes to stringResource(R.string.g3_visit_items_count, visit.questions.size),
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { (label, value) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { G3Note(stringResource(label)); Text(value, style = MaterialTheme.typography.bodyMedium) } }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().clickable(onClick = onSelectVisit).padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column { Text(stringResource(R.string.g3_visit_summary_heading), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold); G3Note(visit.title) }
+                Text(stringResource(R.string.g3_visit_items_count, bundle.includedItems.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisitReportOptionsDialog(
+    visits: List<VisitDetail>, selectedVisitId: String?, period: Int, scopes: Set<VisitDataScope>, groups: Set<VisitGroup>,
+    onSelectVisit: (String) -> Unit, onSetPeriod: (Int) -> Unit, onToggleScope: (VisitDataScope) -> Unit,
+    onToggleGroup: (VisitGroup) -> Unit, onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.g3_report_options)) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            visits.forEach { visit -> TextButton(onClick = { onSelectVisit(visit.visitId) }) { Text((if (visit.visitId == selectedVisitId) "✓  " else "") + visit.title) } }
+            G3Choices(listOf(7, 14, 30), { it == period }, { stringResource(R.string.g3_n_days, it) }, onSetPeriod)
+            G3Choices(VisitDataScope.entries, { it in scopes }, { stringResource(it.labelRes) }, onToggleScope)
+            if (VisitDataScope.HEALTH_TRACKING in scopes) G3Choices(VisitGroup.entries, { it in groups }, { stringResource(it.label) }, onToggleGroup)
+            G3Note(stringResource(R.string.g3_visit_private_excluded))
+        } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
 }
 
 @Composable

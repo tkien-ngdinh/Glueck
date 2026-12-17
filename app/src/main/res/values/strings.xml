@@ -565,11 +565,21 @@
     <string name="g3_expired">Quyền truy cập đã hết hạn</string>
     <string name="g3_busy">Người nhận đang bận</string>
     <string name="g3_visit">Hành trình khám</string>
-    <string name="g3_visit_hint">Chuẩn bị dữ liệu cho lần tái khám</string>
+    <string name="g3_visit_hint">Chuẩn bị dữ liệu cho lần tái khám</string>    <string name="g3_visit_export_pdf">Xuất PDF</string>
+    <string name="g3_visit_help">Trợ giúp</string>
+    <string name="g3_visit_profile_date">%1$s · %2$s</string>
+    <string name="g3_visit_home">Nhà</string><string name="g3_visit_clinic">Phòng khám</string><string name="g3_visit_departure_time">15:00</string>
+    <string name="g3_visit_tag_followup">Tái khám</string><string name="g3_visit_tag_appointment">Hẹn</string><string name="g3_visit_tag_saved">Đã lưu</string><string name="g3_visit_tag_patient">Minh Anh</string>
+    <string name="g3_visit_row_date">Ngày khám</string><string name="g3_visit_row_time">Giờ hẹn</string><string name="g3_visit_row_medication">Đơn thuốc</string><string name="g3_visit_row_measurements">Chỉ số gần nhất</string><string name="g3_visit_row_documents">Tài liệu</string><string name="g3_visit_row_notes">Ghi chú</string>
+    <string name="g3_visit_summary_heading">Bộ thông tin khám</string><string name="g3_visit_items_count">%1$d mục</string>
     <string name="g3_journal">Nhật ký sức khỏe</string>
     <string name="g3_journal_hint">Xem lại số đo, vận động và giấc ngủ</string>
     <string name="g3_growth">Mốc mẹ bé</string>
     <string name="g3_growth_hint">Theo dõi số đo của bé qua từng mốc</string>
+    <string name="g3_settings">Cài đặt</string>
+    <string name="g3_recorded">Đã ghi</string>
+    <string name="g3_growth_details">Chi tiết</string>
+    <string name="g3_recent_growth">Số đo gần đây</string>
     <string name="g3_goals">Mục tiêu sinh hoạt</string>
     <string name="g3_goals_hint">Theo dõi số bước theo tuần</string>
     <string name="g3_chat">Trò chuyện gia đình</string>
@@ -651,9 +661,29 @@
     <string name="g3_growth_sample_date">18/12</string>
     <string name="g3_child_name">Bé Linh</string>
     <string name="g3_weekly_progress">Tiến độ tuần này</string>
-    <string name="g3_chat_family_intro">Sáng mai em đưa ba đi tái khám được không?</string>
-    <string name="g3_chat_family_reply">Được chị. Em sẽ mang theo sổ theo dõi.</string>
-    <string name="g3_chat_family_followup">Chị để giấy hẹn trong túi hồ sơ rồi nhé.</string>
+    <string name="g3_in_progress">Đang làm</string>
+    <string name="g3_week_number">Tuần %1$d</string>
+    <string name="g3_goal_version">V2</string>
+    <string name="g3_goal_objective">Mục tiêu</string>
+    <string name="g3_activity">Vận động</string>
+    <string name="g3_goal_end">Kết thúc</string>
+    <string name="g3_record_progress">Ghi tiến độ</string>
+    <string name="g3_week_completion">Hoàn thành trong tuần</string>
+    <string name="g3_days_count">%1$d ngày</string>
+    <string name="g3_chat_today">Hôm nay</string>
+    <string name="g3_chat_family_intro">Mình đã chuẩn bị hồ sơ rồi.</string>
+    <string name="g3_chat_family_reply">Mình sẽ đón mẹ lúc 15:00. Cảm ơn Hà!</string>
+    <string name="g3_chat_family_followup">Mình sẽ gửi vị trí khi tới.</string>
+    <string name="g3_visit_card_title">Lịch khám của mẹ</string>
+    <string name="g3_chat_open_visit">Mở</string>
+    <string name="g3_care_today">Việc chăm sóc hôm nay</string>
+    <string name="g3_care_prepare_file">Hà · Chuẩn bị hồ sơ</string>
+    <string name="g3_care_drive_mom">An · Đưa mẹ đi khám</string>
+    <string name="g3_task_done">Xong</string>
+    <string name="g3_task_waiting">Chờ</string>
+    <string name="g3_suggestion_send_file">Gửi hồ sơ</string>
+    <string name="g3_suggestion_reminder">Nhắc việc</string>
+    <string name="g3_suggestion_share_location">Chia sẻ vị trí</string>
     <string name="g3_chat_care_intro">Mình ghi lại giờ nghỉ của bác trước khi bàn giao nhé.</string>
     <string name="g3_no_channel">Không tìm thấy kênh trò chuyện</string>
     <string name="g3_message">Tin nhắn</string>

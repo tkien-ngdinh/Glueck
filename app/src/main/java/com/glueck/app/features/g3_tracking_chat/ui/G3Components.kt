@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,14 +38,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
@@ -118,7 +128,7 @@ internal fun G3FamilyHeader(actions: @Composable RowScope.() -> Unit = {}) {
                     contentDescription = null,
                     modifier = Modifier
                         .size(34.dp)
-                        .offset(x = if (index == 0) 0.dp else (-7).dp)
+                        .offset(x = (index * -7).dp)
                         .clip(CircleShape)
                         .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
                 )
@@ -129,6 +139,131 @@ internal fun G3FamilyHeader(actions: @Composable RowScope.() -> Unit = {}) {
             G3Note(stringResource(R.string.g3_family_status))
         }
         actions()
+    }
+}
+
+@Composable
+internal fun G3DashboardHeader(title: String, actionLabel: String, actionIcon: ImageVector, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.size(40.dp))
+        Text(title, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        IconButton(onAction, Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)) {
+            Icon(actionIcon, actionLabel, tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+internal fun G3BrandCard(
+    icon: ImageVector,
+    primaryValue: String,
+    badge: String,
+    firstLabel: String,
+    firstValue: String,
+    secondLabel: String,
+    secondValue: String,
+) {
+    Box(Modifier.fillMaxWidth().height(184.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(176.dp).clip(RoundedCornerShape(26.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF006B6D), Color(0xFF91D7CA), Color(0xFFE9D9A7)))),
+        )
+        Box(
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp).height(160.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF171927), Color(0xFF090D1B), Color(0xFF083E42)))),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                repeat(7) { index ->
+                    val y = size.height * .16f + index * 24.dp.toPx()
+                    val wave = Path().apply {
+                        moveTo(-size.width * .08f, y)
+                        cubicTo(size.width * .18f, y - 22.dp.toPx(), size.width * .28f, y + 28.dp.toPx(), size.width * .52f, y + 2.dp.toPx())
+                        cubicTo(size.width * .73f, y - 18.dp.toPx(), size.width * .83f, y + 20.dp.toPx(), size.width * 1.08f, y - 8.dp.toPx())
+                    }
+                    drawPath(wave, Color.White.copy(alpha = .055f), style = Stroke(1.dp.toPx()))
+                }
+            }
+            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = Color(0xFFB4F3E8), modifier = Modifier.size(22.dp))
+                    Text("Glueck", Modifier.padding(start = 8.dp), color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("◔))", color = Color(0xFFB4F3E8), style = MaterialTheme.typography.titleSmall)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = Color(0xFF9CEADD), modifier = Modifier.size(24.dp))
+                    Text(primaryValue, Modifier.padding(start = 14.dp), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text(badge, Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .15f)).padding(horizontal = 14.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(firstLabel, color = Color(0xFFB5BBC6), style = MaterialTheme.typography.bodySmall)
+                        Text(firstValue, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(secondLabel, color = Color(0xFFB5BBC6), style = MaterialTheme.typography.bodySmall)
+                        Text(secondValue, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun G3QuickAction(label: String, icon: ImageVector, selected: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.size(48.dp).semantics { role = Role.Button },
+            shape = RoundedCornerShape(18.dp),
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, label, modifier = Modifier.size(21.dp)) }
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun G3BarsCard(title: String, value: String, bars: List<Double>, labels: List<String>, selectedIndex: Int, footnote: String) {
+    val muted = MaterialTheme.colorScheme.surfaceVariant
+    val active = MaterialTheme.colorScheme.primary
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+                if (bars.isNotEmpty()) {
+                    val maxValue = bars.max().coerceAtLeast(1.0)
+                    val gap = 8.dp.toPx()
+                    val barWidth = (size.width - gap * (bars.size - 1)) / bars.size
+                    bars.forEachIndexed { index, bar ->
+                        val h = (size.height * (bar / maxValue).toFloat()).coerceAtLeast(8.dp.toPx())
+                        drawRoundRect(
+                            color = if (index == selectedIndex) active else muted,
+                            topLeft = Offset(index * (barWidth + gap), size.height - h),
+                            size = androidx.compose.ui.geometry.Size(barWidth, h),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                labels.forEachIndexed { index, label ->
+                    Text(label, color = if (index == selectedIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+            Text(footnote, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

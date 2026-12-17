@@ -23,12 +23,14 @@ class Issue77IntroCaptureTest {
 
     private fun capture(dark: Boolean) {
         compose.runOnUiThread {
+            compose.activity.intent.putExtra("issue77_capture_intro", true)
             compose.activity.delegate.localNightMode = if (dark) {
                 AppCompatDelegate.MODE_NIGHT_YES
             } else {
                 AppCompatDelegate.MODE_NIGHT_NO
             }
         }
+        compose.activityRule.scenario.recreate()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(context.filesDir, "review89").apply { mkdirs() }
         val pages = listOf(

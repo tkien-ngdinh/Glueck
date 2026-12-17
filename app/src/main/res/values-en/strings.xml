@@ -565,11 +565,21 @@
     <string name="g3_expired">Access has expired</string>
     <string name="g3_busy">The recipient is busy</string>
     <string name="g3_visit">Visit preparation</string>
-    <string name="g3_visit_hint">Prepare records for a follow-up</string>
+    <string name="g3_visit_hint">Prepare records for a follow-up</string>    <string name="g3_visit_export_pdf">Export PDF</string>
+    <string name="g3_visit_help">Help</string>
+    <string name="g3_visit_profile_date">%1$s · %2$s</string>
+    <string name="g3_visit_home">Home</string><string name="g3_visit_clinic">Clinic</string><string name="g3_visit_departure_time">3:00 PM</string>
+    <string name="g3_visit_tag_followup">Follow-up</string><string name="g3_visit_tag_appointment">Appointment</string><string name="g3_visit_tag_saved">Saved</string><string name="g3_visit_tag_patient">Minh Anh</string>
+    <string name="g3_visit_row_date">Visit date</string><string name="g3_visit_row_time">Appointment</string><string name="g3_visit_row_medication">Medication</string><string name="g3_visit_row_measurements">Recent measurements</string><string name="g3_visit_row_documents">Documents</string><string name="g3_visit_row_notes">Notes</string>
+    <string name="g3_visit_summary_heading">Visit summary</string><string name="g3_visit_items_count">%1$d items</string>
     <string name="g3_journal">Health journal</string>
     <string name="g3_journal_hint">Review measurements, activity and sleep</string>
     <string name="g3_growth">Child growth</string>
     <string name="g3_growth_hint">Review measurements by age</string>
+    <string name="g3_settings">Settings</string>
+    <string name="g3_recorded">Recorded</string>
+    <string name="g3_growth_details">Details</string>
+    <string name="g3_recent_growth">Recent measurements</string>
     <string name="g3_goals">Activity goal</string>
     <string name="g3_goals_hint">Review weekly step counts</string>
     <string name="g3_chat">Family chat</string>
@@ -651,9 +661,29 @@
     <string name="g3_growth_sample_date">18/12</string>
     <string name="g3_child_name">Linh</string>
     <string name="g3_weekly_progress">Progress this week</string>
-    <string name="g3_chat_family_intro">Can you take Dad to his follow-up tomorrow morning?</string>
-    <string name="g3_chat_family_reply">Yes. I’ll bring his health journal.</string>
-    <string name="g3_chat_family_followup">I put the appointment slip in his folder.</string>
+    <string name="g3_in_progress">In progress</string>
+    <string name="g3_week_number">Week %1$d</string>
+    <string name="g3_goal_version">V2</string>
+    <string name="g3_goal_objective">Goal</string>
+    <string name="g3_activity">Activity</string>
+    <string name="g3_goal_end">Ends</string>
+    <string name="g3_record_progress">Log progress</string>
+    <string name="g3_week_completion">Completed this week</string>
+    <string name="g3_days_count">%1$d days</string>
+    <string name="g3_chat_today">Today</string>
+    <string name="g3_chat_family_intro">I’ve prepared the folder.</string>
+    <string name="g3_chat_family_reply">I’ll pick Mom up at 3:00 PM. Thanks, Ha!</string>
+    <string name="g3_chat_family_followup">I’ll share my location when I’m on the way.</string>
+    <string name="g3_visit_card_title">Mom’s appointment</string>
+    <string name="g3_chat_open_visit">Open</string>
+    <string name="g3_care_today">Care tasks today</string>
+    <string name="g3_care_prepare_file">Ha · Prepare the folder</string>
+    <string name="g3_care_drive_mom">An · Take Mom to the appointment</string>
+    <string name="g3_task_done">Done</string>
+    <string name="g3_task_waiting">Waiting</string>
+    <string name="g3_suggestion_send_file">Send file</string>
+    <string name="g3_suggestion_reminder">Remind</string>
+    <string name="g3_suggestion_share_location">Share location</string>
     <string name="g3_chat_care_intro">Let’s note when he rested before the handoff.</string>
     <string name="g3_no_channel">Chat channel not found</string>
     <string name="g3_message">Message</string>

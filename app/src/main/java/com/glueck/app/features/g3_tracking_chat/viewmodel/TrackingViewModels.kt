@@ -83,6 +83,12 @@ class GoalsViewModel @Inject constructor(private val data: FakeG3DataSource) : V
 
     internal fun selectWeek(offset: Int) { this.offset.value = offset.coerceIn(-1, 1) }
 
+    internal fun recordSteps(steps: Int): Boolean {
+        if (!validReading(HealthMetric.Steps, steps.toDouble())) return false
+        data.addReading(HealthMetric.Steps, steps.toDouble(), System.currentTimeMillis())
+        return true
+    }
+
     internal fun scheduleTarget(target: Int) {
         data.scheduleTarget(target)
         selectWeek(1)
