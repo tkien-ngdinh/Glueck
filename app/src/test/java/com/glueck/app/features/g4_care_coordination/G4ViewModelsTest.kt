@@ -1,6 +1,7 @@
 package com.glueck.app.features.g4_care_coordination
 
 import androidx.lifecycle.SavedStateHandle
+import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
@@ -22,6 +23,10 @@ import com.glueck.app.features.g4_care_coordination.ui.S09CareTasksHandoffViewMo
 import com.glueck.app.features.g4_care_coordination.ui.S10SupportShiftsViewModel
 import com.glueck.app.features.g4_care_coordination.ui.S22SharedAssetsViewModel
 import com.glueck.app.features.g4_care_coordination.ui.S23ShiftReplacementViewModel
+import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupViewModel
+import com.glueck.app.features.g4_care_coordination.ui.common.InMemoryProfileSetupStorage
+import com.glueck.app.features.g4_care_coordination.ui.common.ProfileSetupPreferencesStore
+import com.glueck.app.features.g4_care_coordination.ui.common.ProfileSetupRelation
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -420,6 +425,148 @@ class G4ViewModelsTest {
         s02Vm.verifyBackendAccess()
         assertEquals(false, s02Vm.uiState.value.careTasksAccessAllowed)
     }
+
+    @Test
+    fun `s23 selecting a non-first valid candidate sends offer only for that candidate without auto-confirming`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S23ShiftReplacementViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        // Select the third candidate ("cand-03" - Nguyễn Thu Hà), not the first ("cand-01" - Chị Hoa)
+        vm.selectCandidate("cand-03")
+        assertEquals("cand-03", vm.uiState.value.selectedCandidateId)
+        assertTrue(vm.uiState.value.canSubmitReplacementOffer)
+
+        // Attach handoff note and send offer via primary CTA
+        vm.onHandoffNoteChanged("Bàn giao sổ thuốc và máy đo huyết áp")
+        vm.sendReplacementOfferForSelected()
+        val afterOffer = vm.uiState.value.replacement!!
+        assertEquals("Bàn giao sổ thuốc và máy đo huyết áp", afterOffer.handoffNote)
+        assertEquals("", vm.uiState.value.handoffNoteInput)
+        assertEquals(ReplacementStatus.OFFER_RECEIVED, afterOffer.status)
+        assertNull(afterOffer.confirmedReplacementName)
+        assertFalse(afterOffer.candidates.first { it.candidateId == "cand-01" }.offered)
+        assertTrue(afterOffer.candidates.first { it.candidateId == "cand-03" }.offered)
+        // CTA disables after offer is recorded so confirmation remains a separate explicit action
+        assertFalse(vm.uiState.value.canSubmitReplacementOffer)
+
+        // Explicit confirmation commits cand-03
+        vm.confirmReplacement("cand-03", afterOffer.revision)
+        val afterConfirm = vm.uiState.value.replacement!!
+        assertEquals(ReplacementStatus.REPLACED, afterConfirm.status)
+        assertEquals("Nguyễn Thu Hà", afterConfirm.confirmedReplacementName)
+    }
+
+    @Test
+    fun `s23 selecting a conflicting candidate disables CTA and rejects offer without falling back to first candidate`() = runTest {
+        val repo = FakeG4CareRepository()
+        val vm = S23ShiftReplacementViewModel(repo, SavedStateHandle())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        // Select conflicting candidate ("cand-02" - Anh Tuấn)
+        vm.selectCandidate("cand-02")
+        assertEquals("cand-02", vm.uiState.value.selectedCandidateId)
+        assertFalse(vm.uiState.value.canSubmitReplacementOffer)
+
+        // Programmatic submission must fail with conflict and never touch cand-01
+        vm.sendReplacementOfferForSelected()
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        val req = vm.uiState.value.replacement!!
+        assertEquals(ReplacementStatus.OPEN, req.status)
+        assertFalse(req.candidates.first { it.candidateId == "cand-01" }.offered)
+        assertFalse(req.candidates.first { it.candidateId == "cand-02" }.offered)
+    }
+
+    @Test
+    fun `s10 computes upcoming days dynamically, preserves base scope on schedule proposal, and maps non-blank failures accurately`() = runTest {
+        val repo = FakeG4CareRepository()
+        // Fixed clock: 2026-12-17 09:00 UTC -> dynamic 5-day strip starts on 2026-12-17 (never past)
+        val fixedNow = 1_797_498_000_000L
+        val vm = S10SupportShiftsViewModel(repo, SavedStateHandle()) { fixedNow }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        val initial = vm.uiState.value.engagement!!
+        val chosenDay = vm.uiState.value.dayOptions[2]
+        assertEquals("2026-12-17", vm.uiState.value.dayOptions.first().isoDate)
+        assertEquals("2026-12-19", chosenDay.isoDate)
+
+        // Choose day index 2, 18:30 (index 2), one-time (repeat = false)
+        vm.onSelectDay(2)
+        vm.onSelectTime(2)
+        vm.onToggleRepeatWeekdays(false)
+        vm.submitScheduledProposal()
+
+        val updated = vm.uiState.value.engagement!!
+        assertEquals(EngagementStatus.PROPOSED, updated.status)
+        assertEquals(initial.proposalRevision + 1L, updated.proposalRevision)
+        // Original base scopes must be preserved, not overwritten
+        assertTrue(updated.scopeSummary.contains("MEDICATION"))
+        assertTrue(updated.scopeSummary.contains("CARE_TASKS_HANDOFF"))
+        assertTrue(updated.scopeSummary.contains("${chosenDay.dowLabel} ${chosenDay.dayNumber}"))
+        assertTrue(updated.scopeSummary.contains(chosenDay.isoDate))
+        assertTrue(updated.scopeSummary.contains("18:30"))
+        assertTrue(updated.scopeSummary.contains("Một lần"))
+        assertFalse(vm.uiState.value.feedback?.isError == true)
+
+        // Submitting on a closed engagement must map to generic action-failed, NOT blank-proposal error
+        vm.closeEngagement()
+        vm.submitScheduledProposal()
+        assertEquals(R.string.g4_common_err_action_failed, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+    }
+
+    @Test
+    fun `app profile setup persists display name, relation, and care reminder preference across viewmodel instances`() = runTest {
+        val store = ProfileSetupPreferencesStore(InMemoryProfileSetupStorage())
+        var persistedEasyMode = false
+
+        val vm1 = AppProfileSetupViewModel(
+            profileSetupStore = store,
+            initialEasyMode = false,
+            onPersistEasyMode = { persistedEasyMode = it },
+        )
+        vm1.updateDisplayName("Trần Thị Lan")
+        vm1.selectRelation(ProfileSetupRelation.MOTHER)
+        vm1.setCareRemindersEnabled(false)
+        vm1.setEasyModeEnabled(true)
+        vm1.saveProfileSetup()
+
+        assertTrue(persistedEasyMode)
+        assertTrue(store.load().completedSetup)
+
+        // Fresh ViewModel instance restores all persisted choices
+        val vm2 = AppProfileSetupViewModel(
+            profileSetupStore = store,
+            initialEasyMode = persistedEasyMode,
+            onPersistEasyMode = { persistedEasyMode = it },
+        )
+        assertEquals("Trần Thị Lan", vm2.uiState.value.displayName)
+        assertEquals(ProfileSetupRelation.MOTHER, vm2.uiState.value.selectedRelation)
+        assertFalse(vm2.uiState.value.careRemindersEnabled)
+        assertTrue(vm2.uiState.value.easyModeEnabled)
+    }
+    @Test
+    fun `s02 rejects blank invitee UID or blank purpose with missing fields error`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = false)
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val accessRepo = FakeG4AccessManagementRepository(checker)
+        val vm = S02AccessSharingViewModel(accessRepo, checker, auth, SavedStateHandle()) { fakeNow }
+
+        // Blank UID and purpose must fail with g4_s02_err_missing_fields without creating any grant
+        vm.createGrant()
+        assertEquals(R.string.g4_s02_err_missing_fields, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertTrue(vm.uiState.value.grants.isEmpty())
+
+        // Non-blank UID but blank purpose must still fail
+        vm.onInviteeChanged("uid-family-01")
+        vm.createGrant()
+        assertEquals(R.string.g4_s02_err_missing_fields, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertTrue(vm.uiState.value.grants.isEmpty())
+    }
+
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -76,6 +76,19 @@ interface G4CareRepository {
     // S23
     fun observeReplacement(requestId: String): Flow<ShiftReplacementItem?>
     suspend fun recordCandidateOffer(requestId: String, candidateId: String): Result<ShiftReplacementItem>
+    /**
+     * Records a candidate offer and persists an optional replacement [handoffNote].
+     *
+     * @param requestId Shift replacement request identifier.
+     * @param candidateId Candidate identifier receiving/accepting the offer.
+     * @param handoffNote Optional handoff note attached to the replacement request.
+     * @return [Result] containing the updated [ShiftReplacementItem] or a [ContractError].
+     */
+    suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(requestId, candidateId)
     suspend fun confirmReplacement(
         requestId: String,
         candidateId: String,
@@ -457,6 +470,12 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     override suspend fun recordCandidateOffer(
         requestId: String,
         candidateId: String,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(requestId, candidateId, "")
+
+    override suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
     ): Result<ShiftReplacementItem> = mutex.withLock {
         val current = replacementsFlow.value
         val existing = current.firstOrNull { it.requestId == requestId }
@@ -469,8 +488,10 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         if (candidate.hasOverlapConflict) {
             return@withLock Result.failure(ContractError.Conflict(message = "Candidate has a shift overlap"))
         }
+        val trimmedNote = handoffNote.trim()
         val updated = existing.copy(
             status = ReplacementStatus.OFFER_RECEIVED,
+            handoffNote = if (trimmedNote.isNotEmpty()) trimmedNote else existing.handoffNote,
             candidates = existing.candidates.map {
                 if (it.candidateId == candidateId) it.copy(offered = true) else it
             },
@@ -690,6 +711,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             candidates = listOf(
                 ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false),
                 ReplacementCandidate("cand-02", "Anh Tuấn", hasOverlapConflict = true),
+                ReplacementCandidate("cand-03", "Nguyễn Thu Hà", hasOverlapConflict = false),
             ),
         ),
     )

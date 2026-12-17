@@ -1,47 +1,84 @@
 package com.glueck.app.features.g4_care_coordination.ui
 
 import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.glueck.app.core.designsystem.Cyan100
+import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.Gold300
+import com.glueck.app.core.designsystem.Slate600
+import com.glueck.app.core.designsystem.Slate900
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
-import com.glueck.app.core.ui.DisclaimerBanner
+import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckCard
+import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
+import com.glueck.app.core.ui.GlueckSwitch
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.glueckPageBackground
+import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
 
 /**
- * S10 Support Engagements & Shift Allocation screen (C10).
- * Supports versioned proposals, shift overlap rejection, and engagement closure.
+ * S10 · Phân ca hỗ trợ (Figma 2062:5347 Light / 2062:5475 Dark).
+ * Connects day, start time, and weekday-repeat selections directly to [S10SupportShiftsViewModel]
+ * so submitted proposals reflect the user's schedule choices.
  */
 @Composable
 fun S10SupportShiftsScreen(
@@ -53,8 +90,12 @@ fun S10SupportShiftsScreen(
     S10SupportShiftsContent(
         state = state,
         onNavigateBack = onNavigateBack,
+        onSelectDay = viewModel::onSelectDay,
+        onSelectTime = viewModel::onSelectTime,
+        onToggleRepeatWeekdays = viewModel::onToggleRepeatWeekdays,
         onCounterChanged = viewModel::onCounterProposalChanged,
         onAcceptProposal = viewModel::acceptProposal,
+        onSubmitScheduledProposal = viewModel::submitScheduledProposal,
         onSubmitCounter = viewModel::submitCounterProposal,
         onCloseEngagement = viewModel::closeEngagement,
         onClaimShift = viewModel::claimShift,
@@ -62,197 +103,570 @@ fun S10SupportShiftsScreen(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun S10SupportShiftsContent(
     state: S10UiState,
     onNavigateBack: () -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onSelectTime: (Int) -> Unit,
+    onToggleRepeatWeekdays: (Boolean) -> Unit,
     onCounterChanged: (String) -> Unit,
     onAcceptProposal: (Long) -> Unit,
+    onSubmitScheduledProposal: () -> Unit,
     onSubmitCounter: () -> Unit,
     onCloseEngagement: () -> Unit,
     onClaimShift: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
+
+    val selectedTime = state.selectedTime
+    val caregiverName = stringResource(R.string.g4_figma_s10_caregiver_default)
+    val canSubmitProposal = state.engagement != null && state.engagement.status != EngagementStatus.CLOSED
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(spacing.md),
+            .glueckPageBackground(showBottomGlow = true)
+            .statusBarsPadding(),
     ) {
-        G4ScreenHeader(
-            title = stringResource(R.string.g4_s10_title),
-            onNavigateBack = onNavigateBack,
-        )
-
-        G4FeedbackBanner(state.feedback)
-
-        val eng = state.engagement
-        if (eng == null) {
-            GlueckCard {
-                Text(
-                    text = stringResource(R.string.g4_common_not_found),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = 0.dp, bottom = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            // Top bar: Back circle + "Ca chiều" pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlueckCircleIconButton(
+                    iconRes = R.drawable.ic_chevron_left,
+                    contentDescription = stringResource(R.string.g4_back_content_desc),
+                    sizeDp = 44.dp,
+                    bordered = false,
+                    onClick = onNavigateBack,
                 )
-            }
-        } else {
-            val tone = when (eng.status) {
-                EngagementStatus.PROPOSED -> GlueckBadgeTone.Warning
-                EngagementStatus.AGREED, EngagementStatus.ACTIVE -> GlueckBadgeTone.Success
-                EngagementStatus.CLOSED -> GlueckBadgeTone.Danger
-            }
-            GlueckCard {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    onClick = { showDetailsSheet = true },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     ) {
                         Text(
-                            text = eng.helperName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
+                            text = stringResource(R.string.g4_figma_s10_pill_shift),
+                            style = GlueckTextStyles.label14Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                        GlueckStatusBadge(text = engagementStatusLabel(eng.status), tone = tone)
                     }
-                    Text(
-                        text = stringResource(R.string.g4_s10_proposal_rev, eng.proposalRevision, eng.periodLabel),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = eng.scopeSummary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                }
+            }
 
-                    if (eng.status != EngagementStatus.CLOSED) {
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s10_btn_accept_proposal),
-                            onClick = { onAcceptProposal(eng.proposalRevision) },
-                            leadingIcon = Icons.Rounded.Check,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        GlueckTextField(
-                            value = state.counterProposalInput,
-                            onValueChange = onCounterChanged,
-                            label = stringResource(R.string.g4_s10_counter_label),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            // Title matching Figma 2062:5347
+            Text(
+                text = stringResource(R.string.g4_figma_s10_title),
+                style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.96).sp),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            G4FeedbackBanner(state.feedback)
+
+            // Hero Gradient Shift Proposal Card
+            val heroShape = RoundedCornerShape(26.dp)
+            Surface(
+                shape = heroShape,
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(heroShape)
+                    .glueckProfileHeroMesh(cornerRadius = 26.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.24f)),
                         ) {
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s10_btn_counter),
-                                onClick = onSubmitCounter,
-                                variant = GlueckButtonVariant.Secondary,
-                                leadingIcon = Icons.Rounded.EditNote,
-                                modifier = Modifier.weight(1f),
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Slate900 else extended.onHeroGradient),
                             )
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s10_btn_close),
-                                onClick = onCloseEngagement,
-                                variant = GlueckButtonVariant.Danger,
-                                leadingIcon = Icons.Rounded.Close,
-                                modifier = Modifier.weight(1f),
+                        }
+                        Column {
+                            Text(
+                                text = stringResource(R.string.g4_figma_s10_caregiver_label),
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = Cyan100,
+                            )
+                            Text(
+                                text = caregiverName,
+                                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                                color = Color.White,
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .size(12.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (isDark) Cyan800 else Gold300),
+                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.g4_figma_s10_profile_label),
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = Cyan100,
+                            )
+                            Text(
+                                text = stringResource(R.string.g4_figma_s10_profile_default),
+                                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                                color = Color.White,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.g4_figma_s10_expected_shift),
+                                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                    color = Cyan100,
+                                )
+                                Text(
+                                    text = selectedTime,
+                                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp),
+                                    color = Color.White,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sparkle),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.g4_figma_s10_pending_confirm),
+                                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5-Day Selector Row matching Figma
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                state.dayOptions.forEachIndexed { idx, option ->
+                    val isSelected = state.selectedDayIndex == idx
+                    val bgColor = when {
+                        isSelected && isDark -> Color.White
+                        isSelected -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                    val dowColor = when {
+                        isSelected && isDark -> Slate600
+                        isSelected -> Color.White.copy(alpha = 0.85f)
+                        else -> extended.textMuted
+                    }
+                    val numColor = when {
+                        isSelected && isDark -> Slate900
+                        isSelected -> Color.White
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = bgColor,
+                        border = if (!isSelected && isDark) BorderStroke(1.dp, extended.cardBorder) else null,
+                        onClick = { onSelectDay(idx) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 72.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = option.dowLabel,
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = dowColor,
+                            )
+                            Text(
+                                text = option.dayNumber,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = numColor,
                             )
                         }
                     }
                 }
             }
-        }
 
-        Text(
-            text = stringResource(R.string.g4_s10_shifts_section, state.shifts.size),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        state.shifts.forEach { shift ->
-            val tone = when (shift.status) {
-                ShiftStatus.OPEN -> GlueckBadgeTone.Warning
-                ShiftStatus.CLAIMED -> GlueckBadgeTone.Success
-                ShiftStatus.CANCELED -> GlueckBadgeTone.Danger
-            }
-            GlueckCard {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlueckStatusBadge(text = shiftStatusLabel(shift.status), tone = tone)
-                    }
-                    Text(
-                        text = if (shift.assignedHelperName != null) {
-                            stringResource(R.string.g4_s10_shift_assignee, shift.assignedHelperName)
+            // Time Selector Wheel Card matching Figma
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    S10ScheduleDefaults.timeSlots.forEachIndexed { index, slot ->
+                        val isSelected = state.selectedTimeIndex == index
+                        if (isSelected) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isDark) extended.cardBorder else extended.statTintPrimary,
+                                border = BorderStroke(1.dp, extended.navPillBorder),
+                                onClick = { onSelectTime(index) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_clock),
+                                        contentDescription = null,
+                                        tint = if (isDark) Color.White else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = slot,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = if (isDark) Color.White else MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                         } else {
-                            stringResource(R.string.g4_s10_shift_unassigned)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (shift.status == ShiftStatus.OPEN) {
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s10_btn_claim_shift),
-                            onClick = { onClaimShift(shift.shiftId) },
-                            variant = GlueckButtonVariant.Secondary,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectTime(index) }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = slot,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = extended.textMuted,
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            // Repeat Weekdays Toggle Card
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = extended.statTintPrimary,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_repeat),
+                                contentDescription = null,
+                                tint = extended.onBrandSoft,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.g4_figma_s10_repeat_title),
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.g4_figma_s10_repeat_sub),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+                    }
+                    GlueckSwitch(
+                        checked = state.repeatWeekdays,
+                        onCheckedChange = onToggleRepeatWeekdays,
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
-        DisclaimerBanner()
+        // Bottom pinned CTA matching Figma ("Gửi đề xuất ca 18:00") — sends selected schedule via proposal contract
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
+        ) {
+            Button(
+                onClick = onSubmitScheduledProposal,
+                enabled = canSubmitProposal,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = extended.saveCtaSurface,
+                    contentColor = extended.onSaveCta,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.g4_figma_s10_cta, selectedTime),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extended.onSaveCta,
+                )
+            }
+        }
+    }
+
+    if (showDetailsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showDetailsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+
+            Text(
+                text = stringResource(R.string.g4_figma_s10_details_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            val eng = state.engagement
+            if (eng != null) {
+                GlueckCard(border = null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = eng.helperName,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlueckStatusBadge(
+                                text = engagementStatusLabel(eng.status),
+                                tone = when (eng.status) {
+                                    EngagementStatus.PROPOSED -> GlueckBadgeTone.Warning
+                                    EngagementStatus.AGREED, EngagementStatus.ACTIVE -> GlueckBadgeTone.Success
+                                    EngagementStatus.CLOSED -> GlueckBadgeTone.Danger
+                                },
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.g4_s10_proposal_rev, eng.proposalRevision, eng.periodLabel),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = eng.scopeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.textMuted,
+                        )
+                        if (eng.status != EngagementStatus.CLOSED) {
+                            GlueckButton(
+                                text = stringResource(R.string.g4_s10_btn_accept_proposal),
+                                onClick = { onAcceptProposal(eng.proposalRevision) },
+                                leadingIcon = Icons.Rounded.Check,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            GlueckTextField(
+                                value = state.counterProposalInput,
+                                onValueChange = onCounterChanged,
+                                label = stringResource(R.string.g4_s10_counter_label),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                GlueckButton(
+                                    text = stringResource(R.string.g4_s10_btn_counter),
+                                    onClick = onSubmitCounter,
+                                    variant = GlueckButtonVariant.Secondary,
+                                    leadingIcon = Icons.Rounded.EditNote,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GlueckButton(
+                                    text = stringResource(R.string.g4_s10_btn_close),
+                                    onClick = onCloseEngagement,
+                                    variant = GlueckButtonVariant.Danger,
+                                    leadingIcon = Icons.Rounded.Close,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            state.shifts.forEach { shift ->
+                GlueckCard(border = null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlueckStatusBadge(
+                                text = shiftStatusLabel(shift.status),
+                                tone = when (shift.status) {
+                                    ShiftStatus.OPEN -> GlueckBadgeTone.Warning
+                                    ShiftStatus.CLAIMED -> GlueckBadgeTone.Success
+                                    ShiftStatus.CANCELED -> GlueckBadgeTone.Danger
+                                },
+                            )
+                        }
+                        Text(
+                            text = if (shift.assignedHelperName != null) {
+                                stringResource(R.string.g4_s10_shift_assignee, shift.assignedHelperName)
+                            } else {
+                                stringResource(R.string.g4_s10_shift_unassigned)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.textMuted,
+                        )
+                        if (shift.status == ShiftStatus.OPEN) {
+                            GlueckButton(
+                                text = stringResource(R.string.g4_s10_btn_claim_shift),
+                                onClick = { onClaimShift(shift.shiftId) },
+                                variant = GlueckButtonVariant.Secondary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+            }
+        }
     }
 }
+
+private const val S10_PREVIEW_DEVICE = "spec:width=412dp,height=915dp,dpi=420"
 
 private fun previewS10State(): S10UiState = S10UiState(
     engagement = SupportEngagementItem(
         engagementId = "engagement-01",
-        helperName = "Cô Mai",
+        helperName = "Nguyễn Thu Hà",
         scopeSummary = "MEDICATION (READ, CONFIRM_INTAKE) · CARE_TASKS_HANDOFF",
         periodLabel = "08/12 - 15/12/2026",
         proposalRevision = 2L,
         status = EngagementStatus.PROPOSED,
     ),
     shifts = listOf(
-        SupportShiftItem("s-1", "engagement-01", "2026-12-08", 14, 18, "Cô Mai", ShiftStatus.CLAIMED),
-        SupportShiftItem("s-2", "engagement-01", "2026-12-08", 16, 20, null, ShiftStatus.OPEN),
+        SupportShiftItem("s-1", "engagement-01", "2026-12-16", 14, 18, "Cô Mai", ShiftStatus.CLAIMED),
     ),
 )
 
-@Preview(name = "S10 Light VI", showBackground = true)
+@Preview(name = "S10 Light VI", showBackground = true, device = S10_PREVIEW_DEVICE)
 @Composable
 private fun PreviewS10Light() {
     GlueckTheme(darkTheme = false, easyMode = false) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
-@Preview(name = "S10 Light EN", locale = "en", showBackground = true)
+@Preview(name = "S10 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, device = S10_PREVIEW_DEVICE)
 @Composable
-private fun PreviewS10LightEn() {
-    GlueckTheme(darkTheme = false, easyMode = false) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+private fun PreviewS10Dark() {
+    GlueckTheme(darkTheme = true, easyMode = false) {
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
-@Preview(name = "S10 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "S10 Light EasyMode", showBackground = true, device = S10_PREVIEW_DEVICE)
 @Composable
-private fun PreviewS10DarkEasy() {
-    GlueckTheme(darkTheme = true, easyMode = true) {
-        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {})
+private fun PreviewS10Easy() {
+    GlueckTheme(darkTheme = false, easyMode = true) {
+        S10SupportShiftsContent(previewS10State(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }

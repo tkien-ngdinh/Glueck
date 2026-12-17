@@ -78,13 +78,15 @@ sealed class AppRoute(
     )
 
     companion object {
-        val topLevelRoutes: List<AppRoute> = listOf(
+        val topLevelRoutes: List<AppRoute> by lazy {
+            listOf(
             FamilyHome,
             ProfilesComms,
             Medication,
             HealthTracking,
             CareCoordination,
         )
+        }
     }
 }
 

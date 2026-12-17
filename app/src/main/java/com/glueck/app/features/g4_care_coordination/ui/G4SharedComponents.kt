@@ -36,6 +36,7 @@ import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import com.glueck.app.core.ui.DisclaimerBanner
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckButton
@@ -247,6 +248,7 @@ fun G4FeedbackBanner(
 fun G4CareHubScreen(
     onOpenScreen: (GlueckScreen) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCommonRoute: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val entries = listOf(
@@ -277,6 +279,41 @@ fun G4CareHubScreen(
                     tone = tone,
                     onOpen = { onOpenScreen(screen) },
                 )
+            }
+
+            Text(
+                text = stringResource(R.string.app_common_hub_section),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            listOf(
+                Triple("APP-PROFILE", R.string.app_profile_title, AppCommonRoutes.PROFILE_SETUP),
+                Triple("APP-PERMISSIONS", R.string.app_permissions_title, AppCommonRoutes.PERMISSIONS),
+                Triple("APP-TERMS", R.string.app_terms_title, AppCommonRoutes.TERMS),
+                Triple("APP-PRIVACY", R.string.app_privacy_title, AppCommonRoutes.PRIVACY),
+            ).forEach { (code, titleRes, route) ->
+                GlueckCard(onClick = { onOpenCommonRoute(route) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = code,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        GlueckStatusBadge(text = route, tone = GlueckBadgeTone.Neutral)
+                    }
+                }
             }
 
             DisclaimerBanner()

@@ -110,6 +110,7 @@ data class ShiftReplacementItem(
     val shiftTimeLabel: String,
     val originalHelperName: String,
     val reason: String,
+    val handoffNote: String = "",
     val scopePreview: String,
     val pendingTasksCount: Int,
     val revision: Long,

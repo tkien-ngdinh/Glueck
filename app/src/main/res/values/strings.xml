@@ -1170,6 +1170,161 @@
     <string name="g2_s04_part_afternoon">buổi chiều</string>
     <string name="g2_s04_part_evening">buổi tối</string>
 
+    <!-- APP Common Screens (#79: APP-PROFILE, APP-PERMISSIONS, APP-TERMS, APP-PRIVACY) -->
+    <string name="app_common_skip">Để sau</string>
+    <string name="app_common_continue">Tiếp tục</string>
+    <string name="app_common_back">Quay lại</string>
+    <string name="app_common_pending_review">Nội dung chờ duyệt</string>
+    <string name="app_common_design_draft_footer">Bản thiết kế. Nội dung chính thức cần được duyệt.</string>
+    <string name="app_common_summary_title">Tóm tắt</string>
+    <string name="app_common_hub_section">Màn chung ứng dụng (#79)</string>
+
+    <string name="app_profile_step">Bước 1/2</string>
+    <string name="app_profile_title">Thiết lập hồ sơ</string>
+    <string name="app_profile_subtitle">Chọn người bạn muốn theo dõi trên Glueck.</string>
+    <string name="app_profile_default_name">Nguyễn Minh Anh</string>
+    <string name="app_profile_rel_self">Tôi</string>
+    <string name="app_profile_rel_mother">Mẹ</string>
+    <string name="app_profile_rel_other">Khác</string>
+    <string name="app_profile_sub_self">Hồ sơ chăm sóc của tôi</string>
+    <string name="app_profile_sub_mother">Hồ sơ chăm sóc của mẹ</string>
+    <string name="app_profile_sub_other">Hồ sơ người thân khác</string>
+    <string name="app_profile_edit">Sửa</string>
+    <string name="app_profile_edit_dialog_title">Đổi tên hồ sơ</string>
+    <string name="app_profile_edit_dialog_label">Họ và tên</string>
+    <string name="app_profile_edit_save">Lưu</string>
+    <string name="app_profile_reminder_title">Nhắc lịch chăm sóc</string>
+    <string name="app_profile_reminder_sub">Xem lịch thuốc và lịch khám trong app</string>
+    <string name="app_profile_easymode_title">Chế độ chữ lớn</string>
+    <string name="app_profile_easymode_sub">Dễ xem lịch và thao tác</string>
+
+    <string name="app_permissions_step">Bước 2/2</string>
+    <string name="app_permissions_title">Quyền và thông báo</string>
+    <string name="app_permissions_subtitle">Bạn có thể thay đổi các quyền trong Cài đặt.</string>
+    <string name="app_permissions_location_title">Vị trí</string>
+    <string name="app_permissions_location_sub">Chia sẻ vị trí theo thời hạn</string>
+    <string name="app_permissions_notifications_title">Thông báo</string>
+    <string name="app_permissions_notifications_sub">Nhắc lịch thuốc và lịch khám</string>
+    <string name="app_permissions_mic_title">Micro</string>
+    <string name="app_permissions_mic_sub">Trợ lý giọng nói và cuộc gọi</string>
+    <string name="app_permissions_camera_title">Camera</string>
+    <string name="app_permissions_camera_sub">Quét đơn thuốc hoặc mã QR</string>
+    <string name="app_permissions_enter_cta">Vào Glueck</string>
+    <string name="app_permissions_open_settings_hint">Quyền đang được hệ thống quản lý. Bạn có thể mở Cài đặt ứng dụng để thu hồi hoặc cấp lại.</string>
+    <string name="app_permissions_open_settings_btn">Mở Cài đặt</string>
+    <string name="app_permissions_granted_msg">Đã cấp quyền %1$s trên hệ thống.</string>
+    <string name="app_permissions_denied_msg">Chưa cấp quyền %1$s. Bạn có thể cấp lại trong Cài đặt.</string>
+
+    <string name="app_terms_title">Điều khoản sử dụng</string>
+    <string name="app_terms_summary_body">Glueck hỗ trợ sắp xếp hồ sơ, nhắc lịch và phối hợp chăm sóc trong gia đình.
+Ứng dụng không thay thế tư vấn y tế.</string>
+    <string name="app_terms_item1_title">Sử dụng tài khoản</string>
+    <string name="app_terms_item1_body">Phần này sẽ hiển thị hướng dẫn sử dụng tài khoản Glueck.</string>
+    <string name="app_terms_item2_title">Chia sẻ hồ sơ</string>
+    <string name="app_terms_item2_body">Phần này sẽ mô tả quyền của người xem và thời hạn chia sẻ.</string>
+    <string name="app_terms_item3_title">Hỗ trợ chăm sóc</string>
+    <string name="app_terms_item3_body">Phần này sẽ nêu phạm vi và giới hạn của các tính năng chăm sóc.</string>
+    <string name="app_terms_item4_title">Trợ lý Glueck</string>
+    <string name="app_terms_item4_body">Phần này sẽ nêu cách xác nhận hành động trước khi thực hiện.</string>
+
+    <string name="app_privacy_title">Quyền riêng tư</string>
+    <string name="app_privacy_summary_body">Mục này dành cho thông tin về dữ liệu và quyền riêng tư trong Glueck.
+Bản chính thức sẽ được bổ sung sau.</string>
+    <string name="app_privacy_item1_title">Dữ liệu sử dụng</string>
+    <string name="app_privacy_item1_body">Mô tả các thông tin người dùng nhập và cách ứng dụng xử lý.</string>
+    <string name="app_privacy_item2_title">Cách dữ liệu được dùng</string>
+    <string name="app_privacy_item2_body">Mô tả dữ liệu phục vụ hồ sơ, lịch nhắc và các tính năng chăm sóc.</string>
+    <string name="app_privacy_item3_title">Ai được xem dữ liệu</string>
+    <string name="app_privacy_item3_body">Mô tả cách người dùng cấp và thu hồi quyền xem theo hồ sơ.</string>
+    <string name="app_privacy_item4_title">Lựa chọn của bạn</string>
+    <string name="app_privacy_item4_body">Giới thiệu phần cài đặt liên quan đến dữ liệu và quyền riêng tư.</string>
+    <string name="app_privacy_cta">Về cài đặt</string>
+
+    <!-- G4 Figma UI Strings (#79: S02, S09, S10, S22, S23) -->
+    <string name="g4_figma_s02_title">Chia sẻ hồ sơ</string>
+    <string name="g4_figma_s02_recipient_label">Người nhận</string>
+    <string name="g4_figma_s02_recipient_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s02_contact_label">Liên hệ</string>
+    <string name="g4_figma_s02_contact_default">ha@example.com</string>
+    <string name="g4_figma_s02_purpose_label">Mục đích chia sẻ</string>
+    <string name="g4_figma_s02_purpose_default">Hỗ trợ lịch khám tuần này</string>
+    <string name="g4_figma_s02_avatar_me">Mẹ</string>
+    <string name="g4_figma_s02_avatar_ha">Hà</string>
+    <string name="g4_figma_s02_avatar_linh">Linh</string>
+    <string name="g4_figma_s02_avatar_family">Gia đình</string>
+    <string name="g4_figma_s02_avatar_add">Thêm</string>
+    <string name="g4_figma_s02_toggle_view_title">Chỉ xem lịch khám</string>
+    <string name="g4_figma_s02_toggle_view_sub">Người nhận xem lịch được cấp</string>
+    <string name="g4_figma_s02_toggle_remind_title">Gửi nhắc hết hạn</string>
+    <string name="g4_figma_s02_toggle_remind_sub">Báo trước khi quyền tự hết hạn</string>
+    <string name="g4_figma_s02_ttl_banner_title">Quyền hết hạn sau 24 giờ.</string>
+    <string name="g4_figma_s02_ttl_banner_sub">Có thể thu hồi trong mục Chia sẻ.</string>
+    <string name="g4_figma_s02_cta">Xác nhận chia sẻ</string>
+    <string name="g4_figma_s02_manage_title">Quản lý quyền &amp; kiểm tra backend (#78)</string>
+
+    <string name="g4_figma_s09_title">Bàn giao chăm sóc</string>
+    <string name="g4_figma_s09_seen_pill">Đã xem</string>
+    <string name="g4_figma_s09_tab_all">Tất cả</string>
+    <string name="g4_figma_s09_tab_tasks">Việc</string>
+    <string name="g4_figma_s09_tab_notes">Ghi chú</string>
+    <string name="g4_figma_s09_hero_badge">Đang trực</string>
+    <string name="g4_figma_s09_hero_title">Hà đang phụ trách ca chiều</string>
+    <string name="g4_figma_s09_today">Hôm nay</string>
+    <string name="g4_figma_s09_yesterday">Hôm qua</string>
+    <string name="g4_figma_s09_row1_title">Đã bàn giao hồ sơ cho Hà</string>
+    <string name="g4_figma_s09_row1_sub">15:31 · Ca chiều</string>
+    <string name="g4_figma_s09_row2_title">Chuẩn bị tài liệu cho buổi khám</string>
+    <string name="g4_figma_s09_row2_sub">14:50 · Việc chưa xong</string>
+    <string name="g4_figma_s09_row3_title">Mẹ đã xác nhận lượt thuốc</string>
+    <string name="g4_figma_s09_row3_sub">11:04 · Đã ghi nhật ký</string>
+    <string name="g4_figma_s09_row4_title">Đã lưu ghi chú bàn giao</string>
+    <string name="g4_figma_s09_row4_sub">20:12 · Nguyễn Minh Anh</string>
+    <string name="g4_figma_s09_row5_title">Đã cập nhật lịch chăm sóc</string>
+    <string name="g4_figma_s09_row5_sub">09:41 · Xem sổ bàn giao</string>
+    <string name="g4_figma_s09_actions_title">Thao tác giao việc &amp; bàn giao C09</string>
+
+    <string name="g4_figma_s10_title">Lên lịch hỗ trợ</string>
+    <string name="g4_figma_s10_pill_shift">Ca chiều</string>
+    <string name="g4_figma_s10_caregiver_label">Người chăm sóc</string>
+    <string name="g4_figma_s10_caregiver_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s10_profile_label">Hồ sơ</string>
+    <string name="g4_figma_s10_profile_default">Nguyễn Minh Anh</string>
+    <string name="g4_figma_s10_expected_shift">Ca dự kiến</string>
+    <string name="g4_figma_s10_pending_confirm">Chờ người nhận
+xác nhận</string>
+    <string name="g4_figma_s10_repeat_title">Lặp lại vào ngày thường</string>
+    <string name="g4_figma_s10_repeat_sub">Thứ 2–Thứ 6</string>
+    <string name="g4_figma_s10_cta">Gửi đề xuất ca %1$s</string>
+    <string name="g4_figma_s10_details_title">Chi tiết đợt &amp; danh sách ca</string>
+
+    <string name="g4_figma_s22_title">Mượn thiết bị</string>
+    <string name="g4_figma_s22_subtitle">Quét khi nhận hoặc trả thiết bị</string>
+    <string name="g4_figma_s22_detail_pill">Chi tiết bàn giao</string>
+    <string name="g4_figma_s22_code_default">TB-018</string>
+    <string name="g4_figma_s22_code_sub">Thiết bị chăm sóc · bàn giao</string>
+    <string name="g4_figma_s22_row_code">Mã thiết bị</string>
+    <string name="g4_figma_s22_row_record">Hồ sơ mượn</string>
+    <string name="g4_figma_s22_record_default">Phiếu M-2612-18</string>
+    <string name="g4_figma_s22_row_status">Tình trạng</string>
+    <string name="g4_figma_s22_status_waiting">Chờ xác nhận nhận</string>
+    <string name="g4_figma_s22_btn_scan">Quét mã</string>
+    <string name="g4_figma_s22_btn_share">Chia sẻ mã</string>
+    <string name="g4_figma_s22_copied_msg">Đã sao chép mã thiết bị.</string>
+
+    <string name="g4_figma_s23_title">Chuyển giao ca</string>
+    <string name="g4_figma_s23_pill_duty">Ca trực</string>
+    <string name="g4_figma_s23_pill_replace">Thay ca</string>
+    <string name="g4_figma_s23_pill_history">Lịch sử</string>
+    <string name="g4_figma_s23_search_hint">Tìm người hỗ trợ</string>
+    <string name="g4_figma_s23_receiver_prefix">Người nhận · %1$s</string>
+    <string name="g4_figma_s23_handoff_time_label">Giờ bàn giao</string>
+    <string name="g4_figma_s23_handoff_day">Hôm nay</string>
+    <string name="g4_figma_s23_note_placeholder">Ghi chú bàn giao</string>
+    <string name="g4_figma_s23_info_title">Hồ sơ Minh Anh</string>
+    <string name="g4_figma_s23_info_sub">Người nhận cần xác nhận
+trước khi chuyển ca.</string>
+    <string name="g4_figma_s23_view_shift">Xem ca</string>
+    <string name="g4_figma_s23_cta">Gửi yêu cầu thay ca</string>
     <!-- G1 and account frames of the Glueck Figma page. -->
     <string name="g1a_back_to_login">Quay lại đăng nhập</string>
     <string name="g1a_change_email">Đổi email</string>
@@ -1271,6 +1426,12 @@
     <string name="g1a_terms_unavailable">Phần Điều khoản và Quyền riêng tư chưa có trong bản này.</string>
     <string name="g1a_email_hint" translatable="false">minhanh@example.com</string>
     <string name="g1a_password_hint" translatable="false">••••••••••</string>
+
+    <!-- S23 review fixes (#79) -->
+    <string name="g4_s23_err_no_valid_candidate">Không có ứng viên hợp lệ để gửi yêu cầu thay ca.</string>
+    <string name="g4_s23_selected_conflict_hint">Ứng viên này đang trùng ca — không thể gửi yêu cầu thay ca.</string>
+    <string name="g4_s23_selected_offered_hint">Đã gửi đề nghị — hãy dùng nút Xác nhận thay ca bên dưới để chốt.</string>
+    <string name="g4_s23_no_matching_candidates">Không tìm thấy người hỗ trợ phù hợp.</string>
     <string name="g2_s05_title">Kho thuốc</string>
     <string name="g2_s05_valid_lots">Lô còn hạn</string>
     <string name="g2_s05_attention_lots">Lô cần chú ý</string>

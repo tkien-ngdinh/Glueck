@@ -1171,6 +1171,161 @@
     <string name="g2_s04_part_afternoon">afternoon</string>
     <string name="g2_s04_part_evening">evening</string>
 
+    <!-- APP Common Screens (#79: APP-PROFILE, APP-PERMISSIONS, APP-TERMS, APP-PRIVACY) -->
+    <string name="app_common_skip">Later</string>
+    <string name="app_common_continue">Continue</string>
+    <string name="app_common_back">Go back</string>
+    <string name="app_common_pending_review">Pending review</string>
+    <string name="app_common_design_draft_footer">Design draft. Official content requires approval.</string>
+    <string name="app_common_summary_title">Summary</string>
+    <string name="app_common_hub_section">Common App Screens (#79)</string>
+
+    <string name="app_profile_step">Step 1/2</string>
+    <string name="app_profile_title">Profile setup</string>
+    <string name="app_profile_subtitle">Choose who you want to care for on Glueck.</string>
+    <string name="app_profile_default_name">Nguyễn Minh Anh</string>
+    <string name="app_profile_rel_self">Me</string>
+    <string name="app_profile_rel_mother">Mom</string>
+    <string name="app_profile_rel_other">Other</string>
+    <string name="app_profile_sub_self">My care profile</string>
+    <string name="app_profile_sub_mother">Mom\'s care profile</string>
+    <string name="app_profile_sub_other">Other family member profile</string>
+    <string name="app_profile_edit">Edit</string>
+    <string name="app_profile_edit_dialog_title">Edit profile name</string>
+    <string name="app_profile_edit_dialog_label">Full name</string>
+    <string name="app_profile_edit_save">Save</string>
+    <string name="app_profile_reminder_title">Care reminders</string>
+    <string name="app_profile_reminder_sub">View medication and visit schedules in app</string>
+    <string name="app_profile_easymode_title">Large text mode</string>
+    <string name="app_profile_easymode_sub">Easier to read schedules and tap controls</string>
+
+    <string name="app_permissions_step">Step 2/2</string>
+    <string name="app_permissions_title">Permissions &amp; alerts</string>
+    <string name="app_permissions_subtitle">You can update these permissions anytime in Settings.</string>
+    <string name="app_permissions_location_title">Location</string>
+    <string name="app_permissions_location_sub">Time-limited location sharing</string>
+    <string name="app_permissions_notifications_title">Notifications</string>
+    <string name="app_permissions_notifications_sub">Medication and visit reminders</string>
+    <string name="app_permissions_mic_title">Microphone</string>
+    <string name="app_permissions_mic_sub">Voice assistant and calls</string>
+    <string name="app_permissions_camera_title">Camera</string>
+    <string name="app_permissions_camera_sub">Scan prescriptions or QR codes</string>
+    <string name="app_permissions_enter_cta">Enter Glueck</string>
+    <string name="app_permissions_open_settings_hint">This permission is managed by Android. Open App Settings to change or revoke it.</string>
+    <string name="app_permissions_open_settings_btn">Open Settings</string>
+    <string name="app_permissions_granted_msg">%1$s permission granted.</string>
+    <string name="app_permissions_denied_msg">%1$s permission not granted. You can enable it in Settings.</string>
+
+    <string name="app_terms_title">Terms of Use</string>
+    <string name="app_terms_summary_body">Glueck helps organize records, reminders, and family care coordination.
+The app does not replace professional medical advice.</string>
+    <string name="app_terms_item1_title">Account usage</string>
+    <string name="app_terms_item1_body">This section will display guidelines for using a Glueck account.</string>
+    <string name="app_terms_item2_title">Profile sharing</string>
+    <string name="app_terms_item2_body">This section will describe viewer permissions and sharing duration.</string>
+    <string name="app_terms_item3_title">Care support</string>
+    <string name="app_terms_item3_body">This section will outline the scope and limits of care features.</string>
+    <string name="app_terms_item4_title">Glueck Assistant</string>
+    <string name="app_terms_item4_body">This section will describe action confirmation before execution.</string>
+
+    <string name="app_privacy_title">Privacy Policy</string>
+    <string name="app_privacy_summary_body">This section covers data handling and privacy in Glueck.
+Official wording will be added later.</string>
+    <string name="app_privacy_item1_title">Data used</string>
+    <string name="app_privacy_item1_body">Describes information entered by users and how the app processes it.</string>
+    <string name="app_privacy_item2_title">How data is used</string>
+    <string name="app_privacy_item2_body">Describes data used for profiles, reminders, and care features.</string>
+    <string name="app_privacy_item3_title">Who can view data</string>
+    <string name="app_privacy_item3_body">Describes how users grant and revoke profile viewing permissions.</string>
+    <string name="app_privacy_item4_title">Your choices</string>
+    <string name="app_privacy_item4_body">Introduces settings related to data management and privacy.</string>
+    <string name="app_privacy_cta">Back to settings</string>
+
+    <!-- G4 Figma UI Strings (#79: S02, S09, S10, S22, S23) -->
+    <string name="g4_figma_s02_title">Share Profile</string>
+    <string name="g4_figma_s02_recipient_label">Recipient</string>
+    <string name="g4_figma_s02_recipient_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s02_contact_label">Contact</string>
+    <string name="g4_figma_s02_contact_default">ha@example.com</string>
+    <string name="g4_figma_s02_purpose_label">Sharing purpose</string>
+    <string name="g4_figma_s02_purpose_default">Support this week\'s visits</string>
+    <string name="g4_figma_s02_avatar_me">Mom</string>
+    <string name="g4_figma_s02_avatar_ha">Hà</string>
+    <string name="g4_figma_s02_avatar_linh">Linh</string>
+    <string name="g4_figma_s02_avatar_family">Family</string>
+    <string name="g4_figma_s02_avatar_add">Add</string>
+    <string name="g4_figma_s02_toggle_view_title">View schedule only</string>
+    <string name="g4_figma_s02_toggle_view_sub">Recipient views granted schedule</string>
+    <string name="g4_figma_s02_toggle_remind_title">Expiry reminder</string>
+    <string name="g4_figma_s02_toggle_remind_sub">Notify before access expires</string>
+    <string name="g4_figma_s02_ttl_banner_title">Access expires after 24 hours.</string>
+    <string name="g4_figma_s02_ttl_banner_sub">Can be revoked anytime in Sharing.</string>
+    <string name="g4_figma_s02_cta">Confirm sharing</string>
+    <string name="g4_figma_s02_manage_title">Access management &amp; backend check (#78)</string>
+
+    <string name="g4_figma_s09_title">Care Handoff</string>
+    <string name="g4_figma_s09_seen_pill">Seen</string>
+    <string name="g4_figma_s09_tab_all">All</string>
+    <string name="g4_figma_s09_tab_tasks">Tasks</string>
+    <string name="g4_figma_s09_tab_notes">Notes</string>
+    <string name="g4_figma_s09_hero_badge">On duty</string>
+    <string name="g4_figma_s09_hero_title">Hà is covering the afternoon shift</string>
+    <string name="g4_figma_s09_today">Today</string>
+    <string name="g4_figma_s09_yesterday">Yesterday</string>
+    <string name="g4_figma_s09_row1_title">Profile handed off to Hà</string>
+    <string name="g4_figma_s09_row1_sub">15:31 · Afternoon shift</string>
+    <string name="g4_figma_s09_row2_title">Prepare documents for appointment</string>
+    <string name="g4_figma_s09_row2_sub">14:50 · Pending task</string>
+    <string name="g4_figma_s09_row3_title">Mom confirmed medication dose</string>
+    <string name="g4_figma_s09_row3_sub">11:04 · Logged</string>
+    <string name="g4_figma_s09_row4_title">Saved handoff note</string>
+    <string name="g4_figma_s09_row4_sub">20:12 · Nguyễn Minh Anh</string>
+    <string name="g4_figma_s09_row5_title">Updated care schedule</string>
+    <string name="g4_figma_s09_row5_sub">09:41 · View handoff log</string>
+    <string name="g4_figma_s09_actions_title">C09 Task &amp; Handoff actions</string>
+
+    <string name="g4_figma_s10_title">Support Schedule</string>
+    <string name="g4_figma_s10_pill_shift">Afternoon</string>
+    <string name="g4_figma_s10_caregiver_label">Caregiver</string>
+    <string name="g4_figma_s10_caregiver_default">Nguyễn Thu Hà</string>
+    <string name="g4_figma_s10_profile_label">Profile</string>
+    <string name="g4_figma_s10_profile_default">Nguyễn Minh Anh</string>
+    <string name="g4_figma_s10_expected_shift">Planned shift</string>
+    <string name="g4_figma_s10_pending_confirm">Waiting for
+confirmation</string>
+    <string name="g4_figma_s10_repeat_title">Repeat on weekdays</string>
+    <string name="g4_figma_s10_repeat_sub">Mon–Fri</string>
+    <string name="g4_figma_s10_cta">Send %1$s shift proposal</string>
+    <string name="g4_figma_s10_details_title">Engagement &amp; shift list</string>
+
+    <string name="g4_figma_s22_title">Borrow Asset</string>
+    <string name="g4_figma_s22_subtitle">Scan when checking out or returning</string>
+    <string name="g4_figma_s22_detail_pill">Handoff details</string>
+    <string name="g4_figma_s22_code_default">TB-018</string>
+    <string name="g4_figma_s22_code_sub">Care asset · custody</string>
+    <string name="g4_figma_s22_row_code">Asset code</string>
+    <string name="g4_figma_s22_row_record">Borrow record</string>
+    <string name="g4_figma_s22_record_default">Slip M-2612-18</string>
+    <string name="g4_figma_s22_row_status">Status</string>
+    <string name="g4_figma_s22_status_waiting">Waiting confirmation</string>
+    <string name="g4_figma_s22_btn_scan">Scan code</string>
+    <string name="g4_figma_s22_btn_share">Share code</string>
+    <string name="g4_figma_s22_copied_msg">Copied asset code.</string>
+
+    <string name="g4_figma_s23_title">Shift Handoff</string>
+    <string name="g4_figma_s23_pill_duty">Shifts</string>
+    <string name="g4_figma_s23_pill_replace">Replace</string>
+    <string name="g4_figma_s23_pill_history">History</string>
+    <string name="g4_figma_s23_search_hint">Find helper</string>
+    <string name="g4_figma_s23_receiver_prefix">Recipient · %1$s</string>
+    <string name="g4_figma_s23_handoff_time_label">Handoff time</string>
+    <string name="g4_figma_s23_handoff_day">Today</string>
+    <string name="g4_figma_s23_note_placeholder">Handoff note</string>
+    <string name="g4_figma_s23_info_title">Minh Anh\'s Profile</string>
+    <string name="g4_figma_s23_info_sub">Recipient must confirm
+before shift transfer.</string>
+    <string name="g4_figma_s23_view_shift">View shift</string>
+    <string name="g4_figma_s23_cta">Send replacement request</string>
     <!-- G1 and account frames of the Glueck Figma page. -->
     <string name="g1a_back_to_login">Back to log in</string>
     <string name="g1a_change_email">Change email</string>
@@ -1270,6 +1425,12 @@
     <string name="g1f_s11_title">Care call</string>
     <string name="g1a_name_hint">Nguyen Minh Anh</string>
     <string name="g1a_terms_unavailable">Terms and Privacy are not in this build yet.</string>
+
+    <!-- S23 review fixes (#79) -->
+    <string name="g4_s23_err_no_valid_candidate">No eligible candidate available for replacement request.</string>
+    <string name="g4_s23_selected_conflict_hint">This candidate has a shift conflict and cannot be requested.</string>
+    <string name="g4_s23_selected_offered_hint">Offer already sent — use Confirm Replacement below to finalize.</string>
+    <string name="g4_s23_no_matching_candidates">No matching helpers found.</string>
     <string name="g2_s05_title">Medicine stock</string>
     <string name="g2_s05_valid_lots">Valid lots</string>
     <string name="g2_s05_attention_lots">Lots needing attention</string>
