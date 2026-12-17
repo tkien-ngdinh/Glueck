@@ -522,8 +522,8 @@ class G2ViewModelTest {
         runCurrent()
         val before = viewModel.screen.value.data()
         assertEquals(demoVaccinations(now), before.log)
-        val recordId = before.log.records.single().id
-        val appointmentId = before.log.planned.single().id
+        val recordId = before.log.records.first { it.id == "vaccination-demo-001" }.id
+        val appointmentId = before.log.planned.first { it.id == "vaccination-plan-001" }.id
 
         viewModel.attach(appointmentId, sampleEvidence())
         assertNull(viewModel.action.value.busyId)
