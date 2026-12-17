@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.rounded.WbSunny
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -319,7 +321,33 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { showLanguageDialog = true },
+                        .clickable(role = Role.Button) { showLanguageDialog = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsVectorIconBox(
+                        icon = Icons.Outlined.Language,
+                        bgColor = if (isDark) Color(0xFF183435) else Color(0xFFCAF0E9),
+                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                    )
+                    Spacer(modifier = Modifier.size(12.dp))
+                    Text(
+                        text = stringResource(R.string.app_settings_language_label),
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                        color = onScreenBg,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = extended.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsVectorIconBox(
@@ -342,7 +370,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.size(6.dp))
                     Icon(
                         painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = stringResource(R.string.app_settings_language_label),
+                        contentDescription = null,
                         tint = extended.textMuted,
                         modifier = Modifier.size(18.dp),
                     )

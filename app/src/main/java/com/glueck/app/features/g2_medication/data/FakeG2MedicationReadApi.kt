@@ -256,6 +256,11 @@ class FakeG2MedicationReadApi internal constructor(
                 val desired = persisted.reminders.associateBy { it.occurrenceId }
                 occurrences.mapNotNull { item ->
                     val stored = desired[scope.occurrence(item.occurrenceId)] ?: return@mapNotNull null
+                    // A reminder persisted on an earlier day (the demo dose is "now + 1h") would hide
+                    // today's dose until app data is cleared, so show the fixture time instead.
+                    if (stored.triggerAtEpochMillis < start) {
+                        return@mapNotNull item.copy(scheduleVersion = persisted.scheduleVersion)
+                    }
                     item.copy(
                         scheduleVersion = persisted.scheduleVersion,
                         scheduledAtEpochMillis = if (item.status == MedicationOccurrenceStatus.SCHEDULED) {
