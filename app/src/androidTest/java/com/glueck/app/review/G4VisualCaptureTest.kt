@@ -135,8 +135,12 @@ class G4VisualCaptureTest {
         composeRule.runOnIdle {
             navController.navigate(route) { launchSingleTop = true }
         }
+        composeRule.waitUntil(10_000L) {
+            navController.currentDestination?.route != "g5_experience_location"
+        }
         composeRule.waitForIdle()
-        Thread.sleep(350L)
+        Thread.sleep(600L)
+        composeRule.waitForIdle()
 
         val themeLabel = if (dark) "dark" else "light"
         val modeLabel = if (easy) "easy" else "normal"

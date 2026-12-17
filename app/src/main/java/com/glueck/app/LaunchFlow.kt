@@ -67,6 +67,12 @@ import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.GlueckTextStyles
+import com.glueck.app.features.g1_profile_comms.ui.account.ForgotPasswordScreen
+import com.glueck.app.features.g1_profile_comms.ui.account.LoginScreen
+import com.glueck.app.features.g1_profile_comms.ui.account.ResetSentScreen
+import com.glueck.app.features.g1_profile_comms.ui.account.SignUpScreen
+import com.glueck.app.features.g1_profile_comms.ui.account.VerifyEmailScreen
+import com.glueck.app.features.g1_profile_comms.ui.home.EmailSignInState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,7 +109,8 @@ internal fun GlueckLaunchGate(
     }
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var loginFromIntro by rememberSaveable { mutableStateOf(false) }
-    val immersive = !forceEnterApp && !session.isSignedIn
+    val onAccountScreens = !forceEnterApp && !session.isSignedIn && !showSplash && (introComplete || loginFromIntro)
+    val immersive = !forceEnterApp && !session.isSignedIn && !onAccountScreens
 
     DisposableEffect(window, view, immersive) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -154,9 +161,8 @@ internal fun GlueckLaunchGate(
                 loginFromIntro = true
             },
         )
-        else -> GlueckLoginScreen(
+        else -> GlueckAccountLaunchFlow(
             auth = auth,
-            dataSourceMode = dataSourceMode,
             onBack = {
                 loginFromIntro = false
                 introComplete = false
@@ -327,115 +333,87 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private enum class LaunchAccountStep {
+    LOGIN,
+    SIGN_UP,
+    FORGOT,
+    RESET_SENT,
+    VERIFY_EMAIL,
+}
+
 @Composable
-private fun GlueckLoginScreen(
+private fun GlueckAccountLaunchFlow(
     auth: AuthRepository,
-    dataSourceMode: DataSourceMode,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val spacing = GlueckTheme.spacing
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var hasError by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
-        verticalArrangement = Arrangement.spacedBy(spacing.md),
-    ) {
-        Surface(
-            onClick = onBack,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.nav_back))
-            }
-        }
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            modifier = Modifier.align(Alignment.CenterHorizontally).size(68.dp),
-        )
-        Text(
-            stringResource(R.string.launch_welcome_back),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Text(
-            stringResource(R.string.launch_sign_in_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Spacer(Modifier.height(spacing.sm))
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it; hasError = false },
-            label = { Text(stringResource(R.string.launch_email)) },
-            singleLine = true,
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it; hasError = false },
-            label = { Text(stringResource(R.string.launch_password)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (hasError) {
-            Text(stringResource(R.string.launch_sign_in_error), color = MaterialTheme.colorScheme.error)
-        }
-        Button(
-            onClick = {
-                if (busy) return@Button
-                busy = true
-                hasError = false
+    var step by rememberSaveable { mutableStateOf(LaunchAccountStep.LOGIN) }
+    var pendingEmail by rememberSaveable { mutableStateOf("") }
+    var signInState by remember { mutableStateOf(EmailSignInState()) }
+
+    when (step) {
+        LaunchAccountStep.LOGIN -> LoginScreen(
+            state = signInState,
+            onBack = onBack,
+            onSignIn = { email, password ->
+                if (signInState.busy) return@LoginScreen
+                signInState = EmailSignInState(busy = true)
                 scope.launch {
-                    auth.signInWithEmail(email.trim(), password)
-                        .onFailure { hasError = true }
-                    busy = false
+                    val result = auth.signInWithEmail(email, password)
+                    signInState = if (result.isFailure) {
+                        EmailSignInState(busy = false, messageRes = R.string.launch_sign_in_error)
+                    } else {
+                        EmailSignInState(busy = false)
+                    }
                 }
             },
-            enabled = !busy,
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-        ) {
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Text(stringResource(R.string.launch_sign_in))
-        }
-        if (dataSourceMode != DataSourceMode.FIREBASE) {
-            Button(
-                onClick = {
-                    if (busy) return@Button
-                    busy = true
-                    scope.launch {
-                        auth.signInDemo(CareRole.OWNER).onFailure { hasError = true }
-                        busy = false
+            onDemoSignIn = { role ->
+                if (signInState.busy) return@LoginScreen
+                signInState = EmailSignInState(busy = true)
+                scope.launch {
+                    val result = auth.signInDemo(role)
+                    signInState = if (result.isFailure) {
+                        EmailSignInState(busy = false, messageRes = R.string.launch_sign_in_error)
+                    } else {
+                        EmailSignInState(busy = false)
                     }
-                },
-                enabled = !busy,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-            ) {
-                Text(stringResource(R.string.launch_demo_sign_in))
-            }
-        }
+                }
+            },
+            onSignUp = {
+                signInState = EmailSignInState()
+                step = LaunchAccountStep.SIGN_UP
+            },
+            onForgot = {
+                signInState = EmailSignInState()
+                step = LaunchAccountStep.FORGOT
+            },
+        )
+        LaunchAccountStep.SIGN_UP -> SignUpScreen(
+            onBack = { step = LaunchAccountStep.LOGIN },
+            onLogin = { step = LaunchAccountStep.LOGIN },
+            onCreate = { email ->
+                pendingEmail = email
+                step = LaunchAccountStep.VERIFY_EMAIL
+            },
+        )
+        LaunchAccountStep.FORGOT -> ForgotPasswordScreen(
+            onBack = { step = LaunchAccountStep.LOGIN },
+            onLogin = { step = LaunchAccountStep.LOGIN },
+            onSend = { email ->
+                pendingEmail = email
+                step = LaunchAccountStep.RESET_SENT
+            },
+        )
+        LaunchAccountStep.RESET_SENT -> ResetSentScreen(
+            email = pendingEmail,
+            onBack = { step = LaunchAccountStep.FORGOT },
+            onLogin = { step = LaunchAccountStep.LOGIN },
+        )
+        LaunchAccountStep.VERIFY_EMAIL -> VerifyEmailScreen(
+            email = pendingEmail,
+            onBack = { step = LaunchAccountStep.SIGN_UP },
+            onVerified = { step = LaunchAccountStep.LOGIN },
+            onChangeEmail = { step = LaunchAccountStep.SIGN_UP },
+        )
     }
 }

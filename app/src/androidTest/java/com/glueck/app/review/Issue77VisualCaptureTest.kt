@@ -72,25 +72,30 @@ class Issue77VisualCaptureTest {
     private fun enterMainApp() {
         val activity = compose.activity
         val skip = hasContentDescription(activity.getString(R.string.launch_skip))
-        val demo = hasText(activity.getString(R.string.launch_demo_sign_in))
+        val brandDemo = hasContentDescription(activity.getString(R.string.g1_home_signed_out))
+        val ownerRole = hasText(activity.getString(R.string.g1_account_owner))
         val home = SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role,
             androidx.compose.ui.semantics.Role.Tab,
         ) and hasContentDescription(activity.getString(R.string.nav_g5_home))
         compose.waitUntil(15_000L) {
             compose.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(demo).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(brandDemo).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodes(home).fetchSemanticsNodes().isNotEmpty()
         }
         if (compose.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodes(skip).onFirst().performClick()
             compose.waitUntil(15_000L) {
-                compose.onAllNodes(demo).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(brandDemo).fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodes(home).fetchSemanticsNodes().isNotEmpty()
             }
         }
-        if (compose.onAllNodes(demo).fetchSemanticsNodes().isNotEmpty()) {
-            compose.onAllNodes(demo).onFirst().performClick()
+        if (compose.onAllNodes(brandDemo).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodes(brandDemo).onFirst().performClick()
+            compose.waitUntil(10_000L) {
+                compose.onAllNodes(ownerRole).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodes(ownerRole).onFirst().performClick()
         }
         compose.waitUntil(15_000L) { compose.onAllNodes(home).fetchSemanticsNodes().isNotEmpty() }
     }
