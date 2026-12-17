@@ -39,11 +39,11 @@
 ### D. Checklist Riêng Cho Uyên Khi Ngồi Bấm Máy Song Song Với Kiên (Live Demo)
 - **Trước giờ lên demo (tối 17/12 khi chạy `#85`):**
   1. Kiểm tra chắc chắn APK cuối cùng đã merge `#75, #77, #79, #80` và pass `#83, #84` (cũng đúng vai trò **Release Lead** của Uyên).
-  2. Chuẩn bị 2 máy Android thật đã đăng nhập sẵn tài khoản **Kiên** (máy chiếu chính) và tài khoản **người hỗ trợ / Uyên** (máy đối ứng — đặc biệt dùng chính máy thật `API 36` của Uyên cho màn gọi **LiveKit `C11`**), tắt hết thông báo Messenger/Zalo.
+  2. Chuẩn bị 2 máy Android thật đã đăng nhập sẵn tài khoản **Kiên** (máy chiếu chính) và tài khoản **người hỗ trợ / Uyên** (máy đối ứng — đặc biệt dùng chính máy thật `API 36` của Uyên cho màn gọi **LiveKit `C11`**), tắt hết thông báo Messenger/Zalo, và **đảm bảo đã nạp file `dav_catalog.sqlite` + `.sha256` vào `filesDir`** của máy demo.
   3. Ghim sẵn dữ liệu gia đình của Kiên (đơn thuốc mẫu của mẹ cho `C03`, bộ hồ sơ offline đã tải sẵn `C19`, chỉ số `C07` và biểu đồ WHO cháu nhỏ `C08`, lịch sử khám `C06`).
 - **Quy tắc tay bấm lúc Kiên thuyết minh:**
   1. **Đi đúng 4 Cảnh theo nhịp Kiên nói** — không bấm nhanh vượt lời thoại của Kiên, cũng không bấm thừa sang màn ngoài kịch bản.
-  2. **Vùng CẤM BẤM trên APK `DataSourceMode.FIREBASE`:** Tuyệt đối **không bấm** vào `C14` (Trợ lý AI), `C24` (Chia sẻ vị trí bản đồ), `C18` (Yêu cầu trợ giúp), hay `C13` nếu đang còn gắn `Unavailable*` ở `G5DiModule`/`G1DiModule` — tránh hiện thông báo *"Chưa cấu hình cho chế độ dữ liệu này"* trước mặt thầy.
+  2. **Vùng CẤM BẤM trên APK `DataSourceMode.FIREBASE`:** Tuyệt đối **không bấm** vào `C14` (Trợ lý AI), `C24` (Vị trí bản đồ), `C13`, `C12/C15` (khi `G5DiModule` còn `Unavailable*` ở `FIREBASE`), `C18` (Yêu cầu trợ giúp), các nút ghi ở `S10/S22/S23`, `S17` nút Xem/Áp dụng, hoặc 4 nút phụ trên `S05` — tránh hiện thông báo *"Unavailable / Not connected"* trước mặt thầy.
   3. **Khi chuyển cảnh Ngắt mạng (`C19`):** Kéo thanh thông báo bật Chế độ máy bay thật nhanh rồi mở ngay tab Hồ sơ → Bộ ngoại tuyến; sau khi Kiên nói xong phần offline thì bật lại Wi-Fi/4G ngay để kịp chạy Cảnh 4 (`C25` Chat & `C06` PDF).
 
 ---
@@ -52,7 +52,7 @@
 **Phạm vi sở hữu:** `C03` (Nhập thuốc OCR & DAV 55k), `C04` (Điều phối đợt uống thuốc), `C05` (Kho thuốc gia đình), `C17` (Đối chiếu đơn tái khám), `C21` (Sổ tiêm chủng) + Nền **`T02a` (AlarmManager)** + **QA Automation & DAV Data Lead**.
 
 ### A. Điểm sáng & Chủ điểm môn học phải nói được
-- **`C03` OCR + 55.030 ID thuốc DAV (`W07` SQLite):** Dùng **CameraX + ML Kit Text Recognition** đọc đơn thuốc, sau đó tra cứu cục bộ trên **55.030 dòng danh mục Cục Quản lý Dược (DAV)** bằng **SQLite FTS5** (tốc độ dưới 10ms offline) kèm xác minh **SHA-256** sidecar.
+- **`C03` OCR + 55.030 ID thuốc DAV (`W07` SQLite):** Dùng **chụp/chọn ảnh qua `FileProvider` (`C03PhotoProvider`) + `ML Kit Text Recognition`** đọc đơn thuốc, sau đó tra cứu cục bộ trên **55.030 dòng danh mục Cục Quản lý Dược (DAV)** bằng **SQLite FTS5** (tốc độ dưới 10ms offline) kèm xác minh **SHA-256** sidecar (lưu ý file catalog nằm ngoài APK và cần provision vào `filesDir`).
 - **`T02a` Nhắc lịch bền vững (`W08` Local Notification & BroadcastReceiver):** Đặt lịch bằng `AlarmManager` (xử lý `ExactAlarm`, vượt **Doze Mode**) kèm `BootCompletedReceiver` và `TimeChangeReceiver` để khôi phục lịch nhắc khi máy reboot hoặc đổi múi giờ.
 - **`C04` & `C05` Chống trừ kho trùng lặp (`W08` Firestore Transaction):** Dùng transaction kết hợp khóa chống trùng (`occurrenceId` / `g2_intake_postings`) để dù 2 người nhà bấm xác nhận cùng lúc cũng chỉ trừ tồn kho đúng 1 lần.
 
@@ -106,7 +106,7 @@
 ### A. Điểm sáng & Chủ điểm môn học phải nói được
 - **Design System & Accessibility (`W05–W06` Compose + Figma):** Xây dựng trọn bộ `GlueckTheme` (`Color`, `Type`, `Shape`, `Spacing`) theo Figma Glueck hỗ trợ **Sáng/Tối**, chế độ chữ lớn **`EasyTypography` (`EasyMode`)**, vùng chạm tối thiểu `48dp` và hỗ trợ TalkBack.
 - **`T03` Sync Core Offline-First (`W07–W08` Room + WorkManager):** Thiết kế `SyncOutboxEntity` trong `GlueckDatabase` sử dụng **`operationId` làm khóa chính (idempotent)** để chống ghi lặp khi retry, kết hợp `WorkManager` (`SyncOutboxWorker`) và phát hiện xung đột phiên bản `baseRevision` (`SyncConflictDialog`) để người dùng tự rà lại chứ không âm thầm ghi đè.
-- **`C12` Thẻ khẩn cấp & `C15` Bài đọc TTS (`#80`):** Thẻ ICE nối với `ShortReportRenderer` cảnh báo khi nguồn dữ liệu cũ; Bài đọc hỗ trợ lọc chủ đề và nghe đọc bằng Text-To-Speech (`TTS`).
+- **`C12` Thẻ khẩn cấp & `C15` Bài đọc TTS (`#80`):** Trong PR `#101`, Thẻ ICE nối với `ShortReportRenderer` cảnh báo nguồn cũ và Bài đọc hỗ trợ lọc chủ đề + nghe đọc bằng **Android `TextToSpeech` (`TTS`)** trên **fixture `FAKE`**; cùng với `SettingsScreen` + `ThemeModeManager` (Sáng/Tối). *(Lưu ý: `C13` Glance Widget, `C14` AI Speech và `C24` Maps hiện mới dừng ở UI Figma + `FAKE`, chưa nối SDK/Cloud thật).*
 
 ### B. Shortcut Code & PR chính chủ (Mở ngay khi thầy kiểm tra Git/Code)
 - **PR tiêu biểu:** `#47` (Design System), `#48` (`T03` SyncCore + Room Outbox `#32`), `#89` (Nền Compose & bộ asset Figma `#69`), `#92` (`Room + WorkManager` nối Emulator `#57`), `#101` (UI G5 + C12/C15 `#80`).
