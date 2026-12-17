@@ -67,7 +67,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                 }
             }
             if (session.isSignedIn && !viewModel.demo) {
-                var householdId by remember(session.uid) { mutableStateOf("") }
+                var householdId by rememberSaveable(session.uid) { mutableStateOf("") }
                 G2Field(R.string.g2_household_id, householdId) { householdId = it }
                 G2SecondaryButton(stock.titleRes, { openInventory(householdId.trim()) },
                     enabled = householdId.isNotBlank() && '/' !in householdId)
@@ -250,7 +250,6 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
                 } else {
-                    S04ReminderPermissions(inexact = false)
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)

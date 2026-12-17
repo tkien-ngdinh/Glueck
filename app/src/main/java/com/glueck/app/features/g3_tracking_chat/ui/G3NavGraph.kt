@@ -67,7 +67,8 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                         if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Surface(
                             onClick = {
-                                val arg = if (demo || destination.screen == ScreenId.S25) destination.arg
+                                // S06 and S25 are keyed by visit / channel, not by profile.
+                                val arg = if (demo || destination.screen == ScreenId.S25 || destination.screen == ScreenId.S06) destination.arg
                                 else requireNotNull(session.activeProfileId)
                                 navController.navigateToScreen(GlueckScreen.byScreenId(destination.screen), arg)
                             },

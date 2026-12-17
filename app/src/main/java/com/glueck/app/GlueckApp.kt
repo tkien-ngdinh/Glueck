@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -93,6 +94,7 @@ fun GlueckApp(
     }
 
     val navController = rememberNavController()
+    val signOutScope = androidx.compose.runtime.rememberCoroutineScope()
     val target = reminderTarget?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(target) {
         val reminder = target ?: return@LaunchedEffect
@@ -119,6 +121,7 @@ fun GlueckApp(
                 onToggleEasyMode = easyModeManager::setEasyMode,
                 themeMode = themeMode,
                 onSelectThemeMode = { themeModeManager?.setThemeMode(it) },
+                onSignOutRequested = { signOutScope.launch { authRepository.signOut() } },
                 modifier = modifier,
                 navController = navController,
             )
@@ -138,6 +141,7 @@ fun GlueckShell(
     onToggleEasyMode: (Boolean) -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onSignOutRequested: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
     val navEntry by navController.currentBackStackEntryAsState()
@@ -163,6 +167,7 @@ fun GlueckShell(
                 onToggleEasyMode = onToggleEasyMode,
                 onBack = onBack,
                 onSignOut = {
+                    onSignOutRequested()
                     navController.navigate(AppRoute.ProfilesComms.route) {
                         popUpTo(navController.graph.startDestinationId) { inclusive = false }
                         launchSingleTop = true

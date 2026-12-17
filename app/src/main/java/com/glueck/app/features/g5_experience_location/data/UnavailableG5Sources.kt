@@ -12,6 +12,7 @@ import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapsho
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
@@ -53,7 +54,22 @@ internal object UnavailableFamilyHomeRepository : FamilyHomeRepository {
         profileId: String,
         pendingSyncCount: Int,
         conflictCount: Int,
-    ): Result<FamilyHomeSnapshot> = unavailable("C13 FamilyHomeRepository")
+    ): Result<FamilyHomeSnapshot> = Result.success(
+        // C13 has no cloud source yet: show an honest empty home (only real sync counters) instead of an error.
+        FamilyHomeSnapshot(
+            profileId = profileId,
+            profileName = "",
+            queue = emptyList(),
+            widget = WidgetPreviewData(
+                profileName = "",
+                nextMedicationTitle = null,
+                nextMedicationTime = null,
+                pendingSyncCount = pendingSyncCount,
+                conflictCount = conflictCount,
+                activeLocationShareCount = 0,
+            ),
+        ),
+    )
 }
 
 internal object UnavailableVietnameseAssistantRepository : VietnameseAssistantRepository {
