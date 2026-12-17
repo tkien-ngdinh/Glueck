@@ -43,6 +43,7 @@ import java.util.TimeZone
 @Composable
 internal fun S04Page(
     demo: Boolean,
+    title: Int = R.string.showcase_s04_title,
     searching: Boolean,
     onToggleSearch: () -> Unit,
     query: String,
@@ -67,7 +68,7 @@ internal fun S04Page(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(stringResource(R.string.showcase_s04_title), Modifier.semantics { heading() },
+        Text(stringResource(title), Modifier.semantics { heading() },
             style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.onBackground)
         if (searching) {
             Spacer(Modifier.height(12.dp))
@@ -186,7 +187,7 @@ internal fun S04ScheduleSections(
 private const val PAST_PREVIEW = 3
 
 @Composable
-private fun S04SectionTitle(title: String, next: Boolean = false, past: Boolean = false) {
+internal fun S04SectionTitle(title: String, next: Boolean = false, past: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
         Box(Modifier.size(12.dp, 24.dp).clip(RoundedCornerShape(6.dp))
             .background(if (next) GlueckTheme.colors.sectionAccentNext else if (past) GlueckTheme.colors.sectionAccentPast else GlueckTheme.colors.sectionAccentOverview))
@@ -197,7 +198,7 @@ private fun S04SectionTitle(title: String, next: Boolean = false, past: Boolean 
 
 /** Pill matching the frame's month/filter control. A [chevron] is drawn only when it opens a menu. */
 @Composable
-private fun S04Pill(text: String, chevron: Boolean, minWidth: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun S04Pill(text: String, chevron: Boolean, minWidth: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     val body: @Composable () -> Unit = {
@@ -266,7 +267,7 @@ private fun S04Overview(states: List<S04State>, month: Long?, onDetails: () -> U
 
 /** Three-part bar: taken, upcoming, everything else (overdue/canceled); all widths come from the loaded rows. */
 @Composable
-private fun S04ProgressBar(taken: Int, upcoming: Int, other: Int) {
+internal fun S04ProgressBar(taken: Int, upcoming: Int, other: Int) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colors = listOf(
         if (dark) MaterialTheme.colorScheme.onSurface else GlueckTheme.colors.progressPrimary,

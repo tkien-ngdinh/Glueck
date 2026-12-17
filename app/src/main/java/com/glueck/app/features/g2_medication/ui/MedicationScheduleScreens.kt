@@ -150,28 +150,3 @@ private fun ScheduleEditor(
         )
     }
 }
-
-@Composable
-internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.currentTimeMillis()) {
-    val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
-    lots.forEach { lot ->
-        key(lot.lotId) {
-            G2Card {
-                G2Heading(lot.product.displayName)
-                lot.batchCode?.let { G2Detail(stringResource(R.string.g2_batch_code, it)) }
-                G2Detail(stringResource(R.string.g2_lot, lot.lotId))
-                val unit = if (lot.unit == G2_TABLET_UNIT) stringResource(R.string.g2_tablet) else lot.unit
-                G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), unit))
-                G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
-                when {
-                    lot.expiresAtEpochMillis <= now -> GlueckStatusBadge(
-                        stringResource(R.string.g2_expired), tone = GlueckBadgeTone.Warning,
-                    )
-                    lot.quantity.signum() == 0 -> GlueckStatusBadge(
-                        stringResource(R.string.g2_out_of_stock), tone = GlueckBadgeTone.Warning,
-                    )
-                }
-            }
-        }
-    }
-}

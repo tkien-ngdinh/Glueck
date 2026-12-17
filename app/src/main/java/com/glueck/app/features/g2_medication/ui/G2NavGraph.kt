@@ -74,7 +74,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val form by viewModel.form.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        G2Page(importScreen.titleRes, back) {
+        G2BarePage(back, showBack = !((screen as? UiState.Success)?.data == true)) {
             G2Content(screen, R.string.g2_unavailable, viewModel::reload) { mayWrite ->
                 if (!mayWrite) {
                     G2Feedback(R.string.g2_import_read_only, error = true)
@@ -103,7 +103,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                         pickerFailed = viewModel::pickerFailed,
                         save = viewModel::save,
                         reset = viewModel::reset,
-                    ), awaitingRetry = (pending as? UiState.Success)?.data == true)
+                    ), awaitingRetry = (pending as? UiState.Success)?.data == true, onBack = back)
                 }
             }
         }
@@ -180,7 +180,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val purchases by viewModel.purchases.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        G2Page(stock.titleRes, back) {
+        G2TitlePage(R.string.g2_s05_title, demo = hiltViewModel<G2HomeViewModel>().demo) {
             G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
             G2Content(screen, R.string.g2_empty_stock, viewModel::reload) { HouseholdInventoryContent(it) }
             action.errorRes?.let { G2Feedback(it, error = true) }
@@ -193,7 +193,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     composable(transition.routePattern, transition.navArguments) {
         val viewModel = hiltViewModel<PrescriptionTransitionViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
-        G2Page(transition.titleRes, back) {
+        S17Page(back, bottom = { S17Actions() }) {
             G2Content(screen, R.string.g2_empty_changeset, viewModel::reload) { PrescriptionTransitionContent(it) }
         }
     }
@@ -204,7 +204,17 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val preview by viewModel.preview.collectAsStateWithLifecycle()
-        G2Page(vaccination.titleRes, back) {
+        var vaxTab by rememberSaveable { mutableStateOf(0) }
+        var vaxSearching by rememberSaveable { mutableStateOf(false) }
+        var vaxQuery by rememberSaveable { mutableStateOf("") }
+        var vaxBell by rememberSaveable { mutableStateOf(false) }
+        val vaxData = (screen as? UiState.Success)?.data
+        S04Page(
+            demo = vaxData?.demo == true, title = R.string.screen_s21_title,
+            searching = vaxSearching, onToggleSearch = { vaxSearching = !vaxSearching; if (!vaxSearching) vaxQuery = "" },
+            query = vaxQuery, onQueryChange = { vaxQuery = it },
+            remindersDegraded = false, onBell = { vaxBell = !vaxBell },
+        ) {
             G2Content(screen, R.string.g2_empty_vax, viewModel::reload) { data ->
                 var open by remember { mutableStateOf<Pair<String, DocumentRevisionRef>?>(null) }
                 val openCertificate: (String, DocumentRevisionRef) -> Unit = { id, ref ->
@@ -212,9 +222,10 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     viewModel.openCertificate(id, ref)
                 }
                 if (data.demo) {
-                    VaccinationLogContent(data, action, viewModel::attach, viewModel::retryAttachment, openCertificate)
+                    VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
                 } else {
                     S04ReminderPermissions(inexact = false)
+                    S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
                     SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change)

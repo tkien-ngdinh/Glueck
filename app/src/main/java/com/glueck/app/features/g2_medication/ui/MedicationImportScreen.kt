@@ -6,6 +6,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import com.glueck.app.core.ui.GlueckTealIconBox
+import com.glueck.app.core.ui.GlueckCircleIconButton
+import com.glueck.app.core.ui.GlueckCard
+import com.glueck.app.core.designsystem.scaledForEasyMode
+import com.glueck.app.core.designsystem.GlueckTextStyles
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,29 +88,65 @@ internal data class ImportActions(
 )
 
 @Composable
-internal fun MedicationImportContent(form: ImportForm, actions: ImportActions, awaitingRetry: Boolean = false) {
+internal fun MedicationImportContent(
+    form: ImportForm,
+    actions: ImportActions,
+    awaitingRetry: Boolean = false,
+    onBack: (() -> Unit)? = null,
+) {
     val canChange = !form.saving && !awaitingRetry
     val mayChoosePhoto = canChange && form.saved == null
     val editable = mayChoosePhoto && !form.scanning &&
         (form.lines.isEmpty() || form.currentLine?.status == C03ReviewStatus.REVIEW)
     val selected = form.selected
-    G2Card {
-        G2Heading(stringResource(R.string.g2_import_kind))
-        Column(Modifier.selectableGroup()) {
-            val canChangeKind = mayChoosePhoto && form.lines.none { it.status == C03ReviewStatus.CONFIRMED }
-            ImportKind.entries.forEach { kind ->
-                val label = if (kind == ImportKind.PRESCRIPTION) R.string.g2_prescription else R.string.g2_receipt
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = GlueckTheme.spacing.minTouchTarget)
-                        .selectable(form.kind == kind, canChangeKind, Role.RadioButton) { actions.kind(kind) },
-                    horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = form.kind == kind, onClick = null, enabled = canChangeKind)
-                    Text(stringResource(label))
-                }
+    val showLookup = form.lines.isEmpty() || form.currentLine?.status == C03ReviewStatus.REVIEW
+    val canChangeKind = mayChoosePhoto && form.lines.none { it.status == C03ReviewStatus.CONFIRMED }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onBack != null) GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.g2_back), sizeDp = 48.dp, onClick = onBack)
+        if (showLookup) {
+            Box(Modifier.weight(1f).testTag("s03-dav-input")) {
+                OutlinedTextField(
+                    value = form.query, onValueChange = actions.search, singleLine = true,
+                    enabled = editable && form.catalog is UiState.Success,
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                    placeholder = { Text(stringResource(R.string.g2_s03_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
+    }
+    Row(Modifier.selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ImportKind.entries.forEach { kind ->
+            val label = if (kind == ImportKind.PRESCRIPTION) R.string.g2_prescription else R.string.g2_receipt
+            S03Chip(stringResource(label), form.kind == kind, canChangeKind) { actions.kind(kind) }
+        }
+    }
+    GlueckCard(shape = RoundedCornerShape(26.dp), contentPadding = PaddingValues(16.dp), border = null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlueckTealIconBox(R.drawable.ic_nav_meds, sizeDp = 56, iconSizeDp = 24, cornerRadiusDp = 18.dp)
+            Column(Modifier.weight(1f)) {
+                if (selected != null || (form.lookup as? UiState.Success)?.data?.isNotEmpty() == true) {
+                    Text(stringResource(R.string.g2_s03_best_match), style = GlueckTextStyles.body12Regular.scaledForEasyMode(), color = MaterialTheme.colorScheme.primary)
+                }
+                Text(stringResource(R.string.g2_s03_dav_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.g2_s03_dav_sub), style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted)
+            }
+            GlueckStatusBadge(stringResource(R.string.g2_s03_dav_badge), tone = GlueckBadgeTone.Teal)
+        }
+        Spacer(Modifier.height(12.dp))
+        val none = stringResource(R.string.g2_s03_tile_none)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            S03Tile(stringResource(R.string.g2_drug_name), selected?.medicineName ?: none, Modifier.weight(1f))
+            S03Tile(stringResource(R.string.g2_strength), selected?.strengthText ?: none, Modifier.weight(1f))
+            S03Tile(stringResource(R.string.g2_s03_tile_reg), selected?.registrationNumber ?: none, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
         if (form.kind == ImportKind.RECEIPT) {
             G2Detail(stringResource(R.string.g2_receipt_hint))
             if (!form.demo) GlueckTextField(
@@ -141,14 +202,7 @@ internal fun MedicationImportContent(form: ImportForm, actions: ImportActions, a
     }
     if (form.lines.isEmpty() || form.currentLine?.status == C03ReviewStatus.REVIEW) {
         G2Card {
-            G2Heading(stringResource(R.string.g2_dav_lookup))
-            GlueckTextField(
-                value = form.query,
-                onValueChange = actions.search,
-                label = stringResource(R.string.g2_dav_search),
-                modifier = Modifier.testTag("s03-dav-input"),
-                enabled = editable && form.catalog is UiState.Success,
-            )
+            G2Heading(stringResource(R.string.g2_s03_results))
             if (selected == null) {
                 when (if (form.catalog is UiState.Success) form.lookup else form.catalog) {
                     UiState.Loading -> G2Feedback(R.string.state_loading)
@@ -224,7 +278,7 @@ private fun C03PhotoPicker(actions: ImportActions, enabled: Boolean) {
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         actions.cameraResult(saved, title)
     }
-    G2SecondaryButton(R.string.g2_take_photo, {
+    GlueckButton(stringResource(R.string.g2_take_photo), {
         actions.startCamera()?.let { uri ->
             try {
                 takePhoto.launch(uri)
@@ -234,7 +288,7 @@ private fun C03PhotoPicker(actions: ImportActions, enabled: Boolean) {
                 actions.cameraFailed()
             }
         }
-    }, enabled = enabled)
+    }, Modifier.fillMaxWidth(), enabled = enabled)
     G2SecondaryButton(R.string.g2_choose_photo, {
         try {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -255,4 +309,31 @@ private fun DavDetails(drug: DavCatalogDrug) {
     G2Detail(stringResource(R.string.g2_strength_value, drug.strengthText ?: missing))
     G2Detail(stringResource(R.string.g2_form_value, drug.dosageForm ?: missing))
     G2Detail(stringResource(R.string.g2_manufacturer_value, drug.manufacturerName ?: missing))
+}
+
+@Composable
+private fun S03Chip(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val dark = MaterialTheme.colorScheme.onBackground
+    Surface(
+        modifier = Modifier.heightIn(min = GlueckTheme.spacing.minTouchTarget).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) dark else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),
+    ) {
+        Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.labelLarge,
+                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun S03Tile(label: String, value: String, modifier: Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(18.dp), color = GlueckTheme.colors.raisedSurface) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlueckTealIconBox(R.drawable.ic_nav_meds, Modifier.fillMaxWidth().height(40.dp), sizeDp = 40, iconSizeDp = 20, cornerRadiusDp = 10.dp)
+            Text(label, style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+    }
 }

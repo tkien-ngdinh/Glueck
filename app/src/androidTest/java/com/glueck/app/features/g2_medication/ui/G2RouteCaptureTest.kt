@@ -175,7 +175,12 @@ class G2RouteCaptureTest {
             if (screenId == ScreenId.S04) compose.waitUntil(15000) {
                 compose.onAllNodesWithText(context.getString(R.string.showcase_s04_next_up)).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNode(hasText(context.getString(if (screenId == ScreenId.S04) R.string.showcase_s04_title else screen.titleRes))).assertIsDisplayed()
+            compose.onNode(hasText(context.getString(when (screenId) {
+                ScreenId.S03 -> R.string.g2_s03_dav_title
+                ScreenId.S04 -> R.string.showcase_s04_title
+                ScreenId.S17 -> R.string.g2_s17_subtitle
+                else -> screen.titleRes
+            }))).assertIsDisplayed()
             capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}.png")
             if (scenario == "action-error" && screenId == ScreenId.S04) {
                 compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
