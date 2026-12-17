@@ -3,6 +3,7 @@ package com.glueck.app.features.g2_medication.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -85,12 +86,12 @@ private fun StockLot.state(now: Long) = when {
 }
 
 @Composable
-internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.currentTimeMillis()) {
+internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.currentTimeMillis(), onAddLot: (() -> Unit)? = null) {
     val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
     val states = lots.associate { it.lotId to it.state(now) }
     val valid = states.values.count { it == LotState.VALID }
     val attention = states.size - valid
-    S05Hero(lots.size)
+    S05Hero(lots.size, onAddLot)
     Spacer(Modifier.height(16.dp))
     GlueckCard(shape = RoundedCornerShape(26.dp), contentPadding = PaddingValues(20.dp), border = null) {
         S04SectionTitle(stringResource(R.string.showcase_s04_overview))
@@ -116,7 +117,7 @@ internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.
 }
 
 @Composable
-private fun S05Hero(count: Int) {
+private fun S05Hero(count: Int, onAddLot: (() -> Unit)?) {
     val actions = listOf(
         R.string.g2_s05_action_in to null,
         R.string.g2_s05_action_out to R.drawable.ic_arrow_up_right,
@@ -130,12 +131,13 @@ private fun S05Hero(count: Int) {
         Text(stringResource(R.string.screen_s05_title), style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = Color.White)
         Text(stringResource(R.string.g2_s05_lots_count, count), style = MaterialTheme.typography.displayMedium, color = Color.White)
         Spacer(Modifier.height(14.dp))
-        // The stock commands live elsewhere (purchase drafts below); these shortcuts have no screen yet, so they stay inert.
+        // Only "Nhập lô" has a destination (receipt import, S03); the other shortcuts have no screen yet and stay inert.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             actions.forEach { (label, icon) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp)) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape), contentAlignment = Alignment.Center) {
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .then(if (label == R.string.g2_s05_action_in && onAddLot != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onAddLot) else Modifier), contentAlignment = Alignment.Center) {
                         if (icon == null) Text("+", color = Color.White, style = MaterialTheme.typography.titleLarge)
                         else Icon(painterResource(if (label == R.string.g2_s05_action_in) R.drawable.ic_arrow_up_right else icon), null, tint = Color.White,
                             modifier = Modifier.size(20.dp).then(if (label == R.string.g2_s05_action_in) Modifier.rotate(180f) else Modifier))
@@ -286,10 +288,17 @@ internal fun VaccinationFigmaContent(
     val now = LocalG2ReviewTime.current ?: System.currentTimeMillis()
     var filter by rememberSaveable { mutableStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var monthKey by rememberSaveable { mutableStateOf<Int?>(null) }
     val needle = query.trim()
     fun VaccinationEntry.matches() = needle.isEmpty() || name.contains(needle, ignoreCase = true)
-    val records = data.log.records
-    val planned = data.log.planned
+    val allRecords = data.log.records
+    val allPlanned = data.log.planned
+    val zone = TimeZone.getTimeZone(com.glueck.app.features.g2_medication.data.SCHEDULE_ZONE)
+    fun Long.monthId() = java.util.Calendar.getInstance(zone).also { it.timeInMillis = this }.let { it.get(java.util.Calendar.YEAR) * 12 + it.get(java.util.Calendar.MONTH) }
+    val months = (allRecords + allPlanned).map { it.date.monthId() }.distinct().sortedDescending()
+    val month = monthKey?.takeIf { it in months } ?: now.monthId().takeIf { it in months } ?: months.firstOrNull()
+    val records = if (month == null) allRecords else allRecords.filter { it.date.monthId() == month }
+    val planned = if (month == null) allPlanned else allPlanned.filter { it.date.monthId() == month }
     val withCertificate = records.count { data.certificates[it.id].orEmpty().isNotEmpty() }
     action.errorRes?.let {
         G2Card {
@@ -307,8 +316,18 @@ internal fun VaccinationFigmaContent(
         GlueckCard(shape = RoundedCornerShape(26.dp), contentPadding = PaddingValues(20.dp), border = null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 S04SectionTitle(stringResource(R.string.showcase_s04_overview))
-                (records + planned).maxOfOrNull { it.date }?.let {
-                    S04Pill(SimpleDateFormat("LLLL", g2Locale()).format(Date(it)).replaceFirstChar { c -> c.titlecase(g2Locale()) }, chevron = false, minWidth = 110.dp)
+                if (month != null) {
+                    var monthMenu by remember { mutableStateOf(false) }
+                    val locale = g2Locale()
+                    fun label(id: Int) = SimpleDateFormat("LLLL", locale).apply { timeZone = zone }
+                        .format(Date(java.util.Calendar.getInstance(zone).apply { clear(); set(id / 12, id % 12, 1) }.timeInMillis))
+                        .replaceFirstChar { c -> c.titlecase(locale) }
+                    Box {
+                        S04Pill(label(month), chevron = months.size > 1, minWidth = 110.dp, onClick = if (months.size > 1) ({ monthMenu = true }) else null)
+                        DropdownMenu(expanded = monthMenu, onDismissRequest = { monthMenu = false }) {
+                            months.forEach { id -> DropdownMenuItem(text = { Text(label(id)) }, onClick = { monthKey = id; monthMenu = false }) }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -360,7 +379,7 @@ internal fun VaccinationFigmaContent(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            val shown = records.filter { it.matches() }.filter {
+            val shown = allRecords.filter { it.matches() }.filter {
                 val has = data.certificates[it.id].orEmpty().isNotEmpty()
                 filter == 0 || (filter == 1 && has) || (filter == 2 && !has)
             }.sortedByDescending { it.date }.let { if (tab == 2) it.take(3) else it }
@@ -372,7 +391,7 @@ internal fun VaccinationFigmaContent(
                         if (has) GlueckBadgeTone.Teal else GlueckBadgeTone.Danger, highlighted = false) { selected = entry.id }
                 }
             }
-            if (tab == 2 && records.size > 3) {
+            if (tab == 2 && allRecords.size > 3) {
                 Spacer(Modifier.height(8.dp))
                 Surface(onClick = { onTab(1) }, shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder),

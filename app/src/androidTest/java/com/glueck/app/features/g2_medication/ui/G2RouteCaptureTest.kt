@@ -192,8 +192,18 @@ class G2RouteCaptureTest {
             if (screenId == ScreenId.S03) {
                 compose.onAllNodes(hasSetTextAction())[0].performClick().performTextInput("Demo")
                 compose.waitForIdle()
+                // The review catalog is provisioned out of band (scripts/fixtures/dav_demo.jsonl); without it this stays in the source-error state.
+                val hasCatalog = runCatching {
+                    compose.waitUntil(8000) { compose.onAllNodes(hasTestTag("s03-dav-results")).fetchSemanticsNodes().isNotEmpty() }
+                }.isSuccess
                 capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}_ime.png")
                 InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                if (hasCatalog) {
+                    compose.onAllNodes(hasText(context.getString(R.string.g2_select_dav, "Demo"), substring = true) and hasClickAction())[0].performScrollTo().performClick()
+                    compose.waitUntil(8000) { compose.onAllNodesWithText(context.getString(R.string.g2_dav_selected)).fetchSemanticsNodes().isNotEmpty() }
+                    compose.waitForIdle()
+                    capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}_selected.png")
+                }
             }
             compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             compose.waitForIdle()

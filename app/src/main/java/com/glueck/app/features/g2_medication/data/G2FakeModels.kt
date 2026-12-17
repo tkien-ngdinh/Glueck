@@ -93,6 +93,13 @@ internal fun demoChangeSet(): MedicationChangeSet {
 }
 
 internal fun demoVaccinations(now: Long) = VaccinationLog(
-    records = listOf(VaccinationEntry("vaccination-demo-001", "Td", demoDay(now, -30).timeInMillis, "VAC-032")),
-    planned = listOf(VaccinationEntry("vaccination-plan-001", "Td", demoDay(now, 14).timeInMillis, null)),
+    records = listOf(
+        VaccinationEntry("vaccination-demo-001", "Td", demoDay(now, -30).timeInMillis, "VAC-032"),
+        VaccinationEntry("vaccination-demo-002", "Cúm mùa", demoDay(now, -5).timeInMillis, "VAC-041"),
+        VaccinationEntry("vaccination-demo-003", "Viêm gan B", demoDay(now, -75).timeInMillis, "VAC-019"),
+    ),
+    planned = listOf(
+        VaccinationEntry("vaccination-plan-001", "Td", demoDay(now, 14).timeInMillis, null),
+        VaccinationEntry("vaccination-plan-002", "Phế cầu", demoDay(now, 10).timeInMillis, null),
+    ),
 )

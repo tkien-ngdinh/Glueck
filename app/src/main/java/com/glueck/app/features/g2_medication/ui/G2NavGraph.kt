@@ -27,6 +27,7 @@ import com.glueck.app.core.navigation.popBackStackSafe
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
+import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
 
 /** G2 tab and five destinations using the route IDs and arguments from #35. */
 fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
@@ -180,9 +181,12 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val purchases by viewModel.purchases.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        G2TitlePage(R.string.g2_s05_title, demo = hiltViewModel<G2HomeViewModel>().demo) {
+        val inventoryDemo = hiltViewModel<G2HomeViewModel>().demo
+        G2TitlePage(R.string.g2_s05_title, demo = inventoryDemo) {
             G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
-            G2Content(screen, R.string.g2_empty_stock, viewModel::reload) { HouseholdInventoryContent(it) }
+            G2Content(screen, R.string.g2_empty_stock, viewModel::reload) {
+                HouseholdInventoryContent(it, onAddLot = if (inventoryDemo) ({ navController.navigateToScreen(importScreen, DEMO_PROFILE_ID) }) else null)
+            }
             action.errorRes?.let { G2Feedback(it, error = true) }
             (purchases as? UiState.Error)?.messageResId?.let { G2Feedback(it, error = true) }
             (purchases as? UiState.Success)?.data?.forEach { draft ->
