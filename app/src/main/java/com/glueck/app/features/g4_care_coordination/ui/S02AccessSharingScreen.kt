@@ -143,13 +143,7 @@ fun S02AccessSharingContent(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
 
     var selectedPresetIndex by rememberSaveable { mutableIntStateOf(0) }
-    var contactInput by rememberSaveable { mutableStateOf("ha@example.com") }
     var expiryReminderEnabled by rememberSaveable { mutableStateOf(false) }
-
-    val defaultRecipient = stringResource(R.string.g4_figma_s02_recipient_default)
-    val defaultPurpose = stringResource(R.string.g4_figma_s02_purpose_default)
-    val displayedRecipient = state.inviteeNameInput.ifBlank { defaultRecipient }
-    val displayedPurpose = state.purposeInput.ifBlank { defaultPurpose }
 
     Column(
         modifier = modifier
@@ -216,8 +210,8 @@ fun S02AccessSharingContent(
                             selected = selectedPresetIndex == 0,
                             onClick = {
                                 selectedPresetIndex = 0
-                                onInviteeChanged("Nguyễn Thu Hà")
-                                contactInput = "ha@example.com"
+                                onRoleSelected(CareRole.CARE_RECIPIENT)
+                                onInviteeChanged(state.quickFillUids[CareRole.CARE_RECIPIENT].orEmpty())
                             },
                         )
                         S02RecipientAvatarItem(
@@ -226,9 +220,8 @@ fun S02AccessSharingContent(
                             selected = selectedPresetIndex == 1,
                             onClick = {
                                 selectedPresetIndex = 1
-                                val knownUid = state.quickFillUids[CareRole.FAMILY_CAREGIVER]
-                                onInviteeChanged(knownUid ?: "Nguyễn Thu Hà")
                                 onRoleSelected(CareRole.FAMILY_CAREGIVER)
+                                onInviteeChanged(state.quickFillUids[CareRole.FAMILY_CAREGIVER].orEmpty())
                             },
                         )
                         S02RecipientAvatarItem(
@@ -237,8 +230,8 @@ fun S02AccessSharingContent(
                             selected = selectedPresetIndex == 2,
                             onClick = {
                                 selectedPresetIndex = 2
-                                onInviteeChanged("Trần Khánh Linh")
-                                contactInput = "linh@example.com"
+                                onRoleSelected(CareRole.VIEW_ONLY)
+                                onInviteeChanged(state.quickFillUids[CareRole.VIEW_ONLY].orEmpty())
                             },
                         )
                         S02RecipientAvatarItem(
@@ -247,32 +240,35 @@ fun S02AccessSharingContent(
                             selected = selectedPresetIndex == 3,
                             onClick = {
                                 selectedPresetIndex = 3
-                                onRoleSelected(CareRole.FAMILY_CAREGIVER)
+                                onRoleSelected(CareRole.EXTERNAL_HELPER)
+                                onInviteeChanged(state.quickFillUids[CareRole.EXTERNAL_HELPER].orEmpty())
                             },
                         )
                         S02AddRecipientButton(
                             label = stringResource(R.string.g4_figma_s02_avatar_add),
                             onClick = {
                                 selectedPresetIndex = 4
-                                val firstQuickUid = state.quickFillUids.values.firstOrNull()
-                                onInviteeChanged(firstQuickUid.orEmpty())
+                                onInviteeChanged("")
                             },
                         )
                     }
 
                     S02StackedFieldBox(
                         label = stringResource(R.string.g4_figma_s02_recipient_label),
-                        value = displayedRecipient,
+                        value = state.inviteeNameInput,
+                        placeholder = stringResource(R.string.g4_s02_invitee_placeholder),
                         onValueChange = onInviteeChanged,
                     )
                     S02StackedFieldBox(
-                        label = stringResource(R.string.g4_figma_s02_contact_label),
-                        value = contactInput,
-                        onValueChange = { contactInput = it },
+                        label = stringResource(R.string.g4_s02_role_label),
+                        value = careRoleLabel(state.selectedRole),
+                        onValueChange = {},
+                        readOnly = true,
                     )
                     S02StackedFieldBox(
                         label = stringResource(R.string.g4_figma_s02_purpose_label),
-                        value = displayedPurpose,
+                        value = state.purposeInput,
+                        placeholder = stringResource(R.string.g4_figma_s02_purpose_default),
                         onValueChange = onPurposeChanged,
                     )
                 }
@@ -548,11 +544,7 @@ fun S02AccessSharingContent(
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
-                onClick = {
-                    if (state.inviteeNameInput.isBlank()) onInviteeChanged(defaultRecipient)
-                    if (state.purposeInput.isBlank()) onPurposeChanged(defaultPurpose)
-                    onCreateGrant()
-                },
+                onClick = onCreateGrant,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,
@@ -653,6 +645,8 @@ private fun S02StackedFieldBox(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
+    placeholder: String = "",
+    readOnly: Boolean = false,
 ) {
     val extended = GlueckTheme.colors
     Surface(
@@ -671,16 +665,28 @@ private fun S02StackedFieldBox(
                 style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                textStyle = GlueckTextStyles.title15SemiBold.scaledForEasyMode().copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                        color = extended.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    readOnly = readOnly,
+                    singleLine = true,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    textStyle = GlueckTextStyles.title15SemiBold.scaledForEasyMode().copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -695,7 +701,6 @@ private fun S02ToggleRow(
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
 
     Row(
         modifier = Modifier.fillMaxWidth(),

@@ -112,7 +112,7 @@ class G2ViewModelTest {
 
         val grant = grantInventoryRead(noGrants)
         runCurrent()
-        assertEquals(2, viewModel.screen.value.data().size)
+        assertEquals(24, viewModel.screen.value.data().size)
 
         noGrants.revokeGrant(grant.grantId)
         runCurrent()
@@ -156,7 +156,7 @@ class G2ViewModelTest {
 
         val occurrence = today.screen.value.data().rows.single().occurrence
         val before = cabinet.screen.value.data().single { it.lotId == DEMO_LOT_ID }.quantity
-        val otherLotBefore = cabinet.screen.value.data().single { it.lotId != DEMO_LOT_ID }.quantity
+        val otherLotsBefore = cabinet.screen.value.data().filter { it.lotId != DEMO_LOT_ID }
         assertEquals(occurrence.occurrenceId, scheduler.scheduledReminders.value.single().reminder.occurrenceId)
 
         today.confirm(occurrence.occurrenceId, occurrence.scheduleVersion)
@@ -169,7 +169,7 @@ class G2ViewModelTest {
         assertEquals(firstIntake, source.currentMedications(DEMO_PROFILE_ID).getOrThrow())
         assertEquals(occurrence.occurrenceId, firstIntake.items.single().lastRecordedIntake?.occurrenceId)
         assertEquals(before - BigDecimal.ONE, cabinet.screen.value.data().single { it.lotId == DEMO_LOT_ID }.quantity)
-        assertEquals(otherLotBefore, cabinet.screen.value.data().single { it.lotId != DEMO_LOT_ID }.quantity)
+        assertEquals(otherLotsBefore, cabinet.screen.value.data().filter { it.lotId != DEMO_LOT_ID })
         val stock = source.stock(DEMO_HOUSEHOLD_ID).getOrThrow().items.single()
         assertEquals("viên", stock.unit)
         assertEquals(BigDecimal(7), stock.availableQuantity)
@@ -511,7 +511,7 @@ class G2ViewModelTest {
         assertEquals(DEMO_CHANGE_SET_ID, changeSet.id)
         assertEquals(1L, changeSet.scheduleVersion)
         assertTrue(changeSet.previous.prescriptionId != changeSet.latest.prescriptionId)
-        assertEquals(ChangeKind.entries, changeSet.lines.map { it.kind })
+        assertEquals(listOf(ChangeKind.KEEP, ChangeKind.CHANGE, ChangeKind.STOP, ChangeKind.ADD), changeSet.lines.map { it.kind })
         assertNull(changeSet.lines.single { it.kind == ChangeKind.STOP }.new)
     }
 
@@ -522,8 +522,8 @@ class G2ViewModelTest {
         runCurrent()
         val before = viewModel.screen.value.data()
         assertEquals(demoVaccinations(now), before.log)
-        val recordId = before.log.records.single().id
-        val appointmentId = before.log.planned.single().id
+        val recordId = before.log.records.first { it.id == "vaccination-demo-001" }.id
+        val appointmentId = before.log.planned.first { it.id == "vaccination-plan-001" }.id
 
         viewModel.attach(appointmentId, sampleEvidence())
         assertNull(viewModel.action.value.busyId)

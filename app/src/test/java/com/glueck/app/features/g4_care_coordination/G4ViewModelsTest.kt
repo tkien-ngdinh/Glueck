@@ -545,6 +545,28 @@ class G4ViewModelsTest {
         assertFalse(vm2.uiState.value.careRemindersEnabled)
         assertTrue(vm2.uiState.value.easyModeEnabled)
     }
+    @Test
+    fun `s02 rejects blank invitee UID or blank purpose with missing fields error`() = runTest {
+        val fakeNow = 1_765_000_000_000L
+        val checker = FakeAccessChecker(clock = { fakeNow }, seedDefaults = false)
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val accessRepo = FakeG4AccessManagementRepository(checker)
+        val vm = S02AccessSharingViewModel(accessRepo, checker, auth, SavedStateHandle()) { fakeNow }
+
+        // Blank UID and purpose must fail with g4_s02_err_missing_fields without creating any grant
+        vm.createGrant()
+        assertEquals(R.string.g4_s02_err_missing_fields, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertTrue(vm.uiState.value.grants.isEmpty())
+
+        // Non-blank UID but blank purpose must still fail
+        vm.onInviteeChanged("uid-family-01")
+        vm.createGrant()
+        assertEquals(R.string.g4_s02_err_missing_fields, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        assertTrue(vm.uiState.value.grants.isEmpty())
+    }
+
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

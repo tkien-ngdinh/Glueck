@@ -44,7 +44,7 @@ private fun S04Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyM
     G2PreviewPage(R.string.screen_s04_title, easyMode) {
         val profile = demoMedicationFixtures(PREVIEW_TIME).profiles.getValue(DEMO_PROFILE_ID)
         val occurrence = profile.occurrences.first().toContract(profile.activeMedications.first())
-        MedicationTodayContent(DaySchedule(listOf(DayIntake(occurrence)), true), G2ActionState(), {}, {}, {}, PREVIEW_TIME)
+        MedicationTodayContent(DaySchedule(listOf(DayIntake(occurrence)), true), G2ActionState(), {}, {}, PREVIEW_TIME)
     }
 
 @G2Preview
@@ -63,7 +63,7 @@ private fun S17Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyM
 @Composable
 private fun S21Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyMode: Boolean) =
     G2PreviewPage(R.string.screen_s21_title, easyMode) {
-        VaccinationLogContent(VaccinationScreenData(demoVaccinations(PREVIEW_TIME)), G2ActionState(), { _, _ -> }, {})
+        VaccinationFigmaContent(VaccinationScreenData(demoVaccinations(PREVIEW_TIME)), G2ActionState(), 0, {}, "", { _, _ -> }, {}, { _, _ -> })
     }
 
 @Composable

@@ -36,13 +36,94 @@ internal const val G2_TABLET_UNIT = "viên"
 class FakeG2MedicationReadApi internal constructor(
     private val authRepository: AuthRepository,
     fixtures: FakeG2MedicationFixtures,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private var clock: () -> Long = System::currentTimeMillis,
 ) : MedicationSummaryProvider, CabinetStockQuery {
     private val mutex = Mutex()
     private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
+    private var visualReviewSequence = 0
     private val state = MutableStateFlow(fixtures)
     internal val changes = state.asStateFlow()
     private val fixtures get() = state.value
+
+    /** Reset synthetic state before route captures; never used by real repositories. */
+    private var reviewFrame = false
+    @Volatile internal var reviewReadError = false
+    @Volatile internal var reviewWriteError = false
+    @Volatile internal var reviewReadDelayMillis = 0L
+
+    internal fun resetForVisualReview(now: Long, rowCount: Int = 1) {
+        clock = { now }
+        reviewFrame = false
+        reconciledSchedules.clear()
+        reviewReadError = false
+        reviewWriteError = false
+        reviewReadDelayMillis = 0L
+        val base = demoMedicationFixtures(now)
+        val profile = base.profiles.getValue(DEMO_PROFILE_ID)
+        val original = profile.occurrences.single()
+        val reviewScheduleId = "review-schedule-${++visualReviewSequence}"
+        val medications = (0 until rowCount).map { index ->
+            profile.activeMedications.single().copy(
+                medicationId = if (index == 0) original.medicationId else "review-med-$index",
+                product = profile.activeMedications.single().product.copy(displayName = if (rowCount == 1) "Demo A" else "Demo ${index + 1}"),
+            )
+        }
+        val occurrences = medications.mapIndexed { index, medication ->
+            original.copy(
+                occurrenceId = if (index == 0) original.occurrenceId else "review-occurrence-$index",
+                scheduleId = if (index == 0) reviewScheduleId else "$reviewScheduleId-$index",
+                medicationId = medication.medicationId,
+                scheduledAtEpochMillis = original.scheduledAtEpochMillis + index * 60_000L,
+                dueAtEpochMillis = original.dueAtEpochMillis + index * 60_000L,
+                status = if (rowCount > 1 && index >= rowCount / 2) MedicationOccurrenceStatus.RECORDED else MedicationOccurrenceStatus.SCHEDULED,
+            )
+        }
+        state.value = base.copy(
+            medicationGrants = base.medicationGrants + (("fake-view_only-001" to DEMO_PROFILE_ID) to FakeG2ReadGrant()),
+            profiles = base.profiles + (DEMO_PROFILE_ID to profile.copy(
+                activeMedications = medications, occurrences = occurrences,
+                currentScheduleVersions = occurrences.associate { it.scheduleId to it.scheduleVersion },
+            )),
+        )
+    }
+
+    /** The six S04 rows printed in the frame: three to come, three from yesterday. [now] is 19:18. */
+    internal fun resetForFrameReview(now: Long) {
+        resetForVisualReview(now, 6)
+        reviewFrame = true
+        val minute = 60_000L
+        val today = demoDay(now).timeInMillis
+        val yesterday = demoDay(now, -1).timeInMillis
+        val rows = listOf(
+            FrameDose("Thuốc A", null, now + 12 * minute, MedicationOccurrenceStatus.SCHEDULED),
+            FrameDose("Thuốc B", "Hồ sơ của mẹ", today + 20 * 60 * minute, MedicationOccurrenceStatus.SNOOZED),
+            FrameDose("Thuốc C", "Hồ sơ của Minh Anh", today + 21 * 60 * minute, MedicationOccurrenceStatus.SCHEDULED),
+            FrameDose("Thuốc A", null, yesterday + 8 * 60 * minute, MedicationOccurrenceStatus.RECORDED),
+            FrameDose("Thuốc B", null, yesterday + 12 * 60 * minute, MedicationOccurrenceStatus.RECORDED),
+            FrameDose("Thuốc C", null, yesterday + 20 * 60 * minute, MedicationOccurrenceStatus.CANCELED),
+        )
+        val profile = state.value.profiles.getValue(DEMO_PROFILE_ID)
+        state.value = state.value.copy(profiles = state.value.profiles + (DEMO_PROFILE_ID to profile.copy(
+            activeMedications = profile.activeMedications.mapIndexed { index, item ->
+                item.copy(product = item.product.copy(displayName = rows[index].name), doseText = rows[index].note)
+            },
+            occurrences = profile.occurrences.mapIndexed { index, item ->
+                item.copy(scheduledAtEpochMillis = rows[index].at, dueAtEpochMillis = rows[index].at, status = rows[index].status)
+            },
+        )))
+    }
+
+    private class FrameDose(val name: String, val note: String?, val at: Long, val status: MedicationOccurrenceStatus)
+
+    internal fun restoreAfterVisualReview() {
+        reviewFrame = false
+        reviewReadError = false
+        reviewWriteError = false
+        reviewReadDelayMillis = 0L
+        clock = System::currentTimeMillis
+        reconciledSchedules.clear()
+        state.value = demoMedicationFixtures(clock())
+    }
 
     @Inject
     constructor(authRepository: AuthRepository) : this(
@@ -116,16 +197,18 @@ class FakeG2MedicationReadApi internal constructor(
         }
 
     internal suspend fun today(profileId: String, scheduler: LocalReminderScheduler): List<DayIntake> = mutex.withLock {
+        if (reviewReadDelayMillis > 0) kotlinx.coroutines.delay(reviewReadDelayMillis)
+        if (reviewReadError) error("Synthetic visual review read failure")
         val (now, profile) = read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
             it to fixtures.profiles[profileId]
         }.getOrThrow()
         if (profile == null) return@withLock emptyList()
-        val start = demoDay(now).timeInMillis
+        val start = demoDay(now, if (reviewFrame) -1 else 0).timeInMillis
         val end = demoDay(now, 1).timeInMillis
         val medications = profile.activeMedications.associateBy(ActiveMedication::medicationId)
         val eligible = profile.occurrences.filter {
-            it.medicationId in medications && it.status != MedicationOccurrenceStatus.CANCELED &&
-                (it.status == MedicationOccurrenceStatus.RECORDED ||
+            it.medicationId in medications && (reviewFrame || it.status != MedicationOccurrenceStatus.CANCELED) &&
+                (it.status == MedicationOccurrenceStatus.RECORDED || it.status == MedicationOccurrenceStatus.CANCELED ||
                     profile.currentScheduleVersions[it.scheduleId] == it.scheduleVersion)
         }
         if (scheduler is AndroidLocalReminderScheduler) {
@@ -157,8 +240,9 @@ class FakeG2MedicationReadApi internal constructor(
         start: Long,
         end: Long,
     ): List<DayIntake> {
-        val recorded = eligible.filter { it.status == MedicationOccurrenceStatus.RECORDED }
-        val pending = eligible.filterNot { it.status == MedicationOccurrenceStatus.RECORDED }
+        val closed = setOf(MedicationOccurrenceStatus.RECORDED, MedicationOccurrenceStatus.CANCELED)
+        val recorded = eligible.filter { it.status in closed }
+        val pending = eligible.filterNot { it.status in closed }
         val rows = recorded + pending.groupBy { it.scheduleId to it.scheduleVersion }.flatMap { (key, occurrences) ->
             val (baseId, version) = key
             val scope = scheduler.scope(profileId, baseId) ?: return@flatMap emptyList()
@@ -193,6 +277,7 @@ class FakeG2MedicationReadApi internal constructor(
         expectedVersion: Long,
         scheduler: LocalReminderScheduler,
     ) = mutex.withLock {
+        if (reviewWriteError) throw ContractError.Retryable("Synthetic visual review write failure")
         val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
         if (occurrence.status == MedicationOccurrenceStatus.RECORDED) return@withLock
         val now = clock()
@@ -439,7 +524,7 @@ internal fun demoMedicationFixtures(now: Long): FakeG2MedicationFixtures {
                 items = listOf(CabinetStockItem(DEMO_STOCK_ID, product, BigDecimal(8), firstLot.unit, BigDecimal(8))),
             ),
         ),
-        lots = mapOf(householdId to listOf(firstLot, secondLot)),
+        lots = mapOf(householdId to listOf(firstLot, secondLot) + demoFrameLots(now)),
         allocations = mapOf(occurrence.occurrenceId to StockAllocation(householdId, firstLot.lotId, BigDecimal.ONE)),
     )
 }

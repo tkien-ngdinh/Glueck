@@ -38,12 +38,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.AppThemeMode
+import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
-import com.glueck.app.core.data.DataSourceMode
-import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.data.ThemeModeManager
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppNavHost
@@ -63,6 +63,8 @@ import com.glueck.app.core.ui.SettingsScreen
 import com.glueck.app.features.g1_profile_comms.ui.isG1FullScreenRoute
 import com.glueck.app.features.g1_profile_comms.ui.isG1RouteWithBottomBar
 import com.glueck.app.features.g2_medication.data.G2ReminderTarget
+import com.glueck.app.features.g2_medication.ui.isG2FullScreenRoute
+import com.glueck.app.features.g2_medication.ui.isG2RouteWithBottomBar
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -125,7 +127,7 @@ fun GlueckApp(
 }
 
 /**
- * Navigation shell coordinating chrome visibility across G1, G4/common, and G5 full-screen routes.
+ * Navigation shell coordinating chrome visibility across G1, G2, G3, G4/common, and G5 full-screen routes.
  */
 @Composable
 fun GlueckShell(
@@ -206,10 +208,12 @@ private fun GlueckScaffold(
 
     val bottomBarHidden = remember { mutableStateOf(false) }
     val isG4FullScreen = AppCommonRoutes.isFullScreenRoute(currentRoute)
-    val fullScreen = isG1FullScreenRoute(currentRoute) || isG3FullScreenRoute(currentRoute) || isG4FullScreen
+    val fullScreen = isG1FullScreenRoute(currentRoute) || isG2FullScreenRoute(currentRoute) ||
+        isG3FullScreenRoute(currentRoute) || isG4FullScreen
+    val frameWithBar = !isG4FullScreen &&
+        (isG1RouteWithBottomBar(currentRoute) || isG2RouteWithBottomBar(currentRoute))
     val effectiveTopBar = showTopBar && !fullScreen
-    val effectiveBottomBar = showBottomBar &&
-        (!fullScreen || (!isG4FullScreen && isG1RouteWithBottomBar(currentRoute) && !bottomBarHidden.value))
+    val effectiveBottomBar = showBottomBar && (!fullScreen || (frameWithBar && !bottomBarHidden.value))
     val navItems = AppRoute.topLevelRoutes.map { destination ->
         GlueckNavItem(
             id = destination.route,
@@ -225,7 +229,7 @@ private fun GlueckScaffold(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
-            // Full-screen G1 and G4/APP-* frames handle system bars themselves.
+            // Full-screen G1, G2, G3 and G4/APP-* frames handle system bars themselves.
             contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
                 if (effectiveTopBar) {
@@ -295,9 +299,8 @@ private fun GlueckScaffold(
                 LocalBottomBarHidden provides bottomBarHidden,
                 LocalOpenSettings provides { showLanguageDialog = true },
             ) {
-                // Full-screen frames and routes without a top bar manage their own edge-to-edge padding.
-                val underBar = (fullScreen && !isG4FullScreen && isG1RouteWithBottomBar(currentRoute)) ||
-                    !effectiveTopBar
+                // Frames with the floating bar or without a top bar manage their own edge-to-edge padding.
+                val underBar = (fullScreen && frameWithBar) || !effectiveTopBar
                 destinationContent(if (underBar) Modifier else Modifier.padding(innerPadding))
             }
         }
