@@ -110,6 +110,9 @@ internal fun MedicationImportContent(
                     enabled = editable && form.catalog is UiState.Success,
                     leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
                     placeholder = { Text(stringResource(R.string.g2_s03_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = { // Voice search has no recognizer behind it yet, so the mic is shown disabled.
+                        Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.g2_s03_mic_unavailable), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                    },
                     shape = RoundedCornerShape(999.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,

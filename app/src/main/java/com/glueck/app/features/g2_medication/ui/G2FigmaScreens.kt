@@ -104,6 +104,8 @@ internal fun HouseholdInventoryContent(lots: List<StockLot>, now: Long = System.
                 Box(Modifier.weight(1f)) { S05Stat(stringResource(R.string.g2_s05_attention_lots), attention) }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        S05WeekMovement()
     }
     Spacer(Modifier.height(16.dp))
     GlueckCard(shape = RoundedCornerShape(26.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 16.dp), border = null) {
@@ -489,4 +491,32 @@ internal fun G2BarePage(onBack: (() -> Unit)?, showBack: Boolean, content: @Comp
         if (showBack && onBack != null) GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.g2_back), sizeDp = 48.dp, onClick = onBack)
         content()
     }
+}
+
+/** 7-day stock movement. The stock API exposes no movement history, so the frame's layout is kept without any numbers or bars. */
+@Composable
+private fun S05WeekMovement() {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.g2_s05_week_title), style = GlueckTextStyles.title15SemiBold.scaledForEasyMode())
+        S04Pill(stringResource(R.string.g2_s05_week_pill), chevron = false, minWidth = 98.dp)
+    }
+    Spacer(Modifier.height(10.dp))
+    Surface(shape = MaterialTheme.shapes.medium, color = GlueckTheme.colors.raisedSurface) {
+        Row(Modifier.fillMaxWidth().padding(6.dp)) {
+            listOf(R.string.g2_s05_received, R.string.g2_s05_issued).forEach { label ->
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(label), style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("—", style = GlueckTextStyles.stat34Medium.scaledForEasyMode(), color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf(R.string.g2_s05_d1, R.string.g2_s05_d2, R.string.g2_s05_d3, R.string.g2_s05_d4, R.string.g2_s05_d5, R.string.g2_s05_d6, R.string.g2_s05_d7).forEach {
+            Text(stringResource(it), style = GlueckTextStyles.body12Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(stringResource(R.string.g2_s05_week_none), style = GlueckTextStyles.body13Regular.scaledForEasyMode(), color = GlueckTheme.colors.textMuted)
 }

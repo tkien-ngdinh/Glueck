@@ -1194,4 +1194,17 @@
     <string name="g2_s03_tile_reg">Reg. no.</string>
     <string name="g2_s03_results">Matching results</string>
     <string name="g2_s03_tile_strength">Strength</string>
+    <string name="g2_s05_week_title">Stock movement</string>
+    <string name="g2_s05_week_pill">Last 7 days</string>
+    <string name="g2_s05_received">Received</string>
+    <string name="g2_s05_issued">Issued</string>
+    <string name="g2_s05_d1">Mon</string>
+    <string name="g2_s05_d2">Tue</string>
+    <string name="g2_s05_d3">Wed</string>
+    <string name="g2_s05_d4">Thu</string>
+    <string name="g2_s05_d5">Fri</string>
+    <string name="g2_s05_d6">Sat</string>
+    <string name="g2_s05_d7">Sun</string>
+    <string name="g2_s05_week_none">No stock movement data for the last 7 days</string>
+    <string name="g2_s03_mic_unavailable">Voice search is not available yet</string>
 </resources>

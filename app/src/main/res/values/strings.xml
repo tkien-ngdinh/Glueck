@@ -1195,4 +1195,17 @@
     <string name="g2_s03_tile_reg">Số ĐK</string>
     <string name="g2_s03_results">Kết quả phù hợp</string>
     <string name="g2_s03_tile_strength">Quy cách</string>
+    <string name="g2_s05_week_title">Tổng quan nhập xuất</string>
+    <string name="g2_s05_week_pill">7 ngày qua</string>
+    <string name="g2_s05_received">Đã nhập</string>
+    <string name="g2_s05_issued">Đã cấp</string>
+    <string name="g2_s05_d1">T2</string>
+    <string name="g2_s05_d2">T3</string>
+    <string name="g2_s05_d3">T4</string>
+    <string name="g2_s05_d4">T5</string>
+    <string name="g2_s05_d5">T6</string>
+    <string name="g2_s05_d6">T7</string>
+    <string name="g2_s05_d7">CN</string>
+    <string name="g2_s05_week_none">Chưa có dữ liệu nhập xuất 7 ngày qua</string>
+    <string name="g2_s03_mic_unavailable">Tìm bằng giọng nói chưa khả dụng</string>
 </resources>
