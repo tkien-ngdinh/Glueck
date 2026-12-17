@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -224,7 +223,6 @@ fun AppPermissionsContent(
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
 
     Column(
         modifier = modifier
@@ -287,8 +285,8 @@ fun AppPermissionsContent(
                 ) {
                     PermissionToggleRow(
                         iconRes = R.drawable.ic_map_pin,
-                        iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
-                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                        iconBg = extended.statTintPrimary,
+                        iconTint = extended.onBrandSoft,
                         title = stringResource(R.string.app_permissions_location_title),
                         subtitle = stringResource(R.string.app_permissions_location_sub),
                         checked = state.locationGranted,
@@ -297,8 +295,8 @@ fun AppPermissionsContent(
                     )
                     PermissionToggleRow(
                         iconRes = R.drawable.ic_bell,
-                        iconBg = if (isDark) Color(0xFF3B2C1B) else Color(0xFFFEF3C7),
-                        iconTint = if (isDark) Color(0xFFFDB022) else Color(0xFFB45309),
+                        iconBg = extended.warningContainer,
+                        iconTint = extended.warning,
                         title = stringResource(R.string.app_permissions_notifications_title),
                         subtitle = stringResource(R.string.app_permissions_notifications_sub),
                         checked = state.notificationsGranted,
@@ -307,8 +305,8 @@ fun AppPermissionsContent(
                     )
                     PermissionToggleRow(
                         iconRes = R.drawable.ic_mic,
-                        iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
-                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                        iconBg = extended.statTintPrimary,
+                        iconTint = extended.onBrandSoft,
                         title = stringResource(R.string.app_permissions_mic_title),
                         subtitle = stringResource(R.string.app_permissions_mic_sub),
                         checked = state.microphoneGranted,
@@ -317,8 +315,8 @@ fun AppPermissionsContent(
                     )
                     PermissionToggleRow(
                         iconRes = R.drawable.ic_camera,
-                        iconBg = if (isDark) Color(0xFF172C2F) else Color(0xFFDDF7F3),
-                        iconTint = if (isDark) Color(0xFF49C8C3) else Color(0xFF006B6D),
+                        iconBg = extended.brandSoft,
+                        iconTint = extended.onBrandSoft,
                         title = stringResource(R.string.app_permissions_camera_title),
                         subtitle = stringResource(R.string.app_permissions_camera_sub),
                         checked = state.cameraGranted,

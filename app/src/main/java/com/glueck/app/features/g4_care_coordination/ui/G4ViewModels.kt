@@ -42,6 +42,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -609,8 +612,8 @@ class S09CareTasksHandoffViewModel @Inject constructor(
 /**
  * Day selector option for S10 shift scheduling.
  *
- * @property dowLabel Short Vietnamese weekday label (e.g. "T4").
- * @property dayNumber Day-of-month display label (e.g. "16").
+ * @property dowLabel Short Vietnamese weekday label (e.g. "T5", "CN").
+ * @property dayNumber Day-of-month display label (e.g. "17").
  * @property isoDate ISO-8601 date included in proposal summaries.
  */
 data class S10DayOption(
@@ -620,23 +623,50 @@ data class S10DayOption(
 )
 
 /**
- * Canonical day and time-slot options shared between [S10SupportShiftsViewModel] and S10 UI.
+ * Dynamic day generator and time-slot options shared between [S10SupportShiftsViewModel] and S10 UI.
  */
 object S10ScheduleDefaults {
-    val dayOptions: List<S10DayOption> = listOf(
-        S10DayOption("T4", "16", "2026-12-16"),
-        S10DayOption("T5", "17", "2026-12-17"),
-        S10DayOption("T6", "18", "2026-12-18"),
-        S10DayOption("T7", "19", "2026-12-19"),
-        S10DayOption("CN", "20", "2026-12-20"),
-    )
-
+    const val SCHEDULE_TAG_PREFIX = " · [Lịch đề xuất: "
     val timeSlots: List<String> = listOf("17:30", "18:00", "18:30")
+
+    /**
+     * Generates [count] consecutive [S10DayOption] items starting from [startEpochMillis]
+     * so proposed dates never point to past days.
+     *
+     * @param startEpochMillis Reference epoch milliseconds (defaults to current system time).
+     * @param count Number of consecutive days to build (defaults to 5).
+     * @return Ordered list of upcoming [S10DayOption] entries.
+     */
+    fun buildDayOptions(
+        startEpochMillis: Long = System.currentTimeMillis(),
+        count: Int = 5,
+    ): List<S10DayOption> {
+        val isoFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance().apply { timeInMillis = startEpochMillis }
+        return List(count) { offset ->
+            if (offset > 0) cal.add(Calendar.DAY_OF_MONTH, 1)
+            val dow = when (cal.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> "T2"
+                Calendar.TUESDAY -> "T3"
+                Calendar.WEDNESDAY -> "T4"
+                Calendar.THURSDAY -> "T5"
+                Calendar.FRIDAY -> "T6"
+                Calendar.SATURDAY -> "T7"
+                else -> "CN"
+            }
+            S10DayOption(
+                dowLabel = dow,
+                dayNumber = cal.get(Calendar.DAY_OF_MONTH).toString(),
+                isoDate = isoFormatter.format(cal.time),
+            )
+        }
+    }
 }
 
 data class S10UiState(
     val engagement: SupportEngagementItem? = null,
     val shifts: List<SupportShiftItem> = emptyList(),
+    val dayOptions: List<S10DayOption> = S10ScheduleDefaults.buildDayOptions(),
     val selectedDayIndex: Int = 0,
     val selectedTimeIndex: Int = 1,
     val repeatWeekdays: Boolean = true,
@@ -644,8 +674,8 @@ data class S10UiState(
     val feedback: G4FeedbackMessage? = null,
 ) {
     val selectedDay: S10DayOption
-        get() = S10ScheduleDefaults.dayOptions.getOrElse(selectedDayIndex) {
-            S10ScheduleDefaults.dayOptions.first()
+        get() = dayOptions.getOrElse(selectedDayIndex) {
+            dayOptions.firstOrNull() ?: S10ScheduleDefaults.buildDayOptions().first()
         }
 
     val selectedTime: String
@@ -654,27 +684,50 @@ data class S10UiState(
         }
 
     /**
-     * Formats the chosen day, time slot, weekday repeat option, and optional note into a
-     * single proposal payload compatible with [G4CareRepository.counterProposeEngagement].
+     * Appends the chosen day, time slot, weekday-repeat flag, and optional custom note to the
+     * existing base [SupportEngagementItem.scopeSummary] without overwriting original care scopes.
+     * Replaces any previously appended schedule tag to keep repeated proposals clean.
      */
     fun buildScheduledProposalSummary(): String {
         val repeatText = if (repeatWeekdays) "Lặp Thứ 2–Thứ 6" else "Một lần"
         val schedulePart = "Ca ${selectedDay.dowLabel} ${selectedDay.dayNumber} (${selectedDay.isoDate}) · $selectedTime · $repeatText"
         val customNote = counterProposalInput.trim()
-        return if (customNote.isEmpty()) schedulePart else "$schedulePart · $customNote"
+        val taggedSchedule = if (customNote.isEmpty()) schedulePart else "$schedulePart · $customNote"
+        val baseScope = engagement?.scopeSummary
+            ?.substringBefore(S10ScheduleDefaults.SCHEDULE_TAG_PREFIX)
+            ?.trim()
+            .orEmpty()
+        return if (baseScope.isEmpty()) {
+            taggedSchedule
+        } else {
+            "$baseScope${S10ScheduleDefaults.SCHEDULE_TAG_PREFIX}$taggedSchedule]"
+        }
     }
 }
 
 @HiltViewModel
-class S10SupportShiftsViewModel @Inject constructor(
+class S10SupportShiftsViewModel internal constructor(
     private val repository: G4CareRepository,
     savedStateHandle: SavedStateHandle,
+    clock: () -> Long,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        repository: G4CareRepository,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        savedStateHandle = savedStateHandle,
+        clock = { System.currentTimeMillis() },
+    )
 
     private val engagementId: String =
         savedStateHandle.get<String>("engagementId") ?: FakeAccessChecker.DEFAULT_ENGAGEMENT_ID
 
-    private val localState = MutableStateFlow(S10UiState())
+    private val localState = MutableStateFlow(
+        S10UiState(dayOptions = S10ScheduleDefaults.buildDayOptions(clock())),
+    )
 
     val uiState: StateFlow<S10UiState> = combine(
         repository.observeEngagement(engagementId),
@@ -685,12 +738,12 @@ class S10SupportShiftsViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = S10UiState(),
+        initialValue = localState.value,
     )
 
     /** Updates the selected schedule day index if within valid bounds. */
     fun onSelectDay(index: Int) {
-        if (index in S10ScheduleDefaults.dayOptions.indices) {
+        if (index in localState.value.dayOptions.indices) {
             localState.update { it.copy(selectedDayIndex = index, feedback = null) }
         }
     }
@@ -729,11 +782,11 @@ class S10SupportShiftsViewModel @Inject constructor(
     }
 
     /**
-     * Submits a proposal containing the selected day, time slot, weekday-repeat flag, and any custom note
-     * via the existing [G4CareRepository.counterProposeEngagement] contract.
+     * Submits a schedule proposal preserving the engagement's base scopes and attaching
+     * the selected day, start time, weekday-repeat flag, and optional note.
      */
     fun submitScheduledProposal() {
-        val payload = localState.value.buildScheduledProposalSummary()
+        val payload = uiState.value.buildScheduledProposalSummary()
         viewModelScope.launch {
             repository.counterProposeEngagement(engagementId, payload).fold(
                 onSuccess = {
@@ -747,8 +800,7 @@ class S10SupportShiftsViewModel @Inject constructor(
                 onFailure = { err ->
                     val res = when (err) {
                         is ContractError.NotFound -> R.string.g4_common_not_found
-                        is ContractError.Forbidden -> R.string.g4_common_err_action_failed
-                        else -> R.string.g4_s10_err_blank_proposal
+                        else -> R.string.g4_common_err_action_failed
                     }
                     localState.update {
                         it.copy(feedback = G4FeedbackMessage(res, isError = true))
@@ -996,14 +1048,19 @@ class S23ShiftReplacementViewModel @Inject constructor(
             }
             return
         }
-        recordCandidateOffer(candidate.candidateId)
+        recordCandidateOffer(candidate.candidateId, state.handoffNoteInput)
     }
 
-    fun recordCandidateOffer(candidateId: String) {
+    fun recordCandidateOffer(candidateId: String, handoffNote: String = "") {
         viewModelScope.launch {
-            repository.recordCandidateOffer(requestId, candidateId).fold(
+            repository.recordCandidateOffer(requestId, candidateId, handoffNote).fold(
                 onSuccess = {
-                    localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s23_msg_offer_recorded)) }
+                    localState.update {
+                        it.copy(
+                            handoffNoteInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_s23_msg_offer_recorded),
+                        )
+                    }
                 },
                 onFailure = { err ->
                     val res = when (err) {

@@ -57,6 +57,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.data.EasyModeManager
+import com.glueck.app.core.designsystem.Cyan200
+import com.glueck.app.core.designsystem.Cyan300
+import com.glueck.app.core.designsystem.Cyan700
+import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.Cyan950
+import com.glueck.app.core.designsystem.Teal450
+import com.glueck.app.core.designsystem.Teal50
 import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
@@ -310,30 +317,22 @@ fun AppProfileSetupContent(
                                 val h = size.height
                                 val baseBrush = if (isDark) {
                                     Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFF152529),
-                                            Color(0xFF0E454A),
-                                            Color(0xFF0A686A),
-                                        ),
+                                        colors = listOf(Cyan950, Cyan800, Cyan700),
                                         start = Offset(0f, 0f),
                                         end = Offset(w, h),
                                     )
                                 } else {
                                     Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFFEBFBF7),
-                                            Color(0xFFC2F2EB),
-                                            Color(0xFF81DDD4),
-                                        ),
+                                        colors = listOf(Teal50, Cyan200, Cyan300),
                                         start = Offset(0f, 0f),
                                         end = Offset(w, h),
                                     )
                                 }
                                 val glow = Brush.radialGradient(
                                     colors = if (isDark) {
-                                        listOf(Color(0xFF1B8A8A).copy(alpha = 0.40f), Color.Transparent)
+                                        listOf(Teal450.copy(alpha = 0.35f), Color.Transparent)
                                     } else {
-                                        listOf(Color.White.copy(alpha = 0.55f), Color.Transparent)
+                                        listOf(extended.onHeroGradient.copy(alpha = 0.55f), Color.Transparent)
                                     },
                                     center = Offset(w * 0.25f, h * 0.2f),
                                     radius = w * 0.7f,
@@ -349,7 +348,7 @@ fun AppProfileSetupContent(
                             avatarRes = R.drawable.avatar_minh_anh,
                             sizeDp = 112.dp,
                             borderWidth = 4.dp,
-                            borderColor = Color.White,
+                            borderColor = extended.onHeroGradient,
                         )
                     }
 
@@ -455,14 +454,14 @@ fun AppProfileSetupContent(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+                            color = extended.statTintPrimary,
                             modifier = Modifier.size(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_bell),
                                     contentDescription = null,
-                                    tint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                                    tint = extended.onBrandSoft,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }

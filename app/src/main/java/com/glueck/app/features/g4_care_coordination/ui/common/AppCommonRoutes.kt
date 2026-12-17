@@ -15,10 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTextStyles
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 
 /**
@@ -64,9 +63,9 @@ internal fun AppOnboardingStepPill(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    val activeDot = if (isDark) Color.White else Color(0xFF101828)
-    val inactiveDot = if (isDark) Color(0xFF52525B) else Color(0xFFD0D5DD)
+    val extended = GlueckTheme.colors
+    val activeDot = extended.inverseCta
+    val inactiveDot = extended.borderStrong
 
     Surface(
         shape = RoundedCornerShape(999.dp),

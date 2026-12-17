@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -176,10 +175,10 @@ private fun AppLegalDocumentContent(
             // Summary card with subtle teal rim matching Figma
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = if (isDark) Color(0xFF131D1E) else MaterialTheme.colorScheme.surface,
+                color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isDark) Color(0xFF214A4A) else Color(0xFFD0ECE8),
+                    color = extended.navPillBorder.copy(alpha = if (isDark) 0.40f else 0.85f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -200,7 +199,7 @@ private fun AppLegalDocumentContent(
                         Icon(
                             painter = painterResource(R.drawable.ic_sparkle),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = extended.onHeroGradient,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -243,7 +242,7 @@ private fun AppLegalDocumentContent(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isDark) Color(0xFF2B2B2F) else Color(0xFFF2F4F7),
+                                color = extended.raisedSurface,
                                 modifier = Modifier.size(28.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {

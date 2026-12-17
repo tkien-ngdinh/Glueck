@@ -293,7 +293,7 @@ fun S10SupportShiftsContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                S10ScheduleDefaults.dayOptions.forEachIndexed { idx, option ->
+                state.dayOptions.forEachIndexed { idx, option ->
                     val isSelected = state.selectedDayIndex == idx
                     val bgColor = when {
                         isSelected && isDark -> Color.White

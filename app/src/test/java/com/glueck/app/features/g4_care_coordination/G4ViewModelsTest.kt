@@ -1,6 +1,7 @@
 package com.glueck.app.features.g4_care_coordination
 
 import androidx.lifecycle.SavedStateHandle
+import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
@@ -436,9 +437,12 @@ class G4ViewModelsTest {
         assertEquals("cand-03", vm.uiState.value.selectedCandidateId)
         assertTrue(vm.uiState.value.canSubmitReplacementOffer)
 
-        // Primary CTA records offer strictly for cand-03 and does NOT auto-confirm replacement
+        // Attach handoff note and send offer via primary CTA
+        vm.onHandoffNoteChanged("Bàn giao sổ thuốc và máy đo huyết áp")
         vm.sendReplacementOfferForSelected()
         val afterOffer = vm.uiState.value.replacement!!
+        assertEquals("Bàn giao sổ thuốc và máy đo huyết áp", afterOffer.handoffNote)
+        assertEquals("", vm.uiState.value.handoffNoteInput)
         assertEquals(ReplacementStatus.OFFER_RECEIVED, afterOffer.status)
         assertNull(afterOffer.confirmedReplacementName)
         assertFalse(afterOffer.candidates.first { it.candidateId == "cand-01" }.offered)
@@ -474,14 +478,19 @@ class G4ViewModelsTest {
     }
 
     @Test
-    fun `s10 selecting day, time, and weekday repeat persists chosen schedule into proposal submission`() = runTest {
+    fun `s10 computes upcoming days dynamically, preserves base scope on schedule proposal, and maps non-blank failures accurately`() = runTest {
         val repo = FakeG4CareRepository()
-        val vm = S10SupportShiftsViewModel(repo, SavedStateHandle())
+        // Fixed clock: 2026-12-17 09:00 UTC -> dynamic 5-day strip starts on 2026-12-17 (never past)
+        val fixedNow = 1_797_498_000_000L
+        val vm = S10SupportShiftsViewModel(repo, SavedStateHandle()) { fixedNow }
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
 
-        val initialRev = vm.uiState.value.engagement!!.proposalRevision
+        val initial = vm.uiState.value.engagement!!
+        val chosenDay = vm.uiState.value.dayOptions[2]
+        assertEquals("2026-12-17", vm.uiState.value.dayOptions.first().isoDate)
+        assertEquals("2026-12-19", chosenDay.isoDate)
 
-        // Choose Friday 18 (index 2 -> 2026-12-18), 18:30 (index 2), one-time (repeat = false)
+        // Choose day index 2, 18:30 (index 2), one-time (repeat = false)
         vm.onSelectDay(2)
         vm.onSelectTime(2)
         vm.onToggleRepeatWeekdays(false)
@@ -489,12 +498,21 @@ class G4ViewModelsTest {
 
         val updated = vm.uiState.value.engagement!!
         assertEquals(EngagementStatus.PROPOSED, updated.status)
-        assertEquals(initialRev + 1L, updated.proposalRevision)
-        assertTrue(updated.scopeSummary.contains("T6 18"))
-        assertTrue(updated.scopeSummary.contains("2026-12-18"))
+        assertEquals(initial.proposalRevision + 1L, updated.proposalRevision)
+        // Original base scopes must be preserved, not overwritten
+        assertTrue(updated.scopeSummary.contains("MEDICATION"))
+        assertTrue(updated.scopeSummary.contains("CARE_TASKS_HANDOFF"))
+        assertTrue(updated.scopeSummary.contains("${chosenDay.dowLabel} ${chosenDay.dayNumber}"))
+        assertTrue(updated.scopeSummary.contains(chosenDay.isoDate))
         assertTrue(updated.scopeSummary.contains("18:30"))
         assertTrue(updated.scopeSummary.contains("Một lần"))
         assertFalse(vm.uiState.value.feedback?.isError == true)
+
+        // Submitting on a closed engagement must map to generic action-failed, NOT blank-proposal error
+        vm.closeEngagement()
+        vm.submitScheduledProposal()
+        assertEquals(R.string.g4_common_err_action_failed, vm.uiState.value.feedback?.messageRes)
+        assertTrue(vm.uiState.value.feedback?.isError == true)
     }
 
     @Test

@@ -91,7 +91,7 @@ fun S23ShiftReplacementScreen(
         onSelectCandidate = viewModel::selectCandidate,
         onHandoffNoteChanged = viewModel::onHandoffNoteChanged,
         onSendOfferForSelected = viewModel::sendReplacementOfferForSelected,
-        onRecordOffer = viewModel::recordCandidateOffer,
+        onRecordOffer = { candidateId -> viewModel.recordCandidateOffer(candidateId, state.handoffNoteInput) },
         onConfirmReplace = viewModel::confirmReplacement,
         onMarkUnfilled = viewModel::markUnfilled,
         onCancel = viewModel::cancelReplacement,
@@ -473,6 +473,22 @@ fun S23ShiftReplacementContent(
             // Below-the-fold candidate offer / explicit confirmation / cancel controls
             if (req != null) {
                 Spacer(modifier = Modifier.height(8.dp))
+                if (req.handoffNote.isNotBlank()) {
+                    GlueckCard(border = null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(R.string.g4_figma_s23_note_placeholder),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = req.handoffNote,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = stringResource(R.string.g4_s23_candidates_title),
                     style = MaterialTheme.typography.titleMedium,
