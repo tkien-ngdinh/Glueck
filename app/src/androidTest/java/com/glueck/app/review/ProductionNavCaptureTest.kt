@@ -6,8 +6,10 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,6 +39,7 @@ class ProductionNavCaptureTest {
         val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         val home = compose.onNode(tabRole and hasContentDescription(compose.activity.getString(R.string.nav_g5_home)))
         val medication = compose.onNode(tabRole and hasContentDescription(compose.activity.getString(R.string.nav_g2_medication)))
+        enterThroughIntroIfNeeded()
         home.assertIsSelected()
         medication.performClick().assertIsSelected()
         compose.waitForIdle()
@@ -57,5 +60,28 @@ class ProductionNavCaptureTest {
             }
         }
         home.performClick().assertIsSelected()
+    }
+
+    private fun enterThroughIntroIfNeeded() {
+        val activity = compose.activity
+        val skipMatcher = hasContentDescription(activity.getString(R.string.launch_skip))
+        val demoMatcher = hasText(activity.getString(R.string.launch_demo_sign_in))
+        val homeMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
+            hasContentDescription(activity.getString(R.string.nav_g5_home))
+
+        compose.waitUntil(15_000L) {
+            compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(demoMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(homeMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        if (compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(skipMatcher).assertIsDisplayed().performClick()
+        }
+        if (compose.onAllNodes(demoMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(demoMatcher).assertIsDisplayed().performClick()
+        }
+
+        compose.waitUntil(15_000L) { compose.onAllNodes(homeMatcher).fetchSemanticsNodes().isNotEmpty() }
     }
 }

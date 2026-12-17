@@ -59,7 +59,9 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
         G3SessionGate(stringResource(R.string.g3_home), requiresOwner = false, supportsLive = true) { session, demo ->
             G3Page(stringResource(R.string.g3_home)) {
                 if (demo) G3Note(stringResource(R.string.g3_demo_data))
-                val available = if (demo) destinations else destinations.filter { it.screen.supportsLive }
+                // Keep every G3 screen discoverable. Screens without a live data source route to
+                // an explicit unavailable state rather than disappearing from navigation.
+                val available = destinations
                 Column {
                     available.forEachIndexed { index, destination ->
                         if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

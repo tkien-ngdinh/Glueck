@@ -1,0 +1,9 @@
+serial=emulator-5554
+sdk=37
+abi=x86_64
+fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:17/CP41.260828.004.A7/16296984:user/dev-keys
+size=Physical size: 1080x2400
+density=Physical density: 420
+font_scale=1.0
+device_locale=vi-VN
+app_locale=Locales for com.glueck.app for user 0 are [vi-VN]
