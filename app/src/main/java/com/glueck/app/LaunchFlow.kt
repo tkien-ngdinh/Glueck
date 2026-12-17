@@ -91,6 +91,8 @@ internal fun GlueckLaunchGate(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val holdSplashForCapture = BuildConfig.DEBUG &&
+        context.findActivity()?.intent?.getBooleanExtra("issue77_capture_splash", false) == true
     val session by auth.currentSession.collectAsStateWithLifecycle()
     val preferences = remember(context) { context.getSharedPreferences(INTRO_PREFS, 0) }
     val window = remember(context) { context.findActivity()?.window }
@@ -112,8 +114,8 @@ internal fun GlueckLaunchGate(
         }
     }
 
-    LaunchedEffect(Unit) {
-        delay(850)
+    LaunchedEffect(holdSplashForCapture) {
+        delay(if (holdSplashForCapture) 30_000 else 850)
         showSplash = false
     }
     LaunchedEffect(session.isSignedIn) {
