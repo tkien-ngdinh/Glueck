@@ -3,6 +3,11 @@ package com.glueck.app.review
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -299,7 +304,38 @@ class G5RouteCaptureTest {
     }
 
     private fun ensureDemoSignedIn() {
-        val signInLabel = compose.activity.getString(R.string.g5_s13_session_title)
+        val activity = compose.activity
+        val skipMatcher = hasContentDescription(activity.getString(R.string.launch_skip))
+        val brandDemoMatcher = hasContentDescription(activity.getString(R.string.g1_home_signed_out))
+        val ownerRoleMatcher = hasText(activity.getString(R.string.g1_account_owner))
+        val homeTabMatcher = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and
+            hasContentDescription(activity.getString(R.string.nav_g5_home))
+
+        compose.waitUntil(15_000L) {
+            compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(brandDemoMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(homeTabMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        if (compose.onAllNodes(skipMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodes(skipMatcher).onFirst().performClick()
+            compose.waitUntil(15_000L) {
+                compose.onAllNodes(brandDemoMatcher).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodes(homeTabMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        if (compose.onAllNodes(brandDemoMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodes(brandDemoMatcher).onFirst().performClick()
+            compose.waitUntil(10_000L) {
+                compose.onAllNodes(ownerRoleMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodes(ownerRoleMatcher).onFirst().performClick()
+        }
+        compose.waitUntil(15_000L) {
+            compose.onAllNodes(homeTabMatcher).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val signInLabel = activity.getString(R.string.g5_s13_session_title)
         val nodes = compose.onAllNodesWithText(signInLabel).fetchSemanticsNodes()
         if (nodes.isNotEmpty()) {
             compose.onAllNodesWithText(signInLabel).onFirst().performClick()
