@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -36,6 +37,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -242,11 +244,11 @@ internal fun FrameTitle(text: String, accent: Color = GlueckTheme.colors.section
 internal fun FramePill(text: String, minWidth: Dp, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val body: @Composable () -> Unit = {
         Row(
-            Modifier.widthIn(min = minWidth).padding(start = 15.dp, end = 13.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.widthIn(min = minWidth).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
-            FrameText(text, style = frameText(13, FontWeight.Normal, -0.48f), color = figmaLabel, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
+            FrameText(text, style = frameText(13, FontWeight.Normal, -0.48f), color = figmaLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(painterResource(R.drawable.ic_chevron_down), null, tint = figmaLabel, modifier = Modifier.size(14.dp))
         }
     }
@@ -329,12 +331,16 @@ internal fun FrameBadge(
 ) {
     val colors = tone.colors()
     Surface(modifier, shape = RoundedCornerShape(radius), color = colors.fill, border = if (bordered) BorderStroke(1.dp, colors.border) else null) {
-        Row(Modifier.widthIn(min = minWidth).heightIn(min = height).padding(start = start, end = end), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.widthIn(min = minWidth).heightIn(min = height).padding(start = start, end = end),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
             if (icon != null) {
                 Icon(painterResource(icon), null, tint = colors.ink, modifier = Modifier.size(iconSize))
                 Spacer(Modifier.width(gap))
             }
-            FrameText(text, style = frameText(textSize, weight, tracking), color = colors.ink, maxLines = 1)
+            FrameText(text, style = frameText(textSize, weight, tracking), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -455,8 +461,18 @@ internal fun FrameRow(
 
 /** Portrait with the 3dp ring in the page colour. */
 @Composable
-internal fun FramePortrait(@DrawableRes photo: Int) {
-    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+internal fun FramePortrait(@DrawableRes photo: Int, onClick: (() -> Unit)? = null) {
+    val openSettings = com.glueck.app.core.ui.LocalOpenSettings.current
+    val settingsDesc = stringResource(R.string.app_settings_title)
+    val action = onClick ?: openSettings
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = settingsDesc, onClick = action)
+            .semantics { contentDescription = settingsDesc },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.requiredSize(50.dp).background(if (isDarkTheme) MaterialTheme.colorScheme.background else Color.White, CircleShape))
         Image(painterResource(photo), null, Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
     }

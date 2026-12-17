@@ -299,7 +299,7 @@ private fun GlueckScaffold(
         ) { innerPadding ->
             CompositionLocalProvider(
                 LocalBottomBarHidden provides bottomBarHidden,
-                LocalOpenSettings provides { showLanguageDialog = true },
+                LocalOpenSettings provides onOpenSettings,
             ) {
                 // Frames with the floating bar or without a top bar manage their own edge-to-edge padding.
                 val underBar = (fullScreen && frameWithBar) || !effectiveTopBar

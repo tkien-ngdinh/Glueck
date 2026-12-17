@@ -30,12 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SyncProblem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.glueck.app.core.ui.GlueckTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +139,7 @@ fun G5HomeRoute(
 }
 
 @Suppress("UNUSED_PARAMETER")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun G5HomeScreen(
     session: UserSession,
@@ -160,6 +167,8 @@ fun G5HomeScreen(
     val s15Desc = stringResource(R.string.screen_s15_title)
     val s24Desc = stringResource(R.string.screen_s24_title)
     val settingsDesc = stringResource(R.string.app_settings_title)
+    var showSearchSheet by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -244,7 +253,7 @@ fun G5HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable { onOpenScreen(GlueckScreen.S14VietnameseAssistant) },
+                .clickable { showSearchSheet = true },
         ) {
             Row(
                 modifier = Modifier
@@ -999,6 +1008,69 @@ fun G5HomeScreen(
                     .height(1.dp)
                     .testTag("scroll_bottom_anchor"),
             )
+            }
+        }
+
+        if (showSearchSheet) {
+            val searchEntries = listOf(
+                Triple(stringResource(R.string.screen_s01_title), stringResource(R.string.screen_s01_desc), GlueckScreen.S01ProfileTimeline),
+                Triple(stringResource(R.string.screen_s04_title), stringResource(R.string.screen_s04_desc), GlueckScreen.S04MedicationToday),
+                Triple(stringResource(R.string.screen_s06_title), stringResource(R.string.screen_s06_desc), GlueckScreen.S06VisitJourney),
+                Triple(stringResource(R.string.screen_s09_title), stringResource(R.string.screen_s09_desc), GlueckScreen.S09CareTasksHandoff),
+                Triple(stringResource(R.string.screen_s12_title), stringResource(R.string.screen_s12_desc), GlueckScreen.S12EmergencyCard),
+                Triple(stringResource(R.string.screen_s15_title), stringResource(R.string.screen_s15_desc), GlueckScreen.S15TrustedReading),
+                Triple(stringResource(R.string.screen_s24_title), stringResource(R.string.screen_s24_desc), GlueckScreen.S24LocationSharing),
+            )
+            val trimmed = searchQuery.trim()
+            val filtered = if (trimmed.isEmpty()) searchEntries else searchEntries.filter {
+                it.first.contains(trimmed, ignoreCase = true) || it.second.contains(trimmed, ignoreCase = true)
+            }
+            ModalBottomSheet(
+                onDismissRequest = { showSearchSheet = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.screenPadding, vertical = spacing.sm)
+                        .padding(bottom = spacing.xxl),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Text(
+                        text = stringResource(R.string.showcase_s13_search_hint),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    GlueckTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = stringResource(R.string.showcase_s13_search_hint),
+                        placeholder = stringResource(R.string.showcase_s13_search_hint),
+                        singleLine = true,
+                    )
+                    filtered.forEach { (title, desc, screen) ->
+                        GlueckCard(
+                            onClick = {
+                                showSearchSheet = false
+                                searchQuery = ""
+                                onOpenScreen(screen)
+                            },
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extended.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
 

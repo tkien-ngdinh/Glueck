@@ -240,13 +240,7 @@ fun AssistantScreen(
                                     bottomEnd = 4.dp,
                                 ),
                                 color = if (isDark) Color(0xFFF5F5F7) else Color(0xFF101828),
-                                modifier = if (isEasy) {
-                                    Modifier.widthIn(max = 312.dp)
-                                } else {
-                                    Modifier
-                                        .widthIn(min = 296.dp, max = 300.dp)
-                                        .heightIn(min = 90.dp)
-                                },
+                                modifier = Modifier.widthIn(max = if (isEasy) 312.dp else 300.dp),
                             ) {
                                 Text(
                                     text = msg.text,
@@ -257,10 +251,8 @@ fun AssistantScreen(
                                     ),
                                     color = if (isDark) Color(0xFF101828) else Color.White,
                                     modifier = Modifier.padding(
-                                        start = 18.dp,
-                                        end = if (isEasy) 18.dp else 36.dp,
-                                        top = 12.dp,
-                                        bottom = 12.dp,
+                                        horizontal = 16.dp,
+                                        vertical = 12.dp,
                                     ),
                                 )
                             }
@@ -465,13 +457,7 @@ private fun AssistantReplyBlock(
                         modifier = Modifier
                             .padding(8.dp)
                             .fillMaxWidth()
-                            .then(
-                                if (isEasy) {
-                                    Modifier.heightIn(min = 78.dp)
-                                } else {
-                                    Modifier.height(78.dp)
-                                },
-                            )
+                            .heightIn(min = 78.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .glueckAssistantBannerMesh(cornerRadius = 20.dp),
                         contentAlignment = Alignment.Center,
@@ -488,82 +474,46 @@ private fun AssistantReplyBlock(
                             fontSize = if (isEasy) 14.sp else 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                        if (isEasy) {
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.g5_s14_proposed_title),
-                                        style = subtitleStyle,
-                                        color = Color(0xFFCAF0E9),
-                                    )
-                                    Text(
-                                        text = action.title,
-                                        style = titleStyle,
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    modifier = Modifier.heightIn(min = 32.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(statusRes),
-                                        style = pillTextStyle,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(R.string.g5_s14_proposed_title),
+                                    style = subtitleStyle,
+                                    color = Color(0xFFCAF0E9),
+                                )
+                                Text(
+                                    text = action.title,
+                                    style = titleStyle.copy(
+                                        fontSize = if (isEasy) 21.sp else 19.sp,
+                                        lineHeight = if (isEasy) 27.sp else 24.sp,
+                                    ),
+                                    color = Color.White,
+                                )
                             }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.heightIn(min = 32.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier.align(Alignment.CenterStart),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.g5_s14_proposed_title),
-                                        style = subtitleStyle,
-                                        color = Color(0xFFCAF0E9),
-                                    )
-                                    Text(
-                                        text = action.title,
-                                        style = titleStyle,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .heightIn(min = 32.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(statusRes),
-                                        style = pillTextStyle,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(statusRes),
+                                    style = pillTextStyle,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
                             }
                         }
                     }
