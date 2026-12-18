@@ -2,9 +2,9 @@
  * Firestore Admin & Firebase Cloud Messaging adapters for T02b [PushStore] / [PushTransport].
  *
  * Works identically across:
- * - Firebase Local Emulator Suite (free, zero-card)
  * - Standalone Spark-compatible Node HTTP server on Render Free Tier / local host
  *   using firebase-admin Messaging (free on Spark plan; no Blaze required).
+ * - Firebase Local Emulator Suite (free, zero-card).
  */
 
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
@@ -25,10 +25,42 @@ const INVALID_FCM_ERROR_CODES = new Set<string>([
   "messaging/invalid-registration-token",
 ]);
 
-function toMillis(value: unknown): number | null {
+/**
+ * Parses `effectiveFrom` strictly (fail-closed).
+ * - `undefined` or `null` -> `0` (immediately effective).
+ * - Valid Firestore Timestamp or finite number -> epoch millis.
+ * - Any unrecognized/malformed value -> `+Infinity` (never effective, fail-closed).
+ *
+ * @param value Raw Firestore field value.
+ * @returns Effective start epoch millis or `+Infinity` when malformed.
+ */
+export function parseEffectiveFromMillis(value: unknown): number {
+  if (value === undefined || value === null) return 0;
   if (value instanceof Timestamp) return value.toMillis();
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  return null;
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Parses `expiresAt` strictly (fail-closed).
+ * - `undefined` or `null` -> `null` (genuinely no expiration set).
+ * - Valid Firestore Timestamp or finite number -> epoch millis.
+ * - Any unrecognized/malformed value (string, map, boolean, NaN) -> `0` (treated as expired, fail-closed).
+ *
+ * @param value Raw Firestore field value.
+ * @returns Expiration epoch millis, `null` if unset, or `0` when malformed.
+ */
+export function parseExpiresAtMillis(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (value instanceof Timestamp) return value.toMillis();
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return 0;
+}
+
+function isAlreadyExistsError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const code = (err as { code?: unknown }).code;
+  return code === 6 || code === "already-exists" || code === "ALREADY_EXISTS";
 }
 
 function toScopesMap(raw: unknown): Record<string, string[]> {
@@ -44,7 +76,7 @@ function toScopesMap(raw: unknown): Record<string, string[]> {
 
 /**
  * Builds a Firestore Admin SDK-backed [PushStore] reading C02 grants, CallPolicies,
- * device tokens, and writing sanitized non-PII inbox receipts.
+ * device tokens, and atomically creating idempotent non-PII inbox receipts.
  *
  * @returns Production/Emulator [PushStore] implementation.
  */
@@ -72,8 +104,8 @@ export function firestorePushStore(): PushStore {
         granteeAccountId: typeof data.granteeAccountId === "string" ? data.granteeAccountId : "",
         role: typeof data.role === "string" ? data.role : null,
         engagementId: typeof data.engagementId === "string" ? data.engagementId : null,
-        effectiveFromMs: toMillis(data.effectiveFrom) ?? 0,
-        expiresAtMs: toMillis(data.expiresAt),
+        effectiveFromMs: parseEffectiveFromMillis(data.effectiveFrom),
+        expiresAtMs: parseExpiresAtMillis(data.expiresAt),
         scopes: toScopesMap(data.scopes),
       };
     },
@@ -96,8 +128,8 @@ export function firestorePushStore(): PushStore {
           canInitiate: data.canInitiate !== false,
           allowedAudio: data.allowedAudio !== false,
           allowedVideo: data.allowedVideo !== false,
-          effectiveFromMs: toMillis(data.effectiveFrom) ?? 0,
-          expiresAtMs: toMillis(data.expiresAt),
+          effectiveFromMs: parseEffectiveFromMillis(data.effectiveFrom),
+          expiresAtMs: parseExpiresAtMillis(data.expiresAt),
         };
       });
     },
@@ -137,24 +169,27 @@ export function firestorePushStore(): PushStore {
       await batch.commit();
     },
 
-    async writePushInbox(
+    async createPushInboxIfAbsent(
       uid: string,
-      eventId: string,
+      dedupeDocId: string,
+      callerUid: string,
       payload: SanitizedFcmDataPayload,
       dispatchedAtEpochMillis: number,
-    ): Promise<void> {
-      await db
-        .collection("users")
-        .doc(uid)
-        .collection("push_inbox")
-        .doc(eventId)
-        .set(
-          {
-            ...payload,
-            dispatchedAtEpochMillis,
-          },
-          { merge: false },
-        );
+    ): Promise<boolean> {
+      const ref = db.collection("users").doc(uid).collection("push_inbox").doc(dedupeDocId);
+      try {
+        await ref.create({
+          ...payload,
+          callerAccountId: callerUid,
+          dispatchedAtEpochMillis,
+        });
+        return true;
+      } catch (err) {
+        if (isAlreadyExistsError(err)) {
+          return false;
+        }
+        throw err;
+      }
     },
   };
 }

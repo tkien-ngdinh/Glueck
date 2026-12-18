@@ -146,6 +146,7 @@ data class PushEventPayload(
     val profileId: String? = null,
     val engagementId: String? = null,
     val senderAccountId: String? = null,
+    val recipientAccountId: String? = null,
 )
 
 /**

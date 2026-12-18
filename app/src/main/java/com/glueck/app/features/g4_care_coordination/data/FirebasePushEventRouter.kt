@@ -66,6 +66,10 @@ class FirebasePushEventRouter @Inject constructor(
             return Result.failure(ContractError.Unauthenticated("Sign in required to open push event"))
         }
 
+        if (payload.recipientAccountId != null && payload.recipientAccountId != session.uid) {
+            return Result.failure(ContractError.Forbidden("Push event does not match signed-in account"))
+        }
+
         val now = serverNowEpochMillis
             ?: serverTimeProvider.currentServerTimeMillis(session.uid)
             ?: return Result.failure(

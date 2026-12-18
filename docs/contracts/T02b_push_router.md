@@ -13,7 +13,7 @@
 - `T02b` chuẩn hóa hạ tầng định tuyến thông báo đẩy dùng chung (FCM data-only payload) và kiểm duyệt an toàn trước khi mở màn hình trong app.
 - **Tách bạch với `T02a` (G2):** `T02a` chỉ phụ trách lịch nhắc cục bộ trên máy (`AlarmManager`), còn `T02b` phụ trách sự kiện từ máy chủ/người khác gửi tới (`C11`, `C18`, `C25`, `C02`, `T03`).
 - **Quy tắc bảo mật tuyệt đối (Zero-PHI/PII in Push):**
-  - Payload FCM chỉ dùng **Allowlist 8 trường tối thiểu** (`eventId`, `eventType`, `targetRouteId`, `genericTitleKey`, `occurredAtEpochMillis`, cùng các ID mờ theo ngữ cảnh `profileId`, `engagementId`, `senderAccountId`).
+  - Payload FCM chỉ dùng **Allowlist 9 trường tối thiểu** (`eventId`, `eventType`, `targetRouteId`, `genericTitleKey`, `occurredAtEpochMillis`, các ID mờ theo ngữ cảnh `profileId`, `engagementId`, `senderAccountId`, và `recipientAccountId` do server tự đóng dấu theo từng người nhận để chống lộ thông báo chéo trên máy dùng chung).
   - **Cấm tuyệt đối** đưa tên thuốc, đơn thuốc, bệnh sử, tọa độ GPS hay nội dung tin nhắn riêng vào payload FCM hoặc tiêu đề màn hình khóa.
 
 ---
@@ -51,15 +51,18 @@ Mọi sự kiện đều bắt buộc 5 trường nền: `eventId`, `eventType`,
 ---
 
 
-### 4.1. Triển khai miễn phí không nâng Blaze (`#81` — Spark / Local Emulator / Render Free Tier)
-- API gửi FCM qua `firebase-admin/messaging` (`sendEachForMulticast`) **miễn phí trên gói Spark** và không yêu cầu thẻ thanh toán; chỉ lệnh `firebase deploy --only functions` mới đòi nâng Blaze.
-- Do đó `functions/src/g4_push/` tách lõi kiểm tra quyền C02 (`pushCore.ts`, `pushStore.ts`) dùng chung cho 2 cổng:
-  1. **Firebase Functions (`dispatchPushEvent` trong `functions/src/index.ts`):** Chạy trực tiếp trên **Firebase Local Emulator (`:5001`)** và xanh `functions-ci.yml`.
-  2. **Standalone Node HTTP Server (`functions/src/g4_push/standaloneServer.ts`):** Chỉ dùng `node:http` thuần + `firebase-admin` (Service Account của project Spark), có thể deploy miễn phí trên **Render Free Tier** hoặc chạy cục bộ bằng `npm run serve:standalone` mà không cần gói Blaze.
-- **Lưu trữ Firestore đi kèm (`firebase/firestore.rules`):**
-  - `users/{uid}/fcm_tokens/{tokenId}` (`tokenId = SHA-256(token)`): Chỉ chính chủ `uid` đọc/ghi/xóa; Android `FcmTokenManager` tự xóa token khi đăng xuất / đổi tài khoản qua `SessionCleanupRegistry`.
-  - `users/{uid}/push_inbox/{eventId}`: Chỉ Admin SDK ghi payload sạch (8 trường allowlist, Zero-PHI/PII); chỉ chính chủ `uid` được đọc để kiểm chứng nhận sự kiện trên Emulator và đồng bộ hộp thư.
-
+### 4.1. Đường triển khai chính & Kiểm thử CI không nâng Blaze (`#81`)
+- **Đường triển khai chính (miễn phí 100%, không cần Blaze / thẻ thanh toán):** **Render Free Tier** chạy `functions/src/g4_push/standaloneServer.ts` (`node:http` thuần + `firebase-admin/messaging` trên gói Spark, giới hạn body 64KB trả HTTP `413` và rate-limit 30 req/phút theo `callerUid`).
+- **Wrapper tương thích Firebase Emulator:** `dispatchPushEvent` trong `functions/src/index.ts` chỉ là lớp bọc mỏng gọi chung đúng hàm `handleDispatchPushHttp` để chạy đồng nhất trên Firebase Local Emulator và giữ cùng cấu trúc với `g1_rtc`.
+- **Kiểm thử tự động trên CI (`.github/workflows/functions-ci.yml`):**
+  - Kích hoạt trên cả `functions/**` và `firebase/**`.
+  - Job `build-and-lint`: typecheck (`tsc --noEmit`), build, và chạy unit tests (`callCore.test.js`, `pushCore.test.js`).
+  - Job `emulator-rules-and-push-e2e`: chạy `firebase emulators:exec` kiểm `firebase/tests/push.rules.test.mjs`, `firebase/tests/firestore.rules.test.mjs` và `functions/src/g4_push/pushEmulator.e2e.mjs` phủ **cả hai đường** (`handleDispatchPushHttp` lẫn HTTP server thật của `standaloneServer.ts`).
+- **Quy tắc bảo mật & Vòng đời thiết bị Android:**
+  - `users/{uid}/fcm_tokens/{tokenId}` (`tokenId = SHA-256(token)`): Chỉ chính chủ `uid` đọc/ghi/xóa; `FcmTokenManager.start()` (gọi từ `GlueckApplication`) tự đăng ký token khi đăng nhập/đổi tài khoản, lưu bền vững `(uid, tokenId)` qua `SharedPreferences`, và khi đăng xuất/đổi phiên sẽ xóa trên Firestore đồng thời gọi `FirebaseMessaging.deleteToken()` để vô hiệu hóa token cũ trên máy dùng chung.
+  - `users/{uid}/push_inbox/{dedupeDocId}` (`dedupeDocId = SHA-256(callerUid + eventId)`): Server tạo nguyên tử bằng `create()` để chống ghi đè giữa các caller và chống gửi trùng FCM khi retry; chỉ chính chủ `uid` được đọc.
+  - `MainActivity` đọc `Intent` từ thông báo qua `openPushEvent`, kiểm lại quyền C02 qua `PushEventRouter.routeRawData` tại thời điểm bấm (bao gồm đối chiếu `recipientAccountId == session.uid`) trước khi điều hướng trong `GlueckApp`.
+  - `CALL_REVOKED`: Server chỉ phát khi document `calls/{callId}` tồn tại và người nhận thuộc `participants`; consumer C11 chỉ ngắt cuộc gọi khi `targetRouteId` khớp cuộc gọi đang diễn ra.
 ## 5. Ký duyệt giữa Provider & Consumers
 - [x] Provider (`Quỳnh · G4`) mở PR kèm unit test phân tuyến C11/C18/C25, thu hồi quyền sau push & lọc payload sạch
 - [ ] Reviewer 1-1 (`@TLXT`) duyệt contract, sanitizer và khung `dispatchPushEvent.ts`

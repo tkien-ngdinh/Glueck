@@ -8,18 +8,17 @@ import com.glueck.app.core.notification.PushNotifications
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
  * Android FCM receiver service for T02b (#81).
  *
- * Receives data-only FCM messages, re-validates allowlist hygiene and C02 permissions via
- * [PushEventRouter], and posts generic [PushNotifications] only when authorized.
+ * Receives data-only FCM messages on FCM's background thread, executes bounded synchronous
+ * validation & C02 permission checks via [PushEventRouter] so the OS does not kill the service
+ * before notification posting completes, and displays generic [PushNotifications] only when authorized.
  * Never logs raw message payloads or tokens to protect user privacy.
  */
 @AndroidEntryPoint
@@ -37,24 +36,32 @@ class GlueckFirebaseMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var dataSourceMode: DataSourceMode
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /**
      * Persists a refreshed FCM registration token for the currently signed-in account.
+     * Runs with a short bounded timeout on FCM's worker thread.
      *
      * @param token Newly issued Android FCM registration token.
      */
     override fun onNewToken(token: String) {
         if (dataSourceMode == DataSourceMode.FAKE) return
-        serviceScope.launch {
-            fcmTokenManager.registerToken(token).onFailure {
-                Log.w(TAG, "Deferred FCM token registration: ${it.javaClass.simpleName}")
+        runBlocking(Dispatchers.IO) {
+            val res = withTimeoutOrNull(TOKEN_TIMEOUT_MILLIS) {
+                fcmTokenManager.registerToken(token)
+            }
+            if (res == null) {
+                Log.w(TAG, "FCM token registration timed out")
+            } else {
+                res.onFailure {
+                    Log.w(TAG, "Deferred FCM token registration: ${it.javaClass.simpleName}")
+                }
             }
         }
     }
 
     /**
      * Validates and authorizes an incoming data-only FCM message before posting a generic alert.
+     * Executes synchronously within an 8s budget on FCM's worker thread so Android does not
+     * terminate the service prior to posting the notification.
      *
      * @param message Incoming Firebase Cloud Messaging remote message.
      */
@@ -63,11 +70,17 @@ class GlueckFirebaseMessagingService : FirebaseMessagingService() {
         val data = message.data
         if (data.isEmpty()) return
 
-        serviceScope.launch {
-            val routed = pushEventRouter.routeRawData(data)
+        runBlocking(Dispatchers.IO) {
+            val routed = withTimeoutOrNull(MESSAGE_TIMEOUT_MILLIS) {
+                pushEventRouter.routeRawData(data)
+            }
+            if (routed == null) {
+                Log.w(TAG, "Push routing timed out")
+                return@runBlocking
+            }
             routed.onSuccess { result ->
                 if (result.directive != PushRouteDirective.TRIGGER_SYNC) {
-                    pushNotifications.post(result)
+                    pushNotifications.post(result, data)
                 }
             }.onFailure { error ->
                 // Silently drop unauthorized/malformed pushes; never log payload values.
@@ -76,12 +89,9 @@ class GlueckFirebaseMessagingService : FirebaseMessagingService() {
         }
     }
 
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
-    }
-
     private companion object {
         const val TAG = "GlueckFcmService"
+        const val TOKEN_TIMEOUT_MILLIS = 5_000L
+        const val MESSAGE_TIMEOUT_MILLIS = 8_000L
     }
 }

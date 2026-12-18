@@ -11,6 +11,12 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
 import com.glueck.app.features.g4_care_coordination.data.FirebasePushEventRouter
+import com.glueck.app.features.g4_care_coordination.data.AndroidFcmTokenProvider
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenProvider
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenRegistrationPrefs
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenStore
+import com.glueck.app.features.g4_care_coordination.data.FirestoreFcmTokenStore
+import com.glueck.app.features.g4_care_coordination.data.SharedPrefsFcmTokenRegistrationPrefs
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAuthenticatedSessionProvider
 import com.glueck.app.features.g4_care_coordination.data.FirestoreAccessChecker
@@ -63,6 +69,20 @@ abstract class G4DiModule {
     abstract fun bindServerTimeProvider(
         impl: FirestoreServerTimeProvider,
     ): ServerTimeProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenStore(impl: FirestoreFcmTokenStore): FcmTokenStore
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenProvider(impl: AndroidFcmTokenProvider): FcmTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenRegistrationPrefs(
+        impl: SharedPrefsFcmTokenRegistrationPrefs,
+    ): FcmTokenRegistrationPrefs
 
     companion object {
         // Shared SDK export: reuse G4's mode-configured app, never initialize a second G2 client.

@@ -1,18 +1,16 @@
 /**
  * T02b FCM Push Event HTTP endpoint (owned by G4 - Quỳnh).
  *
- * Verifies the caller's Firebase Auth ID token, runs strict Zero-PHI/PII payload
- * sanitization and server-side C02 permission filtering via [dispatchPushEventCore],
- * and delivers data-only FCM multicast messages + sanitized push_inbox receipts.
- *
- * Shared by both Firebase Functions (Local Emulator / Cloud Functions) and the
- * zero-Blaze standalone HTTP server ([standaloneServer.ts]) for Render Free Tier.
+ * Shared framework-agnostic handler backing:
+ * - Primary zero-Blaze deployment: Render Free Tier standalone Node HTTP server (`standaloneServer.ts`).
+ * - Thin Firebase Functions wrapper (`dispatchPushEvent`) for Local Emulator & Cloud parity.
  */
 
 import { getAuth } from "firebase-admin/auth";
 import { onRequest } from "firebase-functions/v2/https";
 import {
   dispatchPushEventCore,
+  InMemorySlidingWindowRateLimiter,
   type PushDispatchDeps,
 } from "./pushCore";
 import { firestorePushStore, selectRuntimePushTransport } from "./pushStore";
@@ -22,6 +20,8 @@ export {
   dispatchPushEventCore,
   toFcmStringMap,
   isValidOpaqueId,
+  inboxDocumentId,
+  InMemorySlidingWindowRateLimiter,
   type PushEventType,
   type PushGenericTitleKey,
   type SanitizedFcmDataPayload,
@@ -29,6 +29,7 @@ export {
   type DispatchPushOutcome,
   type PushStore,
   type PushTransport,
+  type PushRateLimiter,
   type PushDispatchDeps,
 } from "./pushCore";
 
@@ -48,6 +49,8 @@ export interface DispatchHttpDeps extends PushDispatchDeps {
   verifyIdToken: (idToken: string) => Promise<string>;
 }
 
+const DEFAULT_RATE_LIMITER = new InMemorySlidingWindowRateLimiter(30, 60_000);
+
 function extractBearerToken(headers: Record<string, string | string[] | undefined>): string | null {
   const raw = headers["authorization"] ?? headers["Authorization"];
   const header = Array.isArray(raw) ? raw[0] : raw;
@@ -61,6 +64,7 @@ function defaultHttpDeps(): DispatchHttpDeps {
     store: firestorePushStore(),
     transport: selectRuntimePushTransport(),
     now: Date.now,
+    rateLimiter: DEFAULT_RATE_LIMITER,
     verifyIdToken: async (idToken: string) => {
       const decoded = await getAuth().verifyIdToken(idToken);
       return decoded.uid;
@@ -69,7 +73,7 @@ function defaultHttpDeps(): DispatchHttpDeps {
 }
 
 /**
- * Framework-agnostic HTTP handler shared between Firebase Functions and standalone Node server.
+ * Framework-agnostic HTTP handler shared between standalone Render server and Firebase Functions.
  *
  * @param req Incoming HTTP request with parsed JSON body.
  * @param res Outgoing HTTP response writer.
@@ -115,6 +119,8 @@ export async function handleDispatchPushHttp(
       eventId: outcome.eventId,
       eventType: outcome.eventType,
       deliveredAccountIds: outcome.deliveredAccountIds,
+      deduplicatedCount: outcome.deduplicatedCount,
+      deniedCount: outcome.deniedCount,
       deniedAccountIds: outcome.deniedAccountIds,
       recipientCount: outcome.deliveredAccountIds.length,
       fcmSentCount: outcome.fcmSentCount,
@@ -123,13 +129,12 @@ export async function handleDispatchPushHttp(
       fcmDataPayload: outcome.fcmDataPayload,
     });
   } catch {
-    // Never echo internal error messages or stack traces to prevent leaking private IDs.
     res.status(500).json({ ok: false, error: "INTERNAL_ERROR" });
   }
 }
 
 /**
- * HTTP Cloud Function (region asia-southeast1) for dispatching sanitized T02b push events.
+ * Thin HTTP Cloud Function wrapper (region asia-southeast1) delegating to [handleDispatchPushHttp].
  */
 export const dispatchPushEvent = onRequest(
   { region: "asia-southeast1" },

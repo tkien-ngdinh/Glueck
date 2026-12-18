@@ -2,12 +2,16 @@
  * T02b FCM Push Event Core (owned by G4 - Quỳnh).
  *
  * Pure, dependency-injected domain logic responsible for:
- * 1. Strict 8-key allowlist payload sanitization (Zero-PHI/PII in push).
- * 2. Server-side caller authorization and per-recipient C02 permission checks
- *    (profile ownership, Scope x Action grants, server-time TTL, engagement isolation,
- *    and decoupled CallPolicy verification).
- * 3. Data-only FCM multicast fan-out, invalid token pruning, and non-PII inbox receipts.
+ * 1. Strict allowlist payload sanitization (Zero-PHI/PII in push).
+ * 2. Per-caller sliding-window rate limiting and server-side caller authorization.
+ * 3. Per-recipient C02 permission filtering (profile ownership, Scope x Action grants,
+ *    server-time TTL, engagement isolation, and decoupled CallPolicy verification).
+ * 4. Atomic idempotent inbox creation (`callerUid + eventId` dedupe key), server-stamped
+ *    `recipientAccountId` for shared-device safety, data-only FCM multicast fan-out,
+ *    and stale token pruning.
  */
+
+import { createHash } from "crypto";
 
 export type PushEventType =
   | "CALL_INCOMING"
@@ -38,6 +42,8 @@ export interface SanitizedFcmDataPayload {
   profileId?: string;
   engagementId?: string;
   senderAccountId?: string;
+  /** Server-stamped intended recipient UID for shared-device isolation on Android. */
+  recipientAccountId?: string;
 }
 
 export type PushValidationResult =
@@ -88,7 +94,47 @@ export interface MulticastSendResult {
 }
 
 /**
- * Persistence abstraction for server-side C02 lookup, FCM device tokens, and push inbox receipts.
+ * Per-caller rate limiter abstraction to prevent push fan-out spam.
+ */
+export interface PushRateLimiter {
+  /** Consumes one request quota for [callerUid] at [nowMs]. Returns false when limit exceeded. */
+  consume(callerUid: string, nowMs: number): boolean;
+}
+
+/**
+ * Lightweight in-memory sliding-window rate limiter keyed by callerUid.
+ */
+export class InMemorySlidingWindowRateLimiter implements PushRateLimiter {
+  private readonly timestampsByCaller = new Map<string, number[]>();
+
+  constructor(
+    private readonly maxRequests: number = 30,
+    private readonly windowMs: number = 60_000,
+  ) {}
+
+  consume(callerUid: string, nowMs: number): boolean {
+    const cutoff = nowMs - this.windowMs;
+    const history = (this.timestampsByCaller.get(callerUid) ?? []).filter((ts) => ts > cutoff);
+    if (history.length >= this.maxRequests) {
+      this.timestampsByCaller.set(callerUid, history);
+      return false;
+    }
+    history.push(nowMs);
+    this.timestampsByCaller.set(callerUid, history);
+    // Bound memory by opportunistically pruning idle callers when map grows large.
+    if (this.timestampsByCaller.size > 500) {
+      for (const [uid, times] of this.timestampsByCaller.entries()) {
+        const active = times.filter((ts) => ts > cutoff);
+        if (active.length === 0) this.timestampsByCaller.delete(uid);
+        else this.timestampsByCaller.set(uid, active);
+      }
+    }
+    return true;
+  }
+}
+
+/**
+ * Persistence abstraction for server-side C02 lookup, FCM device tokens, and idempotent push inbox receipts.
  */
 export interface PushStore {
   /** Returns ownerAccountId for a profile, or null if not found. */
@@ -103,13 +149,17 @@ export interface PushStore {
   getDeviceTokens(uid: string): Promise<DeviceTokenRecord[]>;
   /** Deletes stale/invalid FCM token documents by tokenId. */
   deleteDeviceTokens(uid: string, tokenIds: string[]): Promise<void>;
-  /** Persists a sanitized Zero-PHI delivery record to users/{uid}/push_inbox/{eventId}. */
-  writePushInbox(
+  /**
+   * Atomically creates a Zero-PHI receipt at `users/{uid}/push_inbox/{dedupeDocId}` if absent.
+   * Returns `true` when newly created, or `false` if already exists (idempotent duplicate).
+   */
+  createPushInboxIfAbsent(
     uid: string,
-    eventId: string,
+    dedupeDocId: string,
+    callerUid: string,
     payload: SanitizedFcmDataPayload,
     dispatchedAtEpochMillis: number,
-  ): Promise<void>;
+  ): Promise<boolean>;
 }
 
 /**
@@ -124,6 +174,7 @@ export interface PushDispatchDeps {
   store: PushStore;
   transport: PushTransport;
   now: () => number;
+  rateLimiter?: PushRateLimiter;
 }
 
 export type DispatchPushOutcome =
@@ -133,6 +184,9 @@ export type DispatchPushOutcome =
       eventId: string;
       eventType: PushEventType;
       deliveredAccountIds: string[];
+      deduplicatedCount: number;
+      deniedCount: number;
+      /** Populated only when caller is verified profile owner to avoid leaking membership/grants. */
       deniedAccountIds: string[];
       fcmSentCount: number;
       fcmFailedCount: number;
@@ -141,11 +195,12 @@ export type DispatchPushOutcome =
     }
   | {
       ok: false;
-      status: 400 | 401 | 403;
-      error: "UNAUTHENTICATED" | "INVALID_PAYLOAD" | "DISALLOWED_KEYS" | "FORBIDDEN";
+      status: 400 | 401 | 403 | 429;
+      error: "UNAUTHENTICATED" | "INVALID_PAYLOAD" | "DISALLOWED_KEYS" | "FORBIDDEN" | "RATE_LIMITED";
       message: string;
     };
 
+// Note: recipientAccountId is intentionally excluded from client request keys; it is stamped server-side per recipient.
 const ALLOWED_REQUEST_KEYS = new Set<string>([
   "recipientAccountIds",
   "eventId",
@@ -194,11 +249,20 @@ const OPAQUE_ID_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
  * @returns True if value is a safe opaque ID string.
  */
 export function isValidOpaqueId(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    OPAQUE_ID_REGEX.test(value) &&
-    !value.includes("..")
-  );
+  return typeof value === "string" && OPAQUE_ID_REGEX.test(value) && !value.includes("..");
+}
+
+/**
+ * Derives a collision-resistant Firestore document ID scoped to `(callerUid, eventId)`
+ * so one caller cannot overwrite another caller's push receipt while retries remain idempotent.
+ *
+ * @param callerUid Authenticated caller UID.
+ * @param eventId Client-provided opaque event ID.
+ * @returns 64-character lowercase SHA-256 hex digest.
+ */
+export function inboxDocumentId(callerUid: string, eventId: string): string {
+  const key = `${callerUid.length}:${callerUid}${eventId}`;
+  return createHash("sha256").update(key, "utf8").digest("hex");
 }
 
 /**
@@ -317,7 +381,6 @@ export function validateAndBuildPushPayload(rawBody: unknown): PushValidationRes
     }
   }
 
-  // Deduplicate recipientAccountIds while preserving order.
   const uniqueRecipients = Array.from(new Set(recipientsRaw));
 
   return {
@@ -344,19 +407,35 @@ export function toFcmStringMap(payload: SanitizedFcmDataPayload): Record<string,
   if (payload.profileId) map.profileId = payload.profileId;
   if (payload.engagementId) map.engagementId = payload.engagementId;
   if (payload.senderAccountId) map.senderAccountId = payload.senderAccountId;
+  if (payload.recipientAccountId) map.recipientAccountId = payload.recipientAccountId;
   return map;
 }
 
-/**
- * Checks whether a profile grant is active and valid at [nowMs], matching C02 firestore.rules.
- *
- * @param grant Grant snapshot loaded from Firestore.
- * @param expectedProfileId Target profile ID.
- * @param expectedOwnerId Verified profile owner UID.
- * @param expectedGranteeId Grantee UID being checked.
- * @param nowMs Authoritative server epoch millis.
- * @returns True if the grant is active and within its TTL window.
- */
+/** Per-request cache to avoid repeated reads of profiles/{id} and calls/{id} (N+1 prevention). */
+interface RequestLookupCache {
+  getProfileOwner(profileId: string): Promise<string | null>;
+  getCall(callId: string): Promise<CallParticipantSnapshot | null>;
+}
+
+function createRequestCache(store: PushStore): RequestLookupCache {
+  const ownerCache = new Map<string, string | null>();
+  const callCache = new Map<string, CallParticipantSnapshot | null>();
+  return {
+    async getProfileOwner(profileId: string): Promise<string | null> {
+      if (ownerCache.has(profileId)) return ownerCache.get(profileId) ?? null;
+      const owner = await store.getProfileOwner(profileId);
+      ownerCache.set(profileId, owner);
+      return owner;
+    },
+    async getCall(callId: string): Promise<CallParticipantSnapshot | null> {
+      if (callCache.has(callId)) return callCache.get(callId) ?? null;
+      const call = await store.getCall(callId);
+      callCache.set(callId, call);
+      return call;
+    },
+  };
+}
+
 function isGrantActiveNow(
   grant: GrantSnapshot | null,
   expectedProfileId: string,
@@ -370,20 +449,13 @@ function isGrantActiveNow(
   if (grant.profileId !== expectedProfileId) return false;
   if (grant.ownerAccountId !== expectedOwnerId) return false;
   if (grant.granteeAccountId !== expectedGranteeId) return false;
-  if (nowMs < grant.effectiveFromMs) return false;
-  if (grant.expiresAtMs !== null && nowMs >= grant.expiresAtMs) return false;
+  if (!Number.isFinite(grant.effectiveFromMs) || nowMs < grant.effectiveFromMs) return false;
+  if (grant.expiresAtMs !== null && (!Number.isFinite(grant.expiresAtMs) || nowMs >= grant.expiresAtMs)) {
+    return false;
+  }
   return true;
 }
 
-/**
- * Evaluates whether [grant] grants [action] on [scope] while honoring C10 engagement isolation.
- *
- * @param grant Active grant snapshot.
- * @param scope Target CareScope string.
- * @param action Target CareAction string.
- * @param engagementId Optional engagement ID from the event context.
- * @returns True if scope, action, and engagement rules allow access.
- */
 function grantAllowsScopeAction(
   grant: GrantSnapshot,
   scope: string,
@@ -402,11 +474,18 @@ function grantAllowsScopeAction(
   return true;
 }
 
-/**
- * Checks whether an actor is owner of [profileId] or holds an active grant allowing [scope]/[action].
- */
+function grantHasAnyMutatingAction(grant: GrantSnapshot): boolean {
+  for (const actions of Object.values(grant.scopes)) {
+    if (Array.isArray(actions) && actions.some((a) => a === "WRITE" || a === "CONFIRM_INTAKE")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function hasProfileScope(
   store: PushStore,
+  cache: RequestLookupCache,
   uid: string,
   profileId: string,
   scope: string,
@@ -414,7 +493,7 @@ async function hasProfileScope(
   nowMs: number,
   engagementId?: string,
 ): Promise<boolean> {
-  const ownerUid = await store.getProfileOwner(profileId);
+  const ownerUid = await cache.getProfileOwner(profileId);
   if (!ownerUid) return false;
   if (ownerUid === uid) return true;
   const grant = await store.getProfileGrant(profileId, uid);
@@ -422,9 +501,6 @@ async function hasProfileScope(
   return grantAllowsScopeAction(grant, scope, action, engagementId);
 }
 
-/**
- * Evaluates C02 CallPolicy records at [nowMs], decoupled from medical profile grants.
- */
 function hasActiveCallPolicy(
   policies: CallPolicySnapshot[],
   profileId: string | undefined,
@@ -435,8 +511,10 @@ function hasActiveCallPolicy(
     if (profileId && policy.profileId && policy.profileId !== profileId) continue;
     if (engagementId && policy.engagementId && policy.engagementId !== engagementId) continue;
     if (policy.isRevoked) continue;
-    if (nowMs < policy.effectiveFromMs) continue;
-    if (policy.expiresAtMs !== null && nowMs >= policy.expiresAtMs) continue;
+    if (!Number.isFinite(policy.effectiveFromMs) || nowMs < policy.effectiveFromMs) continue;
+    if (policy.expiresAtMs !== null && (!Number.isFinite(policy.expiresAtMs) || nowMs >= policy.expiresAtMs)) {
+      continue;
+    }
     if (!policy.canInitiate || (!policy.allowedAudio && !policy.allowedVideo)) continue;
     return true;
   }
@@ -445,9 +523,12 @@ function hasActiveCallPolicy(
 
 /**
  * Verifies whether the authenticated caller [callerUid] is permitted to dispatch [payload].
+ * Enforces WRITE-level caller permissions for mutating events (HELP_REQUEST_*, CHAT_MESSAGE_NEW,
+ * multi-recipient SYNC_HINT) and requires an existing call document for CALL_REVOKED.
  */
 async function isCallerAuthorized(
   store: PushStore,
+  cache: RequestLookupCache,
   callerUid: string,
   recipients: string[],
   payload: SanitizedFcmDataPayload,
@@ -459,53 +540,49 @@ async function isCallerAuthorized(
       return payload.senderAccountId === callerUid;
 
     case "CALL_REVOKED": {
-      const call = await store.getCall(payload.targetRouteId);
-      if (call) {
-        if (call.participants.includes(callerUid)) return true;
-        if (call.profileId) {
-          const ownerUid = await store.getProfileOwner(call.profileId);
-          return ownerUid === callerUid;
-        }
-        return false;
-      }
-      if (payload.profileId) {
-        const ownerUid = await store.getProfileOwner(payload.profileId);
+      // Fail-closed: require an actual C11 call document; never fall back to historical/revoked policies.
+      const call = await cache.getCall(payload.targetRouteId);
+      if (!call) return false;
+      if (call.participants.includes(callerUid)) return true;
+      if (call.profileId) {
+        const ownerUid = await cache.getProfileOwner(call.profileId);
         return ownerUid === callerUid;
       }
-      return payload.senderAccountId === callerUid;
+      return false;
     }
 
     case "HELP_REQUEST_CREATED":
     case "HELP_REQUEST_CLAIMED":
     case "HELP_REQUEST_UNCLAIMED": {
+      // Mutating help-request events require WRITE on PROFILE_CORE or CARE_TASKS_HANDOFF (or owner).
       const profileId = payload.profileId!;
-      const canCore = await hasProfileScope(
+      const canCoreWrite = await hasProfileScope(
         store,
+        cache,
         callerUid,
         profileId,
         "PROFILE_CORE",
-        "READ",
+        "WRITE",
         nowMs,
         payload.engagementId,
       );
-      if (canCore) return true;
-      if (payload.engagementId) {
-        return hasProfileScope(
-          store,
-          callerUid,
-          profileId,
-          "CARE_TASKS_HANDOFF",
-          "READ",
-          nowMs,
-          payload.engagementId,
-        );
-      }
-      return false;
+      if (canCoreWrite) return true;
+      return hasProfileScope(
+        store,
+        cache,
+        callerUid,
+        profileId,
+        "CARE_TASKS_HANDOFF",
+        "WRITE",
+        nowMs,
+        payload.engagementId,
+      );
     }
 
     case "CHAT_MESSAGE_NEW":
       return hasProfileScope(
         store,
+        cache,
         callerUid,
         payload.profileId!,
         "CARE_CHAT",
@@ -516,7 +593,7 @@ async function isCallerAuthorized(
 
     case "ACCESS_CHANGED": {
       const effectiveProfileId = payload.profileId ?? payload.targetRouteId;
-      const ownerUid = await store.getProfileOwner(effectiveProfileId);
+      const ownerUid = await cache.getProfileOwner(effectiveProfileId);
       if (ownerUid && ownerUid === callerUid) return true;
       return recipients.length === 1 && recipients[0] === callerUid;
     }
@@ -525,11 +602,14 @@ async function isCallerAuthorized(
       if (!payload.profileId) {
         return recipients.every((uid) => uid === callerUid);
       }
-      const ownerUid = await store.getProfileOwner(payload.profileId);
+      const ownerUid = await cache.getProfileOwner(payload.profileId);
       if (!ownerUid) return false;
       if (ownerUid === callerUid) return true;
       const grant = await store.getProfileGrant(payload.profileId, callerUid);
-      return isGrantActiveNow(grant, payload.profileId, ownerUid, callerUid, nowMs);
+      if (!isGrantActiveNow(grant, payload.profileId, ownerUid, callerUid, nowMs)) return false;
+      // Read-only grantees can only trigger SYNC_HINT for themselves; fan-out requires a mutating scope.
+      if (recipients.every((uid) => uid === callerUid)) return true;
+      return grantHasAnyMutatingAction(grant);
     }
   }
 }
@@ -539,6 +619,7 @@ async function isCallerAuthorized(
  */
 async function isRecipientAuthorized(
   store: PushStore,
+  cache: RequestLookupCache,
   callerUid: string,
   recipientUid: string,
   payload: SanitizedFcmDataPayload,
@@ -552,15 +633,8 @@ async function isRecipientAuthorized(
     }
 
     case "CALL_REVOKED": {
-      const call = await store.getCall(payload.targetRouteId);
-      if (call) {
-        return call.participants.includes(recipientUid);
-      }
-      const policies = await store.getCallPolicies(
-        payload.senderAccountId ?? callerUid,
-        recipientUid,
-      );
-      return policies.length > 0;
+      const call = await cache.getCall(payload.targetRouteId);
+      return call !== null && call.participants.includes(recipientUid);
     }
 
     case "HELP_REQUEST_CREATED":
@@ -569,6 +643,7 @@ async function isRecipientAuthorized(
       const profileId = payload.profileId!;
       const canCore = await hasProfileScope(
         store,
+        cache,
         recipientUid,
         profileId,
         "PROFILE_CORE",
@@ -580,6 +655,7 @@ async function isRecipientAuthorized(
       if (payload.engagementId) {
         return hasProfileScope(
           store,
+          cache,
           recipientUid,
           profileId,
           "CARE_TASKS_HANDOFF",
@@ -594,6 +670,7 @@ async function isRecipientAuthorized(
     case "CHAT_MESSAGE_NEW":
       return hasProfileScope(
         store,
+        cache,
         recipientUid,
         payload.profileId!,
         "CARE_CHAT",
@@ -604,11 +681,9 @@ async function isRecipientAuthorized(
 
     case "ACCESS_CHANGED": {
       const effectiveProfileId = payload.profileId ?? payload.targetRouteId;
-      const ownerUid = await store.getProfileOwner(effectiveProfileId);
+      const ownerUid = await cache.getProfileOwner(effectiveProfileId);
       if (!ownerUid) return false;
       if (ownerUid === recipientUid) return true;
-      // Newly revoked/expired grantees must still receive ACCESS_CHANGED to clear local caches;
-      // strangers who never had a grant on this profile remain excluded.
       const grant = await store.getProfileGrant(effectiveProfileId, recipientUid);
       return grant !== null && grant.ownerAccountId === ownerUid && grant.granteeAccountId === recipientUid;
     }
@@ -617,7 +692,7 @@ async function isRecipientAuthorized(
       if (!payload.profileId) {
         return recipientUid === callerUid;
       }
-      const ownerUid = await store.getProfileOwner(payload.profileId);
+      const ownerUid = await cache.getProfileOwner(payload.profileId);
       if (!ownerUid) return false;
       if (ownerUid === recipientUid) return true;
       const grant = await store.getProfileGrant(payload.profileId, recipientUid);
@@ -626,17 +701,29 @@ async function isRecipientAuthorized(
   }
 }
 
+async function shouldExposeDeniedIds(
+  cache: RequestLookupCache,
+  callerUid: string,
+  payload: SanitizedFcmDataPayload,
+): Promise<boolean> {
+  const effectiveProfileId =
+    payload.profileId ?? (payload.eventType === "ACCESS_CHANGED" ? payload.targetRouteId : undefined);
+  if (!effectiveProfileId) return false;
+  const ownerUid = await cache.getProfileOwner(effectiveProfileId);
+  return ownerUid === callerUid;
+}
+
 /**
  * End-to-end server-side T02b push event dispatcher.
  *
- * Validates payload hygiene, enforces caller and per-recipient C02 permissions, writes
- * sanitized delivery receipts to each authorized recipient's push_inbox, dispatches
- * data-only FCM multicast messages, and prunes invalid registration tokens.
+ * Enforces rate limiting, payload hygiene, caller and per-recipient C02 authorization,
+ * atomic idempotent push_inbox creation, data-only FCM multicast fan-out (with server-stamped
+ * recipientAccountId), and stale token pruning.
  *
- * @param deps Store, transport, and server clock dependencies.
+ * @param deps Store, transport, rate limiter, and server clock dependencies.
  * @param callerUid Verified UID from Firebase Auth ID token.
  * @param rawBody Untrusted JSON request payload.
- * @returns Structured HTTP outcome with delivered and denied account lists.
+ * @returns Structured HTTP outcome with delivery metrics.
  */
 export async function dispatchPushEventCore(
   deps: PushDispatchDeps,
@@ -652,6 +739,16 @@ export async function dispatchPushEventCore(
     };
   }
 
+  const nowMs = deps.now();
+  if (deps.rateLimiter && !deps.rateLimiter.consume(callerUid, nowMs)) {
+    return {
+      ok: false,
+      status: 429,
+      error: "RATE_LIMITED",
+      message: "Too many push dispatch requests. Please retry later.",
+    };
+  }
+
   const validation = validateAndBuildPushPayload(rawBody);
   if (!validation.ok) {
     return {
@@ -662,10 +759,11 @@ export async function dispatchPushEventCore(
     };
   }
 
-  const nowMs = deps.now();
+  const cache = createRequestCache(deps.store);
   const { recipientAccountIds, data } = validation;
   const callerAllowed = await isCallerAuthorized(
     deps.store,
+    cache,
     callerUid,
     recipientAccountIds,
     data,
@@ -681,34 +779,53 @@ export async function dispatchPushEventCore(
   }
 
   const deliveredAccountIds: string[] = [];
-  const deniedAccountIds: string[] = [];
+  const deniedList: string[] = [];
+  let deduplicatedCount = 0;
   let fcmSentCount = 0;
   let fcmFailedCount = 0;
   let prunedTokenCount = 0;
-  const fcmMap = toFcmStringMap(data);
+  const dedupeDocId = inboxDocumentId(callerUid, data.eventId);
 
   for (const recipientUid of recipientAccountIds) {
     const allowed = await isRecipientAuthorized(
       deps.store,
+      cache,
       callerUid,
       recipientUid,
       data,
       nowMs,
     );
     if (!allowed) {
-      deniedAccountIds.push(recipientUid);
+      deniedList.push(recipientUid);
       continue;
     }
 
-    await deps.store.writePushInbox(recipientUid, data.eventId, data, nowMs);
+    const recipientPayload: SanitizedFcmDataPayload = {
+      ...data,
+      recipientAccountId: recipientUid,
+    };
+
+    const created = await deps.store.createPushInboxIfAbsent(
+      recipientUid,
+      dedupeDocId,
+      callerUid,
+      recipientPayload,
+      nowMs,
+    );
     deliveredAccountIds.push(recipientUid);
+
+    if (!created) {
+      // Idempotent duplicate: receipt already exists for (callerUid, eventId); skip re-sending FCM.
+      deduplicatedCount += 1;
+      continue;
+    }
 
     const tokenRecords = await deps.store.getDeviceTokens(recipientUid);
     if (tokenRecords.length === 0) continue;
 
     const sendRes = await deps.transport.sendDataMulticast(
       tokenRecords.map((r) => r.token),
-      fcmMap,
+      toFcmStringMap(recipientPayload),
     );
     fcmSentCount += sendRes.successCount;
     fcmFailedCount += sendRes.failureCount;
@@ -725,13 +842,17 @@ export async function dispatchPushEventCore(
     }
   }
 
+  const exposeDenied = await shouldExposeDeniedIds(cache, callerUid, data);
+
   return {
     ok: true,
     status: 200,
     eventId: data.eventId,
     eventType: data.eventType,
     deliveredAccountIds,
-    deniedAccountIds,
+    deduplicatedCount,
+    deniedCount: deniedList.length,
+    deniedAccountIds: exposeDenied ? deniedList : [],
     fcmSentCount,
     fcmFailedCount,
     prunedTokenCount,

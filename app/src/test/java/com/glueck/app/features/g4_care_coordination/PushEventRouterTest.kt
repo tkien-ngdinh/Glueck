@@ -14,6 +14,9 @@ import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
 import com.glueck.app.features.g4_care_coordination.data.FcmTokenManager
 import com.glueck.app.features.g4_care_coordination.data.FcmTokenStore
+import com.glueck.app.features.g4_care_coordination.data.RegisteredFcmToken
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenRegistrationPrefs
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenProvider
 import com.glueck.app.features.g4_care_coordination.data.FirebasePushEventRouter
 import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
 import com.glueck.app.features.g4_care_coordination.di.G4DiModule
@@ -337,39 +340,105 @@ class PushEventRouterTest {
         assertTrue(denied.exceptionOrNull() is ContractError.Forbidden)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `fcm token manager registers hashed token for signed-in user and cleans up on sign-out`() = runTest {
+    fun `fcm token manager auto-registers on sign-in, survives process restart via prefs, and revokes local token on sign-out`() = runTest {
         val cleanup = SessionCleanupRegistry()
         val sessionAuth = FakeAuthRepository(cleanup)
         val stored = linkedMapOf<String, String>()
+        var failRemoteDelete = false
+        var localDeleteCount = 0
+        var persisted: RegisteredFcmToken? = null
+
         val memoryStore = object : FcmTokenStore {
             override suspend fun saveToken(uid: String, tokenId: String, token: String) {
                 stored["$uid/$tokenId"] = token
             }
             override suspend fun deleteToken(uid: String, tokenId: String) {
+                if (failRemoteDelete) error("PERMISSION_DENIED after external sign-out")
                 stored.remove("$uid/$tokenId")
             }
         }
-        val manager = FcmTokenManager(sessionAuth, DataSourceMode.EMULATOR, memoryStore, cleanup)
+        val rawToken = "valid_android_fcm_token_0123456789"
+        val tokenProvider = object : FcmTokenProvider {
+            override suspend fun fetchToken(): String = rawToken
+            override suspend fun deleteLocalToken() {
+                localDeleteCount += 1
+            }
+        }
+        val memoryPrefs = object : FcmTokenRegistrationPrefs {
+            override fun read(): RegisteredFcmToken? = persisted
+            override fun write(record: RegisteredFcmToken) {
+                persisted = record
+            }
+            override fun clear() {
+                persisted = null
+            }
+        }
 
-        // Unauthenticated registration rejected
-        assertTrue(
-            manager.registerToken("valid_android_fcm_token_0123456789").exceptionOrNull() is ContractError.Unauthenticated,
+        val manager = FcmTokenManager(
+            authRepository = sessionAuth,
+            dataSourceMode = DataSourceMode.EMULATOR,
+            tokenStore = memoryStore,
+            tokenProvider = tokenProvider,
+            prefs = memoryPrefs,
+            cleanupRegistry = cleanup,
         )
+        manager.start(backgroundScope)
+        runCurrent()
+
+        // Unauthenticated manual registration rejected
+        assertTrue(manager.registerToken(rawToken).exceptionOrNull() is ContractError.Unauthenticated)
+
+        // Sign-in automatically fetches and registers token via session observer (Blocking #1)
+        sessionAuth.signInDemo(CareRole.OWNER).getOrThrow()
+        runCurrent()
+        val ownerUid = sessionAuth.currentSession.value.uid
+        val expectedHash = FcmTokenManager.hashTokenId(rawToken)
+        assertEquals(rawToken, stored["$ownerUid/$expectedHash"])
+        assertEquals(RegisteredFcmToken(ownerUid, expectedHash), persisted)
 
         // Short/invalid token rejected
-        sessionAuth.signInDemo(CareRole.OWNER).getOrThrow()
         assertTrue(manager.registerToken("short").exceptionOrNull() is ContractError.Forbidden)
 
-        // Valid token saved under SHA-256 tokenId
-        val rawToken = "valid_android_fcm_token_0123456789"
-        manager.registerToken(rawToken).getOrThrow()
-        val expectedKey = "${sessionAuth.currentSession.value.uid}/${FcmTokenManager.hashTokenId(rawToken)}"
-        assertEquals(rawToken, stored[expectedKey])
-
-        // Sign-out triggers SessionCleanupRegistry and removes previous owner's token
+        // Simulate process restart: new manager reading same prefs still revokes previous token
+        // even when Firestore remote delete fails after external auth loss (Should fix #8).
+        failRemoteDelete = true
+        val restartedManager = FcmTokenManager(
+            authRepository = sessionAuth,
+            dataSourceMode = DataSourceMode.EMULATOR,
+            tokenStore = memoryStore,
+            tokenProvider = tokenProvider,
+            prefs = memoryPrefs,
+            cleanupRegistry = cleanup,
+        )
         sessionAuth.signOut()
-        assertTrue(stored.isEmpty())
+        assertEquals(1, localDeleteCount)
+        assertEquals(null, persisted)
+        assertTrue(restartedManager.unregisterCurrentToken().isSuccess)
+    }
+
+    @Test
+    fun `push router rejects payload whose server-stamped recipientAccountId does not match signed-in user`() = runTest {
+        auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
+        val rawForAnotherUser = mapOf(
+            PushPayloadSanitizer.KEY_EVENT_ID to "evt-wrong-recipient-1",
+            PushPayloadSanitizer.KEY_EVENT_TYPE to PushEventType.CHAT_MESSAGE_NEW.name,
+            PushPayloadSanitizer.KEY_TARGET_ROUTE_ID to "channel-family-01",
+            PushPayloadSanitizer.KEY_GENERIC_TITLE_KEY to PushGenericTitleKey.CHAT_MESSAGE.wireValue,
+            PushPayloadSanitizer.KEY_OCCURRED_AT to fakeNow.toString(),
+            PushPayloadSanitizer.KEY_PROFILE_ID to FakeAccessChecker.DEFAULT_PROFILE_ID,
+            PushPayloadSanitizer.KEY_RECIPIENT_ACCOUNT_ID to FakeAccessChecker.ACTOR_OWNER,
+        )
+        val denied = router.routeRawData(rawForAnotherUser)
+        assertTrue(denied.exceptionOrNull() is ContractError.Forbidden)
+
+        // Matching recipientAccountId succeeds
+        val rawForCurrentUser = rawForAnotherUser + (
+            PushPayloadSanitizer.KEY_RECIPIENT_ACCOUNT_ID to auth.currentSession.value.uid
+        )
+        val allowed = router.routeRawData(rawForCurrentUser).getOrThrow()
+        assertEquals("channels/channel-family-01", allowed.deepLinkRoute)
     }
 
     @Test

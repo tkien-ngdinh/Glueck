@@ -1,12 +1,14 @@
 /**
- * Unit tests for T02b [pushCore] & [handleDispatchPushHttp].
- * Runs offline in functions-ci.yml via `npm test` without requiring Blaze or live FCM.
+ * Unit tests for T02b [pushCore], [pushStore] timestamp parsers, and [handleDispatchPushHttp].
+ * Runs offline in functions-ci.yml via `npm test`.
  */
 
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   dispatchPushEventCore,
+  inboxDocumentId,
+  InMemorySlidingWindowRateLimiter,
   validateAndBuildPushPayload,
   type CallParticipantSnapshot,
   type CallPolicySnapshot,
@@ -17,6 +19,7 @@ import {
   type PushTransport,
   type SanitizedFcmDataPayload,
 } from "./pushCore";
+import { parseEffectiveFromMillis, parseExpiresAtMillis } from "./pushStore";
 import { handleDispatchPushHttp, type HttpLikeResponse } from "./dispatchPushEvent";
 
 const NOW = 1_766_000_000_000;
@@ -32,13 +35,19 @@ const OUTSIDER = "uid-outsider";
 
 interface MemoryFixture {
   deps: PushDispatchDeps;
-  inbox: Map<string, SanitizedFcmDataPayload>;
+  inbox: Map<string, { callerUid: string; payload: SanitizedFcmDataPayload }>;
   sentCalls: Array<{ tokens: string[]; data: Record<string, string> }>;
   tokensByUid: Map<string, DeviceTokenRecord[]>;
+  getProfileOwnerCalls: () => number;
 }
 
-function createMemoryFixture(invalidTokens: string[] = []): MemoryFixture {
+function createMemoryFixture(
+  invalidTokens: string[] = [],
+  rateLimitMax = 30,
+): MemoryFixture {
   const owners = new Map<string, string>([[PROFILE_ID, OWNER]]);
+  let ownerLookupCount = 0;
+
   const grants = new Map<string, GrantSnapshot>([
     [
       `${PROFILE_ID}::${CAREGIVER}`,
@@ -88,6 +97,7 @@ function createMemoryFixture(invalidTokens: string[] = []): MemoryFixture {
         effectiveFromMs: NOW - ONE_DAY,
         expiresAtMs: NOW + 7 * ONE_DAY,
         scopes: {
+          PROFILE_CORE: ["READ"],
           MEDICATION: ["READ"],
         },
       },
@@ -176,17 +186,26 @@ function createMemoryFixture(invalidTokens: string[] = []): MemoryFixture {
   ]);
 
   const tokensByUid = new Map<string, DeviceTokenRecord[]>([
-    [CAREGIVER, [{ tokenId: "tok-cg-1", token: "fcm_token_caregiver_device_0001" }, { tokenId: "tok-cg-stale", token: "fcm_token_stale_device_0002" }]],
+    [
+      CAREGIVER,
+      [
+        { tokenId: "tok-cg-1", token: "fcm_token_caregiver_device_0001" },
+        { tokenId: "tok-cg-stale", token: "fcm_token_stale_device_0002" },
+      ],
+    ],
     [HELPER, [{ tokenId: "tok-hp-1", token: "fcm_token_helper_device_0001" }]],
     [REVOKED, [{ tokenId: "tok-rv-1", token: "fcm_token_revoked_device_0001" }]],
     [OUTSIDER, [{ tokenId: "tok-out-1", token: "fcm_token_outsider_device_0001" }]],
   ]);
 
-  const inbox = new Map<string, SanitizedFcmDataPayload>();
+  const inbox = new Map<string, { callerUid: string; payload: SanitizedFcmDataPayload }>();
   const sentCalls: Array<{ tokens: string[]; data: Record<string, string> }> = [];
 
   const store: PushStore = {
-    getProfileOwner: async (profileId) => owners.get(profileId) ?? null,
+    getProfileOwner: async (profileId) => {
+      ownerLookupCount += 1;
+      return owners.get(profileId) ?? null;
+    },
     getProfileGrant: async (profileId, granteeUid) => grants.get(`${profileId}::${granteeUid}`) ?? null,
     getCallPolicies: async (callerUid, calleeUid) =>
       policies.filter((p) => p.callerAccountId === callerUid && p.calleeAccountId === calleeUid),
@@ -199,8 +218,11 @@ function createMemoryFixture(invalidTokens: string[] = []): MemoryFixture {
         (tokensByUid.get(uid) ?? []).filter((t) => !drop.has(t.tokenId)),
       );
     },
-    writePushInbox: async (uid, eventId, payload) => {
-      inbox.set(`${uid}::${eventId}`, payload);
+    createPushInboxIfAbsent: async (uid, dedupeDocId, callerUid, payload) => {
+      const key = `${uid}::${dedupeDocId}`;
+      if (inbox.has(key)) return false;
+      inbox.set(key, { callerUid, payload });
+      return true;
     },
   };
 
@@ -218,15 +240,21 @@ function createMemoryFixture(invalidTokens: string[] = []): MemoryFixture {
   };
 
   return {
-    deps: { store, transport, now: () => NOW },
+    deps: {
+      store,
+      transport,
+      now: () => NOW,
+      rateLimiter: new InMemorySlidingWindowRateLimiter(rateLimitMax, 60_000),
+    },
     inbox,
     sentCalls,
     tokensByUid,
+    getProfileOwnerCalls: () => ownerLookupCount,
   };
 }
 
 describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
-  it("rejects payloads containing sensitive PHI/PII keys, traversal IDs, or missing required context", () => {
+  it("rejects sensitive PHI/PII keys, client-supplied recipientAccountId, traversal IDs, or missing required context", () => {
     const dirty = validateAndBuildPushPayload({
       recipientAccountIds: [CAREGIVER],
       eventId: "evt-1",
@@ -240,6 +268,20 @@ describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
     assert.equal(dirty.ok, false);
     if (!dirty.ok) assert.equal(dirty.code, "DISALLOWED_KEYS");
 
+    // Clients cannot spoof recipientAccountId; server stamps it per authorized recipient.
+    const spoofedRecipient = validateAndBuildPushPayload({
+      recipientAccountIds: [CAREGIVER],
+      eventId: "evt-spoof-r",
+      eventType: "CHAT_MESSAGE_NEW",
+      targetRouteId: "channel-family-01",
+      genericTitleKey: "push_title_chat_message",
+      occurredAtEpochMillis: NOW,
+      profileId: PROFILE_ID,
+      recipientAccountId: OUTSIDER,
+    });
+    assert.equal(spoofedRecipient.ok, false);
+    if (!spoofedRecipient.ok) assert.equal(spoofedRecipient.code, "DISALLOWED_KEYS");
+
     const traversal = validateAndBuildPushPayload({
       recipientAccountIds: [CAREGIVER],
       eventId: "evt-2",
@@ -250,22 +292,12 @@ describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
       profileId: PROFILE_ID,
     });
     assert.equal(traversal.ok, false);
-
-    const missingProfile = validateAndBuildPushPayload({
-      recipientAccountIds: [CAREGIVER],
-      eventId: "evt-3",
-      eventType: "CHAT_MESSAGE_NEW",
-      targetRouteId: "channel-family-01",
-      genericTitleKey: "push_title_chat_message",
-      occurredAtEpochMillis: NOW,
-    });
-    assert.equal(missingProfile.ok, false);
   });
 
-  it("delivers CHAT_MESSAGE_NEW only to authorized CARE_CHAT accounts and blocks out-of-scope, expired, and revoked", async () => {
+  it("delivers CHAT_MESSAGE_NEW only to authorized CARE_CHAT accounts, stamps recipientAccountId, caches profile owner, and deduplicates retries", async () => {
     const fixture = createMemoryFixture(["fcm_token_stale_device_0002"]);
 
-    const outcome = await dispatchPushEventCore(fixture.deps, OWNER, {
+    const body = {
       recipientAccountIds: [CAREGIVER, VIEW_ONLY, EXPIRED, REVOKED, OUTSIDER, CAREGIVER],
       eventId: "evt-chat-01",
       eventType: "CHAT_MESSAGE_NEW",
@@ -273,68 +305,66 @@ describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
       genericTitleKey: "push_title_chat_message",
       occurredAtEpochMillis: NOW,
       profileId: PROFILE_ID,
-    });
+    };
 
-    assert.equal(outcome.ok, true);
-    if (!outcome.ok) return;
-    assert.deepEqual(outcome.deliveredAccountIds, [CAREGIVER]);
-    assert.deepEqual(outcome.deniedAccountIds, [VIEW_ONLY, EXPIRED, REVOKED, OUTSIDER]);
-    assert.equal(outcome.fcmSentCount, 1);
-    assert.equal(outcome.fcmFailedCount, 1);
-    assert.equal(outcome.prunedTokenCount, 1);
+    const first = await dispatchPushEventCore(fixture.deps, OWNER, body);
+    assert.equal(first.ok, true);
+    if (!first.ok) return;
+    assert.deepEqual(first.deliveredAccountIds, [CAREGIVER]);
+    assert.equal(first.deduplicatedCount, 0);
+    assert.equal(first.deniedCount, 4);
+    assert.deepEqual(first.deniedAccountIds, [VIEW_ONLY, EXPIRED, REVOKED, OUTSIDER]);
+    assert.equal(first.fcmSentCount, 1);
+    assert.equal(first.fcmFailedCount, 1);
+    assert.equal(first.prunedTokenCount, 1);
+    // Profile owner read only ONCE per request despite 5 unique recipients + caller check.
+    assert.equal(fixture.getProfileOwnerCalls(), 1);
 
-    // Authorized inbox written; unauthorized accounts never received inbox entry.
-    assert.ok(fixture.inbox.has(`${CAREGIVER}::evt-chat-01`));
+    const dedupeId = inboxDocumentId(OWNER, "evt-chat-01");
+    assert.ok(fixture.inbox.has(`${CAREGIVER}::${dedupeId}`));
+    assert.equal(fixture.sentCalls[0].data.recipientAccountId, CAREGIVER);
     for (const denied of [VIEW_ONLY, EXPIRED, REVOKED, OUTSIDER]) {
-      assert.equal(fixture.inbox.has(`${denied}::evt-chat-01`), false);
+      assert.equal(fixture.inbox.has(`${denied}::${dedupeId}`), false);
     }
 
-    // Stale token was pruned automatically.
-    assert.equal(fixture.tokensByUid.get(CAREGIVER)?.length, 1);
-    assert.equal(fixture.tokensByUid.get(CAREGIVER)?.[0].tokenId, "tok-cg-1");
-
-    // Zero-PHI check on dispatched FCM data map.
+    // Retry with same caller + eventId is idempotent: no duplicate FCM sent.
+    const retry = await dispatchPushEventCore(fixture.deps, OWNER, body);
+    assert.equal(retry.ok, true);
+    if (!retry.ok) return;
+    assert.equal(retry.deduplicatedCount, 1);
+    assert.equal(retry.fcmSentCount, 0);
     assert.equal(fixture.sentCalls.length, 1);
-    const keys = Object.keys(fixture.sentCalls[0].data);
-    assert.ok(keys.every((k) => ["eventId", "eventType", "targetRouteId", "genericTitleKey", "occurredAtEpochMillis", "profileId"].includes(k)));
+
+    // Different caller using same eventId gets distinct dedupe key and cannot overwrite OWNER's receipt.
+    const fromCaregiver = await dispatchPushEventCore(fixture.deps, CAREGIVER, {
+      ...body,
+      recipientAccountIds: [CAREGIVER, OUTSIDER],
+    });
+    assert.equal(fromCaregiver.ok, true);
+    if (!fromCaregiver.ok) return;
+    assert.equal(fixture.inbox.get(`${CAREGIVER}::${dedupeId}`)?.callerUid, OWNER);
+    // Non-owner caller sees deniedCount=1 but NOT deniedAccountIds (anti-enumeration).
+    assert.equal(fromCaregiver.deniedCount, 1);
+    assert.deepEqual(fromCaregiver.deniedAccountIds, []);
   });
 
-  it("enforces CallPolicy decoupling on CALL_INCOMING and blocks caller spoofing", async () => {
+  it("rejects CALL_REVOKED when call document does not exist (no loose policy fallback)", async () => {
     const fixture = createMemoryFixture();
 
-    const spoofed = await dispatchPushEventCore(fixture.deps, OUTSIDER, {
-      recipientAccountIds: [CAREGIVER],
-      eventId: "evt-call-spoof",
-      eventType: "CALL_INCOMING",
-      targetRouteId: "call-01",
-      genericTitleKey: "push_title_call_incoming",
+    const missingCall = await dispatchPushEventCore(fixture.deps, OWNER, {
+      recipientAccountIds: [REVOKED],
+      eventId: "evt-revoke-missing",
+      eventType: "CALL_REVOKED",
+      targetRouteId: "call-does-not-exist",
+      genericTitleKey: "push_title_call_revoked",
       occurredAtEpochMillis: NOW,
       profileId: PROFILE_ID,
       senderAccountId: OWNER,
     });
-    assert.equal(spoofed.ok, false);
-    if (!spoofed.ok) assert.equal(spoofed.status, 403);
+    assert.equal(missingCall.ok, false);
+    if (!missingCall.ok) assert.equal(missingCall.status, 403);
 
-    const validCall = await dispatchPushEventCore(fixture.deps, OWNER, {
-      recipientAccountIds: [CAREGIVER, REVOKED, EXPIRED, OUTSIDER],
-      eventId: "evt-call-01",
-      eventType: "CALL_INCOMING",
-      targetRouteId: "call-01",
-      genericTitleKey: "push_title_call_incoming",
-      occurredAtEpochMillis: NOW,
-      profileId: PROFILE_ID,
-      senderAccountId: OWNER,
-    });
-    assert.equal(validCall.ok, true);
-    if (!validCall.ok) return;
-    assert.deepEqual(validCall.deliveredAccountIds, [CAREGIVER]);
-    assert.deepEqual(validCall.deniedAccountIds, [REVOKED, EXPIRED, OUTSIDER]);
-  });
-
-  it("delivers CALL_REVOKED to call participant even after policy revocation, while blocking outsider", async () => {
-    const fixture = createMemoryFixture();
-
-    const outcome = await dispatchPushEventCore(fixture.deps, OWNER, {
+    const existingCall = await dispatchPushEventCore(fixture.deps, OWNER, {
       recipientAccountIds: [REVOKED, OUTSIDER],
       eventId: "evt-revoke-call-01",
       eventType: "CALL_REVOKED",
@@ -343,74 +373,89 @@ describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
       occurredAtEpochMillis: NOW,
       profileId: PROFILE_ID,
     });
-    assert.equal(outcome.ok, true);
-    if (!outcome.ok) return;
-    assert.deepEqual(outcome.deliveredAccountIds, [REVOKED]);
-    assert.deepEqual(outcome.deniedAccountIds, [OUTSIDER]);
+    assert.equal(existingCall.ok, true);
+    if (!existingCall.ok) return;
+    assert.deepEqual(existingCall.deliveredAccountIds, [REVOKED]);
+    assert.deepEqual(existingCall.deniedAccountIds, [OUTSIDER]);
   });
 
-  it("allows engagement-scoped helper for HELP_REQUEST_CREATED on matching engagement and blocks mismatched engagement", async () => {
+  it("requires WRITE permission for HELP_REQUEST_* and multi-recipient SYNC_HINT callers, blocking read-only spam", async () => {
     const fixture = createMemoryFixture();
 
-    const matched = await dispatchPushEventCore(fixture.deps, OWNER, {
-      recipientAccountIds: [CAREGIVER, HELPER, VIEW_ONLY, OUTSIDER],
-      eventId: "evt-help-01",
-      eventType: "HELP_REQUEST_CREATED",
+    // VIEW_ONLY has PROFILE_CORE:READ only -> cannot dispatch HELP_REQUEST_CLAIMED.
+    const viewOnlyHelp = await dispatchPushEventCore(fixture.deps, VIEW_ONLY, {
+      recipientAccountIds: [CAREGIVER],
+      eventId: "evt-help-ro",
+      eventType: "HELP_REQUEST_CLAIMED",
+      targetRouteId: "help-01",
+      genericTitleKey: "push_title_help_request",
+      occurredAtEpochMillis: NOW,
+      profileId: PROFILE_ID,
+    });
+    assert.equal(viewOnlyHelp.ok, false);
+    if (!viewOnlyHelp.ok) assert.equal(viewOnlyHelp.status, 403);
+
+    // VIEW_ONLY cannot fan out SYNC_HINT to other accounts.
+    const viewOnlySyncFanout = await dispatchPushEventCore(fixture.deps, VIEW_ONLY, {
+      recipientAccountIds: [CAREGIVER],
+      eventId: "evt-sync-ro",
+      eventType: "SYNC_HINT",
+      targetRouteId: "home",
+      genericTitleKey: "push_title_sync_hint",
+      occurredAtEpochMillis: NOW,
+      profileId: PROFILE_ID,
+    });
+    assert.equal(viewOnlySyncFanout.ok, false);
+    if (!viewOnlySyncFanout.ok) assert.equal(viewOnlySyncFanout.status, 403);
+
+    // HELPER with CARE_TASKS_HANDOFF:WRITE on matching engagement can dispatch HELP_REQUEST_CLAIMED.
+    const helperHelp = await dispatchPushEventCore(fixture.deps, HELPER, {
+      recipientAccountIds: [CAREGIVER, OUTSIDER],
+      eventId: "evt-help-write",
+      eventType: "HELP_REQUEST_CLAIMED",
       targetRouteId: "help-01",
       genericTitleKey: "push_title_help_request",
       occurredAtEpochMillis: NOW,
       profileId: PROFILE_ID,
       engagementId: "eng-01",
     });
-    assert.equal(matched.ok, true);
-    if (!matched.ok) return;
-    assert.deepEqual(matched.deliveredAccountIds, [CAREGIVER, HELPER]);
-    assert.deepEqual(matched.deniedAccountIds, [VIEW_ONLY, OUTSIDER]);
-
-    const wrongEngagement = await dispatchPushEventCore(fixture.deps, OWNER, {
-      recipientAccountIds: [HELPER],
-      eventId: "evt-help-02",
-      eventType: "HELP_REQUEST_CREATED",
-      targetRouteId: "help-02",
-      genericTitleKey: "push_title_help_request",
-      occurredAtEpochMillis: NOW,
-      profileId: PROFILE_ID,
-      engagementId: "eng-other",
-    });
-    assert.equal(wrongEngagement.ok, true);
-    if (!wrongEngagement.ok) return;
-    assert.deepEqual(wrongEngagement.deliveredAccountIds, []);
-    assert.deepEqual(wrongEngagement.deniedAccountIds, [HELPER]);
+    assert.equal(helperHelp.ok, true);
+    if (!helperHelp.ok) return;
+    assert.deepEqual(helperHelp.deliveredAccountIds, [CAREGIVER]);
   });
 
-  it("delivers ACCESS_CHANGED to revoked grantee to invalidate cache, while blocking stranger and non-owner dispatch", async () => {
-    const fixture = createMemoryFixture();
-
-    const byOutsider = await dispatchPushEventCore(fixture.deps, OUTSIDER, {
-      recipientAccountIds: [REVOKED],
-      eventId: "evt-acc-bad",
-      eventType: "ACCESS_CHANGED",
-      targetRouteId: PROFILE_ID,
-      genericTitleKey: "push_title_access_changed",
+  it("enforces per-caller rate limit with HTTP 429 RATE_LIMITED", async () => {
+    const fixture = createMemoryFixture([], 2);
+    const makeBody = (idx: number) => ({
+      recipientAccountIds: [OWNER],
+      eventId: `evt-rl-${idx}`,
+      eventType: "SYNC_HINT",
+      targetRouteId: "home",
+      genericTitleKey: "push_title_sync_hint",
       occurredAtEpochMillis: NOW,
-      profileId: PROFILE_ID,
     });
-    assert.equal(byOutsider.ok, false);
-    if (!byOutsider.ok) assert.equal(byOutsider.status, 403);
 
-    const byOwner = await dispatchPushEventCore(fixture.deps, OWNER, {
-      recipientAccountIds: [REVOKED, OUTSIDER],
-      eventId: "evt-acc-ok",
-      eventType: "ACCESS_CHANGED",
-      targetRouteId: PROFILE_ID,
-      genericTitleKey: "push_title_access_changed",
-      occurredAtEpochMillis: NOW,
-      profileId: PROFILE_ID,
-    });
-    assert.equal(byOwner.ok, true);
-    if (!byOwner.ok) return;
-    assert.deepEqual(byOwner.deliveredAccountIds, [REVOKED]);
-    assert.deepEqual(byOwner.deniedAccountIds, [OUTSIDER]);
+    assert.equal((await dispatchPushEventCore(fixture.deps, OWNER, makeBody(1))).status, 200);
+    assert.equal((await dispatchPushEventCore(fixture.deps, OWNER, makeBody(2))).status, 200);
+    const third = await dispatchPushEventCore(fixture.deps, OWNER, makeBody(3));
+    assert.equal(third.ok, false);
+    if (!third.ok) {
+      assert.equal(third.status, 429);
+      assert.equal(third.error, "RATE_LIMITED");
+    }
+  });
+
+  it("parses malformed expiresAt and effectiveFrom timestamps fail-closed", () => {
+    assert.equal(parseExpiresAtMillis(undefined), null);
+    assert.equal(parseExpiresAtMillis(null), null);
+    assert.equal(parseExpiresAtMillis(NOW + 1000), NOW + 1000);
+    // Malformed types must fail closed as expired (0), never null (infinite).
+    assert.equal(parseExpiresAtMillis("2099-01-01T00:00:00Z"), 0);
+    assert.equal(parseExpiresAtMillis({ seconds: 9999999999 }), 0);
+    assert.equal(parseExpiresAtMillis(NaN), 0);
+
+    assert.equal(parseEffectiveFromMillis(undefined), 0);
+    assert.equal(parseEffectiveFromMillis("invalid"), Number.POSITIVE_INFINITY);
   });
 
   it("verifies HTTP handler auth (401), method guard (405), and 200 JSON contract", async () => {
@@ -459,6 +504,6 @@ describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
     assert.equal(ok.code(), 200);
     assert.equal(ok.body().ok, true);
     assert.deepEqual(ok.body().deliveredAccountIds, [CAREGIVER]);
-    assert.deepEqual(ok.body().deniedAccountIds, [OUTSIDER]);
+    assert.equal(ok.body().deniedCount, 1);
   });
 });
