@@ -94,10 +94,10 @@ jobs:
               checks.push(`| 🌿 Quy ước tên nhánh | ⚠️ Cảnh báo | \`${branch}\` chưa khớp chuẩn \`<loại>/<issue-id>-<mô-tả>\` (vd: \`feat/25-c02-access-checker\`) |`);
             }
 
-            // 3. Kiểm tra Luật Đóng băng tính năng GĐ4 (từ 00:00 ngày 20/12/2026 GMT+7)
-            const freezeStartMs = Date.parse('2026-12-20T00:00:00+07:00');
+            // 3. Kiểm tra Luật Đóng băng tính năng GĐ4 (từ 00:00 ngày 02/01/2027 GMT+7)
+            const freezeStartMs = Date.parse('2027-01-02T00:00:00+07:00');
             if (Date.now() >= freezeStartMs && branch.startsWith('feat/')) {
-              hardBlockReason = 'Dự án đã bước vào giai đoạn **Đóng băng tính năng (`GĐ4` từ 20/12/2026)** — không chấp nhận nhánh `feat/*`, chỉ nhận `fix/*`, `hotfix/*`, `docs/*`, `test/*`, `chore/*`.';
+              hardBlockReason = 'Dự án đã bước vào giai đoạn **Đóng băng tính năng (`GĐ4` từ 02/01/2027)** — không chấp nhận nhánh `feat/*`, chỉ nhận `fix/*`, `hotfix/*`, `docs/*`, `test/*`, `chore/*`.';
               checks.push(`| ❄️ Luật Đóng băng GĐ4 | ❌ Chặn | ${hardBlockReason} |`);
             }
 
