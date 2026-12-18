@@ -15,6 +15,8 @@ import type {
   DeviceTokenRecord,
   GrantSnapshot,
   MulticastSendResult,
+  PushDeliveryStatus,
+  PushInboxClaimResult,
   PushStore,
   PushTransport,
   SanitizedFcmDataPayload,
@@ -24,6 +26,8 @@ const INVALID_FCM_ERROR_CODES = new Set<string>([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
 ]);
+
+const STALE_PENDING_RETRY_MS = 15_000;
 
 /**
  * Parses `effectiveFrom` strictly (fail-closed).
@@ -57,12 +61,6 @@ export function parseExpiresAtMillis(value: unknown): number | null {
   return 0;
 }
 
-function isAlreadyExistsError(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  const code = (err as { code?: unknown }).code;
-  return code === 6 || code === "already-exists" || code === "ALREADY_EXISTS";
-}
-
 function toScopesMap(raw: unknown): Record<string, string[]> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
   const result: Record<string, string[]> = {};
@@ -76,7 +74,7 @@ function toScopesMap(raw: unknown): Record<string, string[]> {
 
 /**
  * Builds a Firestore Admin SDK-backed [PushStore] reading C02 grants, CallPolicies,
- * device tokens, and atomically creating idempotent non-PII inbox receipts.
+ * device tokens, and managing retry-safe non-PII push_inbox delivery state via transactions.
  *
  * @returns Production/Emulator [PushStore] implementation.
  */
@@ -169,27 +167,60 @@ export function firestorePushStore(): PushStore {
       await batch.commit();
     },
 
-    async createPushInboxIfAbsent(
+    async claimPushInboxDelivery(
       uid: string,
       dedupeDocId: string,
       callerUid: string,
       payload: SanitizedFcmDataPayload,
       dispatchedAtEpochMillis: number,
-    ): Promise<boolean> {
+    ): Promise<PushInboxClaimResult> {
       const ref = db.collection("users").doc(uid).collection("push_inbox").doc(dedupeDocId);
-      try {
-        await ref.create({
-          ...payload,
-          callerAccountId: callerUid,
-          dispatchedAtEpochMillis,
-        });
-        return true;
-      } catch (err) {
-        if (isAlreadyExistsError(err)) {
-          return false;
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) {
+          tx.create(ref, {
+            ...payload,
+            callerAccountId: callerUid,
+            dispatchedAtEpochMillis,
+            lastAttemptAtEpochMillis: dispatchedAtEpochMillis,
+            fcmStatus: "PENDING",
+            attempts: 1,
+          });
+          return "CLAIMED";
         }
-        throw err;
-      }
+        const existing = snap.data() ?? {};
+        const status = existing.fcmStatus;
+        if (status === "DELIVERED") {
+          return "ALREADY_DELIVERED";
+        }
+        const lastAttempt =
+          typeof existing.lastAttemptAtEpochMillis === "number"
+            ? existing.lastAttemptAtEpochMillis
+            : 0;
+        if (status === "FAILED" || dispatchedAtEpochMillis - lastAttempt >= STALE_PENDING_RETRY_MS) {
+          const prevAttempts = typeof existing.attempts === "number" ? existing.attempts : 1;
+          tx.update(ref, {
+            fcmStatus: "PENDING",
+            lastAttemptAtEpochMillis: dispatchedAtEpochMillis,
+            attempts: prevAttempts + 1,
+          });
+          return "CLAIMED";
+        }
+        return "ALREADY_DELIVERED";
+      });
+    },
+
+    async markPushInboxDelivery(
+      uid: string,
+      dedupeDocId: string,
+      status: PushDeliveryStatus,
+      updatedAtEpochMillis: number,
+    ): Promise<void> {
+      const ref = db.collection("users").doc(uid).collection("push_inbox").doc(dedupeDocId);
+      await ref.update({
+        fcmStatus: status,
+        fcmUpdatedAtEpochMillis: updatedAtEpochMillis,
+      });
     },
   };
 }

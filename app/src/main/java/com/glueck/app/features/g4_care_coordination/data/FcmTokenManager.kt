@@ -234,13 +234,22 @@ class FcmTokenManager @Inject constructor(
         }
         val tokenId = hashTokenId(trimmed)
         return mutex.withLock {
-            runCatching {
-                val previous = prefs.read()
+            val previous = prefs.read()
+            val nextRecord = RegisteredFcmToken(uid = session.uid, tokenId = tokenId)
+            try {
                 if (previous != null && (previous.uid != session.uid || previous.tokenId != tokenId)) {
                     runCatching { tokenStore.deleteToken(previous.uid, previous.tokenId) }
                 }
+                // Write-ahead to durable prefs BEFORE Firestore write so a timeout cancellation
+                // mid-flight still leaves the new tokenId trackable for sign-out cleanup.
+                prefs.write(nextRecord)
                 tokenStore.saveToken(session.uid, tokenId, trimmed)
-                prefs.write(RegisteredFcmToken(uid = session.uid, tokenId = tokenId))
+                Result.success(Unit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (previous != null) prefs.write(previous) else prefs.clear()
+                Result.failure(error)
             }
         }
     }

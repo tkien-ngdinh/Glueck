@@ -120,6 +120,7 @@ export async function handleDispatchPushHttp(
       eventType: outcome.eventType,
       deliveredAccountIds: outcome.deliveredAccountIds,
       deduplicatedCount: outcome.deduplicatedCount,
+      failedDeliveryCount: outcome.failedDeliveryCount,
       deniedCount: outcome.deniedCount,
       deniedAccountIds: outcome.deniedAccountIds,
       recipientCount: outcome.deliveredAccountIds.length,

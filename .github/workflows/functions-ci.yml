@@ -63,7 +63,7 @@ jobs:
           java-version: "21"
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15.38.0
 
       - name: Install & build functions
         working-directory: functions

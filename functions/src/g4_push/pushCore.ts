@@ -6,9 +6,9 @@
  * 2. Per-caller sliding-window rate limiting and server-side caller authorization.
  * 3. Per-recipient C02 permission filtering (profile ownership, Scope x Action grants,
  *    server-time TTL, engagement isolation, and decoupled CallPolicy verification).
- * 4. Atomic idempotent inbox creation (`callerUid + eventId` dedupe key), server-stamped
- *    `recipientAccountId` for shared-device safety, data-only FCM multicast fan-out,
- *    and stale token pruning.
+ * 4. Atomic retry-safe inbox delivery state (`PENDING` -> `DELIVERED` | `FAILED`) keyed by
+ *    `SHA-256(callerUid + eventId)`, server-stamped `recipientAccountId`, data-only FCM
+ *    multicast fan-out, and stale token pruning.
  */
 
 import { createHash } from "crypto";
@@ -49,6 +49,9 @@ export interface SanitizedFcmDataPayload {
 export type PushValidationResult =
   | { ok: true; recipientAccountIds: string[]; data: SanitizedFcmDataPayload }
   | { ok: false; code: "INVALID_PAYLOAD" | "DISALLOWED_KEYS"; reason: string };
+
+export type PushInboxClaimResult = "CLAIMED" | "ALREADY_DELIVERED";
+export type PushDeliveryStatus = "DELIVERED" | "FAILED";
 
 export interface GrantSnapshot {
   status: string;
@@ -103,6 +106,7 @@ export interface PushRateLimiter {
 
 /**
  * Lightweight in-memory sliding-window rate limiter keyed by callerUid.
+ * Scoped per running server instance (resets on restart; suitable for single-instance Render Free Tier).
  */
 export class InMemorySlidingWindowRateLimiter implements PushRateLimiter {
   private readonly timestampsByCaller = new Map<string, number[]>();
@@ -121,7 +125,6 @@ export class InMemorySlidingWindowRateLimiter implements PushRateLimiter {
     }
     history.push(nowMs);
     this.timestampsByCaller.set(callerUid, history);
-    // Bound memory by opportunistically pruning idle callers when map grows large.
     if (this.timestampsByCaller.size > 500) {
       for (const [uid, times] of this.timestampsByCaller.entries()) {
         const active = times.filter((ts) => ts > cutoff);
@@ -134,7 +137,7 @@ export class InMemorySlidingWindowRateLimiter implements PushRateLimiter {
 }
 
 /**
- * Persistence abstraction for server-side C02 lookup, FCM device tokens, and idempotent push inbox receipts.
+ * Persistence abstraction for server-side C02 lookup, FCM device tokens, and retry-safe inbox receipts.
  */
 export interface PushStore {
   /** Returns ownerAccountId for a profile, or null if not found. */
@@ -150,16 +153,25 @@ export interface PushStore {
   /** Deletes stale/invalid FCM token documents by tokenId. */
   deleteDeviceTokens(uid: string, tokenIds: string[]): Promise<void>;
   /**
-   * Atomically creates a Zero-PHI receipt at `users/{uid}/push_inbox/{dedupeDocId}` if absent.
-   * Returns `true` when newly created, or `false` if already exists (idempotent duplicate).
+   * Atomically claims delivery for `users/{uid}/push_inbox/{dedupeDocId}`.
+   * - Creates a `PENDING` receipt if absent and returns `"CLAIMED"`.
+   * - Re-claims when a previous attempt ended in `FAILED` (or a stale `PENDING`) so retry sends FCM.
+   * - Returns `"ALREADY_DELIVERED"` when already delivered (true idempotency, skips duplicate FCM).
    */
-  createPushInboxIfAbsent(
+  claimPushInboxDelivery(
     uid: string,
     dedupeDocId: string,
     callerUid: string,
     payload: SanitizedFcmDataPayload,
     dispatchedAtEpochMillis: number,
-  ): Promise<boolean>;
+  ): Promise<PushInboxClaimResult>;
+  /** Records the final FCM delivery outcome (`DELIVERED` or `FAILED`) on the inbox receipt. */
+  markPushInboxDelivery(
+    uid: string,
+    dedupeDocId: string,
+    status: PushDeliveryStatus,
+    updatedAtEpochMillis: number,
+  ): Promise<void>;
 }
 
 /**
@@ -185,6 +197,7 @@ export type DispatchPushOutcome =
       eventType: PushEventType;
       deliveredAccountIds: string[];
       deduplicatedCount: number;
+      failedDeliveryCount: number;
       deniedCount: number;
       /** Populated only when caller is verified profile owner to avoid leaking membership/grants. */
       deniedAccountIds: string[];
@@ -200,7 +213,6 @@ export type DispatchPushOutcome =
       message: string;
     };
 
-// Note: recipientAccountId is intentionally excluded from client request keys; it is stamped server-side per recipient.
 const ALLOWED_REQUEST_KEYS = new Set<string>([
   "recipientAccountIds",
   "eventId",
@@ -411,7 +423,6 @@ export function toFcmStringMap(payload: SanitizedFcmDataPayload): Record<string,
   return map;
 }
 
-/** Per-request cache to avoid repeated reads of profiles/{id} and calls/{id} (N+1 prevention). */
 interface RequestLookupCache {
   getProfileOwner(profileId: string): Promise<string | null>;
   getCall(callId: string): Promise<CallParticipantSnapshot | null>;
@@ -523,8 +534,11 @@ function hasActiveCallPolicy(
 
 /**
  * Verifies whether the authenticated caller [callerUid] is permitted to dispatch [payload].
- * Enforces WRITE-level caller permissions for mutating events (HELP_REQUEST_*, CHAT_MESSAGE_NEW,
- * multi-recipient SYNC_HINT) and requires an existing call document for CALL_REVOKED.
+ *
+ * C02 alignment for HELP_REQUEST_*: per C02_access_checker.md, claiming/unclaiming/creating
+ * help requests is a mutating care-coordination action; OWNER, CARE_RECIPIENT, FAMILY_CAREGIVER,
+ * and engagement-scoped EXTERNAL_HELPER hold WRITE on PROFILE_CORE, CARE_TASKS_HANDOFF, or
+ * SUPPORT_SHIFTS, whereas VIEW_ONLY (READ-only) is properly blocked.
  */
 async function isCallerAuthorized(
   store: PushStore,
@@ -540,7 +554,6 @@ async function isCallerAuthorized(
       return payload.senderAccountId === callerUid;
 
     case "CALL_REVOKED": {
-      // Fail-closed: require an actual C11 call document; never fall back to historical/revoked policies.
       const call = await cache.getCall(payload.targetRouteId);
       if (!call) return false;
       if (call.participants.includes(callerUid)) return true;
@@ -554,29 +567,21 @@ async function isCallerAuthorized(
     case "HELP_REQUEST_CREATED":
     case "HELP_REQUEST_CLAIMED":
     case "HELP_REQUEST_UNCLAIMED": {
-      // Mutating help-request events require WRITE on PROFILE_CORE or CARE_TASKS_HANDOFF (or owner).
       const profileId = payload.profileId!;
-      const canCoreWrite = await hasProfileScope(
-        store,
-        cache,
-        callerUid,
-        profileId,
-        "PROFILE_CORE",
-        "WRITE",
-        nowMs,
-        payload.engagementId,
-      );
-      if (canCoreWrite) return true;
-      return hasProfileScope(
-        store,
-        cache,
-        callerUid,
-        profileId,
-        "CARE_TASKS_HANDOFF",
-        "WRITE",
-        nowMs,
-        payload.engagementId,
-      );
+      for (const scope of ["PROFILE_CORE", "CARE_TASKS_HANDOFF", "SUPPORT_SHIFTS"] as const) {
+        const allowed = await hasProfileScope(
+          store,
+          cache,
+          callerUid,
+          profileId,
+          scope,
+          "WRITE",
+          nowMs,
+          payload.engagementId,
+        );
+        if (allowed) return true;
+      }
+      return false;
     }
 
     case "CHAT_MESSAGE_NEW":
@@ -607,7 +612,6 @@ async function isCallerAuthorized(
       if (ownerUid === callerUid) return true;
       const grant = await store.getProfileGrant(payload.profileId, callerUid);
       if (!isGrantActiveNow(grant, payload.profileId, ownerUid, callerUid, nowMs)) return false;
-      // Read-only grantees can only trigger SYNC_HINT for themselves; fan-out requires a mutating scope.
       if (recipients.every((uid) => uid === callerUid)) return true;
       return grantHasAnyMutatingAction(grant);
     }
@@ -653,12 +657,23 @@ async function isRecipientAuthorized(
       );
       if (canCore) return true;
       if (payload.engagementId) {
-        return hasProfileScope(
+        const canHandoff = await hasProfileScope(
           store,
           cache,
           recipientUid,
           profileId,
           "CARE_TASKS_HANDOFF",
+          "READ",
+          nowMs,
+          payload.engagementId,
+        );
+        if (canHandoff) return true;
+        return hasProfileScope(
+          store,
+          cache,
+          recipientUid,
+          profileId,
+          "SUPPORT_SHIFTS",
           "READ",
           nowMs,
           payload.engagementId,
@@ -717,8 +732,8 @@ async function shouldExposeDeniedIds(
  * End-to-end server-side T02b push event dispatcher.
  *
  * Enforces rate limiting, payload hygiene, caller and per-recipient C02 authorization,
- * atomic idempotent push_inbox creation, data-only FCM multicast fan-out (with server-stamped
- * recipientAccountId), and stale token pruning.
+ * retry-safe idempotent inbox delivery tracking (`PENDING` -> `DELIVERED` | `FAILED`),
+ * data-only FCM multicast fan-out (with server-stamped recipientAccountId), and stale token pruning.
  *
  * @param deps Store, transport, rate limiter, and server clock dependencies.
  * @param callerUid Verified UID from Firebase Auth ID token.
@@ -781,6 +796,7 @@ export async function dispatchPushEventCore(
   const deliveredAccountIds: string[] = [];
   const deniedList: string[] = [];
   let deduplicatedCount = 0;
+  let failedDeliveryCount = 0;
   let fcmSentCount = 0;
   let fcmFailedCount = 0;
   let prunedTokenCount = 0;
@@ -805,39 +821,66 @@ export async function dispatchPushEventCore(
       recipientAccountId: recipientUid,
     };
 
-    const created = await deps.store.createPushInboxIfAbsent(
+    const claim = await deps.store.claimPushInboxDelivery(
       recipientUid,
       dedupeDocId,
       callerUid,
       recipientPayload,
       nowMs,
     );
-    deliveredAccountIds.push(recipientUid);
 
-    if (!created) {
-      // Idempotent duplicate: receipt already exists for (callerUid, eventId); skip re-sending FCM.
+    if (claim === "ALREADY_DELIVERED") {
+      deliveredAccountIds.push(recipientUid);
       deduplicatedCount += 1;
       continue;
     }
 
-    const tokenRecords = await deps.store.getDeviceTokens(recipientUid);
-    if (tokenRecords.length === 0) continue;
+    try {
+      const tokenRecords = await deps.store.getDeviceTokens(recipientUid);
+      if (tokenRecords.length === 0) {
+        await deps.store.markPushInboxDelivery(recipientUid, dedupeDocId, "DELIVERED", nowMs);
+        deliveredAccountIds.push(recipientUid);
+        continue;
+      }
 
-    const sendRes = await deps.transport.sendDataMulticast(
-      tokenRecords.map((r) => r.token),
-      toFcmStringMap(recipientPayload),
-    );
-    fcmSentCount += sendRes.successCount;
-    fcmFailedCount += sendRes.failureCount;
+      const sendRes = await deps.transport.sendDataMulticast(
+        tokenRecords.map((r) => r.token),
+        toFcmStringMap(recipientPayload),
+      );
+      fcmSentCount += sendRes.successCount;
+      fcmFailedCount += sendRes.failureCount;
 
-    if (sendRes.invalidTokens.length > 0) {
-      const invalidSet = new Set(sendRes.invalidTokens);
-      const staleIds = tokenRecords
-        .filter((r) => invalidSet.has(r.token))
-        .map((r) => r.tokenId);
-      if (staleIds.length > 0) {
-        await deps.store.deleteDeviceTokens(recipientUid, staleIds);
-        prunedTokenCount += staleIds.length;
+      if (sendRes.invalidTokens.length > 0) {
+        const invalidSet = new Set(sendRes.invalidTokens);
+        const staleIds = tokenRecords
+          .filter((r) => invalidSet.has(r.token))
+          .map((r) => r.tokenId);
+        if (staleIds.length > 0) {
+          await deps.store.deleteDeviceTokens(recipientUid, staleIds);
+          prunedTokenCount += staleIds.length;
+        }
+      }
+
+      const nonInvalidFailures = sendRes.failureCount - sendRes.invalidTokens.length;
+      const delivered = sendRes.successCount > 0 || nonInvalidFailures <= 0;
+      await deps.store.markPushInboxDelivery(
+        recipientUid,
+        dedupeDocId,
+        delivered ? "DELIVERED" : "FAILED",
+        nowMs,
+      );
+      if (delivered) {
+        deliveredAccountIds.push(recipientUid);
+      } else {
+        failedDeliveryCount += 1;
+      }
+    } catch {
+      fcmFailedCount += 1;
+      failedDeliveryCount += 1;
+      try {
+        await deps.store.markPushInboxDelivery(recipientUid, dedupeDocId, "FAILED", nowMs);
+      } catch {
+        // Best-effort status update; stale PENDING receipts remain re-claimable after timeout.
       }
     }
   }
@@ -851,6 +894,7 @@ export async function dispatchPushEventCore(
     eventType: data.eventType,
     deliveredAccountIds,
     deduplicatedCount,
+    failedDeliveryCount,
     deniedCount: deniedList.length,
     deniedAccountIds: exposeDenied ? deniedList : [],
     fcmSentCount,

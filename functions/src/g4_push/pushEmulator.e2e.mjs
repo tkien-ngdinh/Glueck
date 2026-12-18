@@ -188,6 +188,7 @@ describe("T02b Push Dispatcher Firebase Emulator E2E (#81 — Functions & Standa
     assert.equal(cgInbox.exists, true);
     assert.equal(cgInbox.get("recipientAccountId"), caregiver.uid);
     assert.equal(cgInbox.get("callerAccountId"), owner.uid);
+    assert.equal(cgInbox.get("fcmStatus"), "DELIVERED");
 
     for (const denied of [viewOnly, expired, malformed, revoked, outsider]) {
       const deniedInbox = await db.collection("users").doc(denied.uid).collection("push_inbox").doc(expectedInboxId).get();
