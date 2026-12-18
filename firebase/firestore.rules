@@ -909,6 +909,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // T02b (#81): User-owned Android FCM device registration tokens.
+    match /users/{uid}/fcm_tokens/{tokenId} {
+      allow read, delete: if isSignedIn() && currentUid() == uid;
+      allow create, update: if isSignedIn()
+        && currentUid() == uid
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 16
+        && request.resource.data.token.size() <= 512
+        && request.resource.data.platform == 'android'
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // T02b (#81): Server-dispatched Zero-PHI push event inbox (Admin SDK write-only).
+    match /users/{uid}/push_inbox/{eventId} {
+      allow read: if isSignedIn() && currentUid() == uid;
+      allow write: if false;
+    }
+
     // C11 calls (G1 #82). Written only by Cloud Functions (Admin SDK); the two participants read
     // their own call. call_requests / call_busy fall through to deny-all. A stranger and an unknown
     // id both get permission-denied.

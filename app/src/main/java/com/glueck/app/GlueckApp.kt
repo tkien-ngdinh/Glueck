@@ -40,6 +40,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.PushRouteResult
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.data.AppThemeMode
 import com.glueck.app.core.data.DataSourceMode
@@ -83,6 +84,8 @@ fun GlueckApp(
     themeModeManager: ThemeModeManager? = null,
     reminderTarget: StateFlow<G2ReminderTarget?>? = null,
     onReminderOpened: (G2ReminderTarget) -> Unit = {},
+    pushTarget: StateFlow<PushRouteResult?>? = null,
+    onPushOpened: (PushRouteResult) -> Unit = {},
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
     val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
@@ -106,6 +109,14 @@ fun GlueckApp(
             navController.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", reminder.occurrenceId)
         }
         onReminderOpened(reminder)
+    }
+
+    val activePush = pushTarget?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(activePush) {
+        val push = activePush ?: return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        navController.navigateSafe(push.deepLinkRoute)
+        onPushOpened(push)
     }
 
     GlueckTheme(darkTheme = darkTheme, easyMode = easyMode) {

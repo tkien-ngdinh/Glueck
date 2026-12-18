@@ -1,11 +1,13 @@
 package com.glueck.app
 
 import android.app.Application
+import com.glueck.app.core.notification.PushNotifications
 import com.glueck.app.features.g2_medication.data.C03CameraFiles
 import com.glueck.app.features.g2_medication.data.G2PendingWrites
 import com.glueck.app.features.g2_medication.data.G2ReminderSessions
-import javax.inject.Inject
+import com.glueck.app.features.g4_care_coordination.data.FcmTokenManager
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 @HiltAndroidApp
 class GlueckApplication : Application() {
@@ -16,6 +18,8 @@ class GlueckApplication : Application() {
     @Inject internal lateinit var cameraFiles: C03CameraFiles
 
     @Inject internal lateinit var notifications: com.glueck.app.core.notification.ReminderNotifications
+    @Inject internal lateinit var pushNotifications: PushNotifications
+    @Inject internal lateinit var fcmTokenManager: FcmTokenManager
 
     /**
      * Created here so the C19 pack cleanup is registered with T01 in every process start, not only
@@ -26,6 +30,8 @@ class GlueckApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         notifications.createChannel()
+        pushNotifications.createChannel()
         reminderSessions.start()
+        fcmTokenManager.start()
     }
 }

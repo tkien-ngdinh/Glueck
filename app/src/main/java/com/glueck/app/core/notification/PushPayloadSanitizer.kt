@@ -21,6 +21,7 @@ object PushPayloadSanitizer {
     const val KEY_PROFILE_ID = "profileId"
     const val KEY_ENGAGEMENT_ID = "engagementId"
     const val KEY_SENDER_ACCOUNT_ID = "senderAccountId"
+    const val KEY_RECIPIENT_ACCOUNT_ID = "recipientAccountId"
 
     /** Strict allowlist of permitted FCM data keys. All other keys are rejected. */
     val ALLOWED_KEYS: Set<String> = setOf(
@@ -32,6 +33,7 @@ object PushPayloadSanitizer {
         KEY_PROFILE_ID,
         KEY_ENGAGEMENT_ID,
         KEY_SENDER_ACCOUNT_ID,
+        KEY_RECIPIENT_ACCOUNT_ID,
     )
 
     private val OPAQUE_ID_REGEX = Regex("^[A-Za-z0-9._:-]{1,128}$")
@@ -76,6 +78,7 @@ object PushPayloadSanitizer {
             profileId = rawData[KEY_PROFILE_ID]?.takeIf { it.isNotBlank() },
             engagementId = rawData[KEY_ENGAGEMENT_ID]?.takeIf { it.isNotBlank() },
             senderAccountId = rawData[KEY_SENDER_ACCOUNT_ID]?.takeIf { it.isNotBlank() },
+            recipientAccountId = rawData[KEY_RECIPIENT_ACCOUNT_ID]?.takeIf { it.isNotBlank() },
         )
         return validatePayload(payload)
     }
@@ -105,6 +108,9 @@ object PushPayloadSanitizer {
         }
         if (payload.senderAccountId != null && !isValidOpaqueId(payload.senderAccountId)) {
             return Result.failure(ContractError.Forbidden("Invalid push senderAccountId"))
+        }
+        if (payload.recipientAccountId != null && !isValidOpaqueId(payload.recipientAccountId)) {
+            return Result.failure(ContractError.Forbidden("Invalid push recipientAccountId"))
         }
         if (!isMatchingTitleKey(payload.type, payload.genericTitleKey)) {
             return Result.failure(ContractError.Forbidden("genericTitleKey does not match eventType"))
