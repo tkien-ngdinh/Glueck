@@ -473,3 +473,134 @@ test("C21 a performed record pins an available C01 revision linked to the same r
   await assertFails(setDoc(wrong, { ...data, certificate: { id: "proof", revision: 1 } }));
   await assertSucceeds(setDoc(actual, { ...data, certificate: { id: "proof", revision: 1 } }));
 });
+
+// C05 issue / transfer / stocktake and C21 DuplicateReview (#108).
+const stockPath = id => [...household, "inventory", "stock-" + id];
+const dispensePath = id => [...profile, "medication_dispenses", "stock-" + id];
+
+function stockMove(type, before, after, extra = {}) {
+  const amountMicros = Math.abs(before - after);
+  return {
+    g2Kind: "stockMovement", type, lot: "lot-bill", unit: "unit", changedAt: Date.now(),
+    quantity: String(amountMicros / 1_000_000), amountMicros, beforeMicros: before, afterMicros: after,
+    reason: null, fromLocation: null, toLocation: null, minQuantityMicros: null, ...extra,
+  };
+}
+
+function applyStock(uid, id, move, lotChange = {}, dispense = null) {
+  const db = environment.authenticatedContext(uid).firestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, ...lot), {
+    quantity: String(move.afterMicros / 1_000_000), quantityMicros: move.afterMicros,
+    changedAt: Date.now(), lastMovementId: "stock-" + id, ...lotChange,
+  });
+  batch.set(doc(db, ...stockPath(id)), move);
+  if (dispense) batch.set(doc(db, ...dispensePath(id)), dispense);
+  return batch.commit();
+}
+
+function dispenseFor(id, uid, amountMicros = 2_000_000) {
+  return {
+    g2Kind: "dispense", householdId: household[1], movementId: "stock-" + id, lot: "lot-bill", product,
+    quantity: String(amountMicros / 1_000_000), amountMicros, unit: "unit", issuedAt: Date.now(), issuedBy: uid,
+  };
+}
+
+test("C05 issue lowers the lot by the movement amount and never below zero", async () => {
+  await assertSucceeds(setDoc(access("stock", lot), newLot()));
+  await assertFails(applyStock("stock", "over", stockMove("ISSUE", 5_000_000, -1_000_000)));
+  await assertFails(applyStock("stock", "stale", stockMove("ISSUE", 6_000_000, 4_000_000)));
+  await assertFails(applyStock("caregiver", "no-write", stockMove("ISSUE", 5_000_000, 3_000_000)));
+  await assertFails(applyStock("stock", "moved", stockMove("ISSUE", 5_000_000, 3_000_000), { location: "Tủ B" }));
+  await assertSucceeds(applyStock("stock", "ok", stockMove("ISSUE", 5_000_000, 3_000_000)));
+  assert.equal((await getDoc(access("stock", lot))).data().quantityMicros, 3_000_000);
+  // The same movement ID cannot be written twice.
+  await assertFails(applyStock("stock", "ok", stockMove("ISSUE", 3_000_000, 1_000_000)));
+});
+
+test("C05 an issue to a profile needs profile medication rights and stays out of household data", async () => {
+  await assertSucceeds(setDoc(access("stock", lot), newLot()));
+  // The household actor alone may not write the profile record.
+  await assertFails(applyStock("stock", "p1", stockMove("ISSUE", 5_000_000, 3_000_000), {}, dispenseFor("p1", "stock")));
+  await assertSucceeds(applyStock("owner", "p1", stockMove("ISSUE", 5_000_000, 3_000_000), {}, dispenseFor("p1", "owner")));
+  await assertFails(applyStock("owner", "p2", stockMove("ISSUE", 3_000_000, 2_000_000), {}, dispenseFor("p2", "owner")));
+  await assertSucceeds(getDoc(access("owner", dispensePath("p1"))));
+  await assertFails(getDoc(access("stock", dispensePath("p1"))));
+  await assertFails(setDoc(access("owner", dispensePath("alone")), dispenseFor("alone", "owner")));
+  const movement = (await getDoc(access("stock", stockPath("p1")))).data();
+  assert.equal(JSON.stringify(movement).includes(profile[1]), false);
+});
+
+test("C05 transfer and stocktake keep their own invariants", async () => {
+  await assertSucceeds(setDoc(access("stock", lot), newLot()));
+  const transfer = stockMove("TRANSFER", 5_000_000, 5_000_000, { toLocation: "Tủ B", minQuantityMicros: 1_000_000 });
+  await assertFails(applyStock("stock", "t0", { ...transfer, toLocation: "Tủ C" }, { location: "Tủ B", minQuantityMicros: 1_000_000 }));
+  await assertFails(applyStock("stock", "t0", stockMove("TRANSFER", 5_000_000, 4_000_000)));
+  await assertSucceeds(applyStock("stock", "t1", transfer, { location: "Tủ B", minQuantityMicros: 1_000_000 }));
+  const count = stockMove("STOCKTAKE", 5_000_000, 7_500_000, {
+    reason: "Đếm lại", fromLocation: "Tủ B", toLocation: "Tủ B", minQuantityMicros: 1_000_000,
+  });
+  await assertFails(applyStock("stock", "c0", { ...count, reason: null }));
+  await assertFails(applyStock("stock", "c0", { ...count, amountMicros: 1, quantity: "0.000001" }));
+  await assertSucceeds(applyStock("stock", "c1", count));
+  const counted = (await getDoc(access("stock", lot))).data();
+  assert.equal(counted.quantityMicros, 7_500_000);
+  assert.equal(counted.location, "Tủ B");
+  await assertSucceeds(applyStock("stock", "c2", stockMove("STOCKTAKE", 7_500_000, 0, {
+    reason: "Hỏng", fromLocation: "Tủ B", toLocation: "Tủ B", minQuantityMicros: 1_000_000,
+  })));
+  const history = await getDocs(query(collection(environment.authenticatedContext("stock").firestore(), ...household, "inventory"),
+    where("lot", "==", "lot-bill")));
+  assert.equal(history.size, 3);
+});
+
+test("C05 two clients issuing the last units in transactions cannot leave a negative lot", async () => {
+  await assertSucceeds(setDoc(access("stock", lot), newLot()));
+  const issue = async (uid, id) => {
+    const db = environment.authenticatedContext(uid).firestore();
+    try {
+      await runTransaction(db, async txn => {
+        const current = (await txn.get(doc(db, ...lot))).data().quantityMicros;
+        const after = current - 4_000_000;
+        if (after < 0) throw new Error("insufficient");
+        txn.update(doc(db, ...lot), { quantity: String(after / 1_000_000), quantityMicros: after, changedAt: Date.now(), lastMovementId: "stock-" + id });
+        txn.set(doc(db, ...stockPath(id)), stockMove("ISSUE", current, after));
+      });
+      return "ok";
+    } catch { return "rejected"; }
+  };
+  const results = await Promise.all([issue("stock", "a"), issue("owner", "b")]);
+  assert.deepEqual(results.sort(), ["ok", "rejected"]);
+  assert.equal((await getDoc(access("stock", lot))).data().quantityMicros, 1_000_000);
+});
+
+test("C21 DuplicateReview merges into a same-name entry or keeps both, with history", async () => {
+  const now = Date.now();
+  const first = access("vaccination", [...profile, "vaccinations", "first"]);
+  const second = access("vaccination", [...profile, "vaccinations", "second"]);
+  const other = access("vaccination", [...profile, "vaccinations", "other"]);
+  const record = { g2Kind: "vaccination", name: "Synthetic", date: now - 60_000, planned: false, version: 1 };
+  await assertSucceeds(setDoc(first, record));
+  await assertSucceeds(setDoc(second, { ...record, name: "synthetic" }));
+  await assertSucceeds(setDoc(other, { ...record, name: "Different" }));
+  const history = [{ version: 1, appointmentAt: record.date, reminderAt: null, changedAt: now }];
+  const keep = { version: 2, distinctFrom: ["first"], history };
+  await assertFails(updateDoc(access("stock", [...profile, "vaccinations", "second"]), keep));
+  await assertFails(updateDoc(second, { ...keep, history: [] }));
+  await assertSucceeds(updateDoc(second, keep));
+  const merge = {
+    version: 3, status: "MERGED", mergedInto: "first",
+    history: [...history, { version: 2, appointmentAt: record.date, reminderAt: null, changedAt: now }],
+  };
+  await assertFails(updateDoc(second, { ...merge, mergedInto: "other" }));
+  await assertFails(updateDoc(second, { ...merge, mergedInto: "second" }));
+  await assertSucceeds(updateDoc(second, merge));
+  // A merged entry is final.
+  await assertFails(updateDoc(second, {
+    version: 4, distinctFrom: ["first", "other"],
+    history: [...merge.history, { version: 3, appointmentAt: record.date, reminderAt: null, changedAt: now }],
+  }));
+  await assertFails(updateDoc(first, {
+    version: 2, status: "MERGED", mergedInto: "second", history,
+  }));
+});

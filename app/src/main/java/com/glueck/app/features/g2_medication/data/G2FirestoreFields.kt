@@ -19,6 +19,7 @@ internal const val PURCHASE = "purchaseDraft"
 internal const val LOT = "lot"
 internal const val MOVEMENT = "intakeMovement"
 internal const val VACCINATION = "vaccination"
+internal const val DISPENSE = "dispense"
 internal const val G2_SINGLE_LINE = "line-1"
 private const val STOCK_SCALE = 6
 private const val STOCK_MAX_MICROS = 900_000_000_000_000L
@@ -77,13 +78,29 @@ internal fun DocumentSnapshot.intake(): SavedIntake = SavedIntake(
 
 internal fun DocumentSnapshot.lot() = StockLot(
     id, id, product(), getLong("quantityMicros")?.g2Quantity() ?: decimal("quantity"), text("unit"), number("expiresAt"),
-    getString("batchCode"),
+    getString("batchCode"), getString("location"), getLong("minQuantityMicros")?.g2Quantity(),
+)
+
+internal fun DocumentSnapshot.lotBalance() = LotBalance(
+    getLong("quantityMicros") ?: decimal("quantity").g2Micros() ?: throw ContractError.Conflict(),
+    text("unit"), number("expiresAt"), getString("location"), getLong("minQuantityMicros"),
+)
+
+/** A typed stock movement or an intake movement of the lot history. */
+internal fun DocumentSnapshot.stockMovement(): StockMovementRecord = StockMovementRecord(
+    id = id, lotId = text("lot"),
+    type = getString("type")?.let(StockChangeType::valueOf),
+    amount = number("amountMicros").g2Quantity(), before = number("beforeMicros").g2Quantity(),
+    after = number("afterMicros").g2Quantity(), unit = text("unit"), changedAt = number("changedAt"),
+    reason = getString("reason"), fromLocation = getString("fromLocation"), toLocation = getString("toLocation"),
+    minQuantity = getLong("minQuantityMicros")?.g2Quantity(),
 )
 
 internal fun DocumentSnapshot.vaccination() = SavedVaccination(
     VaccinationDraft(id, text("name"), number("date"), getString("lot"), getBoolean("planned") == true),
     evidence(), number("version"), getLong("reminderAt"),
     getString("status") ?: "ACTIVE", getLong("appointmentAt") ?: number("date"), getLong("performedAt"),
+    getString("mergedInto"), (get("distinctFrom") as? List<*>)?.filterIsInstance<String>()?.toSet().orEmpty(),
 )
 
 internal fun DocumentSnapshot.text(field: String) = getString(field) ?: throw ContractError.Conflict()

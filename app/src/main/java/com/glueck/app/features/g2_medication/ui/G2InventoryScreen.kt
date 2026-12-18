@@ -67,6 +67,11 @@ import com.glueck.app.features.g1_profile_comms.ui.common.RoundButton
 import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
 import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g2_medication.data.G2_TABLET_UNIT
+import com.glueck.app.features.g2_medication.data.NEAR_EXPIRY_DAYS
+import com.glueck.app.features.g2_medication.data.NEAR_EXPIRY_MILLIS
+import com.glueck.app.features.g2_medication.data.StockAlert
+import com.glueck.app.features.g2_medication.data.StockAlertKind
+import com.glueck.app.features.g2_medication.data.stockAlerts
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovement
 import com.glueck.app.features.g2_medication.data.demoWatchedLots
@@ -79,7 +84,7 @@ import kotlinx.coroutines.launch
  * the profile shortcuts have no API behind them, so they are only drawn for the FAKE household.
  */
 
-private const val NEAR_EXPIRY_MILLIS = 30L * 24 * 60 * 60 * 1000
+/** Threshold for lots the household has not given one (C05 #108 lets each lot set its own). */
 private val LOW_STOCK = BigDecimal(2)
 private const val WATCHED = 3
 
@@ -105,7 +110,7 @@ private fun StockLot.state(now: Long) = when {
     expiresAtEpochMillis <= now -> LotState.EXPIRED
     quantity.signum() == 0 -> LotState.OUT
     expiresAtEpochMillis - now <= NEAR_EXPIRY_MILLIS -> LotState.NEAR
-    quantity <= LOW_STOCK -> LotState.LOW
+    quantity <= (minQuantity ?: LOW_STOCK) -> LotState.LOW
     else -> LotState.VALID
 }
 
@@ -116,11 +121,23 @@ internal fun HouseholdInventoryContent(
     movement: StockMovement? = null,
     onAddLot: (() -> Unit)? = null,
     onProfiles: (() -> Unit)? = null,
+    stock: StockCallbacks? = null,
+    history: StockHistory? = null,
+    onCloseHistory: () -> Unit = {},
 ) {
     val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
     val states = lots.associate { it.lotId to it.state(now) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var mode by rememberSaveable { mutableStateOf<StockMode?>(null) }
+    var modeLot by rememberSaveable { mutableStateOf<String?>(null) }
+    val startAction: ((StockMode, String?) -> Unit)? = stock?.let { callbacks ->
+        { picked, lotId ->
+            opened = null
+            if (picked == StockMode.HISTORY && lotId != null) callbacks.history(lotId)
+            else { mode = picked; modeLot = lotId }
+        }
+    }
     val listPosition = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     // The most urgent lots first: expired, out of stock, near expiry, low, then the rest by expiry date.
@@ -129,12 +146,12 @@ internal fun HouseholdInventoryContent(
     val pinned = if (movement == null) emptyList() else demoWatchedLots.mapNotNull { id -> lots.firstOrNull { it.lotId == id } }
     val ordered = pinned + (sorted - pinned.toSet())
     Column(Modifier.fillMaxWidth()) {
-        S05Hero(lots.size, onAddLot) {
+        S05Hero(lots.size, onAddLot, stock, { picked -> startAction?.invoke(picked, null) }) {
             expanded = !expanded
             if (expanded) scope.launch { listPosition.bringIntoView() }
         }
         Gap(16)
-        S05Overview(states.values.toList(), movement)
+        S05Overview(states.values.toList(), movement, stockAlerts(lots, now, LOW_STOCK))
         if (onProfiles != null) {
             Gap(16)
             S05Shortcuts(onProfiles)
@@ -163,18 +180,40 @@ internal fun HouseholdInventoryContent(
                     G2Detail(stringResource(R.string.g2_lot, lot.batchCode ?: lot.lotId))
                     G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), lot.unitLabel()))
                     G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
+                    lot.location?.let { G2Detail(stringResource(R.string.g2_stock_location_value, it)) }
+                    lot.minQuantity?.let { G2Detail(stringResource(R.string.g2_stock_threshold_value, number.format(it), lot.unitLabel())) }
+                    if (stock != null && startAction != null) {
+                        listOf(
+                            StockMode.ISSUE to R.string.g2_s05_action_out, StockMode.TRANSFER to R.string.g2_stock_transfer_title,
+                            StockMode.STOCKTAKE to R.string.g2_stock_count_title, StockMode.HISTORY to R.string.g2_s05_action_history,
+                        ).filter { stock.allows(it.first) }.forEach { (action, label) ->
+                            G2SecondaryButton(label, { startAction(action, lot.lotId) }, enabled = !stock.busy)
+                        }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { opened = null }) { Text(stringResource(R.string.g2_back)) } },
         )
     }
+    val callbacks = stock
+    val chosen = mode
+    if (callbacks != null && chosen != null && lots.isNotEmpty()) {
+        StockActionDialog(chosen, lots, modeLot, callbacks, number) { mode = null; modeLot = null }
+    }
+    history?.let { StockHistoryDialog(it, lots.firstOrNull { lot -> lot.lotId == it.lotId }, number, onCloseHistory) }
 }
 
 @Composable
 private fun StockLot.unitLabel() = if (unit == G2_TABLET_UNIT) stringResource(R.string.g2_tablet) else unit
 
 @Composable
-private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, onView: () -> Unit) {
+private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, stock: StockCallbacks?, onStock: (StockMode) -> Unit, onView: () -> Unit) {
+    val modes = mapOf(
+        R.string.g2_s05_action_out to StockMode.ISSUE,
+        R.string.g2_s05_action_history to StockMode.HISTORY,
+        R.string.g2_s05_action_count to StockMode.STOCKTAKE,
+        R.string.g2_s05_action_adjust to StockMode.TRANSFER,
+    )
     val glass = if (isDarkTheme) 0.08f else 0.16f
     val actions = listOf(
         R.string.g2_s05_action_in to R.drawable.ic_plus,
@@ -189,10 +228,11 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, onView: () -> Unit) {
             FrameText(stringResource(R.string.g2_s05_household), style = frameText(13, FontWeight.Normal, -0.53f), color = Teal125)
             FrameText(stringResource(R.string.g2_s05_lots_count, count), style = frameText(40, FontWeight.Medium, -1.63f), color = Color.White)
             Spacer(Modifier.height(22.9.dp))
-            // Only "Nhập lô" has a destination (S03). The other four have no screen yet: drawn, announced as unavailable, inert.
+            // "Nhập lô" opens S03; the other four open the C05 dialogs when the route allows them, else stay inert.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 actions.forEach { (label, icon) ->
-                    val tap = onAddLot.takeIf { label == R.string.g2_s05_action_in }
+                    val stockMode = modes[label]?.takeIf { stock?.allows(it) == true && !stock.busy }
+                    val tap = if (label == R.string.g2_s05_action_in) onAddLot else stockMode?.let { { onStock(it) } }
                     Column(
                         Modifier.width(48.dp).then(
                             if (tap != null) Modifier.clickable(role = Role.Button, onClick = tap)
@@ -225,7 +265,7 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, onView: () -> Unit) {
 }
 
 @Composable
-private fun S05Overview(states: List<LotState>, movement: StockMovement?) {
+private fun S05Overview(states: List<LotState>, movement: StockMovement?, alerts: List<StockAlert>) {
     FrameCard(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 22.8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             FrameTitle(stringResource(R.string.showcase_s04_overview))
@@ -253,6 +293,14 @@ private fun S05Overview(states: List<LotState>, movement: StockMovement?) {
                 valueSize = 30, height = 120.dp,
             )
             Gap(14)
+            // C05 warnings: near expiry within 30 days and at or under the lot threshold.
+            val near = alerts.count { StockAlertKind.NEAR_EXPIRY in it.kinds }
+            val low = alerts.count { StockAlertKind.LOW_STOCK in it.kinds }
+            if (near + low > 0) {
+                FrameText(stringResource(R.string.g2_stock_alerts, near, NEAR_EXPIRY_DAYS, low), style = frameText(13, FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error)
+                Gap(6)
+            }
             FrameText(stringResource(R.string.g2_s05_week_none), style = frameText(13, FontWeight.Normal), color = GlueckTheme.colors.textMuted)
         }
     }

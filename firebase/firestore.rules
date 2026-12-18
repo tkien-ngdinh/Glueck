@@ -366,8 +366,10 @@ service cloud.firestore {
     function g2LotPayload(data) {
       return data.keys().hasOnly([
           'g2Kind', 'product', 'purchaseId', 'quantity', 'initialQuantity', 'unit', 'expiresAt', 'savedAt', 'changedAt',
-          'quantityMicros', 'initialQuantityMicros', 'lastMovementId', 'batchCode'
-        ]) && (data.get('batchCode', null) == null
+          'quantityMicros', 'initialQuantityMicros', 'lastMovementId', 'batchCode', 'location', 'minQuantityMicros'
+        ]) && g2OptionalText(data.get('location', null))
+        && (data.get('minQuantityMicros', null) == null || g2Micros(data.minQuantityMicros))
+        && (data.get('batchCode', null) == null
           || (data.batchCode is string && data.batchCode.size() > 0 && data.batchCode.size() <= 80))
         && g2Product(data.product) && data.expiresAt is int && data.unit is string && data.unit.size() > 0
         && g2DecimalMatches(data.quantity, data.quantityMicros) && data.changedAt is int;
@@ -385,7 +387,76 @@ service cloud.firestore {
           && data.expiresAt > request.time.toMillis()
           && get(g2InventoryPath(householdId, data.purchaseId)).data.g2Kind == 'purchaseDraft'
           && get(g2InventoryPath(householdId, data.purchaseId)).data.product == data.product)
-        || (kind == 'intakeMovement' && g2MovementCreates(householdId, id, data));
+        || (kind == 'intakeMovement' && g2MovementCreates(householdId, id, data))
+        || (kind == 'stockMovement' && g2StockMovementCreates(householdId, id, data));
+    }
+
+    function g2OptionalText(value) {
+      return value == null || (value is string && value.size() > 0 && value.size() <= 80);
+    }
+
+    // C05 (#108): issue, transfer and stocktake. The movement explains the lot change of the same commit.
+    function g2StockMovementCreates(householdId, id, movement) {
+      let path = g2InventoryPath(householdId, movement.lot);
+      let old = get(path).data;
+      let next = getAfter(path).data;
+      return id.matches('stock-.+')
+        && movement.keys().hasOnly([
+          'g2Kind', 'type', 'lot', 'unit', 'quantity', 'amountMicros', 'beforeMicros', 'afterMicros', 'changedAt',
+          'reason', 'fromLocation', 'toLocation', 'minQuantityMicros'
+        ]) && movement.changedAt is int && movement.type in ['ISSUE', 'TRANSFER', 'STOCKTAKE']
+        && old.g2Kind == 'lot' && next.g2Kind == 'lot' && movement.unit == old.unit
+        && g2Micros(movement.beforeMicros) && g2DecimalMatches(old.quantity, movement.beforeMicros)
+        && movement.beforeMicros == old.get('quantityMicros', movement.beforeMicros)
+        && g2Micros(movement.afterMicros) && g2DecimalMatches(movement.quantity, movement.amountMicros)
+        && next.quantityMicros == movement.afterMicros && g2DecimalMatches(next.quantity, movement.afterMicros)
+        && next.lastMovementId == id
+        && g2OptionalText(movement.get('reason', null))
+        && movement.get('fromLocation', null) == old.get('location', null)
+        && movement.get('toLocation', null) == next.get('location', null)
+        && movement.get('minQuantityMicros', null) == next.get('minQuantityMicros', null)
+        && ((movement.type == 'ISSUE' && old.expiresAt > request.time.toMillis() && movement.amountMicros > 0
+              && movement.afterMicros == movement.beforeMicros - movement.amountMicros
+              && next.get('location', null) == old.get('location', null)
+              && next.get('minQuantityMicros', null) == old.get('minQuantityMicros', null))
+            || (movement.type == 'TRANSFER' && movement.amountMicros == 0
+              && movement.afterMicros == movement.beforeMicros)
+            || (movement.type == 'STOCKTAKE' && movement.get('reason', null) is string
+              && next.get('location', null) == old.get('location', null)
+              && movement.amountMicros == (movement.afterMicros >= movement.beforeMicros
+                  ? movement.afterMicros - movement.beforeMicros : movement.beforeMicros - movement.afterMicros)));
+    }
+
+    // C05 issue: the recipient profile keeps who received the stock; the household movement does not.
+    function g2DispenseCreation(id, data) {
+      let path = g2InventoryPath(data.householdId, id);
+      let movement = getAfter(path).data;
+      return data.keys().hasOnly([
+          'g2Kind', 'householdId', 'movementId', 'lot', 'product', 'quantity', 'amountMicros', 'unit', 'issuedAt', 'issuedBy'
+        ]) && data.g2Kind == 'dispense' && data.movementId == id && data.householdId is string
+        && data.issuedBy == currentUid() && data.issuedAt is int && g2Product(data.product)
+        && g2DecimalMatches(data.quantity, data.amountMicros)
+        && !exists(path) && movement.g2Kind == 'stockMovement' && movement.type == 'ISSUE'
+        && movement.lot == data.lot && movement.amountMicros == data.amountMicros && movement.unit == data.unit;
+    }
+
+    // C21 DuplicateReview (#108): merge into a matching entry, or record that two entries are separate doses.
+    function g2VaccinationReview(profileId, recordId, old, next) {
+      let changed = next.diff(old).affectedKeys();
+      let kept = old.get('distinctFrom', []);
+      return g2VaccinationHistory(old, next)
+        && ((next.get('status', 'ACTIVE') == 'MERGED'
+              && changed.hasOnly(['version', 'status', 'mergedInto', 'reminderAt', 'history'])
+              && next.get('reminderAt', null) == null && next.mergedInto is string && next.mergedInto != recordId
+              && g2VaccinationPair(profileId, old, next.mergedInto))
+            || (changed.hasOnly(['version', 'distinctFrom', 'history']) && next.distinctFrom is list
+              && next.distinctFrom.size() == kept.size() + 1 && next.distinctFrom.hasAll(kept)));
+    }
+
+    function g2VaccinationPair(profileId, old, otherId) {
+      let other = get(/databases/$(database)/documents/profiles/$(profileId)/vaccinations/$(otherId)).data;
+      return other.g2Kind == 'vaccination' && !(other.get('status', 'ACTIVE') in ['CANCELED', 'MERGED'])
+        && other.name.lower() == old.name.lower();
     }
 
     function g2MovementCreates(householdId, id, movement) {
@@ -408,11 +479,15 @@ service cloud.firestore {
 
     function g2LotUpdate(householdId, id, old, next) {
       let movementPath = g2InventoryPath(householdId, next.lastMovementId);
-      return next.changedAt is int && next.diff(old).affectedKeys().hasOnly([
-          'quantity', 'quantityMicros', 'changedAt', 'lastMovementId'
-        ])
-        && !exists(movementPath) && getAfter(movementPath).data.g2Kind == 'intakeMovement'
-        && getAfter(movementPath).data.lot == id;
+      let movement = getAfter(movementPath).data;
+      let changed = next.diff(old).affectedKeys();
+      return next.changedAt is int && !exists(movementPath) && movement.lot == id
+        && ((movement.g2Kind == 'intakeMovement'
+              && changed.hasOnly(['quantity', 'quantityMicros', 'changedAt', 'lastMovementId']))
+            // C05 movements may also move the lot or change its threshold.
+            || (movement.g2Kind == 'stockMovement' && changed.hasOnly([
+                  'quantity', 'quantityMicros', 'changedAt', 'lastMovementId', 'location', 'minQuantityMicros'
+                ])));
     }
 
     // Allows transaction pre-read (`tx.get`) on a non-existent deterministic grant slot
@@ -700,7 +775,20 @@ service cloud.firestore {
                 && (!('history' in request.resource.data) || g2VaccinationHistory(resource.data, request.resource.data))
                 && (request.resource.data.reminderAt == null || g2FutureReminder(request.resource.data.reminderAt)))
               || g2VaccinationChange(resource.data, request.resource.data));
+        allow update: if (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'VACCINATION', 'WRITE', null))
+          && resource.data.g2Kind == 'vaccination'
+          && !(resource.data.get('status', 'ACTIVE') in ['CANCELED', 'MERGED'])
+          && request.resource.data.version == resource.data.version + 1
+          && g2VaccinationReview(profileId, recordId, resource.data, request.resource.data);
         allow delete: if false;
+      }
+
+      // C05 issue records of this profile (#108). Written only with the household movement of the same commit.
+      match /medication_dispenses/{dispenseId} {
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
+        allow create: if (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+          && g2DispenseCreation(dispenseId, request.resource.data);
+        allow update, delete: if false;
       }
 
       // G3 (#58): Visits, Health Tracking (C07), Maternal-Child (C08), Chat (C25)

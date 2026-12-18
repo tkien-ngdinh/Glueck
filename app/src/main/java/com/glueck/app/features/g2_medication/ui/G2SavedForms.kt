@@ -29,6 +29,9 @@ import com.glueck.app.features.g2_medication.data.IntakeAllocation
 import com.glueck.app.features.g2_medication.data.PurchaseDraft
 import com.glueck.app.features.g2_medication.data.SavedVaccination
 import com.glueck.app.features.g2_medication.data.VaccinationDraft
+import com.glueck.app.features.g2_medication.data.MERGED
+import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
+import com.glueck.app.features.g2_medication.data.vaccinationDuplicates
 import com.glueck.app.features.g2_medication.data.demoDay
 import com.glueck.app.features.g2_medication.data.parseG2Quantity
 import java.util.Calendar
@@ -121,11 +124,19 @@ internal fun SavedVaccinations(
     onRemind: (SavedVaccination, Long?) -> Unit,
     onOpen: (String, DocumentRevisionRef) -> Unit,
     onChange: (SavedVaccination, Long?, Long?, Boolean) -> Unit,
+    onReview: (VaccinationDuplicate, Boolean) -> Unit = { _, _ -> },
 ) {
     action.errorRes?.let { G2Feedback(it, error = true) }
     if (data.reminderError) G2Feedback(R.string.g2_saved_reminder_error, error = true)
+    if (data.mayAttach && focusedId == null) {
+        vaccinationDuplicates(data.saved).forEach { pair ->
+            key("review-" + pair.duplicate.draft.id) { DuplicateReviewCard(pair, action.busyId != null, onReview) }
+        }
+    }
     if (data.mayAttach && focusedId == null) VaccinationForm(data.saved, action, onAdd)
-    data.saved.sortedWith(compareBy<SavedVaccination> { it.draft.id != focusedId }.thenByDescending { it.draft.date })
+    // Merged entries stay in Firestore with their history but are no longer listed.
+    data.saved.filter { it.status != MERGED }
+        .sortedWith(compareBy<SavedVaccination> { it.draft.id != focusedId }.thenByDescending { it.draft.date })
         .forEach { item ->
             key(item.draft.id) {
                 G2Card {
@@ -172,6 +183,23 @@ internal fun SavedVaccinations(
                 }
             }
         }
+}
+
+/** C21 DuplicateReview: the kept entry and the one proposed for merging, side by side. */
+@Composable
+private fun DuplicateReviewCard(pair: VaccinationDuplicate, busy: Boolean, review: (VaccinationDuplicate, Boolean) -> Unit) {
+    G2Card {
+        G2Heading(stringResource(R.string.g2_vax_review_title))
+        val kept = pair.primary
+        val day = kept.performedAt ?: if (kept.draft.planned) kept.appointmentAt else kept.draft.date
+        G2Detail(stringResource(R.string.g2_vax_review_body, kept.draft.name, g2Date(day)))
+        listOf(R.string.g2_vax_review_kept to kept, R.string.g2_vax_review_other to pair.duplicate).forEach { (label, item) ->
+            G2Detail(stringResource(label, item.draft.lot ?: "—",
+                stringResource(if (item.certificate != null) R.string.g2_vax_reported else R.string.g2_vax_no_certificate)))
+        }
+        G2SecondaryButton(R.string.g2_vax_review_merge, { review(pair, true) }, enabled = !busy)
+        G2SecondaryButton(R.string.g2_vax_review_keep, { review(pair, false) }, enabled = !busy)
+    }
 }
 
 @Composable

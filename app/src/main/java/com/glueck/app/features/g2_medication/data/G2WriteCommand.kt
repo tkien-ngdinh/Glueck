@@ -21,6 +21,8 @@ internal enum class G2WriteKind(val scope: CareScope, val action: CareAction = C
     VACCINATION(CareScope.VACCINATION),
     VACCINATION_REMINDER(CareScope.VACCINATION),
     VACCINATION_CHANGE(CareScope.VACCINATION),
+    STOCK_CHANGE(CareScope.HOUSEHOLD_INVENTORY),
+    VACCINATION_REVIEW(CareScope.VACCINATION),
 }
 
 internal sealed interface G2WriteCommand {
@@ -86,12 +88,25 @@ internal sealed interface G2WriteCommand {
         val cancel: Boolean = false,
     ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION_CHANGE }
 
+    /** C05 issue/transfer/stocktake. The journal ID (a UUID per confirmation) is the movement key. */
+    data class Stock(val change: StockChange) : G2WriteCommand { override val kind = G2WriteKind.STOCK_CHANGE }
+
+    /** C21 DuplicateReview of [recordId] at [version] against [otherId]: merge into it or keep both. */
+    data class VaccinationReview(
+        val recordId: String,
+        val version: Long,
+        val otherId: String,
+        val merge: Boolean,
+    ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION_REVIEW }
+
     fun requestIdForExistingEntity(): String? = when (this) {
         is Intake -> "intake-$occurrenceId-$version"
         is ScheduleChange -> "intake-$occurrenceId-$version"
         is Purchase -> "purchase-$purchaseId"
         is VaccinationReminder -> "reminder-$planId-$version"
         is VaccinationChange -> "reminder-$planId-$version"
+        // Same key space as the plan changes: one command per entry version.
+        is VaccinationReview -> "reminder-$recordId-$version"
         else -> null
     }
 }
@@ -170,6 +185,21 @@ internal object G2CommandCodec {
                     out.writeBoolean(command.dueAt != null)
                     command.dueAt?.let(out::writeLong)
                 }
+                is G2WriteCommand.Stock -> with(command.change) {
+                    out.writeUTF(type.name)
+                    out.writeUTF(lotId)
+                    out.optional(quantity?.stripTrailingZeros()?.toPlainString())
+                    out.optional(location)
+                    out.optional(reason)
+                    out.optional(recipientProfileId)
+                    out.optional(minQuantity?.stripTrailingZeros()?.toPlainString())
+                }
+                is G2WriteCommand.VaccinationReview -> {
+                    out.writeUTF(command.recordId)
+                    out.writeLong(command.version)
+                    out.writeUTF(command.otherId)
+                    out.writeBoolean(command.merge)
+                }
             }
         }
         return bytes.toByteArray()
@@ -203,6 +233,13 @@ internal object G2CommandCodec {
             )
             G2WriteKind.VACCINATION_REMINDER -> G2WriteCommand.VaccinationReminder(
                 input.readUTF(), input.readLong(), if (input.readBoolean()) input.readLong() else null,
+            )
+            G2WriteKind.STOCK_CHANGE -> G2WriteCommand.Stock(StockChange(
+                StockChangeType.valueOf(input.readUTF()), input.readUTF(), input.optional()?.toBigDecimal(),
+                input.optional(), input.optional(), input.optional(), input.optional()?.toBigDecimal(),
+            ))
+            G2WriteKind.VACCINATION_REVIEW -> G2WriteCommand.VaccinationReview(
+                input.readUTF(), input.readLong(), input.readUTF(), input.readBoolean(),
             )
         }
     }

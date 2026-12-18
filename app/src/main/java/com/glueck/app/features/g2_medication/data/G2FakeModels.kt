@@ -37,6 +37,10 @@ internal data class StockLot(
     val unit: String,
     val expiresAtEpochMillis: Long,
     val batchCode: String? = null,
+    /** Cabinet or shelf chosen by the household (C05 transfer). */
+    val location: String? = null,
+    /** Low stock threshold in the lot unit, if the household has set one. */
+    val minQuantity: BigDecimal? = null,
 )
 
 internal data class StockAllocation(val householdId: String, val lotId: String, val quantity: BigDecimal)
