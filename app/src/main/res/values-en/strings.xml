@@ -1343,7 +1343,7 @@ before shift transfer.</string>
     <string name="g1a_login_title">Welcome back</string>
     <string name="g1a_name">Full name</string>
     <string name="g1a_next_step">Next step</string>
-    <string name="g1a_no_email_sent">This demo does not send real email.</string>
+    <string name="g1a_reset_resent">Password reset link sent again.</string>
     <string name="g1a_open_link_step">Open the link in the email</string>
     <string name="g1a_or_email">Or sign up with email</string>
     <string name="g1a_password">Password</string>

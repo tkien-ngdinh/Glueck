@@ -1342,7 +1342,7 @@ trước khi chuyển ca.</string>
     <string name="g1a_login_title">Chào mừng trở lại</string>
     <string name="g1a_name">Họ và tên</string>
     <string name="g1a_next_step">Bước tiếp theo</string>
-    <string name="g1a_no_email_sent">Bản demo chưa gửi email thật.</string>
+    <string name="g1a_reset_resent">Đã gửi lại liên kết đặt lại mật khẩu.</string>
     <string name="g1a_open_link_step">Mở liên kết trong email</string>
     <string name="g1a_or_email">Hoặc đăng ký bằng email</string>
     <string name="g1a_password">Mật khẩu</string>

@@ -473,8 +473,15 @@ internal fun GlueckAccountLaunchFlow(
         )
         LaunchAccountStep.RESET_SENT -> ResetSentScreen(
             email = pendingEmail,
+            state = state,
             onBack = { show(LaunchAccountStep.FORGOT) },
             onLogin = { show(LaunchAccountStep.LOGIN) },
+            onResend = {
+                submit(R.string.g1a_send_failed) {
+                    auth.sendPasswordReset(pendingEmail).getOrThrow()
+                    R.string.g1a_reset_resent
+                }
+            },
         )
         LaunchAccountStep.VERIFY_EMAIL -> VerifyEmailScreen(
             email = session.email.ifBlank { pendingEmail },

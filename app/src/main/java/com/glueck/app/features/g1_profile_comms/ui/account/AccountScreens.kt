@@ -290,14 +290,19 @@ fun ForgotPasswordScreen(
 
 /** APP-RESET-SENT. */
 @Composable
-fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
-    var resent by rememberSaveable { mutableStateOf(false) }
+fun ResetSentScreen(
+    email: String,
+    state: EmailSignInState,
+    onBack: () -> Unit,
+    onLogin: () -> Unit,
+    onResend: () -> Unit,
+) {
     AccountPage(
         onBack = onBack,
         testTag = "account_reset_sent",
         brandMark = false,
         footer = {
-            FooterLink(R.string.g1a_reset_footer, R.string.g1a_resend, { resent = true })
+            FooterLink(R.string.g1a_reset_footer, R.string.g1a_resend, onResend)
         },
     ) {
         BadgeHeading(R.drawable.ic_g1_lock, R.string.g1a_reset_title, -0.67f, badgeTop = 38, titleTop = 31)
@@ -331,8 +336,7 @@ fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        // Only after the user asked again, so the frame's default layout stays as drawn.
-        if (resent) Hint(stringResource(R.string.g1a_no_email_sent))
+        state.messageRes?.let { Hint(stringResource(it)) }
     }
 }
 
