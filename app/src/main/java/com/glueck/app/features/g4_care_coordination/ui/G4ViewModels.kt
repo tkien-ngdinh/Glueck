@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
@@ -25,6 +27,8 @@ import com.glueck.app.features.g4_care_coordination.data.ReplacementCandidate
 import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
+import com.glueck.app.features.g4_care_coordination.data.SupportEventItem
+import com.glueck.app.features.g4_care_coordination.data.SupportEventType
 import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -393,10 +397,13 @@ data class S09UiState(
     val currentActorRole: CareRole? = null,
     val tasks: List<CareTaskItem> = emptyList(),
     val handoffs: List<CareHandoffItem> = emptyList(),
+    val supportEvents: List<SupportEventItem> = emptyList(),
     val newTaskTitle: String = "",
     val newTaskAssignee: String = "",
     val newTaskTime: String = "09:00",
     val newHandoffSummary: String = "",
+    val newEventTitle: String = "",
+    val newEventDetail: String = "",
     val addendumDrafts: Map<String, String> = emptyMap(),
     val feedback: G4FeedbackMessage? = null,
 )
@@ -461,17 +468,25 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
+    private val supportEventsFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeSupportEvents(profileId, engagementId = null).catch {
+            emit(emptyList())
+        }
+    }
+
     val uiState: StateFlow<S09UiState> = combine(
         tasksFlow,
         handoffsFlow,
+        supportEventsFlow,
         authRepository.currentSession,
         draftState,
-    ) { tasks, handoffs, session, local ->
+    ) { tasks, handoffs, supportEvents, session, local ->
         local.copy(
             currentActorDisplayName = if (session.isSignedIn) session.displayName else "",
             currentActorRole = if (session.isSignedIn) session.defaultRole else null,
             tasks = tasks,
             handoffs = handoffs,
+            supportEvents = supportEvents,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -599,6 +614,46 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
+    fun onNewEventTitleChanged(value: String) =
+        draftState.update { it.copy(newEventTitle = value, feedback = null) }
+
+    fun onNewEventDetailChanged(value: String) =
+        draftState.update { it.copy(newEventDetail = value, feedback = null) }
+
+    /** Appends a C10 community/coordination event visible under C02 permissions. */
+    fun postCommunityEvent(actorName: String = resolvedActorName("Quỳnh")) {
+        val draft = draftState.value
+        if (draft.newEventTitle.trim().isEmpty()) {
+            draftState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_c10_err_blank_event, isError = true))
+            }
+            return
+        }
+        viewModelScope.launch {
+            repository.postSupportEvent(
+                profileId = profileId,
+                engagementId = null,
+                eventType = SupportEventType.COMMUNITY_NOTE,
+                title = draft.newEventTitle,
+                detail = draft.newEventDetail,
+                actorName = actorName,
+            ).fold(
+                onSuccess = {
+                    draftState.update {
+                        it.copy(
+                            newEventTitle = "",
+                            newEventDetail = "",
+                            feedback = G4FeedbackMessage(R.string.g4_c10_msg_event_posted),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
+        }
+    }
+
     private fun resolvedActorName(fallback: String): String {
         val session = authRepository.currentSession.value
         return if (session.isSignedIn && session.displayName.isNotBlank()) session.displayName else fallback
@@ -664,13 +719,21 @@ object S10ScheduleDefaults {
 }
 
 data class S10UiState(
+    val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val engagementId: String = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
     val engagement: SupportEngagementItem? = null,
     val shifts: List<SupportShiftItem> = emptyList(),
+    val supportEvents: List<SupportEventItem> = emptyList(),
     val dayOptions: List<S10DayOption> = S10ScheduleDefaults.buildDayOptions(),
     val selectedDayIndex: Int = 0,
     val selectedTimeIndex: Int = 1,
     val repeatWeekdays: Boolean = true,
     val counterProposalInput: String = "",
+    val newHelperNameInput: String = "",
+    val newScopeSummaryInput: String = "SUPPORT_SHIFTS (READ, WRITE) · CARE_TASKS_HANDOFF (READ, WRITE)",
+    val newPeriodLabelInput: String = "20/12 - 27/12/2026",
+    val newEventTitleInput: String = "",
+    val newEventDetailInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 ) {
     val selectedDay: S10DayOption
@@ -705,9 +768,12 @@ data class S10UiState(
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class S10SupportShiftsViewModel internal constructor(
     private val repository: G4CareRepository,
+    private val authRepository: AuthRepository,
+    private val accessRepository: G4AccessManagementRepository,
     savedStateHandle: SavedStateHandle,
     clock: () -> Long,
 ) : ViewModel() {
@@ -715,26 +781,86 @@ class S10SupportShiftsViewModel internal constructor(
     @Inject
     constructor(
         repository: G4CareRepository,
+        authRepository: AuthRepository,
+        accessRepository: G4AccessManagementRepository,
         savedStateHandle: SavedStateHandle,
     ) : this(
         repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
         savedStateHandle = savedStateHandle,
         clock = { System.currentTimeMillis() },
+    )
+
+    internal constructor(
+        repository: G4CareRepository,
+        savedStateHandle: SavedStateHandle,
+        clock: () -> Long = { System.currentTimeMillis() },
+    ) : this(
+        repository = repository,
+        authRepository = FakeAuthRepository(SessionCleanupRegistry()),
+        accessRepository = FakeG4AccessManagementRepository(FakeAccessChecker()),
+        savedStateHandle = savedStateHandle,
+        clock = clock,
     )
 
     private val engagementId: String =
         savedStateHandle.get<String>("engagementId") ?: FakeAccessChecker.DEFAULT_ENGAGEMENT_ID
 
+    private val profileId: String =
+        savedStateHandle.get<String>("profileId") ?: FakeAccessChecker.DEFAULT_PROFILE_ID
+
     private val localState = MutableStateFlow(
-        S10UiState(dayOptions = S10ScheduleDefaults.buildDayOptions(clock())),
+        S10UiState(
+            profileId = profileId,
+            engagementId = engagementId,
+            dayOptions = S10ScheduleDefaults.buildDayOptions(clock()),
+        ),
     )
 
+    private val sessionKeyFlow = authRepository.currentSession
+        .map { if (it.isSignedIn) it.uid else "" }
+        .distinctUntilChanged()
+
+    private val engagementFlow = sessionKeyFlow.flatMapLatest {
+        flow {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeEngagement(engagementId, profileId).catch { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                    emit(null)
+                },
+            )
+        }
+    }
+
+    private val shiftsFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeShifts(engagementId, profileId).catch { err ->
+            localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+            emit(emptyList())
+        }
+    }
+
+    private val supportEventsFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeSupportEvents(profileId, engagementId).catch {
+            emit(emptyList())
+        }
+    }
+
     val uiState: StateFlow<S10UiState> = combine(
-        repository.observeEngagement(engagementId),
-        repository.observeShifts(engagementId),
+        engagementFlow,
+        shiftsFlow,
+        supportEventsFlow,
         localState,
-    ) { engagement, shifts, local ->
-        local.copy(engagement = engagement, shifts = shifts)
+    ) { engagement, shifts, supportEvents, local ->
+        local.copy(
+            engagement = engagement,
+            shifts = shifts,
+            supportEvents = supportEvents,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -763,9 +889,88 @@ class S10SupportShiftsViewModel internal constructor(
     fun onCounterProposalChanged(value: String) =
         localState.update { it.copy(counterProposalInput = value, feedback = null) }
 
+    fun onNewHelperNameChanged(value: String) =
+        localState.update { it.copy(newHelperNameInput = value, feedback = null) }
+
+    fun onNewScopeSummaryChanged(value: String) =
+        localState.update { it.copy(newScopeSummaryInput = value, feedback = null) }
+
+    fun onNewPeriodLabelChanged(value: String) =
+        localState.update { it.copy(newPeriodLabelInput = value, feedback = null) }
+
+    fun onNewEventTitleChanged(value: String) =
+        localState.update { it.copy(newEventTitleInput = value, feedback = null) }
+
+    fun onNewEventDetailChanged(value: String) =
+        localState.update { it.copy(newEventDetailInput = value, feedback = null) }
+
+    /** Creates a new C10 support engagement in Firestore/Fake repository. */
+    fun createEngagement() {
+        val state = localState.value
+        val helper = state.newHelperNameInput.trim()
+        val scope = state.newScopeSummaryInput.trim()
+        val period = state.newPeriodLabelInput.trim()
+        if (helper.isEmpty() || scope.isEmpty() || period.isEmpty()) {
+            localState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_err_missing_eng_fields, isError = true))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            repository.createEngagement(
+                engagementId = engagementId,
+                helperName = helper,
+                scopeSummary = scope,
+                periodLabel = period,
+                profileId = profileId,
+            ).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(
+                            newHelperNameInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_s10_msg_eng_created),
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
+    /** Adds an OPEN 4-hour shift for the currently selected day & start time slot. */
+    fun createShiftFromSelectedSchedule() {
+        val state = uiState.value
+        val startHour = state.selectedTime.substringBefore(":").toIntOrNull()?.coerceIn(0, 23) ?: 18
+        val endHour = (startHour + 4).coerceAtMost(24)
+        viewModelScope.launch {
+            repository.createShift(
+                engagementId = engagementId,
+                dayLabel = state.selectedDay.isoDate,
+                startHour = startHour,
+                endHour = endHour,
+                profileId = profileId,
+            ).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_shift_created))
+                    }
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
     fun acceptProposal(expectedRevision: Long) {
         viewModelScope.launch {
-            repository.acceptEngagementProposal(engagementId, expectedRevision).fold(
+            repository.acceptEngagementProposal(engagementId, expectedRevision, profileId).fold(
                 onSuccess = {
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_proposal_accepted)) }
                 },
@@ -773,6 +978,8 @@ class S10SupportShiftsViewModel internal constructor(
                     val res = when (err) {
                         is ContractError.Conflict -> R.string.g4_s10_err_stale_revision
                         is ContractError.NotFound -> R.string.g4_common_not_found
+                        is ContractError.Forbidden, is ContractError.Expired -> R.string.g4_common_err_forbidden
+                        is ContractError.Unauthenticated -> R.string.g4_common_err_unauthenticated
                         else -> R.string.g4_common_err_action_failed
                     }
                     localState.update { it.copy(feedback = G4FeedbackMessage(res, isError = true)) }
@@ -788,7 +995,7 @@ class S10SupportShiftsViewModel internal constructor(
     fun submitScheduledProposal() {
         val payload = uiState.value.buildScheduledProposalSummary()
         viewModelScope.launch {
-            repository.counterProposeEngagement(engagementId, payload).fold(
+            repository.counterProposeEngagement(engagementId, payload, profileId).fold(
                 onSuccess = {
                     localState.update {
                         it.copy(
@@ -800,6 +1007,7 @@ class S10SupportShiftsViewModel internal constructor(
                 onFailure = { err ->
                     val res = when (err) {
                         is ContractError.NotFound -> R.string.g4_common_not_found
+                        is ContractError.Unauthenticated -> R.string.g4_common_err_unauthenticated
                         else -> R.string.g4_common_err_action_failed
                     }
                     localState.update {
@@ -826,22 +1034,22 @@ class S10SupportShiftsViewModel internal constructor(
 
     fun closeEngagement() {
         viewModelScope.launch {
-            repository.closeEngagement(engagementId).fold(
+            repository.closeEngagement(engagementId, profileId).fold(
                 onSuccess = {
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_closed)) }
                 },
-                onFailure = {
+                onFailure = { err ->
                     localState.update {
-                        it.copy(feedback = G4FeedbackMessage(R.string.g4_common_not_found, isError = true))
+                        it.copy(feedback = mapG4ErrorFeedback(err, R.string.g4_common_not_found))
                     }
                 },
             )
         }
     }
 
-    fun claimShift(shiftId: String, helperName: String = "Cô Mai") {
+    fun claimShift(shiftId: String, helperName: String = resolvedActorName("Cô Mai")) {
         viewModelScope.launch {
-            repository.claimShift(shiftId, helperName).fold(
+            repository.claimShift(shiftId, helperName, engagementId, profileId).fold(
                 onSuccess = {
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_shift_claimed)) }
                 },
@@ -849,12 +1057,53 @@ class S10SupportShiftsViewModel internal constructor(
                     val res = when (err) {
                         is ContractError.Conflict -> R.string.g4_s10_err_shift_overlap
                         is ContractError.NotFound -> R.string.g4_common_not_found
+                        is ContractError.Forbidden, is ContractError.Expired -> R.string.g4_common_err_forbidden
+                        is ContractError.Unauthenticated -> R.string.g4_common_err_unauthenticated
                         else -> R.string.g4_common_err_action_failed
                     }
                     localState.update { it.copy(feedback = G4FeedbackMessage(res, isError = true)) }
                 },
             )
         }
+    }
+
+    /** Posts an append-only C10 community/coordination event linked to this engagement. */
+    fun postCommunityEvent() {
+        val state = localState.value
+        if (state.newEventTitleInput.trim().isEmpty()) {
+            localState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_c10_err_blank_event, isError = true))
+            }
+            return
+        }
+        viewModelScope.launch {
+            repository.postSupportEvent(
+                profileId = profileId,
+                engagementId = engagementId,
+                eventType = SupportEventType.COMMUNITY_NOTE,
+                title = state.newEventTitleInput,
+                detail = state.newEventDetailInput,
+                actorName = resolvedActorName("Chủ hồ sơ"),
+            ).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(
+                            newEventTitleInput = "",
+                            newEventDetailInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_c10_msg_event_posted),
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
+    private fun resolvedActorName(fallback: String): String {
+        val session = authRepository.currentSession.value
+        return if (session.isSignedIn && session.displayName.isNotBlank()) session.displayName else fallback
     }
 }
 

@@ -1648,4 +1648,23 @@ trước khi chuyển ca.</string>
     <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
+
+    <!-- G4 #109: C10 Support Engagement Creation, Shift Lock & Community Events -->
+    <string name="g4_s10_create_eng_title">Tạo đợt hỗ trợ mới (C10)</string>
+    <string name="g4_s10_helper_name_label">Tên người hỗ trợ</string>
+    <string name="g4_s10_scope_label">Phạm vi hỗ trợ</string>
+    <string name="g4_s10_period_label">Thời gian đợt (vd: 20/12 - 27/12/2026)</string>
+    <string name="g4_s10_btn_create_eng">Tạo đợt hỗ trợ</string>
+    <string name="g4_s10_btn_add_shift">Thêm ca trống (%1$s · %2$s)</string>
+    <string name="g4_s10_msg_eng_created">Đã tạo đợt hỗ trợ mới trên Firestore.</string>
+    <string name="g4_s10_msg_shift_created">Đã thêm ca trống mới vào đợt hỗ trợ.</string>
+    <string name="g4_s10_err_missing_eng_fields">Vui lòng nhập đầy đủ tên người hỗ trợ, phạm vi và thời gian.</string>
+    <string name="g4_s10_err_shift_already_claimed">Ca này đã có người khác nhận hoặc trùng khung giờ.</string>
+    <string name="g4_c10_events_section">Bảng sự kiện cộng đồng &amp; điều phối (%1$d)</string>
+    <string name="g4_c10_events_empty">Chưa có sự kiện hỗ trợ hoặc ghi chú cộng đồng nào.</string>
+    <string name="g4_c10_event_title_label">Tiêu đề sự kiện / thông báo nhóm</string>
+    <string name="g4_c10_event_detail_label">Chi tiết phối hợp (tùy chọn)</string>
+    <string name="g4_c10_btn_post_event">Đăng sự kiện cộng đồng</string>
+    <string name="g4_c10_msg_event_posted">Đã ghi nhận sự kiện vào bảng điều phối.</string>
+    <string name="g4_c10_err_blank_event">Vui lòng nhập tiêu đề sự kiện trước khi đăng.</string>
 </resources>

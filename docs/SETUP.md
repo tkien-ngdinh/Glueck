@@ -143,3 +143,18 @@ curl -i http://127.0.0.1:5001/glueck-app-60a0d/asia-southeast1/healthz
 # Mong đợi: HTTP/1.1 200 OK
 ```
 *(Android Emulator kết nối về máy host qua IP `10.0.2.2` thay vì `127.0.0.1`.)*
+## 6. Kết nối Backend HTTP chung trên Render Free Tier (Zero-Blaze · #109)
+
+Để gửi Push FCM thật (`POST /dispatchPushEvent`) và dùng chung middleware xác thực `FirebaseAuth.verifyIdToken` (mở khóa cho C11 LiveKit #112 và các route Tuần 5) mà vẫn giữ Firebase gói **Spark ($0)**:
+
+1. **Biến môi trường trên Render (Root: `functions`, Build: `npm install --no-audit --no-fund && npm run build`, Start: `npm start`, Health Check: `/healthz`):**
+   - `NODE_VERSION=20`
+   - `FIREBASE_SERVICE_ACCOUNT_JSON=<chuỗi JSON 1 dòng của Service Account project glueck-app-60a0d>`
+2. **Cấu hình Android trong `local.properties`:**
+   - Chế độ `EMULATOR`: có thể để trống `GLUECK_BACKEND_BASE_URL=` — app tự fallback về `http://<FIREBASE_EMULATOR_HOST>:8081` (chạy bằng `cd functions && npm run serve:standalone`).
+   - Chế độ `FIREBASE`: đặt `GLUECK_BACKEND_BASE_URL=https://<render-app>.onrender.com` (bắt buộc HTTPS). App tự đính kèm `Authorization: Bearer <Firebase ID Token>` khi gọi `POST /dispatchPushEvent`.
+3. **Kiểm tra sức khỏe dịch vụ:**
+   ```bash
+   curl -i https://<render-app>.onrender.com/healthz
+   # Mong đợi: HTTP/2 200 kèm {"ok":true,"service":"glueck-backend",...}
+   ```

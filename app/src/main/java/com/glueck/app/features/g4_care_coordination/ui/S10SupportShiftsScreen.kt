@@ -99,6 +99,14 @@ fun S10SupportShiftsScreen(
         onSubmitCounter = viewModel::submitCounterProposal,
         onCloseEngagement = viewModel::closeEngagement,
         onClaimShift = viewModel::claimShift,
+        onNewHelperNameChanged = viewModel::onNewHelperNameChanged,
+        onNewScopeSummaryChanged = viewModel::onNewScopeSummaryChanged,
+        onNewPeriodLabelChanged = viewModel::onNewPeriodLabelChanged,
+        onCreateEngagement = viewModel::createEngagement,
+        onCreateShift = viewModel::createShiftFromSelectedSchedule,
+        onNewEventTitleChanged = viewModel::onNewEventTitleChanged,
+        onNewEventDetailChanged = viewModel::onNewEventDetailChanged,
+        onPostCommunityEvent = viewModel::postCommunityEvent,
         modifier = modifier,
     )
 }
@@ -118,6 +126,14 @@ fun S10SupportShiftsContent(
     onCloseEngagement: () -> Unit,
     onClaimShift: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onNewHelperNameChanged: (String) -> Unit = {},
+    onNewScopeSummaryChanged: (String) -> Unit = {},
+    onNewPeriodLabelChanged: (String) -> Unit = {},
+    onCreateEngagement: () -> Unit = {},
+    onCreateShift: () -> Unit = {},
+    onNewEventTitleChanged: (String) -> Unit = {},
+    onNewEventDetailChanged: (String) -> Unit = {},
+    onPostCommunityEvent: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -125,7 +141,7 @@ fun S10SupportShiftsContent(
     var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
 
     val selectedTime = state.selectedTime
-    val caregiverName = stringResource(R.string.g4_figma_s10_caregiver_default)
+    val caregiverName = state.engagement?.helperName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.g4_figma_s10_caregiver_default)
     val canSubmitProposal = state.engagement != null && state.engagement.status != EngagementStatus.CLOSED
 
     Column(
@@ -514,7 +530,37 @@ fun S10SupportShiftsContent(
             )
 
             val eng = state.engagement
-            if (eng != null) {
+            if (eng == null) {
+                GlueckCard(border = null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        Text(
+                            text = stringResource(R.string.g4_s10_create_eng_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        GlueckTextField(
+                            value = state.newHelperNameInput,
+                            onValueChange = onNewHelperNameChanged,
+                            label = stringResource(R.string.g4_s10_helper_name_label),
+                        )
+                        GlueckTextField(
+                            value = state.newScopeSummaryInput,
+                            onValueChange = onNewScopeSummaryChanged,
+                            label = stringResource(R.string.g4_s10_scope_label),
+                        )
+                        GlueckTextField(
+                            value = state.newPeriodLabelInput,
+                            onValueChange = onNewPeriodLabelChanged,
+                            label = stringResource(R.string.g4_s10_period_label),
+                        )
+                        GlueckButton(
+                            text = stringResource(R.string.g4_s10_btn_create_eng),
+                            onClick = onCreateEngagement,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            } else {
                 GlueckCard(border = null) {
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         Row(
@@ -619,6 +665,88 @@ fun S10SupportShiftsContent(
                                 onClick = { onClaimShift(shift.shiftId) },
                                 variant = GlueckButtonVariant.Secondary,
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (eng != null && eng.status != EngagementStatus.CLOSED) {
+                GlueckButton(
+                    text = stringResource(
+                        R.string.g4_s10_btn_add_shift,
+                        state.selectedDay.isoDate,
+                        state.selectedTime,
+                    ),
+                    onClick = onCreateShift,
+                    variant = GlueckButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.g4_c10_events_section, state.supportEvents.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            GlueckCard(border = null) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    GlueckTextField(
+                        value = state.newEventTitleInput,
+                        onValueChange = onNewEventTitleChanged,
+                        label = stringResource(R.string.g4_c10_event_title_label),
+                    )
+                    GlueckTextField(
+                        value = state.newEventDetailInput,
+                        onValueChange = onNewEventDetailChanged,
+                        label = stringResource(R.string.g4_c10_event_detail_label),
+                        singleLine = false,
+                    )
+                    GlueckButton(
+                        text = stringResource(R.string.g4_c10_btn_post_event),
+                        onClick = onPostCommunityEvent,
+                        variant = GlueckButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (state.supportEvents.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.g4_c10_events_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extended.textMuted,
+                )
+            } else {
+                state.supportEvents.forEach { ev ->
+                    GlueckCard(border = null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = ev.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = ev.createdAtLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extended.textMuted,
+                                )
+                            }
+                            if (ev.detail.isNotBlank()) {
+                                Text(
+                                    text = ev.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.textMuted,
+                                )
+                            }
+                            Text(
+                                text = ev.actorName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }

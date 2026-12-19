@@ -93,6 +93,9 @@ fun S09CareTasksHandoffScreen(
         onNewTaskAssigneeChanged = viewModel::onNewTaskAssigneeChanged,
         onNewTaskTimeChanged = viewModel::onNewTaskTimeChanged,
         onCreateTask = viewModel::createTask,
+        onNewEventTitleChanged = viewModel::onNewEventTitleChanged,
+        onNewEventDetailChanged = viewModel::onNewEventDetailChanged,
+        onPostCommunityEvent = viewModel::postCommunityEvent,
         onSendHandoff = viewModel::sendNewHandoff,
         onAcknowledgeHandoff = viewModel::acknowledgeHandoff,
         onAddendumDraftChanged = viewModel::onAddendumDraftChanged,
@@ -116,6 +119,9 @@ fun S09CareTasksHandoffContent(
     onNewTaskTimeChanged: (String) -> Unit,
     onCreateTask: () -> Unit,
     modifier: Modifier = Modifier,
+    onNewEventTitleChanged: (String) -> Unit = {},
+    onNewEventDetailChanged: (String) -> Unit = {},
+    onPostCommunityEvent: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -569,7 +575,77 @@ fun S09CareTasksHandoffContent(
             }
         }
 
-        Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
+        // C10 Community & Care-Coordination Event Board (C02-scoped, append-only)
+        Text(
+            text = stringResource(R.string.g4_c10_events_section, state.supportEvents.size),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        GlueckCard(border = null) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                GlueckTextField(
+                    value = state.newEventTitle,
+                    onValueChange = onNewEventTitleChanged,
+                    label = stringResource(R.string.g4_c10_event_title_label),
+                )
+                GlueckTextField(
+                    value = state.newEventDetail,
+                    onValueChange = onNewEventDetailChanged,
+                    label = stringResource(R.string.g4_c10_event_detail_label),
+                    singleLine = false,
+                )
+                GlueckButton(
+                    text = stringResource(R.string.g4_c10_btn_post_event),
+                    onClick = onPostCommunityEvent,
+                    variant = GlueckButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (state.supportEvents.isEmpty()) {
+            Text(
+                text = stringResource(R.string.g4_c10_events_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = extended.textMuted,
+            )
+        } else {
+            state.supportEvents.forEach { ev ->
+                GlueckCard(border = null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = ev.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = ev.createdAtLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extended.textMuted,
+                            )
+                        }
+                        if (ev.detail.isNotBlank()) {
+                            Text(
+                                text = ev.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.textMuted,
+                            )
+                        }
+                        Text(
+                            text = ev.actorName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
+                Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
     }
 }
 

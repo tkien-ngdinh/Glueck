@@ -24,6 +24,7 @@ if (useFirebaseCloud && !useFirebaseEmulator && !hasCloudConfig) {
     throw GradleException("USE_FIREBASE_CLOUD=true needs app/google-services.json (see docs/SETUP.md, section 5).")
 }
 val firebaseEmulatorHost = localProps.getProperty("FIREBASE_EMULATOR_HOST", "10.0.2.2")
+val glueckBackendBaseUrl = localProps.getProperty("GLUECK_BACKEND_BASE_URL", "").trim()
 
 android {
     namespace = "com.glueck.app"
@@ -43,6 +44,7 @@ android {
         buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator.toString())
         buildConfigField("boolean", "USE_FIREBASE_CLOUD", useFirebaseCloud.toString())
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
+        buildConfigField("String", "GLUECK_BACKEND_BASE_URL", "\"$glueckBackendBaseUrl\"")
     }
 
     buildTypes {

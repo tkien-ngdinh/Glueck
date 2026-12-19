@@ -149,6 +149,22 @@ service cloud.firestore {
         && grantEngagementAllows(get(profileGrantPath(profileId, currentUid())).data, docEngagementId, action);
     }
 
+    // C10 (#109): Engagement path & C02-isolated support shift helpers
+    function engagementPath(profileId, engagementId) {
+      return /databases/$(database)/documents/profiles/$(profileId)/engagements/$(engagementId);
+    }
+
+    function hasSupportAccess(profileId, engagementId, action) {
+      return isProfileOwner(profileId)
+        || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', action, engagementId);
+    }
+
+    function c10ValidShiftHours(startHour, endHour) {
+      return startHour is int && startHour >= 0 && startHour <= 23
+        && endHour is int && endHour >= 0 && endHour <= 24
+        && endHour != startHour;
+    }
+
     // Revisions are append-only: older ones keep content, author and checksum. Only the latest
     // may change its upload status (UPLOADING -> AVAILABLE | FAILED, FAILED -> AVAILABLE | UPLOADING).
     function documentRevisionsKept(oldR, newR) {
@@ -779,20 +795,145 @@ service cloud.firestore {
         }
       }
 
+      // G4 C10 (#109): Support engagements with optimistic revisioning & C02 engagement isolation
       match /engagements/{engagementId} {
-        allow read: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+        allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+
+        allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+          && request.resource.data.engagementId == engagementId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
+          && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.helperName is string
+          && request.resource.data.helperName.size() > 0
+          && request.resource.data.scopeSummary is string
+          && request.resource.data.scopeSummary.size() > 0
+          && request.resource.data.periodLabel is string
+          && request.resource.data.periodLabel.size() > 0
+          && request.resource.data.status in ['PROPOSED', 'ACTIVE']
+          && request.resource.data.proposalRevision == 1
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && (!('closedAt' in request.resource.data) || request.resource.data.closedAt == null);
+
+        allow update: if hasSupportAccess(profileId, engagementId, 'WRITE')
+          && resource.data.status != 'CLOSED'
+          && request.resource.data.engagementId == resource.data.engagementId
+          && request.resource.data.profileId == resource.data.profileId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.helperName is string
+          && request.resource.data.helperName.size() > 0
+          && request.resource.data.scopeSummary is string
+          && request.resource.data.scopeSummary.size() > 0
+          && request.resource.data.periodLabel is string
+          && request.resource.data.periodLabel.size() > 0
+          && request.resource.data.status in ['PROPOSED', 'AGREED', 'ACTIVE', 'CLOSED']
+          && request.resource.data.proposalRevision == resource.data.proposalRevision + 1
+          && request.resource.data.updatedAt == request.time
+          && (request.resource.data.status != 'CLOSED'
+              || request.resource.data.closedAt == request.time);
+
         allow delete: if false;
 
+        // Atomic shift claim/lock: OPEN -> CLAIMED (single winner, lockVersion + 1), or -> CANCELED
         match /shifts/{shiftId} {
-          allow read: if isProfileOwner(profileId)
-            || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
-          allow create, update: if isProfileOwner(profileId)
-            || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+          allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+
+          allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+            && exists(engagementPath(profileId, engagementId))
+            && get(engagementPath(profileId, engagementId)).data.status != 'CLOSED'
+            && request.resource.data.shiftId == shiftId
+            && request.resource.data.engagementId == engagementId
+            && request.resource.data.profileId == profileId
+            && request.resource.data.dayLabel is string
+            && request.resource.data.dayLabel.size() > 0
+            && c10ValidShiftHours(request.resource.data.startHour, request.resource.data.endHour)
+            && request.resource.data.status == 'OPEN'
+            && request.resource.data.assignedHelperUid == null
+            && request.resource.data.assignedHelperName == null
+            && request.resource.data.claimedAt == null
+            && request.resource.data.lockVersion == 1
+            && request.resource.data.createdByAccountId == currentUid()
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+
+          allow update: if hasSupportAccess(profileId, engagementId, 'WRITE')
+            && request.resource.data.shiftId == resource.data.shiftId
+            && request.resource.data.engagementId == resource.data.engagementId
+            && request.resource.data.profileId == resource.data.profileId
+            && request.resource.data.dayLabel == resource.data.dayLabel
+            && request.resource.data.startHour == resource.data.startHour
+            && request.resource.data.endHour == resource.data.endHour
+            && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.lockVersion == resource.data.lockVersion + 1
+            && request.resource.data.updatedAt == request.time
+            && (
+              (
+                resource.data.status == 'OPEN'
+                && resource.data.assignedHelperUid == null
+                && request.resource.data.status == 'CLAIMED'
+                && request.resource.data.assignedHelperUid == currentUid()
+                && request.resource.data.assignedHelperName is string
+                && request.resource.data.assignedHelperName.size() > 0
+                && request.resource.data.claimedAt == request.time
+                && exists(engagementPath(profileId, engagementId))
+                && get(engagementPath(profileId, engagementId)).data.status != 'CLOSED'
+              ) || (
+                resource.data.status in ['OPEN', 'CLAIMED']
+                && request.resource.data.status == 'CANCELED'
+                && request.resource.data.assignedHelperUid == resource.data.assignedHelperUid
+                && request.resource.data.assignedHelperName == resource.data.assignedHelperName
+                && request.resource.data.claimedAt == resource.data.claimedAt
+                && (
+                  isProfileOwner(profileId)
+                  || resource.data.assignedHelperUid == currentUid()
+                  || (exists(engagementPath(profileId, engagementId))
+                      && getAfter(engagementPath(profileId, engagementId)).data.status == 'CLOSED')
+                )
+              )
+            );
+
           allow delete: if false;
         }
+      }
+
+      // G4 C10 (#109): Append-only community & care-coordination event board scoped by C02
+      match /support_events/{eventId} {
+        allow read: if isProfileOwner(profileId)
+          || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.get('engagementId', null))
+          || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'READ', resource.data.get('engagementId', null));
+
+        allow create: if (
+            isProfileOwner(profileId)
+            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.get('engagementId', null))
+            || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'WRITE', request.resource.data.get('engagementId', null))
+          )
+          && request.resource.data.eventId == eventId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.actorAccountId == currentUid()
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() > 0
+          && request.resource.data.eventType in [
+            'ENGAGEMENT_CREATED',
+            'PROPOSAL_UPDATED',
+            'PROPOSAL_ACCEPTED',
+            'ENGAGEMENT_CLOSED',
+            'SHIFT_CREATED',
+            'SHIFT_CLAIMED',
+            'SHIFT_CANCELED',
+            'COMMUNITY_NOTE'
+          ]
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 160
+          && request.resource.data.detail is string
+          && request.resource.data.detail.size() <= 500
+          && request.resource.data.createdAt == request.time;
+
+        allow update, delete: if false;
       }
 
       // G5: Emergency Card (C12) & Location Sharing (C24)

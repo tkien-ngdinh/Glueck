@@ -11,6 +11,76 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Pure domain invariant checker for C10 support engagements and atomic shift locking (#109).
+ * Decoupled from Firestore I/O so business rules can be unit-tested offline deterministically.
+ */
+object C10ShiftLockLogic {
+
+    /**
+     * Normalizes an overnight shift end hour (e.g. `22:00 - 06:00` -> `22..30`).
+     */
+    fun normalizeEndHour(startHour: Int, endHour: Int): Int =
+        if (endHour <= startHour) endHour + 24 else endHour
+
+    /**
+     * Returns true when half-open intervals `[startA, endA)` and `[startB, endB)` overlap.
+     */
+    fun intervalsOverlap(startA: Int, endA: Int, startB: Int, endB: Int): Boolean =
+        startA < endB && startB < endA
+
+    /**
+     * Validates shift hour bounds matching `c10ValidShiftHours` in `firebase/firestore.rules`.
+     */
+    fun isValidShiftWindow(startHour: Int, endHour: Int): Boolean =
+        startHour in 0..23 && endHour in 0..24 && startHour != endHour
+
+    /**
+     * Evaluates whether [actorUid]/[helperName] can atomically claim [target] given [engagement]
+     * and [existingShifts] read inside a Firestore transaction.
+     *
+     * @throws ContractError.Forbidden when the parent engagement is already CLOSED.
+     * @throws ContractError.Conflict when [target] is no longer OPEN or overlaps another claimed shift.
+     */
+    fun validateShiftClaim(
+        engagement: SupportEngagementItem,
+        target: SupportShiftItem,
+        existingShifts: List<SupportShiftItem>,
+        actorUid: String?,
+        helperName: String,
+    ) {
+        if (engagement.status == EngagementStatus.CLOSED) {
+            throw ContractError.Forbidden("Cannot claim a shift on a closed engagement")
+        }
+        if (target.status != ShiftStatus.OPEN || !target.assignedHelperUid.isNullOrBlank()) {
+            throw ContractError.Conflict(message = "Shift is already claimed or unavailable")
+        }
+        val targetEnd = normalizeEndHour(target.startHour, target.endHour)
+        val hasOverlap = existingShifts.any { other ->
+            if (other.shiftId == target.shiftId || other.status != ShiftStatus.CLAIMED) {
+                return@any false
+            }
+            if (other.dayLabel != target.dayLabel) {
+                return@any false
+            }
+            val sameHelper = when {
+                !actorUid.isNullOrBlank() && !other.assignedHelperUid.isNullOrBlank() ->
+                    other.assignedHelperUid == actorUid
+                else -> other.assignedHelperName.equals(helperName, ignoreCase = true)
+            }
+            sameHelper && intervalsOverlap(
+                other.startHour,
+                normalizeEndHour(other.startHour, other.endHour),
+                target.startHour,
+                targetEnd,
+            )
+        }
+        if (hasOverlap) {
+            throw ContractError.Conflict(message = "Shift overlaps with an existing claimed shift")
+        }
+    }
+}
+
+/**
  * Repository contract for G4 screens S09, S10, S22, and S23.
  * S02 directly consumes C02 [com.glueck.app.core.contracts.AccessChecker].
  */
@@ -49,13 +119,61 @@ interface G4CareRepository {
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     ): Result<CareHandoffItem>
 
-    // S10
-    fun observeEngagement(engagementId: String): Flow<SupportEngagementItem?>
-    fun observeShifts(engagementId: String): Flow<List<SupportShiftItem>>
-    suspend fun acceptEngagementProposal(engagementId: String, expectedRevision: Long): Result<SupportEngagementItem>
-    suspend fun counterProposeEngagement(engagementId: String, updatedScopeSummary: String): Result<SupportEngagementItem>
-    suspend fun closeEngagement(engagementId: String): Result<SupportEngagementItem>
-    suspend fun claimShift(shiftId: String, helperName: String): Result<SupportShiftItem>
+    // S10 & C10 Support Engagements, Atomic Shift Lock & Community Events
+    fun observeEngagement(
+        engagementId: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Flow<SupportEngagementItem?>
+    fun observeShifts(
+        engagementId: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Flow<List<SupportShiftItem>>
+    suspend fun createEngagement(
+        engagementId: String,
+        helperName: String,
+        scopeSummary: String,
+        periodLabel: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportEngagementItem>
+    suspend fun acceptEngagementProposal(
+        engagementId: String,
+        expectedRevision: Long,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportEngagementItem>
+    suspend fun counterProposeEngagement(
+        engagementId: String,
+        updatedScopeSummary: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportEngagementItem>
+    suspend fun closeEngagement(
+        engagementId: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportEngagementItem>
+    suspend fun createShift(
+        engagementId: String,
+        dayLabel: String,
+        startHour: Int,
+        endHour: Int,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportShiftItem>
+    suspend fun claimShift(
+        shiftId: String,
+        helperName: String,
+        engagementId: String = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<SupportShiftItem>
+    fun observeSupportEvents(
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        engagementId: String? = null,
+    ): Flow<List<SupportEventItem>>
+    suspend fun postSupportEvent(
+        profileId: String,
+        engagementId: String?,
+        eventType: SupportEventType,
+        title: String,
+        detail: String,
+        actorName: String,
+    ): Result<SupportEventItem>
 
     // S22
     fun observeAssets(householdId: String): Flow<List<CareAssetItem>>
@@ -76,14 +194,6 @@ interface G4CareRepository {
     // S23
     fun observeReplacement(requestId: String): Flow<ShiftReplacementItem?>
     suspend fun recordCandidateOffer(requestId: String, candidateId: String): Result<ShiftReplacementItem>
-    /**
-     * Records a candidate offer and persists an optional replacement [handoffNote].
-     *
-     * @param requestId Shift replacement request identifier.
-     * @param candidateId Candidate identifier receiving/accepting the offer.
-     * @param handoffNote Optional handoff note attached to the replacement request.
-     * @return [Result] containing the updated [ShiftReplacementItem] or a [ContractError].
-     */
     suspend fun recordCandidateOffer(
         requestId: String,
         candidateId: String,
@@ -112,6 +222,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     private val handoffsFlow = MutableStateFlow(seedHandoffs())
     private val engagementsFlow = MutableStateFlow(seedEngagements())
     private val shiftsFlow = MutableStateFlow(seedShifts())
+    private val supportEventsFlow = MutableStateFlow(seedSupportEvents())
     private val assetsFlow = MutableStateFlow(seedAssets())
     private val replacementsFlow = MutableStateFlow(seedReplacements())
 
@@ -149,25 +260,24 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         taskId: String,
         actorName: String,
         profileId: String,
-    ): Result<CareTaskItem> =
-        mutex.withLock {
-            val current = tasksFlow.value
-            val existing = current.firstOrNull { it.taskId == taskId }
-                ?: return@withLock Result.failure(ContractError.NotFound("Task not found: $taskId"))
+    ): Result<CareTaskItem> = mutex.withLock {
+        val current = tasksFlow.value
+        val existing = current.firstOrNull { it.taskId == taskId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Task not found: $taskId"))
 
-            val nextStatus = when (existing.status) {
-                CareTaskStatus.PENDING -> CareTaskStatus.CLAIMED
-                CareTaskStatus.CLAIMED -> CareTaskStatus.IN_PROGRESS
-                CareTaskStatus.IN_PROGRESS -> CareTaskStatus.DONE
-                CareTaskStatus.DONE -> CareTaskStatus.DONE
-            }
-            val updated = existing.copy(
-                status = nextStatus,
-                assigneeName = if (existing.status == CareTaskStatus.PENDING) actorName else existing.assigneeName,
-            )
-            tasksFlow.value = current.map { if (it.taskId == taskId) updated else it }
-            Result.success(updated)
+        val nextStatus = when (existing.status) {
+            CareTaskStatus.PENDING -> CareTaskStatus.CLAIMED
+            CareTaskStatus.CLAIMED -> CareTaskStatus.IN_PROGRESS
+            CareTaskStatus.IN_PROGRESS -> CareTaskStatus.DONE
+            CareTaskStatus.DONE -> CareTaskStatus.DONE
         }
+        val updated = existing.copy(
+            status = nextStatus,
+            assigneeName = if (existing.status == CareTaskStatus.PENDING) actorName else existing.assigneeName,
+        )
+        tasksFlow.value = current.map { if (it.taskId == taskId) updated else it }
+        Result.success(updated)
+    }
 
     override suspend fun createAndSendHandoff(
         profileId: String,
@@ -191,14 +301,6 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         Result.success(item)
     }
 
-    /**
-     * Marks a handoff as acknowledged by the given receiver.
-     *
-     * @param handoffId Identifier of the handoff to acknowledge.
-     * @param receiverName Display name of the receiver acknowledging the handoff.
-     * @param profileId Associated care profile identifier.
-     * @return [Result] containing the updated [CareHandoffItem] or [ContractError.NotFound].
-     */
     override suspend fun acknowledgeHandoff(
         handoffId: String,
         receiverName: String,
@@ -218,15 +320,6 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         Result.success(updated)
     }
 
-    /**
-     * Appends an immutable addendum note to an existing handoff.
-     *
-     * @param handoffId Identifier of the target handoff.
-     * @param authorName Display name of the addendum author.
-     * @param note Non-blank addendum content to append.
-     * @param profileId Associated care profile identifier.
-     * @return [Result] containing the updated [CareHandoffItem] or a [ContractError].
-     */
     override suspend fun appendHandoffAddendum(
         handoffId: String,
         authorName: String,
@@ -246,21 +339,64 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             note = trimmed,
             createdAtLabel = "14:30",
         )
-        // Append-only: never mutate existing summary or previous addendums.
         val updated = existing.copy(addendums = existing.addendums + addendum)
         handoffsFlow.value = current.map { if (it.handoffId == handoffId) updated else it }
         Result.success(updated)
     }
 
-    override fun observeEngagement(engagementId: String): Flow<SupportEngagementItem?> =
+    override fun observeEngagement(
+        engagementId: String,
+        profileId: String,
+    ): Flow<SupportEngagementItem?> =
         engagementsFlow.map { list -> list.firstOrNull { it.engagementId == engagementId } }
 
-    override fun observeShifts(engagementId: String): Flow<List<SupportShiftItem>> =
+    override fun observeShifts(
+        engagementId: String,
+        profileId: String,
+    ): Flow<List<SupportShiftItem>> =
         shiftsFlow.map { list -> list.filter { it.engagementId == engagementId } }
+
+    override suspend fun createEngagement(
+        engagementId: String,
+        helperName: String,
+        scopeSummary: String,
+        periodLabel: String,
+        profileId: String,
+    ): Result<SupportEngagementItem> = mutex.withLock {
+        val helper = helperName.trim()
+        val scope = scopeSummary.trim()
+        val period = periodLabel.trim()
+        if (engagementId.isBlank() || helper.isEmpty() || scope.isEmpty() || period.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Engagement fields must not be blank"))
+        }
+        if (engagementsFlow.value.any { it.engagementId == engagementId }) {
+            return@withLock Result.failure(ContractError.Conflict(message = "Engagement already exists"))
+        }
+        val item = SupportEngagementItem(
+            engagementId = engagementId,
+            helperName = helper,
+            scopeSummary = scope,
+            periodLabel = period,
+            proposalRevision = 1L,
+            status = EngagementStatus.PROPOSED,
+            profileId = profileId,
+        )
+        engagementsFlow.value = listOf(item) + engagementsFlow.value
+        recordFakeEventLocked(
+            profileId = profileId,
+            engagementId = engagementId,
+            eventType = SupportEventType.ENGAGEMENT_CREATED,
+            title = "Tạo đợt hỗ trợ cho $helper",
+            detail = "$period · $scope",
+            actorName = "Chủ hồ sơ",
+        )
+        Result.success(item)
+    }
 
     override suspend fun acceptEngagementProposal(
         engagementId: String,
         expectedRevision: Long,
+        profileId: String,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val current = engagementsFlow.value
         val existing = current.firstOrNull { it.engagementId == engagementId }
@@ -281,12 +417,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = existing.proposalRevision + 1L,
         )
         engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
+        recordFakeEventLocked(
+            profileId = existing.profileId,
+            engagementId = existing.engagementId,
+            eventType = SupportEventType.PROPOSAL_ACCEPTED,
+            title = "Đã chấp nhận đề xuất đợt hỗ trợ",
+            detail = "Phiên bản #${updated.proposalRevision}",
+            actorName = existing.helperName,
+        )
         Result.success(updated)
     }
 
     override suspend fun counterProposeEngagement(
         engagementId: String,
         updatedScopeSummary: String,
+        profileId: String,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val trimmed = updatedScopeSummary.trim()
         if (trimmed.isEmpty()) {
@@ -304,61 +449,179 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = existing.proposalRevision + 1L,
         )
         engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
+        recordFakeEventLocked(
+            profileId = existing.profileId,
+            engagementId = existing.engagementId,
+            eventType = SupportEventType.PROPOSAL_UPDATED,
+            title = "Cập nhật đề xuất phiên bản #${updated.proposalRevision}",
+            detail = trimmed.take(200),
+            actorName = "Chủ hồ sơ",
+        )
         Result.success(updated)
     }
 
-    override suspend fun closeEngagement(engagementId: String): Result<SupportEngagementItem> =
-        mutex.withLock {
-            val current = engagementsFlow.value
-            val existing = current.firstOrNull { it.engagementId == engagementId }
-                ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
-            val updated = existing.copy(
-                status = EngagementStatus.CLOSED,
-                proposalRevision = existing.proposalRevision + 1L,
-            )
-            engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
-            shiftsFlow.value = shiftsFlow.value.map { shift ->
-                if (shift.engagementId == existing.engagementId) {
-                    shift.copy(status = ShiftStatus.CANCELED)
-                } else {
-                    shift
-                }
+    override suspend fun closeEngagement(
+        engagementId: String,
+        profileId: String,
+    ): Result<SupportEngagementItem> = mutex.withLock {
+        val current = engagementsFlow.value
+        val existing = current.firstOrNull { it.engagementId == engagementId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
+        val updated = existing.copy(
+            status = EngagementStatus.CLOSED,
+            proposalRevision = existing.proposalRevision + 1L,
+        )
+        engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
+        shiftsFlow.value = shiftsFlow.value.map { shift ->
+            if (shift.engagementId == existing.engagementId && shift.status != ShiftStatus.CANCELED) {
+                shift.copy(status = ShiftStatus.CANCELED, lockVersion = shift.lockVersion + 1L)
+            } else {
+                shift
             }
-            Result.success(updated)
         }
+        recordFakeEventLocked(
+            profileId = existing.profileId,
+            engagementId = existing.engagementId,
+            eventType = SupportEventType.ENGAGEMENT_CLOSED,
+            title = "Đã kết thúc đợt hỗ trợ",
+            detail = "Tất cả ca còn lại đã được hủy.",
+            actorName = "Chủ hồ sơ",
+        )
+        Result.success(updated)
+    }
 
-    override suspend fun claimShift(shiftId: String, helperName: String): Result<SupportShiftItem> =
-        mutex.withLock {
-            val current = shiftsFlow.value
-            val target = current.firstOrNull { it.shiftId == shiftId }
-                ?: return@withLock Result.failure(ContractError.NotFound("Shift not found: $shiftId"))
-            if (target.status != ShiftStatus.OPEN) {
-                return@withLock Result.failure(ContractError.Conflict(message = "Shift is not open"))
-            }
-            val hasOverlap = current.any { other ->
-                other.shiftId != target.shiftId &&
-                        other.status == ShiftStatus.CLAIMED &&
-                        other.assignedHelperName == helperName &&
-                        other.dayLabel == target.dayLabel &&
-                        intervalsOverlap(
-                            other.startHour,
-                            normalizeEndHour(other.startHour, other.endHour),
-                            target.startHour,
-                            normalizeEndHour(target.startHour, target.endHour),
-                        )
-            }
-            if (hasOverlap) {
-                return@withLock Result.failure(
-                    ContractError.Conflict(message = "Shift overlaps with an existing claimed shift"),
-                )
-            }
-            val updated = target.copy(
-                assignedHelperName = helperName,
-                status = ShiftStatus.CLAIMED,
-            )
-            shiftsFlow.value = current.map { if (it.shiftId == shiftId) updated else it }
-            Result.success(updated)
+    override suspend fun createShift(
+        engagementId: String,
+        dayLabel: String,
+        startHour: Int,
+        endHour: Int,
+        profileId: String,
+    ): Result<SupportShiftItem> = mutex.withLock {
+        val eng = engagementsFlow.value.firstOrNull { it.engagementId == engagementId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: $engagementId"))
+        if (eng.status == EngagementStatus.CLOSED) {
+            return@withLock Result.failure(ContractError.Forbidden("Cannot add shift to closed engagement"))
         }
+        if (dayLabel.isBlank() || !C10ShiftLockLogic.isValidShiftWindow(startHour, endHour)) {
+            return@withLock Result.failure(ContractError.Forbidden("Invalid shift schedule window"))
+        }
+        val item = SupportShiftItem(
+            shiftId = "shift-${idCounter.incrementAndGet()}",
+            engagementId = engagementId,
+            dayLabel = dayLabel.trim(),
+            startHour = startHour,
+            endHour = endHour,
+            assignedHelperName = null,
+            status = ShiftStatus.OPEN,
+            assignedHelperUid = null,
+            lockVersion = 1L,
+        )
+        shiftsFlow.value = shiftsFlow.value + item
+        recordFakeEventLocked(
+            profileId = eng.profileId,
+            engagementId = engagementId,
+            eventType = SupportEventType.SHIFT_CREATED,
+            title = "Mở ca hỗ trợ mới (${item.dayLabel})",
+            detail = item.timeWindowLabel(),
+            actorName = "Chủ hồ sơ",
+        )
+        Result.success(item)
+    }
+
+    override suspend fun claimShift(
+        shiftId: String,
+        helperName: String,
+        engagementId: String,
+        profileId: String,
+    ): Result<SupportShiftItem> = mutex.withLock {
+        val current = shiftsFlow.value
+        val target = current.firstOrNull { it.shiftId == shiftId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Shift not found: $shiftId"))
+        val eng = engagementsFlow.value.firstOrNull { it.engagementId == target.engagementId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: ${target.engagementId}"))
+        try {
+            C10ShiftLockLogic.validateShiftClaim(
+                engagement = eng,
+                target = target,
+                existingShifts = current,
+                actorUid = null,
+                helperName = helperName,
+            )
+        } catch (err: ContractError) {
+            return@withLock Result.failure(err)
+        }
+        val updated = target.copy(
+            assignedHelperName = helperName,
+            status = ShiftStatus.CLAIMED,
+            lockVersion = target.lockVersion + 1L,
+        )
+        shiftsFlow.value = current.map { if (it.shiftId == shiftId) updated else it }
+        recordFakeEventLocked(
+            profileId = eng.profileId,
+            engagementId = eng.engagementId,
+            eventType = SupportEventType.SHIFT_CLAIMED,
+            title = "$helperName đã nhận ca ${updated.timeWindowLabel()}",
+            detail = "Ngày ${updated.dayLabel} (Khóa ca #${updated.lockVersion})",
+            actorName = helperName,
+        )
+        Result.success(updated)
+    }
+
+    override fun observeSupportEvents(
+        profileId: String,
+        engagementId: String?,
+    ): Flow<List<SupportEventItem>> = supportEventsFlow.map { list ->
+        list.filter { event ->
+            event.profileId == profileId &&
+                (engagementId == null || event.engagementId == null || event.engagementId == engagementId)
+        }
+    }
+
+    override suspend fun postSupportEvent(
+        profileId: String,
+        engagementId: String?,
+        eventType: SupportEventType,
+        title: String,
+        detail: String,
+        actorName: String,
+    ): Result<SupportEventItem> = mutex.withLock {
+        val trimmedTitle = title.trim()
+        if (profileId.isBlank() || trimmedTitle.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Event title must not be blank"))
+        }
+        val item = recordFakeEventLocked(
+            profileId = profileId,
+            engagementId = engagementId,
+            eventType = eventType,
+            title = trimmedTitle.take(160),
+            detail = detail.trim().take(500),
+            actorName = actorName.trim().ifBlank { "Thành viên" },
+        )
+        Result.success(item)
+    }
+
+    private fun recordFakeEventLocked(
+        profileId: String,
+        engagementId: String?,
+        eventType: SupportEventType,
+        title: String,
+        detail: String,
+        actorName: String,
+    ): SupportEventItem {
+        val item = SupportEventItem(
+            eventId = "ev-${idCounter.incrementAndGet()}",
+            profileId = profileId,
+            engagementId = engagementId,
+            eventType = eventType,
+            title = title,
+            detail = detail,
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorName = actorName,
+            createdAtLabel = "15:20",
+        )
+        supportEventsFlow.value = listOf(item) + supportEventsFlow.value
+        return item
+    }
 
     override fun observeAssets(householdId: String): Flow<List<CareAssetItem>> =
         assetsFlow.map { list -> list.filter { it.householdId == householdId } }
@@ -379,7 +642,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             return@withLock Result.failure(ContractError.Busy("Asset is unavailable for reservation"))
         }
         val overlaps = existing.reservations.any { slot ->
-            intervalsOverlap(slot.startHour, slot.endHour, startHour, endHour)
+            C10ShiftLockLogic.intervalsOverlap(slot.startHour, slot.endHour, startHour, endHour)
         }
         if (overlaps) {
             return@withLock Result.failure(ContractError.Conflict(message = "Asset reservation time overlaps"))
@@ -568,12 +831,6 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             Result.success(updated)
         }
 
-    private fun normalizeEndHour(startHour: Int, endHour: Int): Int =
-        if (endHour <= startHour) endHour + 24 else endHour
-
-    private fun intervalsOverlap(startA: Int, endA: Int, startB: Int, endB: Int): Boolean =
-        startA < endB && startB < endA
-
     private fun seedTasks(): List<CareTaskItem> = listOf(
         CareTaskItem(
             taskId = "task-01",
@@ -631,6 +888,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             periodLabel = "08/12 - 15/12/2026",
             proposalRevision = 2L,
             status = EngagementStatus.PROPOSED,
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
         ),
     )
 
@@ -643,6 +901,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             endHour = 18,
             assignedHelperName = "Cô Mai",
             status = ShiftStatus.CLAIMED,
+            lockVersion = 2L,
         ),
         SupportShiftItem(
             shiftId = "shift-02",
@@ -652,6 +911,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             endHour = 20,
             assignedHelperName = null,
             status = ShiftStatus.OPEN,
+            lockVersion = 1L,
         ),
         SupportShiftItem(
             shiftId = "shift-03",
@@ -661,6 +921,32 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             endHour = 12,
             assignedHelperName = null,
             status = ShiftStatus.OPEN,
+            lockVersion = 1L,
+        ),
+    )
+
+    private fun seedSupportEvents(): List<SupportEventItem> = listOf(
+        SupportEventItem(
+            eventId = "ev-01",
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+            eventType = SupportEventType.SHIFT_CLAIMED,
+            title = "Cô Mai đã nhận ca chiều 14:00 - 18:00",
+            detail = "Khóa ca nguyên tử thành công, sẵn sàng bàn giao đầu ca.",
+            actorAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
+            actorName = "Cô Mai",
+            createdAtLabel = "13:45",
+        ),
+        SupportEventItem(
+            eventId = "ev-02",
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+            eventType = SupportEventType.COMMUNITY_NOTE,
+            title = "Lịch tập vật lý trị liệu cộng đồng chiều Thứ 5",
+            detail = "Nhờ người hỗ trợ chuẩn bị sổ khám trước 15:00.",
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorName = "Chủ hồ sơ",
+            createdAtLabel = "10:15",
         ),
     )
 
