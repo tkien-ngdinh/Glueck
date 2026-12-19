@@ -9,6 +9,7 @@ import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
+import com.glueck.app.features.g5_experience_location.model.EmergencyCardUpdate
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
@@ -45,6 +46,17 @@ internal object UnavailableEmergencyCardRepository : EmergencyCardRepository {
         actorId: String,
         profileId: String,
         simulateStale: Boolean,
+    ): Result<EmergencyCardSnapshot> = unavailable("C12 EmergencyCardRepository")
+
+    override suspend fun saveEmergencyCard(
+        actorId: String,
+        update: EmergencyCardUpdate,
+    ): Result<EmergencyCardSnapshot> = unavailable("C12 EmergencyCardRepository")
+
+    override suspend fun setLockScreenShareEnabled(
+        actorId: String,
+        profileId: String,
+        enabled: Boolean,
     ): Result<EmergencyCardSnapshot> = unavailable("C12 EmergencyCardRepository")
 }
 
@@ -87,6 +99,8 @@ internal object UnavailableVietnameseAssistantRepository : VietnameseAssistantRe
 }
 
 internal object UnavailableTrustedReadingRepository : TrustedReadingRepository {
-    override suspend fun listArticles(topic: ReadingTopic): Result<List<TrustedArticle>> =
-        unavailable("C15 TrustedReadingRepository")
+    override suspend fun listArticles(
+        topic: ReadingTopic,
+        ageGroup: String?,
+    ): Result<List<TrustedArticle>> = unavailable("C15 TrustedReadingRepository")
 }

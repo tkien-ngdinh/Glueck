@@ -5,6 +5,7 @@ import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.data.FakeFamilyHomeRepository
@@ -12,17 +13,20 @@ import com.glueck.app.features.g5_experience_location.data.FakeLocationShareCont
 import com.glueck.app.features.g5_experience_location.data.FakeSyncEngine
 import com.glueck.app.features.g5_experience_location.data.FakeTrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.data.FakeVietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.data.FirestoreCareArticleRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.FirestoreCareArticleRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreEmergencyCardSyncAdapter
+import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.IceCardRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
-import com.glueck.app.features.g5_experience_location.data.UnavailableEmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableLocationShareContract
-import com.glueck.app.features.g5_experience_location.data.UnavailableTrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableVietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
@@ -57,6 +61,14 @@ abstract class G5DiModule {
     @Binds
     @Singleton
     abstract fun bindSyncRemoteGateway(impl: FirestoreSyncRemoteGateway): SyncRemoteGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindIceCardRemoteGateway(impl: FirestoreIceCardRemoteGateway): IceCardRemoteGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindCareArticleRemoteGateway(impl: FirestoreCareArticleRemoteGateway): CareArticleRemoteGateway
 
     companion object {
         @Provides
@@ -104,9 +116,10 @@ abstract class G5DiModule {
         fun provideEmergencyCardRepository(
             mode: DataSourceMode,
             fake: Provider<FakeEmergencyCardRepository>,
+            live: Provider<FirestoreIceCardRepository>,
         ): EmergencyCardRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableEmergencyCardRepository
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
         }
 
         @Provides
@@ -134,9 +147,10 @@ abstract class G5DiModule {
         fun provideTrustedReadingRepository(
             mode: DataSourceMode,
             fake: Provider<FakeTrustedReadingRepository>,
+            live: Provider<FirestoreCareArticleRepository>,
         ): TrustedReadingRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableTrustedReadingRepository
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
         }
     }
 }

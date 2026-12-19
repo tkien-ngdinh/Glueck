@@ -20,6 +20,7 @@ import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
+import com.glueck.app.features.g5_experience_location.model.EmergencyCardUpdate
 import com.glueck.app.features.g5_experience_location.model.EmergencyContact
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
@@ -53,6 +54,9 @@ class FakeEmergencyCardRepository internal constructor(
     private val healthTimelineQuery: HealthTimelineQuery,
     private val clock: () -> Long,
 ) : EmergencyCardRepository {
+
+    private val overrides = mutableMapOf<String, EmergencyCardUpdate>()
+    private val lockScreenShares = mutableMapOf<String, Boolean>()
 
     @Inject
     constructor(
@@ -115,24 +119,58 @@ class FakeEmergencyCardRepository internal constructor(
             baseUpdated
         }
         val isStale = simulateStale || (now - effectiveUpdatedAt > TWENTY_FOUR_HOURS_MILLIS)
+        val saved = overrides[profileId]
 
         return Result.success(
             EmergencyCardSnapshot(
                 profileId = profileId,
-                displayName = "Nguyễn Minh Anh",
-                bloodType = "O+",
-                allergies = listOf("Penicillin", tr("Hải sản có vỏ", "Shellfish")),
-                conditions = listOf(tr("Tăng huyết áp", "Hypertension"), tr("Đái tháo đường type 2", "Type 2 Diabetes")),
+                displayName = saved?.displayName ?: "Nguyễn Minh Anh",
+                bloodType = saved?.bloodType ?: "O+",
+                allergies = saved?.allergies ?: listOf("Penicillin", tr("Hải sản có vỏ", "Shellfish")),
+                conditions = saved?.conditions ?: listOf(tr("Tăng huyết áp", "Hypertension"), tr("Đái tháo đường type 2", "Type 2 Diabetes")),
                 activeMedications = activeMeds,
                 latestVitalsSummary = latestVitals,
-                contacts = listOf(
+                contacts = saved?.contacts ?: listOf(
                     EmergencyContact(tr("Mẹ", "Mom"), tr("Liên hệ gia đình", "Family contact"), "0903 112 233"),
                     EmergencyContact("Nguyễn Thu Hà", tr("Người chăm sóc", "Caregiver"), "0918 445 566"),
                 ),
                 sourceUpdatedAtEpochMillis = effectiveUpdatedAt,
                 isStaleSource = isStale,
+                lockScreenShareEnabled = lockScreenShares[profileId] ?: saved?.lockScreenShareEnabled ?: false,
             ),
         )
+    }
+
+    override suspend fun saveEmergencyCard(
+        actorId: String,
+        update: EmergencyCardUpdate,
+    ): Result<EmergencyCardSnapshot> {
+        val access = accessChecker.checkAccess(
+            actorId = actorId,
+            profileId = update.profileId,
+            scope = CareScope.EMERGENCY_CARD,
+            action = CareAction.WRITE,
+        )
+        if (access.isFailure) return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
+        overrides[update.profileId] = update
+        lockScreenShares[update.profileId] = update.lockScreenShareEnabled
+        return loadEmergencyCard(actorId, update.profileId, simulateStale = false)
+    }
+
+    override suspend fun setLockScreenShareEnabled(
+        actorId: String,
+        profileId: String,
+        enabled: Boolean,
+    ): Result<EmergencyCardSnapshot> {
+        val access = accessChecker.checkAccess(
+            actorId = actorId,
+            profileId = profileId,
+            scope = CareScope.EMERGENCY_CARD,
+            action = CareAction.WRITE,
+        )
+        if (access.isFailure) return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
+        lockScreenShares[profileId] = enabled
+        return loadEmergencyCard(actorId, profileId, simulateStale = false)
     }
 }
 
@@ -427,6 +465,8 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             publishedDateLabel = "18/12",
             referenceCode = "BYT-THH-2026-01",
             readMinutes = 4,
+            sourceUrl = "https://moh.gov.vn/",
+            targetAgeGroup = "ELDERLY",
         ),
         TrustedArticle(
             articleId = "art-02",
@@ -439,6 +479,8 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             publishedDateLabel = "18/12",
             referenceCode = "BYT-HS-2026-02",
             readMinutes = 3,
+            sourceUrl = "https://moh.gov.vn/",
+            targetAgeGroup = "ALL",
         ),
         TrustedArticle(
             articleId = "art-03",
@@ -452,6 +494,8 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             publishedDateLabel = "11/2026",
             referenceCode = "BYT-THH-2026-03",
             readMinutes = 4,
+            sourceUrl = "https://vnha.org.vn/",
+            targetAgeGroup = "ADULT",
         ),
         TrustedArticle(
             articleId = "art-04",
@@ -464,6 +508,8 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             publishedDateLabel = "10/2026",
             referenceCode = "QLD-AT-2026-08",
             readMinutes = 3,
+            sourceUrl = "https://dav.gov.vn/",
+            targetAgeGroup = "ALL",
         ),
         TrustedArticle(
             articleId = "art-05",
@@ -476,16 +522,28 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
             publishedDateLabel = "09/2026",
             referenceCode = "WHO-FALL-2026-03",
             readMinutes = 5,
+            sourceUrl = "https://www.who.int/health-topics/ageing",
+            targetAgeGroup = "ELDERLY",
         ),
     )
 
-    override suspend fun listArticles(topic: ReadingTopic): Result<List<TrustedArticle>> {
-        val filtered = if (topic == ReadingTopic.ALL) {
-            articles
-        } else {
-            articles.filter { it.topic == topic }
-        }
+    private val readArticleIds = mutableSetOf<String>()
+
+    override suspend fun listArticles(topic: ReadingTopic, ageGroup: String?): Result<List<TrustedArticle>> {
+        val normalizedAge = ageGroup?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
+        val filtered = articles.filter { article ->
+            val matchesTopic = topic == ReadingTopic.ALL || article.topic == topic
+            val matchesAge = normalizedAge == null ||
+                article.targetAgeGroup.equals("ALL", ignoreCase = true) ||
+                article.targetAgeGroup.equals(normalizedAge, ignoreCase = true)
+            matchesTopic && matchesAge
+        }.map { it.copy(isRead = it.articleId in readArticleIds) }
         return Result.success(filtered)
+    }
+
+    override suspend fun markArticleRead(articleId: String): Result<Unit> {
+        readArticleIds.add(articleId)
+        return Result.success(Unit)
     }
 }
 

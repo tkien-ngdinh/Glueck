@@ -2,7 +2,9 @@ package com.glueck.app.core.di
 
 import android.content.Context
 import androidx.room.Room
+import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.GlueckDatabase
+import com.glueck.app.core.database.IceCardDao
 import com.glueck.app.core.database.SyncOutboxDao
 import dagger.Module
 import dagger.Provides
@@ -28,4 +30,10 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncOutboxDao(db: GlueckDatabase): SyncOutboxDao = db.syncOutboxDao()
+
+    @Provides
+    fun provideIceCardDao(db: GlueckDatabase): IceCardDao = db.iceCardDao()
+
+    @Provides
+    fun provideCareArticleDao(db: GlueckDatabase): CareArticleDao = db.careArticleDao()
 }

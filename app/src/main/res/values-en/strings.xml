@@ -1591,6 +1591,24 @@ before shift transfer.</string>
     <string name="g5_s15_source_ref_label">Reference ID: %1$s</string>
     <string name="g5_s15_source_date_label">Updated: %1$s</string>
     <string name="g5_s15_tts_unavailable">Vietnamese text-to-speech is unavailable on this device.</string>
+    <string name="g5_s15_source_url_label">Source URL: %1$s</string>
+    <string name="g5_s15_open_in_browser">Open in browser</string>
+    <string name="g5_s15_read_badge">Read</string>
+    <string name="g5_s15_age_all">All ages</string>
+    <string name="g5_s15_age_elderly">Elderly</string>
+    <string name="g5_s15_age_adult">Adults</string>
+    <string name="g5_s12_edit_card">Edit ICE card</string>
+    <string name="g5_s12_edit_title">Update ICE Emergency Card</string>
+    <string name="g5_s12_field_name">Full name</string>
+    <string name="g5_s12_field_blood">Blood type (e.g. O+)</string>
+    <string name="g5_s12_field_allergies">Allergies (comma separated)</string>
+    <string name="g5_s12_field_conditions">Conditions (comma separated)</string>
+    <string name="g5_s12_field_contact_name">Emergency contact name</string>
+    <string name="g5_s12_field_contact_phone">Emergency contact phone</string>
+    <string name="g5_s12_save">Save changes</string>
+    <string name="g5_s12_save_success">Emergency card saved and cached offline.</string>
+    <string name="g5_s12_lockscreen_title">Share on lock screen</string>
+    <string name="g5_s12_lockscreen_sub">Allow quick ICE view while locked</string>
 
     <string name="g5_s24_channel_label">FAMILY CHANNEL</string>
     <string name="g5_s24_map_pill">Map location</string>

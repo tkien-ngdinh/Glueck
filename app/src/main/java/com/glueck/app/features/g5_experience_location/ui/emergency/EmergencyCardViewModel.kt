@@ -8,6 +8,8 @@ import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
+import com.glueck.app.features.g5_experience_location.model.EmergencyCardUpdate
+import com.glueck.app.features.g5_experience_location.model.EmergencyContact
 import com.glueck.app.features.g5_experience_location.model.ShortEmergencyCard
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -53,6 +55,12 @@ class EmergencyCardViewModel @Inject constructor(
     private val _showSourceDialog = MutableStateFlow(false)
     val showSourceDialog: StateFlow<Boolean> = _showSourceDialog.asStateFlow()
 
+    private val _showEditDialog = MutableStateFlow(false)
+    val showEditDialog: StateFlow<Boolean> = _showEditDialog.asStateFlow()
+
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
     private val _shortCardPreview = MutableStateFlow<ShortEmergencyCard?>(null)
     val shortCardPreview: StateFlow<ShortEmergencyCard?> = _shortCardPreview.asStateFlow()
 
@@ -93,6 +101,81 @@ class EmergencyCardViewModel @Inject constructor(
 
     fun setMinimalShare(enabled: Boolean) {
         _minimalShare.value = enabled
+    }
+
+    fun setLockScreenShareEnabled(enabled: Boolean) {
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) return
+        val profileId = resolveProfileId(session.activeProfileId)
+        viewModelScope.launch {
+            repository.setLockScreenShareEnabled(session.uid, profileId, enabled)
+                .onSuccess { updated ->
+                    _state.value = UiState.Success(updated)
+                }
+                .onFailure { _message.value = g5ErrorMessageRes(it) }
+        }
+    }
+
+    fun openEditDialog() {
+        _showEditDialog.value = true
+    }
+
+    fun closeEditDialog() {
+        _showEditDialog.value = false
+    }
+
+    fun saveCardEdits(
+        displayName: String,
+        bloodType: String,
+        allergiesText: String,
+        conditionsText: String,
+        contactName: String,
+        contactPhone: String,
+    ) {
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            _message.value = R.string.g5_error_signed_out
+            return
+        }
+        val current = (_state.value as? UiState.Success)?.data
+        val profileId = resolveProfileId(session.activeProfileId)
+        val allergies = allergiesText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val conditions = conditionsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val contacts = buildList {
+            if (contactName.isNotBlank() || contactPhone.isNotBlank()) {
+                add(
+                    EmergencyContact(
+                        name = contactName.trim().ifEmpty { "Liên hệ khẩn cấp" },
+                        relation = current?.contacts?.firstOrNull()?.relation ?: "Gia đình",
+                        phone = contactPhone.trim(),
+                    ),
+                )
+            }
+            current?.contacts?.drop(1)?.let { addAll(it) }
+        }
+
+        _isSaving.value = true
+        viewModelScope.launch {
+            repository.saveEmergencyCard(
+                actorId = session.uid,
+                update = EmergencyCardUpdate(
+                    profileId = profileId,
+                    displayName = displayName.trim().ifEmpty { current?.displayName.orEmpty() },
+                    bloodType = bloodType.trim(),
+                    allergies = allergies,
+                    conditions = conditions,
+                    contacts = contacts,
+                    lockScreenShareEnabled = current?.lockScreenShareEnabled ?: false,
+                ),
+            ).onSuccess { updated ->
+                _state.value = UiState.Success(updated)
+                _showEditDialog.value = false
+                _message.value = R.string.g5_s12_save_success
+            }.onFailure { err ->
+                _message.value = g5ErrorMessageRes(err)
+            }
+            _isSaving.value = false
+        }
     }
 
     fun openSource() {

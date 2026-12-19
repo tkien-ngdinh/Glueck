@@ -27,6 +27,9 @@ class TrustedReadingViewModel @Inject constructor(
     private val _selectedTopic = MutableStateFlow(ReadingTopic.ALL)
     val selectedTopic: StateFlow<ReadingTopic> = _selectedTopic.asStateFlow()
 
+    private val _selectedAgeGroup = MutableStateFlow<String?>(null)
+    val selectedAgeGroup: StateFlow<String?> = _selectedAgeGroup.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -52,12 +55,19 @@ class TrustedReadingViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 _selectedTopic,
+                _selectedAgeGroup,
                 _searchQuery,
                 _savedArticleIds,
                 _showSavedOnly,
                 reload,
-            ) { topic, query, savedIds, savedOnly, _ ->
-                FilterParams(topic, query, savedIds, savedOnly)
+            ) { values ->
+                FilterParams(
+                    topic = values[0] as ReadingTopic,
+                    ageGroup = values[1] as String?,
+                    query = values[2] as String,
+                    savedIds = @Suppress("UNCHECKED_CAST") (values[3] as Set<String>),
+                    savedOnly = values[4] as Boolean,
+                )
             }.collectLatest { params ->
                 load(params)
             }
@@ -70,12 +80,33 @@ class TrustedReadingViewModel @Inject constructor(
         _selectedTopic.value = topic
     }
 
+    fun selectAgeGroup(ageGroup: String?) {
+        _selectedAgeGroup.value = ageGroup
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
 
     fun toggleArticle(articleId: String) {
-        _expandedArticleId.value = if (_expandedArticleId.value == articleId) null else articleId
+        val expanding = _expandedArticleId.value != articleId
+        _expandedArticleId.value = if (expanding) articleId else null
+        if (expanding) {
+            viewModelScope.launch {
+                repository.markArticleRead(articleId)
+                _state.update { current ->
+                    if (current is UiState.Success) {
+                        UiState.Success(
+                            current.data.map { art ->
+                                if (art.articleId == articleId) art.copy(isRead = true) else art
+                            },
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
     }
 
     fun toggleSaveArticle(articleId: String) {
@@ -109,7 +140,7 @@ class TrustedReadingViewModel @Inject constructor(
     }
 
     private suspend fun load(params: FilterParams) {
-        repository.listArticles(params.topic)
+        repository.listArticles(params.topic, params.ageGroup)
             .onSuccess { list ->
                 val query = params.query.trim().lowercase()
                 val filtered = list.filter { article ->
@@ -127,6 +158,7 @@ class TrustedReadingViewModel @Inject constructor(
 
     private data class FilterParams(
         val topic: ReadingTopic,
+        val ageGroup: String?,
         val query: String,
         val savedIds: Set<String>,
         val savedOnly: Boolean,

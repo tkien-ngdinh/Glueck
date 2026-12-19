@@ -69,10 +69,17 @@ interface SyncOutboxDao {
 }
 
 @Database(
-    entities = [SyncOutboxEntity::class],
-    version = 2,
+    entities = [
+        SyncOutboxEntity::class,
+        IceCardEntity::class,
+        CareArticleEntity::class,
+        ArticleReadHistoryEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class GlueckDatabase : RoomDatabase() {
     abstract fun syncOutboxDao(): SyncOutboxDao
+    abstract fun iceCardDao(): IceCardDao
+    abstract fun careArticleDao(): CareArticleDao
 }
