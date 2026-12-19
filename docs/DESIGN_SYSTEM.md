@@ -146,7 +146,7 @@ Mọi hiệu ứng đều dùng chung `GlueckMotionTokens` (`QuickMs = 140ms`, `
 | **S19 · Bộ hồ sơ ngoại tuyến** | `G1` | `2062:7041` / `2062:7114` | `ShowcaseS04MedicationSchedule` + `GlueckCard` |
 | **S03 · Nhập thuốc và tra DAV** | `G2` | `2062:3219` / `2062:3437` | `ShowcaseS07HealthLogForm` + `GlueckTextField` |
 | **S04 · Lịch uống thuốc** | `G2` | `2062:645` / `2062:928` | `ShowcaseS04MedicationSchedule` |
-| **S05 · Kho thuốc gia đình** | `G2` | `2062:3659` / `2062:3914` | `ShowcaseS04MedicationSchedule` + `GlueckStatusBadge` |
+| **S05 · Kho thuốc gia đình** | `G2` | `2062:3659` / `2062:3991` | `ShowcaseS04MedicationSchedule` + `GlueckStatusBadge` |
 | **S17 · Đối chiếu đơn tái khám** | `G2` | `2062:6651` / `2062:6745` | `ShowcaseS04MedicationSchedule` + `GlueckCard` |
 | **S21 · Sổ tiêm chủng** | `G2` | `2062:7581` / `2062:7865` | `ShowcaseS04MedicationSchedule` |
 | **S06 · Hành trình khám và PDF** | `G3` | `2062:4343` / `2062:4519` | `ShowcaseS04MedicationSchedule` |

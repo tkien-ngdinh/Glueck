@@ -90,6 +90,8 @@ val Zinc500 = Color(0xFF9A9AA1)
 
 val Slate200 = Color(0xFFEAECF0)
 val Slate300 = Color(0xFFD0D5DD)
+val Slate550 = Color(0xFF5F6A7D)
+val Zinc550 = Color(0xFF8E8E95)
 val Slate500 = Color(0xFF667085)
 val Slate600 = Color(0xFF475467)
 val Slate700 = Color(0xFF344054)

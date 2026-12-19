@@ -131,13 +131,6 @@ internal fun HouseholdInventoryContent(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var mode by rememberSaveable { mutableStateOf<StockMode?>(null) }
     var modeLot by rememberSaveable { mutableStateOf<String?>(null) }
-    val startAction: ((StockMode, String?) -> Unit)? = stock?.let { callbacks ->
-        { picked, lotId ->
-            opened = null
-            if (picked == StockMode.HISTORY && lotId != null) callbacks.history(lotId)
-            else { mode = picked; modeLot = lotId }
-        }
-    }
     val listPosition = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     // The most urgent lots first: expired, out of stock, near expiry, low, then the rest by expiry date.
@@ -145,6 +138,13 @@ internal fun HouseholdInventoryContent(
     // The FAKE household lists the three lots of the frame first, in the frame's order.
     val pinned = if (movement == null) emptyList() else demoWatchedLots.mapNotNull { id -> lots.firstOrNull { it.lotId == id } }
     val ordered = pinned + (sorted - pinned.toSet())
+    val startAction: ((StockMode, String?) -> Unit)? = stock?.let { callbacks ->
+        { picked, lotId ->
+            opened = null
+            if (picked == StockMode.HISTORY) (lotId ?: ordered.firstOrNull()?.lotId)?.let(callbacks.history)
+            else { mode = picked; modeLot = lotId }
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         S05Hero(lots.size, onAddLot, stock, { picked -> startAction?.invoke(picked, null) }) {
             expanded = !expanded
@@ -172,28 +172,14 @@ internal fun HouseholdInventoryContent(
         }
     }
     lots.firstOrNull { it.lotId == opened }?.let { lot ->
-        StockDialog(lot.product.displayName, { opened = null }, actions = { G2SecondaryButton(R.string.g2_back, { opened = null }) }) {
-            G2Detail(stringResource(R.string.g2_lot, lot.batchCode ?: lot.lotId))
-            G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), lot.unitLabel()))
-            G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
-            lot.location?.let { G2Detail(stringResource(R.string.g2_stock_location_value, it)) }
-            lot.minQuantity?.let { G2Detail(stringResource(R.string.g2_stock_threshold_value, number.format(it), lot.unitLabel())) }
-            if (stock != null && startAction != null) {
-                listOf(
-                    StockMode.ISSUE to R.string.g2_s05_action_out, StockMode.TRANSFER to R.string.g2_stock_transfer_title,
-                    StockMode.STOCKTAKE to R.string.g2_stock_count_title, StockMode.HISTORY to R.string.g2_s05_action_history,
-                ).filter { stock.allows(it.first) }.forEach { (action, label) ->
-                    G2SecondaryButton(label, { startAction(action, lot.lotId) }, enabled = !stock.busy)
-                }
-            }
-        }
+        val (badge, tone) = states.getValue(lot.lotId).badge()
+        StockLotPage(lot, badge, tone, number, stock, { startAction?.invoke(it, lot.lotId) }) { opened = null }
     }
-    val callbacks = stock
     val chosen = mode
-    if (callbacks != null && chosen != null && lots.isNotEmpty()) {
-        StockActionDialog(chosen, lots, modeLot, callbacks, number) { mode = null; modeLot = null }
+    if (stock != null && chosen != null && lots.isNotEmpty()) {
+        StockActionPage(chosen, ordered, modeLot, stock, number, { picked, lotId -> mode = picked; modeLot = lotId }) { mode = null; modeLot = null }
     }
-    history?.let { StockHistoryDialog(it, lots.firstOrNull { lot -> lot.lotId == it.lotId }, number, onCloseHistory) }
+    history?.let { StockHistoryPage(it, ordered, number, { lotId -> stock?.history?.invoke(lotId) }, onCloseHistory) }
 }
 
 @Composable
@@ -224,7 +210,7 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, stock: StockCallbacks?,
             FrameText(stringResource(R.string.g2_s05_household), style = frameText(13, FontWeight.Normal, -0.53f), color = Teal125)
             FrameText(stringResource(R.string.g2_s05_lots_count, count), style = frameText(40, FontWeight.Medium, -1.63f), color = Color.White)
             Spacer(Modifier.height(22.9.dp))
-            // "Nhập lô" opens S03; the other four open the C05 dialogs when the route allows them, else stay inert.
+            // "Nhập lô" opens S03; the other four open the C05 pages when the route allows them, else stay inert.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 actions.forEach { (label, icon) ->
                     val stockMode = modes[label]?.takeIf { stock?.allows(it) == true && !stock.busy }
@@ -378,28 +364,37 @@ private fun S05Shortcuts(onProfiles: () -> Unit) {
     }
 }
 
+/** Tile and letter colours of a lot. */
 @Composable
-private fun S05LotRow(lot: StockLot, state: LotState, number: NumberFormat, highlighted: Boolean, onClick: () -> Unit) {
-    val name = lot.product.displayName
+internal fun lotTile(name: String): Pair<Color, Color> {
     val dark = isDarkTheme
-    val (tile, ink) = when (Math.floorMod((name.lastOrNull() ?: 'A').code - 'A'.code, 3)) {
+    return when (Math.floorMod((name.lastOrNull() ?: 'A').code - 'A'.code, 3)) {
         0 -> if (dark) Pink500.copy(alpha = 0.18f) to Pink350 else Pink75 to Pink700
         1 -> if (dark) Orange500.copy(alpha = 0.14f) to Orange400 else Orange25 to Orange700
         else -> if (dark) Teal500.copy(alpha = 0.16f) to Cyan300 else Teal50 to Teal750
     }
-    val (badge, tone) = when (state) {
-        LotState.EXPIRED -> R.string.g2_expired to FrameTone.DANGER
-        LotState.OUT -> R.string.g2_out_of_stock to FrameTone.DANGER
-        LotState.NEAR -> R.string.g2_s05_near_expiry to FrameTone.DANGER
-        LotState.LOW -> R.string.g2_s05_low to FrameTone.NEUTRAL
-        LotState.VALID -> R.string.g2_s05_valid_badge to FrameTone.TEAL
-    }
-    // "Mục thuốc A" is marked A; a real medicine name is marked with its first letter.
-    val letter = name.substringAfterLast(' ').takeIf { it.length == 1 } ?: name.take(1)
+}
+
+/** "Mục thuốc A" is marked A; a real medicine name is marked with its first letter. */
+internal fun lotLetter(name: String): String = (name.substringAfterLast(' ').takeIf { it.length == 1 } ?: name.take(1)).uppercase()
+
+private fun LotState.badge(): Pair<Int, FrameTone> = when (this) {
+    LotState.EXPIRED -> R.string.g2_expired to FrameTone.DANGER
+    LotState.OUT -> R.string.g2_out_of_stock to FrameTone.DANGER
+    LotState.NEAR -> R.string.g2_s05_near_expiry to FrameTone.DANGER
+    LotState.LOW -> R.string.g2_s05_low to FrameTone.NEUTRAL
+    LotState.VALID -> R.string.g2_s05_valid_badge to FrameTone.TEAL
+}
+
+@Composable
+private fun S05LotRow(lot: StockLot, state: LotState, number: NumberFormat, highlighted: Boolean, onClick: () -> Unit) {
+    val name = lot.product.displayName
+    val (tile, ink) = lotTile(name)
+    val (badge, tone) = state.badge()
     Surface(onClick, shape = RoundedCornerShape(22.dp), color = if (highlighted) GlueckTheme.colors.raisedSurface else Color.Transparent) {
         Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(10.dp)) {
             Box(Modifier.size(48.dp).background(tile, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                FrameText(letter.uppercase(), color = ink, style = frameText(12, FontWeight.Bold))
+                FrameText(lotLetter(name), color = ink, style = frameText(12, FontWeight.Bold))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f).padding(top = 4.3.dp), verticalArrangement = Arrangement.spacedBy(2.2.dp)) {
