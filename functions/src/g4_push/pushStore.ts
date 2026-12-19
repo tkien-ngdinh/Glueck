@@ -206,7 +206,7 @@ export function firestorePushStore(): PushStore {
           });
           return "CLAIMED";
         }
-        return "ALREADY_DELIVERED";
+        return "IN_PROGRESS";
       });
     },
 
