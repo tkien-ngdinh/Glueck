@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.data.EasyModeManager
@@ -75,6 +76,11 @@ import com.glueck.app.core.ui.GlueckTealIconBox
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.glueckPageBackground
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.ProfileRepository
+import com.glueck.app.core.contracts.ProfileUpdate
+import com.glueck.app.core.data.DataSourceMode
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,6 +108,8 @@ data class AppProfileSetupUiState(
     val careRemindersEnabled: Boolean = true,
     val easyModeEnabled: Boolean = true,
     val isEditingName: Boolean = false,
+    val saving: Boolean = false,
+    val saveFailed: Boolean = false,
 )
 
 /**
@@ -112,20 +120,41 @@ class AppProfileSetupViewModel internal constructor(
     private val profileSetupStore: ProfileSetupPreferencesStore,
     initialEasyMode: Boolean,
     private val onPersistEasyMode: (Boolean) -> Unit,
+    private val auth: AuthRepository? = null,
+    private val profiles: ProfileRepository? = null,
 ) : ViewModel() {
 
     @Inject
     constructor(
         easyModeManager: EasyModeManager,
         profileSetupStore: ProfileSetupPreferencesStore,
+        auth: AuthRepository,
+        profiles: ProfileRepository,
+        mode: DataSourceMode,
     ) : this(
         profileSetupStore = profileSetupStore,
         initialEasyMode = easyModeManager.easyMode.value,
         onPersistEasyMode = easyModeManager::setEasyMode,
+        auth = auth.takeUnless { mode == DataSourceMode.FAKE },
+        profiles = profiles.takeUnless { mode == DataSourceMode.FAKE },
     )
 
     private val _uiState = MutableStateFlow(loadInitialState(initialEasyMode))
     val uiState: StateFlow<AppProfileSetupUiState> = _uiState.asStateFlow()
+    private var editedName = false
+
+    init {
+        val session = auth?.currentSession?.value
+        if (session?.isSignedIn == true && !session.needsEmailVerification && profiles != null) {
+            _uiState.update { it.copy(displayName = session.displayName) }
+            viewModelScope.launch {
+                val primary = profiles.ensurePrimaryProfile(session.displayName).getOrNull()
+                if (primary != null && !editedName && auth?.currentSession?.value?.uid == session.uid) {
+                    _uiState.update { it.copy(displayName = primary.displayName) }
+                }
+            }
+        }
+    }
 
     private fun loadInitialState(initialEasyMode: Boolean): AppProfileSetupUiState {
         val saved = profileSetupStore.load()
@@ -164,6 +193,7 @@ class AppProfileSetupViewModel internal constructor(
     fun updateDisplayName(newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isNotEmpty()) {
+            editedName = true
             _uiState.update { it.copy(displayName = trimmed, isEditingName = false) }
             persistCurrentState(completed = false)
         } else {
@@ -172,8 +202,35 @@ class AppProfileSetupViewModel internal constructor(
     }
 
     /** Commits all profile setup fields to [ProfileSetupPreferencesStore] before leaving the screen. */
-    fun saveProfileSetup() {
-        persistCurrentState(completed = true)
+    fun saveProfileSetup(onSaved: () -> Unit = {}) {
+        if (_uiState.value.saving) return
+        if (auth == null || profiles == null) {
+            persistCurrentState(completed = true)
+            onSaved()
+            return
+        }
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.needsEmailVerification) {
+            _uiState.update { it.copy(saveFailed = true) }
+            return
+        }
+        val name = _uiState.value.displayName
+        _uiState.update { it.copy(saving = true, saveFailed = false) }
+        viewModelScope.launch {
+            val profile = profiles.ensurePrimaryProfile(session.displayName).getOrNull()
+            val sameAccount = auth.currentSession.value.uid == session.uid
+            val saved = if (sameAccount && profile != null && editedName && profile.displayName != name) {
+                profiles.updateProfile(profile.profileId, profile.revision, ProfileUpdate(name, profile.birthYear)).isSuccess
+            } else {
+                sameAccount && profile != null
+            }
+            val success = saved && auth.currentSession.value.uid == session.uid
+            _uiState.update { it.copy(saving = false, saveFailed = !success) }
+            if (success) {
+                persistCurrentState(completed = true)
+                onSaved()
+            }
+        }
     }
 
     private fun persistCurrentState(completed: Boolean) {
@@ -214,10 +271,7 @@ fun AppProfileSetupScreen(
         onEditNameClick = { viewModel.setEditingName(true) },
         onDismissEditName = { viewModel.setEditingName(false) },
         onSaveName = viewModel::updateDisplayName,
-        onContinue = {
-            viewModel.saveProfileSetup()
-            onContinue()
-        },
+        onContinue = { viewModel.saveProfileSetup(onContinue) },
         modifier = modifier,
     )
 }
@@ -518,6 +572,12 @@ fun AppProfileSetupContent(
                 }
             }
 
+            if (state.saveFailed) {
+                Text(
+                    text = stringResource(R.string.g1a_profile_sync_failed),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
@@ -528,6 +588,7 @@ fun AppProfileSetupContent(
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
             Button(
+                enabled = !state.saving,
                 onClick = onContinue,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(

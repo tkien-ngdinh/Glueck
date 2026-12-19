@@ -1647,4 +1647,12 @@ before shift transfer.</string>
     <string name="push_title_chat_message">New family message</string>
     <string name="push_title_access_changed">Profile access updated</string>
     <string name="push_title_sync_hint">Data sync update</string>
+    <string name="g1a_google_failed">Google sign-in failed. Please try again.</string>
+    <string name="g1a_google_config_missing">Google sign-in is not configured for this build.</string>
+    <string name="g1a_signup_failed">Could not create the account. Check your email and password and try again.</string>
+    <string name="g1a_send_failed">Could not send the email. Please try again.</string>
+    <string name="g1a_verify_pending">Email is still unverified. Open the link we sent, then try again.</string>
+    <string name="g1a_verification_sent">Verification email sent again.</string>
+    <string name="g1a_profile_sync_failed">Could not sync your profile.</string>
+    <string name="g1a_retry">Try again</string>
 </resources>

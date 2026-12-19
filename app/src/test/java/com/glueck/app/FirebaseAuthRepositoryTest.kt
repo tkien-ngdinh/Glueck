@@ -36,6 +36,8 @@ class FirebaseAuthRepositoryTest {
             }
         var failSignIn: ContractError? = null
         val signIns = mutableListOf<String>()
+        var verificationSends = 0
+        val passwordResets = mutableListOf<String>()
         override fun currentUser() = user
         override fun observeUser(): Flow<AuthUser?> = events.onStart { emit(user) }
         override suspend fun signIn(email: String, password: String): AuthUser {
@@ -49,6 +51,14 @@ class FirebaseAuthRepositoryTest {
             signIns += email
             return AuthUser("uid-$email", email, displayName).also { user = it }
         }
+        override suspend fun register(email: String, password: String, name: String): AuthUser =
+            AuthUser("uid-$email", email, name, emailVerified = false).also { user = it }
+
+        override suspend fun sendEmailVerification() { verificationSends++ }
+        override suspend fun reloadUser(): AuthUser = checkNotNull(user)
+        override suspend fun sendPasswordReset(email: String) { passwordResets += email }
+        override suspend fun signInWithGoogle(idToken: String): AuthUser =
+            AuthUser("uid-google", "google@example.test", "Google user").also { user = it }
         override fun signOut() {
             user = null
         }
@@ -70,6 +80,37 @@ class FirebaseAuthRepositoryTest {
         listOf("C16-notes", "C19-offline", "T03-room").forEach { name ->
             registry.register(name) { reason -> calls += "$name:$reason" }
         }
+    }
+
+    @Test
+    fun registeredAccountMustVerifyBeforeActivatingProfile() = runTest {
+        val auth = repo(demo = false)
+        val registered = auth.registerEmail(" new@example.test ", "password", "New account").getOrThrow()
+        assertTrue(registered.needsEmailVerification)
+        assertTrue(auth.setActiveProfileFor(registered.uid, "profile").isFailure)
+        auth.sendEmailVerification().getOrThrow()
+        assertEquals(1, gateway.verificationSends)
+        assertFalse(auth.refreshEmailVerification().getOrThrow())
+
+        gateway.user = gateway.user?.copy(emailVerified = true)
+        assertTrue(auth.refreshEmailVerification().getOrThrow())
+        assertFalse(auth.currentSession.value.needsEmailVerification)
+        auth.setActiveProfileFor(registered.uid, "profile").getOrThrow()
+        assertEquals("profile", auth.currentSession.value.activeProfileId)
+        auth.sendPasswordReset(" new@example.test ").getOrThrow()
+        assertEquals(listOf("new@example.test"), gateway.passwordResets)
+    }
+
+    @Test
+    fun googleAccountSwitchClearsPreviousProfile() = runTest {
+        val auth = repo(demo = false)
+        val previous = auth.signInWithEmail("old@example.test", "right").getOrThrow()
+        auth.setActiveProfile("old-profile").getOrThrow()
+        val google = auth.signInWithGoogle("test-token").getOrThrow()
+        assertEquals("uid-google", google.uid)
+        assertNull(google.activeProfileId)
+        assertTrue(auth.setActiveProfileFor(previous.uid, "old-profile").isFailure)
+        assertEquals(CleanupReason.ACCOUNT_SWITCH, auth.lastCleanup.value?.reason)
     }
 
     @Test

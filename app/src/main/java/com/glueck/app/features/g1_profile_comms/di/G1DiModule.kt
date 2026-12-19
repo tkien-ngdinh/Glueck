@@ -19,6 +19,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.data.FirebaseProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
+import com.glueck.app.features.g1_profile_comms.data.FirestoreTimelineAdapter
 import com.glueck.app.features.g1_profile_comms.data.ProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.CallMedia
 import com.glueck.app.features.g1_profile_comms.data.CallRemote
@@ -29,7 +30,6 @@ import com.glueck.app.features.g1_profile_comms.data.FirestoreContactDirectory
 import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
 import com.glueck.app.features.g1_profile_comms.data.LiveKitCallMedia
 import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
-import com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource
 import com.glueck.app.features.g1_profile_comms.data.FakeContactDirectory
 import com.glueck.app.features.g1_profile_comms.data.FakeG1Simulator
 import com.glueck.app.features.g1_profile_comms.data.FakeHelpRequestRepository
@@ -68,7 +68,7 @@ annotation class G1PersistentCipher
 /**
  * Hilt DI module owned exclusively by G1 (Uyên).
  * Bind G1 contracts (C01, C11) here. C01 profile and documents (#55), C16 notes and C19 packs (#72) are
- * real in EMULATOR/FIREBASE; the timeline stays unavailable there.
+ * real in EMULATOR/FIREBASE.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -123,9 +123,10 @@ object G1DiModule {
     fun provideTimelineAdapter(
         mode: DataSourceMode,
         fake: Provider<FakeProfileDocumentStore>,
+        real: Provider<FirestoreTimelineAdapter>,
     ): TimelineAdapter = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableProfileDocumentSource
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides

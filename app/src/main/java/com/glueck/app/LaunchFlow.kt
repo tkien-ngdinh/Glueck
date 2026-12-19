@@ -76,6 +76,11 @@ import com.glueck.app.features.g1_profile_comms.ui.home.EmailSignInState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.glueck.app.features.g1_profile_comms.ui.account.AccountViewModel
+import com.glueck.app.features.g1_profile_comms.ui.account.getGoogleIdToken
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -93,6 +98,7 @@ internal fun GlueckLaunchGate(
     auth: AuthRepository,
     dataSourceMode: DataSourceMode,
     forceEnterApp: Boolean = false,
+    account: AccountViewModel = hiltViewModel(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -102,6 +108,17 @@ internal fun GlueckLaunchGate(
     val forceIntroForCapture = BuildConfig.DEBUG &&
         context.findActivity()?.intent?.getBooleanExtra("issue77_capture_intro", false) == true
     val session by auth.currentSession.collectAsStateWithLifecycle()
+    val signedIn = session.isSignedIn && !session.needsEmailVerification
+    val needsProfile = signedIn && dataSourceMode != DataSourceMode.FAKE && session.activeProfileId == null
+    val accountScope = rememberCoroutineScope()
+    var profileRetry by remember { mutableIntStateOf(0) }
+    var profileFailed by remember(session.uid) { mutableStateOf(false) }
+    LaunchedEffect(session.uid, needsProfile, profileRetry, forceEnterApp) {
+        if (needsProfile && !forceEnterApp) {
+            profileFailed = false
+            profileFailed = account.prepareProfile(session).isFailure
+        }
+    }
     val preferences = remember(context) { context.getSharedPreferences(INTRO_PREFS, 0) }
     val window = remember(context) { context.findActivity()?.window }
     var introComplete by rememberSaveable {
@@ -109,8 +126,9 @@ internal fun GlueckLaunchGate(
     }
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var loginFromIntro by rememberSaveable { mutableStateOf(false) }
-    val onAccountScreens = !forceEnterApp && !session.isSignedIn && !showSplash && (introComplete || loginFromIntro)
-    val immersive = !forceEnterApp && !session.isSignedIn && !onAccountScreens
+    val onAccountScreens = !forceEnterApp && !signedIn &&
+        (session.needsEmailVerification || !showSplash && (introComplete || loginFromIntro))
+    val immersive = !forceEnterApp && !signedIn && !onAccountScreens
 
     DisposableEffect(window, view, immersive) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -148,9 +166,22 @@ internal fun GlueckLaunchGate(
                 loginFromIntro = true
             },
         )
-        session.isSignedIn -> content()
-        showSplash -> GlueckSplashScreen()
-        !introComplete && !loginFromIntro -> GlueckIntroPager(
+        needsProfile -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (profileFailed) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.g1a_profile_sync_failed))
+                    Button(onClick = { profileRetry++ }) { Text(stringResource(R.string.g1a_retry)) }
+                    Button(onClick = { accountScope.launch { auth.signOut() } }) {
+                        Text(stringResource(R.string.g1a_back_to_login))
+                    }
+                }
+            } else {
+                CircularProgressIndicator()
+            }
+        }
+        signedIn -> content()
+        showSplash && !session.needsEmailVerification -> GlueckSplashScreen()
+        !session.needsEmailVerification && !introComplete && !loginFromIntro -> GlueckIntroPager(
             onSkip = {
                 preferences.edit { putBoolean(INTRO_COMPLETE_KEY, true) }
                 introComplete = true
@@ -334,86 +365,135 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 private enum class LaunchAccountStep {
-    LOGIN,
-    SIGN_UP,
-    FORGOT,
-    RESET_SENT,
-    VERIFY_EMAIL,
+    LOGIN, SIGN_UP, FORGOT, RESET_SENT, VERIFY_EMAIL,
 }
 
 @Composable
-private fun GlueckAccountLaunchFlow(
+internal fun GlueckAccountLaunchFlow(
     auth: AuthRepository,
     onBack: () -> Unit,
+    initialRoute: String = "login",
+    initialEmail: String = "",
 ) {
     val scope = rememberCoroutineScope()
-    var step by rememberSaveable { mutableStateOf(LaunchAccountStep.LOGIN) }
-    var pendingEmail by rememberSaveable { mutableStateOf("") }
-    var signInState by remember { mutableStateOf(EmailSignInState()) }
+    val context = LocalContext.current
+    val session by auth.currentSession.collectAsStateWithLifecycle()
+    var step by rememberSaveable {
+        mutableStateOf(when (initialRoute) {
+            "signup" -> LaunchAccountStep.SIGN_UP
+            "forgot" -> LaunchAccountStep.FORGOT
+            "reset-sent" -> LaunchAccountStep.RESET_SENT
+            "verify" -> LaunchAccountStep.VERIFY_EMAIL
+            else -> LaunchAccountStep.LOGIN
+        })
+    }
+    var pendingEmail by rememberSaveable { mutableStateOf(initialEmail) }
+    var state by remember { mutableStateOf(EmailSignInState()) }
+    var resendRound by rememberSaveable { mutableIntStateOf(0) }
 
-    when (step) {
+    fun show(next: LaunchAccountStep) {
+        state = EmailSignInState()
+        step = next
+    }
+
+    fun submit(error: Int = R.string.launch_sign_in_error, action: suspend () -> Int?) {
+        if (state.busy) return
+        state = EmailSignInState(busy = true)
+        scope.launch {
+            val message = try {
+                action()
+            } catch (cancelled: GetCredentialCancellationException) {
+                null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error
+            }
+            state = EmailSignInState(messageRes = message)
+        }
+    }
+
+    fun leaveVerification(next: LaunchAccountStep) = submit {
+        if (session.needsEmailVerification) auth.signOut().getOrThrow()
+        show(next)
+        null
+    }
+
+    val google: () -> Unit = {
+        submit(R.string.g1a_google_failed) {
+            val activity = context.findActivity()
+            val token = activity?.let { getGoogleIdToken(it) }
+            if (token == null) {
+                R.string.g1a_google_config_missing
+            } else {
+                auth.signInWithGoogle(token).getOrThrow()
+                null
+            }
+        }
+    }
+
+    // Firebase creates a session before the verification email is sent.
+    val visibleStep = if (session.needsEmailVerification) LaunchAccountStep.VERIFY_EMAIL else step
+    when (visibleStep) {
         LaunchAccountStep.LOGIN -> LoginScreen(
-            state = signInState,
+            state = state,
             onBack = onBack,
-            onSignIn = { email, password ->
-                if (signInState.busy) return@LoginScreen
-                signInState = EmailSignInState(busy = true)
-                scope.launch {
-                    val result = auth.signInWithEmail(email, password)
-                    signInState = if (result.isFailure) {
-                        EmailSignInState(busy = false, messageRes = R.string.launch_sign_in_error)
-                    } else {
-                        EmailSignInState(busy = false)
-                    }
-                }
-            },
-            onDemoSignIn = { role ->
-                if (signInState.busy) return@LoginScreen
-                signInState = EmailSignInState(busy = true)
-                scope.launch {
-                    val result = auth.signInDemo(role)
-                    signInState = if (result.isFailure) {
-                        EmailSignInState(busy = false, messageRes = R.string.launch_sign_in_error)
-                    } else {
-                        EmailSignInState(busy = false)
-                    }
-                }
-            },
-            onSignUp = {
-                signInState = EmailSignInState()
-                step = LaunchAccountStep.SIGN_UP
-            },
-            onForgot = {
-                signInState = EmailSignInState()
-                step = LaunchAccountStep.FORGOT
-            },
+            onSignIn = { email, password -> submit { auth.signInWithEmail(email, password).getOrThrow(); null } },
+            onDemoSignIn = { role -> submit { auth.signInDemo(role).getOrThrow(); null } },
+            onSignUp = { show(LaunchAccountStep.SIGN_UP) },
+            onForgot = { show(LaunchAccountStep.FORGOT) },
+            onGoogle = google,
         )
         LaunchAccountStep.SIGN_UP -> SignUpScreen(
-            onBack = { step = LaunchAccountStep.LOGIN },
-            onLogin = { step = LaunchAccountStep.LOGIN },
-            onCreate = { email ->
-                pendingEmail = email
-                step = LaunchAccountStep.VERIFY_EMAIL
+            state = state,
+            onBack = { show(LaunchAccountStep.LOGIN) },
+            onLogin = { show(LaunchAccountStep.LOGIN) },
+            onCreate = { email, password, name ->
+                submit(R.string.g1a_signup_failed) {
+                    auth.registerEmail(email, password, name).getOrThrow()
+                    val sent = auth.sendEmailVerification().isSuccess
+                    if (sent) resendRound++
+                    if (sent) null else R.string.g1a_send_failed
+                }
             },
+            onGoogle = google,
         )
         LaunchAccountStep.FORGOT -> ForgotPasswordScreen(
-            onBack = { step = LaunchAccountStep.LOGIN },
-            onLogin = { step = LaunchAccountStep.LOGIN },
+            state = state,
+            onBack = { show(LaunchAccountStep.LOGIN) },
+            onLogin = { show(LaunchAccountStep.LOGIN) },
             onSend = { email ->
-                pendingEmail = email
-                step = LaunchAccountStep.RESET_SENT
+                submit(R.string.g1a_send_failed) {
+                    auth.sendPasswordReset(email).getOrThrow()
+                    pendingEmail = email
+                    step = LaunchAccountStep.RESET_SENT
+                    null
+                }
             },
         )
         LaunchAccountStep.RESET_SENT -> ResetSentScreen(
             email = pendingEmail,
-            onBack = { step = LaunchAccountStep.FORGOT },
-            onLogin = { step = LaunchAccountStep.LOGIN },
+            onBack = { show(LaunchAccountStep.FORGOT) },
+            onLogin = { show(LaunchAccountStep.LOGIN) },
         )
         LaunchAccountStep.VERIFY_EMAIL -> VerifyEmailScreen(
-            email = pendingEmail,
-            onBack = { step = LaunchAccountStep.SIGN_UP },
-            onVerified = { step = LaunchAccountStep.LOGIN },
-            onChangeEmail = { step = LaunchAccountStep.SIGN_UP },
+            email = session.email.ifBlank { pendingEmail },
+            state = state,
+            resendRound = resendRound,
+            onBack = { leaveVerification(LaunchAccountStep.LOGIN) },
+            onVerified = {
+                submit {
+                    if (auth.refreshEmailVerification().getOrThrow()) null else R.string.g1a_verify_pending
+                }
+            },
+            onChangeEmail = { leaveVerification(LaunchAccountStep.SIGN_UP) },
+            onResend = {
+                submit(R.string.g1a_send_failed) {
+                    auth.sendEmailVerification().getOrThrow()
+                    resendRound++
+                    R.string.g1a_verification_sent
+                }
+            },
         )
     }
 }

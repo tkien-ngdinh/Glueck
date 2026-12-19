@@ -36,6 +36,10 @@ data class ChannelItemRef(
 
 /** Declared profile data. All calls require PROFILE_CORE. */
 interface ProfileRepository {
+    /** Returns the signed-in account's primary profile, creating it if needed. */
+    suspend fun ensurePrimaryProfile(displayName: String): Result<Profile> =
+        Result.failure(ContractError.Forbidden())
+
     /** Profiles the signed-in account may currently read. */
     suspend fun visibleProfiles(): Result<List<Profile>>
 

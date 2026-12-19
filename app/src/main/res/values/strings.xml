@@ -1648,4 +1648,12 @@ trước khi chuyển ca.</string>
     <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
+    <string name="g1a_google_failed">Không thể đăng nhập với Google. Vui lòng thử lại.</string>
+    <string name="g1a_google_config_missing">Bản cài này chưa có cấu hình đăng nhập Google.</string>
+    <string name="g1a_signup_failed">Không thể tạo tài khoản. Kiểm tra email và mật khẩu rồi thử lại.</string>
+    <string name="g1a_send_failed">Không gửi được email. Vui lòng thử lại.</string>
+    <string name="g1a_verify_pending">Email chưa được xác thực. Hãy mở liên kết đã gửi rồi thử lại.</string>
+    <string name="g1a_verification_sent">Đã gửi lại email xác thực.</string>
+    <string name="g1a_profile_sync_failed">Chưa đồng bộ được hồ sơ.</string>
+    <string name="g1a_retry">Thử lại</string>
 </resources>

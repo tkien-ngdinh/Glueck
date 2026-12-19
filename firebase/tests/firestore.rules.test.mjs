@@ -8,13 +8,17 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +83,46 @@ async function seedHousehold(householdId, ownerUid) {
     });
   });
 }
+
+describe("C01 Firestore timeline (#107)", () => {
+  it("checks source scope, preserves revisions and blocks a revoked timeline reader", async () => {
+    await seedProfile("p107", "owner107");
+    const owner = testEnv.authenticatedContext("owner107").firestore();
+    const reader = testEnv.authenticatedContext("reader107").firestore();
+    const grant = doc(owner, "profile_grants", "PROFILE__p107__reader107");
+    await assertSucceeds(setDoc(grant, {
+      targetType: "PROFILE", profileId: "p107", ownerAccountId: "owner107",
+      granteeAccountId: "reader107", role: "VIEW_ONLY", status: "ACTIVE",
+      scopes: { HEALTH_TRACKING: ["READ"] }, revision: 1,
+      effectiveFrom: Timestamp.fromMillis(1), updatedAt: serverTimestamp(),
+    }));
+    const item = {
+      scope: "HEALTH_TRACKING", sourceType: "HEALTH_LOG", sourceId: "health1",
+      sourceRevision: 1, engagementId: null,
+      createdByAccountId: "owner107", publishedByAccountId: "owner107",
+      timestampUtcEpochMillis: 10, summary: "Activity logged", withdrawn: false,
+    };
+    const path = ["profiles", "p107", "timeline", "health1"];
+    const ref = doc(owner, ...path);
+    await assertSucceeds(getDoc(ref));
+    await assertFails(setDoc(ref, { ...item, scope: "PROFILE_CORE" }));
+    await assertSucceeds(setDoc(ref, item));
+    const scoped = query(collection(reader, "profiles", "p107", "timeline"),
+      where("scope", "==", "HEALTH_TRACKING"));
+    await assertSucceeds(getDocs(scoped));
+    await assertFails(getDocs(collection(reader, "profiles", "p107", "timeline")));
+    await assertFails(setDoc(ref, { ...item, summary: "Same revision conflict" }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, {
+      ...item, sourceRevision: 2, withdrawn: true, summary: null, timestampUtcEpochMillis: null,
+    }));
+    await assertFails(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 3 }));
+    await assertSucceeds(updateDoc(grant, { status: "REVOKED", revision: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(reader, ...path)));
+    await assertFails(getDocs(scoped));
+  });
+});
 
 describe("C02 Firestore Security Rules (#54)", () => {
   // 1. Valid grant & scope enforcement
