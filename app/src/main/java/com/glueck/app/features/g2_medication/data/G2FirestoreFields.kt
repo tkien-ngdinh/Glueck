@@ -119,8 +119,11 @@ internal fun BigDecimal.g2Micros(): Long? = try {
 
 private val stockQuantityInput = Regex("[0-9]{1,9}(?:[.,][0-9]{1,6})?")
 
-internal fun parseG2Quantity(text: String): BigDecimal? = text.trim()
+/** A counted balance: like [parseG2Quantity] but zero is allowed. */
+internal fun parseG2Count(text: String): BigDecimal? = text.trim()
     .takeIf(stockQuantityInput::matches)?.replace(',', '.')?.toBigDecimalOrNull()
-    ?.takeIf { it.g2Micros()?.let { micros -> micros > 0 } == true }
+    ?.takeIf { it.g2Micros() != null }
+
+internal fun parseG2Quantity(text: String): BigDecimal? = parseG2Count(text)?.takeIf { it.signum() > 0 }
 
 internal fun Long.g2Quantity(): BigDecimal = BigDecimal.valueOf(this, STOCK_SCALE).stripTrailingZeros()

@@ -26,6 +26,7 @@ import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.VaccinationLog
 import com.glueck.app.features.g2_medication.data.PurchaseDraft
 import com.glueck.app.features.g2_medication.data.IntakeAllocation
+import com.glueck.app.features.g2_medication.data.parseG2Count
 import com.glueck.app.features.g2_medication.data.parseG2Quantity
 import com.glueck.app.features.g2_medication.data.StockChange
 import com.glueck.app.features.g2_medication.data.StockChangeType
@@ -239,9 +240,7 @@ internal class HouseholdInventoryViewModel @Inject constructor(
     }
 
     fun stocktake(lotId: String, counted: String, reason: String, threshold: String) {
-        // A counted balance may be zero, unlike an issued amount.
-        val balance = counted.trim().let { if (it == "0") java.math.BigDecimal.ZERO else parseG2Quantity(it) }
-            ?: return actionError(ContractError.Conflict())
+        val balance = parseG2Count(counted) ?: return actionError(ContractError.Conflict())
         val minimum = threshold.trim().takeIf { it.isNotEmpty() }?.let { parseG2Quantity(it) ?: return actionError(ContractError.Conflict()) }
         if (reason.isBlank()) return actionError(ContractError.Conflict())
         stock(StockChange(StockChangeType.STOCKTAKE, lotId, quantity = balance, reason = reason.trim(), minQuantity = minimum))

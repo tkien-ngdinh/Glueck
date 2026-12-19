@@ -138,6 +138,7 @@ Nghiệp vụ kho nằm trong G2 (không đổi chữ ký `CabinetStockQuery`). 
 
 - Firestore đọc lô và bút toán, kiểm bằng `planStockChange` rồi ghi lô + bút toán trong cùng một transaction. Rules kiểm `beforeMicros` khớp số dư cũ, `afterMicros` khớp số dư mới và không âm, nên hai thiết bị tranh chấp lượng cuối chỉ một bên được commit. FAKE dùng mutex với cùng hàm kiểm tra.
 - Bút toán kho chỉ giữ lô, loại, lượng, trước/sau, lý do, vị trí và ngưỡng. Với `ISSUE`, hồ sơ nhận được ghi ở `profiles/{profileId}/medication_dispenses/stock-{requestId}` trong cùng commit (người cấp, lượng, đơn vị, sản phẩm, `householdId`). Người chỉ có quyền kho không đọc được bản ghi này; bút toán kho không chứa ID hồ sơ.
+- Rules chỉ nhận bút toán `ISSUE` khi cùng commit có đủ bản ghi `medication_dispenses` và bản ghi liên kết `households/{householdId}/g2_stock_postings/stock-{requestId}` (chỉ chứa `profileId`). Quyền `MEDICATION × WRITE` trên hồ sơ nhận được kiểm ở Rules khi tạo bản ghi cấp phát. Mỗi lần xuất có đúng một hồ sơ nhận. Không client nào đọc được bản ghi liên kết, giống `g2_intake_postings`.
 - Lịch sử lô đọc các bút toán `stockMovement` và `intakeMovement` theo `lot`, mới nhất trước.
 - Cảnh báo `stockAlerts`: sắp hết hạn trong 30 ngày, hết hạn, hết hàng, dưới ngưỡng của lô. Lô chưa có ngưỡng: S05 dùng mặc định 2 đơn vị cho nhãn; `CabinetStockQuery` vẫn trả `UNKNOWN` như cũ. Chưa nối nhắc T02a cho cảnh báo kho vì T02a hiện gắn với hồ sơ, còn kho gắn với hộ gia đình.
 
@@ -145,7 +146,7 @@ Nghiệp vụ kho nằm trong G2 (không đổi chữ ký `CabinetStockQuery`). 
 
 Hai mục nghi trùng khi cùng tên (bỏ khoảng trắng, không phân biệt hoa thường), cùng ngày theo `Asia/Ho_Chi_Minh`, lô tương thích (một bên trống hoặc giống nhau) và cùng là mũi đã tiêm (bản ghi hoặc kế hoạch `COMPLETED`) hoặc cùng là kế hoạch còn mở. Mục `CANCELED`, `MERGED` hoặc đã được xác nhận riêng (`distinctFrom`) không được đề xuất lại. Mục được giữ ưu tiên có chứng từ, rồi bản ghi hơn kế hoạch, rồi ID nhỏ hơn.
 
-`G2WriteCommand.VaccinationReview(recordId, version, otherId, merge)` dùng transaction kiểm version và cặp nghi trùng. Gộp: `status = MERGED`, `mergedInto`, tắt nhắc. Giữ riêng: thêm `otherId` vào `distinctFrom`. Cả hai tăng version và ghi `history`. Không xóa dữ liệu, không chuyển chứng từ giữa hai mục.
+`G2WriteCommand.VaccinationReview(recordId, version, otherId, merge)` dùng transaction kiểm version và cặp nghi trùng. Gộp: `status = MERGED`, `mergedInto`, tắt nhắc. Giữ riêng: thêm `otherId` vào `distinctFrom`. Cả hai tăng version và ghi `history`. Không xóa dữ liệu, không chuyển chứng từ giữa hai mục. Rules kiểm lại cùng điều kiện cặp (tên, ngày theo UTC+7, lô, trạng thái) cho cả hai nhánh; ID mới trong `distinctFrom` phải là chuỗi, khác `recordId` và trỏ tới một mục tiêm còn hiệu lực của cùng hồ sơ.
 
 ### C21 → C08: `VaccinationScheduleQuery`
 

@@ -194,7 +194,7 @@ private fun DuplicateReviewCard(pair: VaccinationDuplicate, busy: Boolean, revie
         val day = kept.performedAt ?: if (kept.draft.planned) kept.appointmentAt else kept.draft.date
         G2Detail(stringResource(R.string.g2_vax_review_body, kept.draft.name, g2Date(day)))
         listOf(R.string.g2_vax_review_kept to kept, R.string.g2_vax_review_other to pair.duplicate).forEach { (label, item) ->
-            G2Detail(stringResource(label, item.draft.lot ?: "—",
+            G2Detail(stringResource(label, recorded(item.draft.lot),
                 stringResource(if (item.certificate != null) R.string.g2_vax_reported else R.string.g2_vax_no_certificate)))
         }
         G2SecondaryButton(R.string.g2_vax_review_merge, { review(pair, true) }, enabled = !busy)
@@ -318,7 +318,7 @@ internal fun G2DateChooser(label: Int, selected: Long?, withTime: Boolean = fals
     val context = LocalContext.current
     val calendar = demoDay(selected ?: System.currentTimeMillis())
     if (selected != null) {
-        G2Detail(if (withTime) g2Date(selected) + " " + g2Time(selected) else g2Date(selected))
+        G2Detail(if (withTime) g2DateTime(selected) else g2Date(selected))
     }
     G2SecondaryButton(label, {
         DatePickerDialog(context, { _, year, month, day ->

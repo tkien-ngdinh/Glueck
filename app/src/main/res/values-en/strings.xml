@@ -1648,6 +1648,13 @@ before shift transfer.</string>
     <string name="push_title_access_changed">Profile access updated</string>
     <string name="push_title_sync_hint">Data sync update</string>
     <!-- C05 issue / transfer / stocktake and C21 duplicate review (#108) -->
+    <string name="g2_not_recorded">not recorded</string>
+    <string name="g2_stock_lot_label">%1$s · %2$s · %3$s\u00A0%4$s</string>
+    <string name="g2_stock_lot_title">%1$s · %2$s</string>
+    <string name="g2_stock_count_invalid">Enter the counted quantity, 0 or more, with up to 6 decimal places and no thousands separator.</string>
+    <string name="g2_stock_lots_shown">Lot list expanded</string>
+    <string name="g2_stock_lots_hidden">Lot list collapsed</string>
+    <string name="g2_date_time">%1$s %2$s</string>
     <string name="g2_stock_issue_title">Issue stock</string>
     <string name="g2_stock_transfer_title">Move and set threshold</string>
     <string name="g2_stock_count_title">Stocktake adjustment</string>
@@ -1661,7 +1668,8 @@ before shift transfer.</string>
     <string name="g2_stock_no_recipient">Open a profile you can record medicines for to issue stock.</string>
     <string name="g2_stock_exceeds">The quantity is more than the lot holds.</string>
     <string name="g2_stock_location">Storage place (cabinet/shelf)</string>
-    <string name="g2_stock_threshold">Minimum stock (optional)</string>
+    <string name="g2_stock_threshold">Minimum stock</string>
+    <string name="g2_stock_optional">Optional</string>
     <string name="g2_stock_counted">Counted quantity</string>
     <string name="g2_stock_reason">Reason for the adjustment</string>
     <string name="g2_stock_confirm">Confirm</string>

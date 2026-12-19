@@ -38,6 +38,8 @@ beforeEach(async () => {
     await grant(db, "caregiver", "PROFILE", profile[1], { MEDICATION: ["READ", "CONFIRM_INTAKE"] });
     await grant(db, "helper", "PROFILE", profile[1], { MEDICATION: ["READ", "CONFIRM_INTAKE"] }, "shift");
     await grant(db, "stock", "HOUSEHOLD", household[1], { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] });
+    await grant(db, "issuer", "HOUSEHOLD", household[1], { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] });
+    await grant(db, "issuer", "PROFILE", profile[1], { MEDICATION: ["READ", "WRITE"] });
     await grant(db, "vaccination", "PROFILE", profile[1], { VACCINATION: ["READ", "WRITE"] });
   });
 });
@@ -477,6 +479,7 @@ test("C21 a performed record pins an available C01 revision linked to the same r
 // C05 issue / transfer / stocktake and C21 DuplicateReview (#108).
 const stockPath = id => [...household, "inventory", "stock-" + id];
 const dispensePath = id => [...profile, "medication_dispenses", "stock-" + id];
+const stockPostingPath = id => [...household, "g2_stock_postings", "stock-" + id];
 
 function stockMove(type, before, after, extra = {}) {
   const amountMicros = Math.abs(before - after);
@@ -487,7 +490,7 @@ function stockMove(type, before, after, extra = {}) {
   };
 }
 
-function applyStock(uid, id, move, lotChange = {}, dispense = null) {
+function applyStock(uid, id, move, lotChange = {}, dispense = null, posting = dispense && { profileId: profile[1] }) {
   const db = environment.authenticatedContext(uid).firestore();
   const batch = writeBatch(db);
   batch.update(doc(db, ...lot), {
@@ -496,7 +499,13 @@ function applyStock(uid, id, move, lotChange = {}, dispense = null) {
   });
   batch.set(doc(db, ...stockPath(id)), move);
   if (dispense) batch.set(doc(db, ...dispensePath(id)), dispense);
+  if (posting) batch.set(doc(db, ...stockPostingPath(id)), posting);
   return batch.commit();
+}
+
+/** An issue as the app writes it: lot, movement, dispense record and posting in one commit. */
+function applyIssue(uid, id, before, after, lotChange = {}) {
+  return applyStock(uid, id, stockMove("ISSUE", before, after), lotChange, dispenseFor(id, uid, before - after));
 }
 
 function dispenseFor(id, uid, amountMicros = 2_000_000) {
@@ -508,14 +517,47 @@ function dispenseFor(id, uid, amountMicros = 2_000_000) {
 
 test("C05 issue lowers the lot by the movement amount and never below zero", async () => {
   await assertSucceeds(setDoc(access("stock", lot), newLot()));
-  await assertFails(applyStock("stock", "over", stockMove("ISSUE", 5_000_000, -1_000_000)));
-  await assertFails(applyStock("stock", "stale", stockMove("ISSUE", 6_000_000, 4_000_000)));
-  await assertFails(applyStock("caregiver", "no-write", stockMove("ISSUE", 5_000_000, 3_000_000)));
-  await assertFails(applyStock("stock", "moved", stockMove("ISSUE", 5_000_000, 3_000_000), { location: "Tủ B" }));
-  await assertSucceeds(applyStock("stock", "ok", stockMove("ISSUE", 5_000_000, 3_000_000)));
+  await assertFails(applyIssue("issuer", "over", 5_000_000, -1_000_000));
+  await assertFails(applyIssue("issuer", "stale", 6_000_000, 4_000_000));
+  await assertFails(applyIssue("caregiver", "no-write", 5_000_000, 3_000_000));
+  await assertFails(applyIssue("issuer", "moved", 5_000_000, 3_000_000, { location: "Tủ B" }));
+  // Also the widest set of rule lookups: a helper with separate household and profile grants.
+  await assertSucceeds(applyIssue("issuer", "ok", 5_000_000, 3_000_000));
   assert.equal((await getDoc(access("stock", lot))).data().quantityMicros, 3_000_000);
   // The same movement ID cannot be written twice.
-  await assertFails(applyStock("stock", "ok", stockMove("ISSUE", 3_000_000, 1_000_000)));
+  await assertFails(applyIssue("issuer", "ok", 3_000_000, 1_000_000));
+});
+
+test("C05 an issue commits only with the dispense record of one recipient", async () => {
+  await assertSucceeds(setDoc(access("stock", lot), newLot()));
+  const move = stockMove("ISSUE", 5_000_000, 3_000_000);
+  const other = ["profiles", "g2-other"];
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), ...other), { ownerAccountId: "issuer" });
+  });
+  await assertFails(applyStock("owner", "bare", move));
+  await assertFails(applyStock("owner", "no-dispense", move, {}, null, { profileId: profile[1] }));
+  await assertFails(applyStock("owner", "no-posting", move, {}, dispenseFor("no-posting", "owner"), null));
+  await assertFails(applyStock("issuer", "mismatch", move, {}, dispenseFor("mismatch", "issuer"), { profileId: other[1] }));
+  await assertFails(applyStock("issuer", "extra", move, {}, dispenseFor("extra", "issuer"), { profileId: profile[1], note: "x" }));
+  // Household rights alone do not reach the recipient profile, with or without a forged posting.
+  await assertFails(applyStock("stock", "stock-only", move, {}, null, { profileId: profile[1] }));
+
+  const db = environment.authenticatedContext("issuer").firestore();
+  const two = writeBatch(db);
+  two.update(doc(db, ...lot), { quantity: "3", quantityMicros: 3_000_000, changedAt: Date.now(), lastMovementId: "stock-two" });
+  two.set(doc(db, ...stockPath("two")), move);
+  two.set(doc(db, ...stockPostingPath("two")), { profileId: profile[1] });
+  two.set(doc(db, ...dispensePath("two")), dispenseFor("two", "issuer"));
+  two.set(doc(db, ...other, "medication_dispenses", "stock-two"), dispenseFor("two", "issuer"));
+  await assertFails(two.commit());
+
+  await assertSucceeds(applyIssue("issuer", "one", 5_000_000, 3_000_000));
+  for (const uid of ["owner", "issuer", "stock"]) await assertFails(getDoc(access(uid, stockPostingPath("one"))));
+  await assertFails(setDoc(access("owner", stockPostingPath("alone")), { profileId: profile[1] }));
+  // Moving and counting stock has no recipient.
+  await assertFails(applyStock("owner", "count", stockMove("STOCKTAKE", 3_000_000, 2_000_000, { reason: "Đếm lại" }),
+    {}, null, { profileId: profile[1] }));
 });
 
 test("C05 an issue to a profile needs profile medication rights and stays out of household data", async () => {
@@ -565,11 +607,13 @@ test("C05 two clients issuing the last units in transactions cannot leave a nega
         if (after < 0) throw new Error("insufficient");
         txn.update(doc(db, ...lot), { quantity: String(after / 1_000_000), quantityMicros: after, changedAt: Date.now(), lastMovementId: "stock-" + id });
         txn.set(doc(db, ...stockPath(id)), stockMove("ISSUE", current, after));
+        txn.set(doc(db, ...dispensePath(id)), dispenseFor(id, uid, current - after));
+        txn.set(doc(db, ...stockPostingPath(id)), { profileId: profile[1] });
       });
       return "ok";
     } catch { return "rejected"; }
   };
-  const results = await Promise.all([issue("stock", "a"), issue("owner", "b")]);
+  const results = await Promise.all([issue("issuer", "a"), issue("owner", "b")]);
   assert.deepEqual(results.sort(), ["ok", "rejected"]);
   assert.equal((await getDoc(access("stock", lot))).data().quantityMicros, 1_000_000);
 });
@@ -603,4 +647,54 @@ test("C21 DuplicateReview merges into a same-name entry or keeps both, with hist
   await assertFails(updateDoc(first, {
     version: 2, status: "MERGED", mergedInto: "second", history,
   }));
+});
+
+test("C21 DuplicateReview accepts only a suspected pair", async () => {
+  const day = 86_400_000;
+  const start = Date.UTC(2026, 5, 9, 17); // 00:00 on 10 June 2026 in Asia/Ho_Chi_Minh
+  const entries = {
+    base: { name: "Synthetic", lot: "AB-1", date: start },
+    sameDay: { name: " synthetic ", lot: " ab-1 ", date: start + day - 1 },
+    noLot: { name: "Synthetic", date: start + 1 },
+    nextDay: { name: "Synthetic", lot: "AB-1", date: start + day },
+    dayBefore: { name: "Synthetic", lot: "AB-1", date: start - 1 },
+    otherLot: { name: "Synthetic", lot: "AB-2", date: start },
+    otherName: { name: "Different", lot: "AB-1", date: start },
+    plan: { name: "Synthetic", lot: "AB-1", date: start, planned: true },
+    canceled: { name: "Synthetic", lot: "AB-1", date: start, status: "CANCELED" },
+    // Planned for another day but given on this one.
+    donePlan: { name: "Synthetic", date: start - 5 * day, planned: true, status: "COMPLETED", appointmentAt: start - 5 * day, performedAt: start + 5 },
+  };
+  const path = id => [...profile, "vaccinations", id];
+  const seed = () => environment.withSecurityRulesDisabled(async (context) => {
+    for (const [id, data] of Object.entries(entries)) {
+      await setDoc(doc(context.firestore(), ...path(id)), { g2Kind: "vaccination", planned: false, version: 1, ...data });
+    }
+  });
+  await seed();
+  const history = [{ version: 1, appointmentAt: start, reminderAt: null, changedAt: Date.now() }];
+  const review = change => updateDoc(access("vaccination", path("base")), { version: 2, history, ...change });
+  const keep = id => review({ distinctFrom: [id] });
+  const merge = id => review({ status: "MERGED", mergedInto: id });
+
+  for (const id of ["nextDay", "dayBefore", "otherLot", "otherName", "plan", "canceled", "base", "missing", "", "a/b", 7, null, { id: "sameDay" }]) {
+    await assertFails(keep(id));
+    await assertFails(merge(id));
+  }
+  await assertFails(review({ distinctFrom: [] }));
+  await assertFails(review({ distinctFrom: ["sameDay", "noLot"] }));
+  for (const id of ["sameDay", "noLot", "donePlan"]) {
+    await assertSucceeds(keep(id));
+    await seed();
+    await assertSucceeds(merge(id));
+    await seed();
+  }
+
+  // The app stores the list sorted, so the new ID may come before the ones already kept.
+  await assertSucceeds(keep("sameDay"));
+  const second = [...history, { version: 2, appointmentAt: start, reminderAt: null, changedAt: Date.now() }];
+  const again = distinctFrom => updateDoc(access("vaccination", path("base")), { version: 3, history: second, distinctFrom });
+  await assertFails(again(["sameDay", "sameDay"]));
+  await assertFails(again(["noLot", "donePlan"]));
+  await assertSucceeds(again(["noLot", "sameDay"]));
 });

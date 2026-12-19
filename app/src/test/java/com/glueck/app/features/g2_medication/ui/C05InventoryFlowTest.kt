@@ -33,6 +33,8 @@ import com.glueck.app.features.g2_medication.data.G2WriteScope
 import com.glueck.app.features.g2_medication.data.StockChange
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
+import com.glueck.app.features.g2_medication.data.parseG2Count
+import com.glueck.app.features.g2_medication.data.parseG2Quantity
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -122,6 +124,21 @@ class C05InventoryFlowTest {
         assertEquals("Đếm lại", history.first().reason)
         // The cabinet total follows the counted balance: 8 - 3 + 4.
         assertEquals(BigDecimal(9), source.stock(DEMO_HOUSEHOLD_ID).getOrThrow().items.single().availableQuantity)
+    }
+
+    @Test fun aCountMayBeZeroWhileAnIssueMayNot() = runFlow {
+        assertEquals(0, parseG2Count(" 0,0 ")!!.signum())
+        assertEquals(BigDecimal("1.5"), parseG2Count("1,5"))
+        listOf("", "-1", "1e2", "0.0000001").forEach { assertNull(it, parseG2Count(it)) }
+        listOf("0", "0.0").forEach { assertNull(it, parseG2Quantity(it)) }
+
+        owner()
+        val viewModel = inventory()
+        runCurrent()
+        viewModel.stocktake(DEMO_LOT_ID, "0.0", "Hỏng", "")
+        runCurrent()
+        assertNull(viewModel.action.value.errorRes)
+        assertEquals(0, lot(viewModel).quantity.signum())
     }
 
     @Test fun retriedRequestAppliesOnceAndConcurrentIssuesCannotGoNegative() = runFlow {

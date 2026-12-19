@@ -415,7 +415,8 @@ service cloud.firestore {
         && movement.get('fromLocation', null) == old.get('location', null)
         && movement.get('toLocation', null) == next.get('location', null)
         && movement.get('minQuantityMicros', null) == next.get('minQuantityMicros', null)
-        && ((movement.type == 'ISSUE' && old.expiresAt > request.time.toMillis() && movement.amountMicros > 0
+        && ((movement.type == 'ISSUE' && g2IssueHasRecipient(householdId, id)
+              && old.expiresAt > request.time.toMillis() && movement.amountMicros > 0
               && movement.afterMicros == movement.beforeMicros - movement.amountMicros
               && next.get('location', null) == old.get('location', null)
               && next.get('minQuantityMicros', null) == old.get('minQuantityMicros', null))
@@ -427,8 +428,30 @@ service cloud.firestore {
                   ? movement.afterMicros - movement.beforeMicros : movement.beforeMicros - movement.afterMicros)));
     }
 
+    function g2StockPostingPath(householdId, movementId) {
+      return /databases/$(database)/documents/households/$(householdId)/g2_stock_postings/$(movementId);
+    }
+
+    function g2DispensePath(profileId, movementId) {
+      return /databases/$(database)/documents/profiles/$(profileId)/medication_dispenses/$(movementId);
+    }
+
+    // An issue commits only with the dispense record of its recipient. The unreadable posting names the profile,
+    // so the movement stays free of it; the dispense create checks the actor's MEDICATION WRITE on that profile.
+    function g2IssueHasRecipient(householdId, id) {
+      let recipient = getAfter(g2StockPostingPath(householdId, id)).data.profileId;
+      return getAfter(g2DispensePath(recipient, id)).data.householdId == householdId;
+    }
+
+    function g2StockPostingCreation(householdId, id, data) {
+      let path = g2InventoryPath(householdId, id);
+      return data.keys().hasOnly(['profileId']) && data.profileId is string
+        && !exists(path) && getAfter(path).data.type == 'ISSUE'
+        && getAfter(g2DispensePath(data.profileId, id)).data.householdId == householdId;
+    }
+
     // C05 issue: the recipient profile keeps who received the stock; the household movement does not.
-    function g2DispenseCreation(id, data) {
+    function g2DispenseCreation(profileId, id, data) {
       let path = g2InventoryPath(data.householdId, id);
       let movement = getAfter(path).data;
       return data.keys().hasOnly([
@@ -436,6 +459,7 @@ service cloud.firestore {
         ]) && data.g2Kind == 'dispense' && data.movementId == id && data.householdId is string
         && data.issuedBy == currentUid() && data.issuedAt is int && g2Product(data.product)
         && g2DecimalMatches(data.quantity, data.amountMicros)
+        && getAfter(g2StockPostingPath(data.householdId, id)).data.profileId == profileId
         && !exists(path) && movement.g2Kind == 'stockMovement' && movement.type == 'ISSUE'
         && movement.lot == data.lot && movement.amountMicros == data.amountMicros && movement.unit == data.unit;
     }
@@ -444,19 +468,43 @@ service cloud.firestore {
     function g2VaccinationReview(profileId, recordId, old, next) {
       let changed = next.diff(old).affectedKeys();
       let kept = old.get('distinctFrom', []);
+      let added = next.get('distinctFrom', []).removeAll(kept);
       return g2VaccinationHistory(old, next)
         && ((next.get('status', 'ACTIVE') == 'MERGED'
               && changed.hasOnly(['version', 'status', 'mergedInto', 'reminderAt', 'history'])
-              && next.get('reminderAt', null) == null && next.mergedInto is string && next.mergedInto != recordId
-              && g2VaccinationPair(profileId, old, next.mergedInto))
+              && next.get('reminderAt', null) == null
+              && g2VaccinationPair(profileId, recordId, old, next.mergedInto))
             || (changed.hasOnly(['version', 'distinctFrom', 'history']) && next.distinctFrom is list
-              && next.distinctFrom.size() == kept.size() + 1 && next.distinctFrom.hasAll(kept)));
+              && next.distinctFrom.size() == kept.size() + 1 && next.distinctFrom.hasAll(kept)
+              && added.size() == 1 && g2VaccinationPair(profileId, recordId, old, added[0])));
     }
 
-    function g2VaccinationPair(profileId, old, otherId) {
+    // Same conditions as vaccinationsLookDuplicate in the app: an open entry of the same profile with the same
+    // name, day and state, whose lot is equal or missing.
+    function g2VaccinationPair(profileId, recordId, old, otherId) {
       let other = get(/databases/$(database)/documents/profiles/$(profileId)/vaccinations/$(otherId)).data;
-      return other.g2Kind == 'vaccination' && !(other.get('status', 'ACTIVE') in ['CANCELED', 'MERGED'])
-        && other.name.lower() == old.name.lower();
+      return otherId is string && otherId.matches('[^/]+') && otherId != recordId
+        && other.g2Kind == 'vaccination' && !(other.get('status', 'ACTIVE') in ['CANCELED', 'MERGED'])
+        && other.name.trim().lower() == old.name.trim().lower()
+        && g2VaccinationGiven(other) == g2VaccinationGiven(old)
+        && g2VaccinationDay(other) == g2VaccinationDay(old)
+        && (g2VaccinationLot(other) == '' || g2VaccinationLot(old) == ''
+            || g2VaccinationLot(other) == g2VaccinationLot(old));
+    }
+
+    function g2VaccinationGiven(data) {
+      return data.get('status', 'ACTIVE') == 'COMPLETED' || data.planned != true;
+    }
+
+    // Day number in Asia/Ho_Chi_Minh (UTC+7, no DST).
+    function g2VaccinationDay(data) {
+      let planned = data.planned == true ? data.get('appointmentAt', data.date) : data.date;
+      let at = data.get('performedAt', null) == null ? planned : data.performedAt;
+      return (at + 25200000) / 86400000;
+    }
+
+    function g2VaccinationLot(data) {
+      return data.get('lot', null) == null ? '' : data.lot.trim().lower();
     }
 
     function g2MovementCreates(householdId, id, movement) {
@@ -787,7 +835,7 @@ service cloud.firestore {
       match /medication_dispenses/{dispenseId} {
         allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
         allow create: if (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
-          && g2DispenseCreation(dispenseId, request.resource.data);
+          && g2DispenseCreation(profileId, dispenseId, request.resource.data);
         allow update, delete: if false;
       }
 
@@ -945,6 +993,12 @@ service cloud.firestore {
       // Transaction-only proof. Inventory clients cannot resolve a movement to a profile.
       match /g2_intake_postings/{movementId} {
         allow create: if isSignedIn() && g2PostingCreation(householdId, movementId, request.resource.data);
+        allow read, update, delete: if false;
+      }
+
+      // Transaction-only proof of an issue's recipient (C05 #108), unreadable like the intake postings.
+      match /g2_stock_postings/{movementId} {
+        allow create: if isSignedIn() && g2StockPostingCreation(householdId, movementId, request.resource.data);
         allow read, update, delete: if false;
       }
 

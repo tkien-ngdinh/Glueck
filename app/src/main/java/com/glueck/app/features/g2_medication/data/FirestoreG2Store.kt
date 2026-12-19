@@ -392,6 +392,11 @@ internal class FirestoreG2Store @Inject constructor(
                     "reason" to change.reason, "fromLocation" to plan.fromLocation, "toLocation" to plan.toLocation,
                     "minQuantityMicros" to plan.minQuantityMicros,
                 ))
+                // Rules accept an issue only with both records; the posting links them and no client can read it.
+                if (recipient != null) txn.set(
+                    db.collection("households").document(householdId).collection("g2_stock_postings").document(movementId),
+                    mapOf("profileId" to recipient),
+                )
                 if (dispenseRef != null) txn.set(dispenseRef, mapOf(
                     G2_KIND to DISPENSE, "householdId" to householdId, "movementId" to movementId,
                     "lot" to change.lotId, "product" to lotSnapshot.product().fields(),

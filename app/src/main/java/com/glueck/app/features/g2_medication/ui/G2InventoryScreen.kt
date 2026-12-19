@@ -172,28 +172,21 @@ internal fun HouseholdInventoryContent(
         }
     }
     lots.firstOrNull { it.lotId == opened }?.let { lot ->
-        AlertDialog(
-            onDismissRequest = { opened = null },
-            title = { Text(lot.product.displayName) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    G2Detail(stringResource(R.string.g2_lot, lot.batchCode ?: lot.lotId))
-                    G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), lot.unitLabel()))
-                    G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
-                    lot.location?.let { G2Detail(stringResource(R.string.g2_stock_location_value, it)) }
-                    lot.minQuantity?.let { G2Detail(stringResource(R.string.g2_stock_threshold_value, number.format(it), lot.unitLabel())) }
-                    if (stock != null && startAction != null) {
-                        listOf(
-                            StockMode.ISSUE to R.string.g2_s05_action_out, StockMode.TRANSFER to R.string.g2_stock_transfer_title,
-                            StockMode.STOCKTAKE to R.string.g2_stock_count_title, StockMode.HISTORY to R.string.g2_s05_action_history,
-                        ).filter { stock.allows(it.first) }.forEach { (action, label) ->
-                            G2SecondaryButton(label, { startAction(action, lot.lotId) }, enabled = !stock.busy)
-                        }
-                    }
+        StockDialog(lot.product.displayName, { opened = null }, actions = { G2SecondaryButton(R.string.g2_back, { opened = null }) }) {
+            G2Detail(stringResource(R.string.g2_lot, lot.batchCode ?: lot.lotId))
+            G2Detail(stringResource(R.string.g2_stock_quantity, number.format(lot.quantity), lot.unitLabel()))
+            G2Detail(stringResource(R.string.g2_expiry, g2Date(lot.expiresAtEpochMillis - 1)))
+            lot.location?.let { G2Detail(stringResource(R.string.g2_stock_location_value, it)) }
+            lot.minQuantity?.let { G2Detail(stringResource(R.string.g2_stock_threshold_value, number.format(it), lot.unitLabel())) }
+            if (stock != null && startAction != null) {
+                listOf(
+                    StockMode.ISSUE to R.string.g2_s05_action_out, StockMode.TRANSFER to R.string.g2_stock_transfer_title,
+                    StockMode.STOCKTAKE to R.string.g2_stock_count_title, StockMode.HISTORY to R.string.g2_s05_action_history,
+                ).filter { stock.allows(it.first) }.forEach { (action, label) ->
+                    G2SecondaryButton(label, { startAction(action, lot.lotId) }, enabled = !stock.busy)
                 }
-            },
-            confirmButton = { TextButton(onClick = { opened = null }) { Text(stringResource(R.string.g2_back)) } },
-        )
+            }
+        }
     }
     val callbacks = stock
     val chosen = mode
@@ -204,7 +197,10 @@ internal fun HouseholdInventoryContent(
 }
 
 @Composable
-private fun StockLot.unitLabel() = if (unit == G2_TABLET_UNIT) stringResource(R.string.g2_tablet) else unit
+internal fun StockLot.unitLabel() = stockUnitLabel(unit)
+
+@Composable
+internal fun stockUnitLabel(unit: String) = if (unit == G2_TABLET_UNIT) stringResource(R.string.g2_tablet) else unit
 
 @Composable
 private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, stock: StockCallbacks?, onStock: (StockMode) -> Unit, onView: () -> Unit) {

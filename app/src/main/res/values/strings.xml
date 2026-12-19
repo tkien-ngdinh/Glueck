@@ -1649,6 +1649,13 @@ trước khi chuyển ca.</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
     <!-- C05 xuất / chuyển chỗ / kiểm kê và C21 nghi trùng (#108) -->
+    <string name="g2_not_recorded">chưa ghi</string>
+    <string name="g2_stock_lot_label">%1$s · %2$s · %3$s\u00A0%4$s</string>
+    <string name="g2_stock_lot_title">%1$s · %2$s</string>
+    <string name="g2_stock_count_invalid">Nhập số đếm được từ 0 trở lên, tối đa 6 chữ số thập phân và không có dấu phân cách hàng nghìn.</string>
+    <string name="g2_stock_lots_shown">Đang mở danh sách lô</string>
+    <string name="g2_stock_lots_hidden">Đang thu gọn danh sách lô</string>
+    <string name="g2_date_time">%1$s %2$s</string>
     <string name="g2_stock_issue_title">Xuất cấp phát</string>
     <string name="g2_stock_transfer_title">Chuyển chỗ và ngưỡng tồn</string>
     <string name="g2_stock_count_title">Kiểm kê điều chỉnh</string>
@@ -1662,7 +1669,8 @@ trước khi chuyển ca.</string>
     <string name="g2_stock_no_recipient">Mở một hồ sơ có quyền ghi thuốc để xuất cấp phát.</string>
     <string name="g2_stock_exceeds">Số lượng vượt quá số tồn của lô.</string>
     <string name="g2_stock_location">Vị trí cất giữ (tủ/ngăn)</string>
-    <string name="g2_stock_threshold">Ngưỡng tồn tối thiểu (không bắt buộc)</string>
+    <string name="g2_stock_threshold">Ngưỡng tồn tối thiểu</string>
+    <string name="g2_stock_optional">Không bắt buộc</string>
     <string name="g2_stock_counted">Số lượng đếm được</string>
     <string name="g2_stock_reason">Lý do điều chỉnh</string>
     <string name="g2_stock_confirm">Xác nhận</string>
