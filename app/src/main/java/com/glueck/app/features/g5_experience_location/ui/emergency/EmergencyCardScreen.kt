@@ -32,11 +32,16 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +96,8 @@ fun EmergencyCardRoute(
     val medsShared by viewModel.medsShared.collectAsStateWithLifecycle()
     val minimalShare by viewModel.minimalShare.collectAsStateWithLifecycle()
     val showSourceDialog by viewModel.showSourceDialog.collectAsStateWithLifecycle()
+    val showEditDialog by viewModel.showEditDialog.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val shortCardPreview by viewModel.shortCardPreview.collectAsStateWithLifecycle()
 
     EmergencyCardScreen(
@@ -101,6 +108,8 @@ fun EmergencyCardRoute(
         medsShared = medsShared,
         minimalShare = minimalShare,
         showSourceDialog = showSourceDialog,
+        showEditDialog = showEditDialog,
+        isSaving = isSaving,
         shortCardPreview = shortCardPreview,
         onBack = onBack,
         onRetry = viewModel::retry,
@@ -109,6 +118,10 @@ fun EmergencyCardRoute(
         onToggleAllergiesShared = viewModel::setAllergiesShared,
         onToggleMedsShared = viewModel::setMedsShared,
         onToggleMinimalShare = viewModel::setMinimalShare,
+        onToggleLockScreenShare = viewModel::setLockScreenShareEnabled,
+        onOpenEditDialog = viewModel::openEditDialog,
+        onCloseEditDialog = viewModel::closeEditDialog,
+        onSaveCardEdits = viewModel::saveCardEdits,
         onOpenSource = viewModel::openSource,
         onCloseSource = viewModel::closeSource,
         onExportShortCard = viewModel::exportAndOpenShortCard,
@@ -125,6 +138,8 @@ fun EmergencyCardScreen(
     medsShared: Boolean = true,
     minimalShare: Boolean = false,
     showSourceDialog: Boolean = false,
+    showEditDialog: Boolean = false,
+    isSaving: Boolean = false,
     shortCardPreview: ShortEmergencyCard? = null,
     onBack: () -> Unit,
     onRetry: () -> Unit,
@@ -133,6 +148,10 @@ fun EmergencyCardScreen(
     onToggleAllergiesShared: (Boolean) -> Unit = {},
     onToggleMedsShared: (Boolean) -> Unit = {},
     onToggleMinimalShare: (Boolean) -> Unit = {},
+    onToggleLockScreenShare: (Boolean) -> Unit = {},
+    onOpenEditDialog: () -> Unit = {},
+    onCloseEditDialog: () -> Unit = {},
+    onSaveCardEdits: (String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     onOpenSource: () -> Unit = {},
     onCloseSource: () -> Unit = {},
     onExportShortCard: () -> Unit = {},
@@ -147,9 +166,9 @@ fun EmergencyCardScreen(
         modifier = Modifier
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(
                 start = spacing.screenPadding,
                 end = spacing.screenPadding,
@@ -284,9 +303,8 @@ fun EmergencyCardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Contact card -> y=320..468 (148dp, borderless, exact 24dp row spacing)
+            // Contact card -> natural height so 1 contact has no empty gap (2 contacts ~= 148dp)
             GlueckCard(
-                modifier = Modifier.heightIn(min = 148.dp),
                 shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
                 border = null,
@@ -352,6 +370,15 @@ fun EmergencyCardScreen(
                         checked = minimalShare,
                         onCheckedChange = onToggleMinimalShare,
                     )
+                    S12ToggleRow(
+                        iconRes = R.drawable.ic_lock,
+                        iconBg = if (isDark) Color(0xFF182D2F) else Color(0xFFEAF8F5),
+                        iconTint = if (isDark) Color(0xFF8BE2E3) else Color(0xFF006B6D),
+                        title = stringResource(R.string.g5_s12_lockscreen_title),
+                        subtitle = stringResource(R.string.g5_s12_lockscreen_sub),
+                        checked = card.lockScreenShareEnabled,
+                        onCheckedChange = onToggleLockScreenShare,
+                    )
                 }
             }
 
@@ -360,6 +387,11 @@ fun EmergencyCardScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
                 G5ActionRow {
+                    G5ChoiceChip(
+                        label = stringResource(R.string.g5_s12_edit_card),
+                        selected = showEditDialog,
+                        onClick = onOpenEditDialog,
+                    )
                     G5ChoiceChip(
                         label = stringResource(R.string.g5_s12_open_source),
                         selected = false,
@@ -386,6 +418,89 @@ fun EmergencyCardScreen(
                 )
 
                 G5BodyText(text = stringResource(R.string.g5_s12_not_medical_emergency), muted = true)
+            }
+
+            if (showEditDialog) {
+                var editName by rememberSaveable(card) { mutableStateOf(card.displayName) }
+                var editBlood by rememberSaveable(card) { mutableStateOf(card.bloodType) }
+                var editAllergies by rememberSaveable(card) { mutableStateOf(card.allergies.joinToString(", ")) }
+                var editConditions by rememberSaveable(card) { mutableStateOf(card.conditions.joinToString(", ")) }
+                var editContactName by rememberSaveable(card) { mutableStateOf(card.contacts.firstOrNull()?.name.orEmpty()) }
+                var editContactPhone by rememberSaveable(card) { mutableStateOf(card.contacts.firstOrNull()?.phone.orEmpty()) }
+
+                AlertDialog(
+                    onDismissRequest = onCloseEditDialog,
+                    title = { Text(stringResource(R.string.g5_s12_edit_title)) },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { editName = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_name)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = editBlood,
+                                onValueChange = { editBlood = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_blood)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = editAllergies,
+                                onValueChange = { editAllergies = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_allergies)) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = editConditions,
+                                onValueChange = { editConditions = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_conditions)) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = editContactName,
+                                onValueChange = { editContactName = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_contact_name)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = editContactPhone,
+                                onValueChange = { editContactPhone = it },
+                                label = { Text(stringResource(R.string.g5_s12_field_contact_phone)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                onSaveCardEdits(
+                                    editName,
+                                    editBlood,
+                                    editAllergies,
+                                    editConditions,
+                                    editContactName,
+                                    editContactPhone,
+                                )
+                            },
+                        ) {
+                            Text(stringResource(R.string.g5_s12_save))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onCloseEditDialog) {
+                            Text(stringResource(R.string.g5_s12_close))
+                        }
+                    },
+                )
             }
 
             if (showSourceDialog) {

@@ -1173,6 +1173,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.
+    match /care_articles/{articleId} {
+      allow get: if isSignedIn()
+        && (resource == null || resource.data.isModerated == true);
+      allow list: if isSignedIn()
+        && resource.data.isModerated == true;
+      allow write: if false;
+    }
+
     // Default deny-all for every other path
     match /{document=**} {
       allow read, write: if false;

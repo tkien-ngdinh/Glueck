@@ -7,14 +7,9 @@ import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.LocationShareSession
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
-import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
-import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
-import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
-import com.glueck.app.features.g5_experience_location.model.TrustedArticle
-import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 
 private fun <T> unavailable(feature: String): Result<T> =
@@ -38,14 +33,6 @@ internal object UnavailableLocationShareContract : LocationShareContract {
         profileId: String?,
         nowEpochMillis: Long?,
     ): Result<List<LocationShareSession>> = unavailable("C24 LocationShareContract")
-}
-
-internal object UnavailableEmergencyCardRepository : EmergencyCardRepository {
-    override suspend fun loadEmergencyCard(
-        actorId: String,
-        profileId: String,
-        simulateStale: Boolean,
-    ): Result<EmergencyCardSnapshot> = unavailable("C12 EmergencyCardRepository")
 }
 
 internal object UnavailableFamilyHomeRepository : FamilyHomeRepository {
@@ -84,9 +71,4 @@ internal object UnavailableVietnameseAssistantRepository : VietnameseAssistantRe
         profileId: String,
         action: AssistantPendingAction,
     ): Result<String> = unavailable("C14 VietnameseAssistantRepository")
-}
-
-internal object UnavailableTrustedReadingRepository : TrustedReadingRepository {
-    override suspend fun listArticles(topic: ReadingTopic): Result<List<TrustedArticle>> =
-        unavailable("C15 TrustedReadingRepository")
 }

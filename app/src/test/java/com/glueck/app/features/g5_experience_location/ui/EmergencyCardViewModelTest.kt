@@ -70,4 +70,27 @@ class EmergencyCardViewModelTest : G5ViewModelFixture() {
         vm.closeShortCardPreview()
         assertEquals(null, vm.shortCardPreview.value)
     }
+
+    @Test
+    fun saveCardEditsAndLockScreenShareToggleUpdateSnapshot() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = emergencyViewModel()
+
+        vm.setLockScreenShareEnabled(true)
+        assertTrue(vm.state.value.data<EmergencyCardSnapshot>().lockScreenShareEnabled)
+
+        vm.saveCardEdits(
+            displayName = "Bà Nội",
+            bloodType = "B+",
+            allergiesText = "Aspirin, Tôm",
+            conditionsText = "Huyết áp cao",
+            contactName = "Minh",
+            contactPhone = "0909888777",
+        )
+        val updated = vm.state.value.data<EmergencyCardSnapshot>()
+        assertEquals("Bà Nội", updated.displayName)
+        assertEquals("B+", updated.bloodType)
+        assertEquals(listOf("Aspirin", "Tôm"), updated.allergies)
+        assertEquals("Minh", updated.contacts.first().name)
+    }
 }

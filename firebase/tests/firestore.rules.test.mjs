@@ -598,3 +598,86 @@ describe("C02 Firestore Security Rules (#54)", () => {
     await assertFails(deleteDoc(handoffRef));
   });
 });
+
+describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
+  it("enforces EMERGENCY_CARD scope on profiles/{profileId}/emergency_card/{cardId}", async () => {
+    await seedProfile("profile-ice", "uid-owner");
+    const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
+    const granteeDb = testEnv.authenticatedContext("uid-grantee").firestore();
+    const strangerDb = testEnv.authenticatedContext("uid-stranger").firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "profile_grants", "PROFILE__profile-ice__uid-grantee"), {
+        targetType: "PROFILE",
+        profileId: "profile-ice",
+        ownerAccountId: "uid-owner",
+        granteeAccountId: "uid-grantee",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { EMERGENCY_CARD: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    const cardRefOwner = doc(ownerDb, "profiles", "profile-ice", "emergency_card", "default");
+    await assertSucceeds(
+      setDoc(cardRefOwner, {
+        displayName: "Nguyễn Minh Anh",
+        bloodType: "O+",
+        allergies: ["Penicillin"],
+        lockScreenShareEnabled: true,
+      })
+    );
+
+    // Grantee with READ can read, cannot write; stranger cannot read
+    await assertSucceeds(getDoc(doc(granteeDb, "profiles", "profile-ice", "emergency_card", "default")));
+    await assertFails(
+      setDoc(doc(granteeDb, "profiles", "profile-ice", "emergency_card", "default"), {
+        bloodType: "A+",
+      })
+    );
+    await assertFails(getDoc(doc(strangerDb, "profiles", "profile-ice", "emergency_card", "default")));
+  });
+
+  it("allows signed-in users to read moderated care_articles and denies client writes", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "care_articles", "art-moderated"), {
+        title: "Chăm sóc người cao tuổi",
+        sourceOrganization: "Bộ Y tế",
+        sourceUrl: "https://moh.gov.vn/",
+        isModerated: true,
+      });
+      await setDoc(doc(db, "care_articles", "art-draft"), {
+        title: "Bài nháp chưa duyệt",
+        sourceOrganization: "Draft",
+        sourceUrl: "https://example.com/",
+        isModerated: false,
+      });
+      await setDoc(doc(db, "care_articles", "art-missing-flag"), {
+        title: "Bài quên gắn cờ isModerated",
+        sourceOrganization: "Draft",
+        sourceUrl: "https://example.com/",
+      });
+    });
+
+    const signedInDb = testEnv.authenticatedContext("uid-reader").firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+
+    await assertSucceeds(getDoc(doc(signedInDb, "care_articles", "art-moderated")));
+    await assertFails(getDoc(doc(signedInDb, "care_articles", "art-draft")));
+    await assertFails(getDoc(doc(signedInDb, "care_articles", "art-missing-flag")));
+    await assertSucceeds(
+      getDocs(query(collection(signedInDb, "care_articles"), where("isModerated", "==", true)))
+    );
+    await assertFails(getDoc(doc(anonDb, "care_articles", "art-moderated")));
+    await assertFails(
+      setDoc(doc(signedInDb, "care_articles", "art-client"), {
+        title: "Client write",
+        isModerated: true,
+      })
+    );
+  });
+});
