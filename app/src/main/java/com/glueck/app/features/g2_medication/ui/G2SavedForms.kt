@@ -3,8 +3,10 @@ package com.glueck.app.features.g2_medication.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,11 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glueck.app.R
 import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g2_medication.data.CertificatePreview
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.IntakeAllocation
@@ -185,21 +190,35 @@ internal fun SavedVaccinations(
         }
 }
 
-/** C21 DuplicateReview: the kept entry and the one proposed for merging, side by side. */
+/** C21 DuplicateReview on the S21 list card (Figma 2062:7581 / 2062:7865): the kept entry on the raised row, then the one to merge. */
 @Composable
 private fun DuplicateReviewCard(pair: VaccinationDuplicate, busy: Boolean, review: (VaccinationDuplicate, Boolean) -> Unit) {
-    G2Card {
-        G2Heading(stringResource(R.string.g2_vax_review_title))
-        val kept = pair.primary
-        val day = kept.performedAt ?: if (kept.draft.planned) kept.appointmentAt else kept.draft.date
-        G2Detail(stringResource(R.string.g2_vax_review_body, kept.draft.name, g2Date(day)))
-        listOf(R.string.g2_vax_review_kept to kept, R.string.g2_vax_review_other to pair.duplicate).forEach { (label, item) ->
-            G2Detail(stringResource(label, recorded(item.draft.lot),
-                stringResource(if (item.certificate != null) R.string.g2_vax_reported else R.string.g2_vax_no_certificate)))
+    fun day(item: SavedVaccination) = item.performedAt ?: if (item.draft.planned) item.appointmentAt else item.draft.date
+    FrameCard(padding = PaddingValues(horizontal = 10.dp, vertical = 20.dp)) {
+        val inset = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+        FrameTitle(stringResource(R.string.g2_vax_review_title), GlueckTheme.colors.sectionAccentNext, inset)
+        Gap(10)
+        FrameText(stringResource(R.string.g2_vax_review_body, pair.primary.draft.name, g2Date(day(pair.primary))), inset,
+            style = frameText(13, FontWeight.Normal, -0.45f), color = GlueckTheme.colors.textMuted)
+        Gap(10)
+        listOf(pair.primary, pair.duplicate).forEachIndexed { index, item ->
+            val kept = index == 0
+            if (!kept) Gap(4)
+            FrameRow(
+                R.drawable.ic_vaccination_kit, item.draft.name,
+                stringResource(R.string.g2_vax_review_lot, recorded(item.draft.lot),
+                    stringResource(if (item.certificate != null) R.string.g2_vax_reported else R.string.g2_vax_no_certificate)),
+                dayMonth(day(item)),
+                stringResource(if (kept) R.string.g2_vax_review_kept else R.string.g2_vax_review_other),
+                if (kept) FrameTone.TEAL else FrameTone.NEUTRAL, 0.dp, upNext = kept, highlighted = kept, onClick = null,
+            )
         }
-        G2SecondaryButton(R.string.g2_vax_review_merge, { review(pair, true) }, enabled = !busy)
-        G2SecondaryButton(R.string.g2_vax_review_keep, { review(pair, false) }, enabled = !busy)
+        Gap(10)
+        FrameOutlineButton(stringResource(R.string.g2_vax_review_merge), { review(pair, true) }, inset, enabled = !busy)
+        Gap(8)
+        FrameOutlineButton(stringResource(R.string.g2_vax_review_keep), { review(pair, false) }, inset, enabled = !busy)
     }
+    Gap(16)
 }
 
 @Composable

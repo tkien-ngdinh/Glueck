@@ -1694,8 +1694,9 @@ before shift transfer.</string>
     <string name="g2_stock_alerts">%1$d lots expire within %2$d days · %3$d lots under minimum stock</string>
     <string name="g2_vax_review_title">Possible duplicate dose</string>
     <string name="g2_vax_review_body">There are two %1$s entries on %2$s. Merge the second into the kept one, or confirm they are separate doses.</string>
-    <string name="g2_vax_review_kept">Keep: lot %1$s · %2$s</string>
-    <string name="g2_vax_review_other">Merge: lot %1$s · %2$s</string>
+    <string name="g2_vax_review_lot">Lot %1$s · %2$s</string>
+    <string name="g2_vax_review_kept">Keep</string>
+    <string name="g2_vax_review_other">Merge</string>
     <string name="g2_vax_review_merge">Merge into the kept entry</string>
     <string name="g2_vax_review_keep">These are separate doses</string>
 </resources>

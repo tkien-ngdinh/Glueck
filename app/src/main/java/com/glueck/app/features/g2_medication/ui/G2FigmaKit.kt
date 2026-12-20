@@ -430,9 +430,11 @@ internal fun FrameRow(
     badgeWidth: Dp,
     upNext: Boolean,
     highlighted: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
-    Surface(onClick, shape = RoundedCornerShape(22.dp), color = if (highlighted) GlueckTheme.colors.raisedSurface else Color.Transparent) {
+    val shape = RoundedCornerShape(22.dp)
+    val color = if (highlighted) GlueckTheme.colors.raisedSurface else Color.Transparent
+    val content: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(60.dp).clip(RoundedCornerShape(18.dp))
@@ -455,6 +457,7 @@ internal fun FrameRow(
             }
         }
     }
+    if (onClick != null) Surface(onClick, shape = shape, color = color, content = content) else Surface(shape = shape, color = color, content = content)
 }
 
 // ───────────────────────────── header ─────────────────────────────

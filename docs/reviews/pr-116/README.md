@@ -1,4 +1,4 @@
-# PR #116 · đối chiếu UI C05 với Figma
+# PR #116 · đối chiếu UI C05 và C21 với Figma
 
 Các thao tác kho mở thành màn đầy đủ thay cho hộp thoại nổi. Trang Glueck trong Figma chưa có frame riêng cho năm màn này, nên bố cục và giá trị lớp lấy từ các frame gần nhất trong bản `.fig` đã bàn giao ở PR #89.
 
@@ -37,6 +37,32 @@ Không tính thanh trạng thái và vạch điều hướng của hệ thống.
 
 Phần còn lại ở năm màn mới là viền khử răng cưa của chữ và độ lệch làm tròn dp. Ở S05, số đo còn gồm thanh đáy nổi: PNG Figma của S05 không có thanh này trong khung nhìn đầu.
 
+## C21 · Sổ tiêm chủng
+
+| Ảnh | Nguồn | Cách chụp |
+| --- | --- | --- |
+| `vi_S21_*` (kèm `_scroll`) | S21 `2062:7581` / `2062:7865` | Route thật, dữ liệu FAKE cố định |
+| `vi_S21-DUPLICATE_*` | Thẻ danh sách của S21 | Nội dung S21 của hồ sơ thật, dựng trong test với hai mục cố định, không có thanh đáy |
+
+Thẻ nghi trùng dùng lại thẻ danh sách của S21: tiêu đề có vạch nhấn, dòng nổi cho mục được giữ, dòng thường cho mục sẽ gộp và nút viền. Dữ liệu FAKE không có mục đã lưu nên route FAKE không hiện thẻ này. Trang Glueck trong Figma chưa có frame cho trạng thái nghi trùng, nên thẻ này chưa có số đo.
+
+Sai khác của S21 với PNG chính thức trong `docs/assets/figma`, do `scripts/visual_review.py` đo (`diff-s21/index.html`):
+
+| Vùng | Theme | Sai khác trung bình | Điểm ảnh lệch trên 15 |
+| --- | --- | --- | --- |
+| Đầu màn | Sáng | 6.64 | 6.62% |
+| Đầu màn | Tối | 7.07 | 6.81% |
+| Cuộn xuống | Sáng | 5.20 | 5.65% |
+| Cuộn xuống | Tối | 5.52 | 5.70% |
+| Thanh đáy | Sáng | 119.17 | 78.20% |
+| Thanh đáy | Tối | 16.33 | 18.69% |
+
+Thanh đáy ở theme sáng là thanh kính dùng chung đã thống nhất ở #69; frame vẫn vẽ thanh tối. Ngày của các mũi trong dữ liệu FAKE tính theo ngày chạy nên khác ngày in trên frame.
+
+Form "Thêm ghi nhận đã tiêm" và danh sách mục đã lưu bên dưới thẻ nghi trùng có từ trước PR này và chưa theo frame S21.
+
 ## Chạy lại
 
 Test `S05StockDialogCaptureTest` đi đúng luồng thật: xuất 2 hộp, chuyển lô sang Kệ A2 với ngưỡng 2, kiểm kê còn 5, mở chi tiết lô rồi lịch sử.
+
+Ảnh S21 lấy từ `G2RouteCaptureTest` với tham số `screens=S21`. Ảnh thẻ nghi trùng lấy từ `S21DuplicateReviewCaptureTest`, test này cũng kiểm tra hai nút gộp và giữ riêng.
