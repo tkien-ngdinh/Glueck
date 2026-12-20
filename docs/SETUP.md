@@ -152,9 +152,9 @@ curl -i http://127.0.0.1:5001/glueck-app-60a0d/asia-southeast1/healthz
    - `FIREBASE_SERVICE_ACCOUNT_JSON=<chuỗi JSON 1 dòng của Service Account project glueck-app-60a0d>`
 2. **Cấu hình Android trong `local.properties`:**
    - Chế độ `EMULATOR`: có thể để trống `GLUECK_BACKEND_BASE_URL=` — app tự fallback về `http://<FIREBASE_EMULATOR_HOST>:8081` (chạy bằng `cd functions && npm run serve:standalone`).
-   - Chế độ `FIREBASE`: đặt `GLUECK_BACKEND_BASE_URL=https://<render-app>.onrender.com` (bắt buộc HTTPS). App tự đính kèm `Authorization: Bearer <Firebase ID Token>` khi gọi `POST /dispatchPushEvent`.
+   - Chế độ `FIREBASE`: đặt `GLUECK_BACKEND_BASE_URL=https://glueck.onrender.com` (bắt buộc HTTPS). App tự đính kèm `Authorization: Bearer <Firebase ID Token>` khi gọi `POST /dispatchPushEvent`.
 3. **Kiểm tra sức khỏe dịch vụ:**
    ```bash
-   curl -i https://<render-app>.onrender.com/healthz
+   curl -i https://glueck.onrender.com/healthz
    # Mong đợi: HTTP/2 200 kèm {"ok":true,"service":"glueck-backend",...}
    ```

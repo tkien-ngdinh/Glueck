@@ -20,21 +20,23 @@ import javax.inject.Singleton
  * with automatic local/Emulator fallback in [DataSourceMode.EMULATOR]).
  */
 object GlueckBackendConfig {
+    const val DEFAULT_RENDER_BACKEND_URL = "https://glueck.onrender.com"
     const val DEFAULT_LOCAL_STANDALONE_PORT = 8081
 
     /**
      * Resolves and validates the backend base URL for [mode].
      *
-     * - [DataSourceMode.FIREBASE]: requires a configured HTTPS URL (`GLUECK_BACKEND_BASE_URL`).
-     * - [DataSourceMode.EMULATOR]: uses [configuredBaseUrl] if set, else falls back to
-     *   `http://<emulatorHost>:8081` for local standalone server development.
+     * - [DataSourceMode.FIREBASE]: uses [configuredBaseUrl] (defaulting to [DEFAULT_RENDER_BACKEND_URL])
+     *   and strictly enforces HTTPS.
+     * - [DataSourceMode.EMULATOR]: falls back to `http://<emulatorHost>:8081` when [configuredBaseUrl]
+     *   is blank or still points to [DEFAULT_RENDER_BACKEND_URL], preventing emulator tokens from
+     *   being sent to the production Render server.
      * - [DataSourceMode.FAKE]: returns null (no outbound HTTP in FAKE mode).
      *
      * @param mode Active [DataSourceMode].
      * @param configuredBaseUrl Value from `BuildConfig.GLUECK_BACKEND_BASE_URL`.
      * @param emulatorHost Value from `BuildConfig.FIREBASE_EMULATOR_HOST`.
      * @return Normalized base URL without trailing slash, or null in FAKE mode.
-     * @throws ContractError.NotFound if [mode] is FIREBASE and no URL is configured.
      * @throws ContractError.Forbidden if [mode] is FIREBASE and URL is not HTTPS.
      */
     fun resolveBaseUrl(
@@ -46,7 +48,7 @@ object GlueckBackendConfig {
         return when (mode) {
             DataSourceMode.FAKE -> null
             DataSourceMode.EMULATOR -> {
-                if (trimmed.isNotEmpty()) {
+                if (trimmed.isNotEmpty() && !trimmed.equals(DEFAULT_RENDER_BACKEND_URL, ignoreCase = true)) {
                     trimmed
                 } else {
                     val host = emulatorHost.trim().ifBlank { "10.0.2.2" }
@@ -54,17 +56,13 @@ object GlueckBackendConfig {
                 }
             }
             DataSourceMode.FIREBASE -> {
-                if (trimmed.isEmpty()) {
-                    throw ContractError.NotFound(
-                        "GLUECK_BACKEND_BASE_URL is not configured for FIREBASE mode",
-                    )
-                }
-                if (!trimmed.startsWith("https://", ignoreCase = true)) {
+                val resolved = trimmed.ifEmpty { DEFAULT_RENDER_BACKEND_URL }
+                if (!resolved.startsWith("https://", ignoreCase = true)) {
                     throw ContractError.Forbidden(
                         "GLUECK_BACKEND_BASE_URL must use HTTPS in FIREBASE mode",
                     )
                 }
-                trimmed
+                resolved
             }
         }
     }

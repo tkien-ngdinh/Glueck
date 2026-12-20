@@ -64,18 +64,33 @@ class GlueckBackendPushDispatcherTest {
             GlueckBackendConfig.resolveBaseUrl(DataSourceMode.EMULATOR, "", "10.0.2.2"),
         )
         assertEquals(
-            "https://glueck-backend.onrender.com",
+            "http://10.0.2.2:8081",
             GlueckBackendConfig.resolveBaseUrl(
-                DataSourceMode.FIREBASE,
-                "https://glueck-backend.onrender.com/",
+                DataSourceMode.EMULATOR,
+                GlueckBackendConfig.DEFAULT_RENDER_BACKEND_URL,
                 "10.0.2.2",
             ),
         )
-
-        val missingErr = runCatching {
-            GlueckBackendConfig.resolveBaseUrl(DataSourceMode.FIREBASE, "", "10.0.2.2")
-        }.exceptionOrNull()
-        assertTrue(missingErr is ContractError.NotFound)
+        assertEquals(
+            "http://192.168.1.50:8081",
+            GlueckBackendConfig.resolveBaseUrl(
+                DataSourceMode.EMULATOR,
+                "http://192.168.1.50:8081/",
+                "10.0.2.2",
+            ),
+        )
+        assertEquals(
+            GlueckBackendConfig.DEFAULT_RENDER_BACKEND_URL,
+            GlueckBackendConfig.resolveBaseUrl(DataSourceMode.FIREBASE, "", "10.0.2.2"),
+        )
+        assertEquals(
+            "https://glueck.onrender.com",
+            GlueckBackendConfig.resolveBaseUrl(
+                DataSourceMode.FIREBASE,
+                "https://glueck.onrender.com/",
+                "10.0.2.2",
+            ),
+        )
 
         val cleartextErr = runCatching {
             GlueckBackendConfig.resolveBaseUrl(DataSourceMode.FIREBASE, "http://glueck.onrender.com", "10.0.2.2")
@@ -90,14 +105,14 @@ class GlueckBackendPushDispatcherTest {
             mode = DataSourceMode.FIREBASE,
             tokenProvider = { "firebase-jwt-id-token-123" },
             httpTransport = transport,
-            configuredBaseUrlProvider = { "https://glueck-backend.onrender.com/" },
+            configuredBaseUrlProvider = { "https://glueck.onrender.com/" },
             emulatorHostProvider = { "10.0.2.2" },
         )
 
         val health = dispatcher.checkHealth().getOrThrow()
         assertTrue(health.ok)
         assertEquals(200, health.statusCode)
-        assertEquals("GET https://glueck-backend.onrender.com/healthz", transport.requests[0].first)
+        assertEquals("GET https://glueck.onrender.com/healthz", transport.requests[0].first)
 
         val dispatch = dispatcher.dispatchPushEvent(
             recipientAccountIds = listOf("uid-caregiver-01"),
@@ -109,7 +124,7 @@ class GlueckBackendPushDispatcherTest {
         assertEquals(0, dispatch.deniedCount)
 
         val postCall = transport.requests[1]
-        assertEquals("POST https://glueck-backend.onrender.com/dispatchPushEvent", postCall.first)
+        assertEquals("POST https://glueck.onrender.com/dispatchPushEvent", postCall.first)
         assertEquals("Bearer firebase-jwt-id-token-123", postCall.third["Authorization"])
         assertTrue(postCall.second.contains("\"eventType\":\"CHAT_MESSAGE_NEW\""))
         assertTrue(postCall.second.contains("\"recipientAccountIds\":[\"uid-caregiver-01\"]"))
@@ -121,7 +136,7 @@ class GlueckBackendPushDispatcherTest {
             mode = DataSourceMode.FIREBASE,
             tokenProvider = { null },
             httpTransport = FakeHttpTransport(),
-            configuredBaseUrlProvider = { "https://glueck-backend.onrender.com" },
+            configuredBaseUrlProvider = { "https://glueck.onrender.com" },
             emulatorHostProvider = { "10.0.2.2" },
         )
         val missingTokenErr = noTokenDispatcher.dispatchPushEvent(
@@ -137,7 +152,7 @@ class GlueckBackendPushDispatcherTest {
             mode = DataSourceMode.FIREBASE,
             tokenProvider = { "expired-token" },
             httpTransport = rejectedTransport,
-            configuredBaseUrlProvider = { "https://glueck-backend.onrender.com" },
+            configuredBaseUrlProvider = { "https://glueck.onrender.com" },
             emulatorHostProvider = { "10.0.2.2" },
         )
         val rejectedErr = rejectedDispatcher.dispatchPushEvent(

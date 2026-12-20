@@ -13,5 +13,5 @@ MAPS_API_KEY=REPLACE_WITH_YOUR_LOCAL_MAPS_KEY
 
 # Backend HTTP chung trên Render Free Tier cho T02b Push & các route Render (#109).
 # Chế độ EMULATOR để trống sẽ tự fallback sang http://<FIREBASE_EMULATOR_HOST>:8081 (standaloneServer.ts).
-# Chế độ FIREBASE điền URL HTTPS Render thật (vd: https://glueck-backend.onrender.com).
-GLUECK_BACKEND_BASE_URL=
+# Chế độ FIREBASE mặc định dùng URL Render thật (https://glueck.onrender.com); khi bật USE_FIREBASE_EMULATOR=true sẽ tự fallback về http://<FIREBASE_EMULATOR_HOST>:8081.
+GLUECK_BACKEND_BASE_URL=https://glueck.onrender.com
