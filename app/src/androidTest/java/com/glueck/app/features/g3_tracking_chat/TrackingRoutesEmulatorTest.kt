@@ -1,12 +1,11 @@
 package com.glueck.app.features.g3_tracking_chat
 
 import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -70,7 +69,7 @@ class TrackingRoutesEmulatorTest {
             capture("S07-ghi-chi-so-sang")
             tap(R.string.showcase_s07_history)
             waitFor("Khám định kỳ")
-            capture("S07-lich-su-sang", compose.onRoot().captureToImage().asAndroidBitmap())
+            capture("S07-lich-su-sang")
             val marker = hasText("Khám định kỳ")
             compose.onAllNodes(marker and hasClickAction()).onFirst().bringIntoView().performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
@@ -114,7 +113,7 @@ class TrackingRoutesEmulatorTest {
                 compose.onAllNodes(growth).fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodes(hasText(ctx.getString(R.string.state_loading))).fetchSemanticsNodes().isEmpty()
             }
-            capture("S08-tang-truong-sang", compose.onRoot().captureToImage().asAndroidBitmap())
+            capture("S08-tang-truong-sang")
             tap(R.string.g3_pregnancy)
             tap(R.string.g3_pregnancy_add)
             capture("S08-thai-ky-them-sang")
@@ -171,7 +170,7 @@ class TrackingRoutesEmulatorTest {
             compose.runOnUiThread { compose.activity.easyModeManager.setEasyMode(false) }
             back()
             waitFor(growthValue)
-            capture("S08-tang-truong-toi", compose.onRoot().captureToImage().asAndroidBitmap())
+            capture("S08-tang-truong-toi")
             tap(R.string.g3_pregnancy)
             tap(R.string.g3_pregnancy_add)
             capture("S08-thai-ky-them-toi")
@@ -185,7 +184,7 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_journal)
             tap(R.string.showcase_s07_history)
             waitFor("Khám định kỳ")
-            capture("S07-lich-su-toi", compose.onRoot().captureToImage().asAndroidBitmap())
+            capture("S07-lich-su-toi")
             tap(R.string.g3_user_threshold)
             waitFor(threshold)
             capture("S07-nguong-toi")
@@ -236,15 +235,24 @@ class TrackingRoutesEmulatorTest {
     private fun SemanticsNodeInteraction.bringIntoView(): SemanticsNodeInteraction =
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
-    private fun capture(name: String, frame: Bitmap? = null) {
+    private fun capture(name: String) {
         val dir = File(compose.activity.filesDir, "issue111-approved-frames").apply { mkdirs() }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
         compose.waitForIdle()
-        val dialog = compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
-        val bitmap = frame ?: if (dialog) {
-            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        } else {
-            compose.onRoot().captureToImage().asAndroidBitmap()
+        val window = automation.rootInActiveWindow
+        if (window != null && window.packageName?.toString() in setOf("android", "com.android.systemui")) {
+            val systemDialog = window.findAccessibilityNodeInfosByText("Giao diện người dùng hệ thống không phản hồi").isNotEmpty() ||
+                window.findAccessibilityNodeInfosByText("System UI isn't responding").isNotEmpty()
+            if (systemDialog) {
+                val dismiss = window.findAccessibilityNodeInfosByText("Đợi").firstOrNull()
+                    ?: window.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+                dismiss?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
         }
+        runCatching { automation.waitForIdle(250, 3_000) }
+        instrumentation.waitForIdleSync()
+        val bitmap = checkNotNull(automation.takeScreenshot())
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
