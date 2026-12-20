@@ -3,6 +3,7 @@ package com.glueck.app.features.g3_tracking_chat
 import android.graphics.Bitmap
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -90,8 +93,8 @@ class TrackingRoutesEmulatorTest {
             back()
             tap(R.string.showcase_s07_metric_bp)
             tap(R.string.g3_steps)
-            waitFor(ctx.getString(R.string.g3_step_begin))
             capture("S07-buoc-chan-sang")
+            waitFor(ctx.getString(R.string.g3_step_begin))
             tap(R.string.g3_manual)
             waitFor(ctx.getString(R.string.g3_step_manual_title))
             capture("S07-buoc-chan-nhap-tay-sang")
@@ -133,9 +136,7 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_baby_journal)
             tap(R.string.g3_baby_add)
             capture("S08-nhat-ky-be-them-bu-sang")
-            tap(R.string.g3_baby_feeding)
-            tap(R.string.g3_baby_diaper)
-            tap(R.string.g3_record_not_set)
+            tap(R.string.g3_baby_diaper_short)
             tap(R.string.g3_baby_wet)
             input(R.string.g3_baby_notes, "Thay tã sau khi bé thức dậy")
             capture("S08-nhat-ky-be-them-ta-sang")
@@ -216,12 +217,16 @@ class TrackingRoutesEmulatorTest {
         val text = compose.activity.getString(res)
         val matcher = (hasText(text) or hasContentDescription(text)) and hasClickAction()
         compose.waitUntil(25_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(matcher).onFirst().bringIntoView().performClick()
+        compose.onAllNodes(matcher).onFirst().bringIntoView().performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 
     private fun waitFor(text: String) {
         val matcher = hasText(text)
-        compose.waitUntil(25_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(25_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Missing $text on screen:\n" + compose.onRoot().printToString(maxDepth = 5), error)
+        }
         compose.onAllNodes(matcher).onFirst().bringIntoView().assertIsDisplayed()
     }
 
@@ -229,7 +234,7 @@ class TrackingRoutesEmulatorTest {
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
     private fun capture(name: String, frame: Bitmap? = null) {
-        val dir = File(compose.activity.filesDir, "issue111-final-ui").apply { mkdirs() }
+        val dir = File(compose.activity.filesDir, "issue111-verified-ui").apply { mkdirs() }
         compose.waitForIdle()
         val dialog = compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
         val bitmap = frame ?: if (dialog) {

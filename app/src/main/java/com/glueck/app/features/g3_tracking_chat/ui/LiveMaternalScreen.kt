@@ -129,7 +129,7 @@ private fun MaternalRecords(
     }
     val title = stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal)
     JournalPage(
-        header = { JournalBack(back, title, centered = pregnancy) },
+        header = { JournalBack(back, title, centered = true) },
         footer = if (!pregnancy && snapshot != null && !snapshot.fromCache) {
             { JournalAction(stringResource(R.string.g3_baby_add), { start(BabyCareKind.FEEDING) }, accent = true) }
         } else null,
@@ -175,9 +175,26 @@ private fun MaternalRecords(
                 if (entries.isEmpty()) {
                     MaternalEmpty(Icons.Outlined.ChildCare, stringResource(R.string.g3_baby_empty), stringResource(R.string.g3_baby_empty_detail))
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    entries.forEach { record ->
-                        BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                if (entries.isNotEmpty()) {
+                    JournalCard(padding = 0, gap = 0) {
+                        entries.forEachIndexed { index, record ->
+                            if (index > 0) HorizontalDivider(color = JournalColors.line)
+                            BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                        }
+                    }
+                    val earlier = visible.filter { recordDay(it.payload) < day }.groupBy { recordDay(it.payload) }
+                        .toSortedMap(compareByDescending { it })
+                    earlier.entries.take(1).forEach { (date, older) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            JournalText(G3DateNumeric(date * DAY_MILLIS, compact = true, utc = true), 16, FontWeight.SemiBold)
+                            JournalText(stringResource(R.string.g3_baby_event_count, older.size), 13, color = JournalColors.secondary)
+                        }
+                        JournalCard(padding = 0, gap = 0) {
+                            older.forEachIndexed { index, record ->
+                                if (index > 0) HorizontalDivider(color = JournalColors.line)
+                                BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                            }
+                        }
                     }
                 }
                 openGrowth?.let { WhoLink(it) }
@@ -187,9 +204,12 @@ private fun MaternalRecords(
     visible.firstOrNull { it.id == deletingId }?.let { record ->
         Dialog(onDismissRequest = { if (!deleting) deletingId = null }) {
             JournalCard(radius = 26, padding = 20, gap = 16) {
-                JournalHeading(stringResource(if (pregnancy) R.string.g3_pregnancy_delete_title else R.string.g3_baby_delete_title),
-                    stringResource(R.string.g3_record_delete_hint), 24)
-                JournalText(recordLabel(record.payload), 16, FontWeight.SemiBold)
+                val milestone = record.payload as? Pregnancy
+                val title = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_week, milestone.gestationalWeek)
+                    else stringResource(R.string.g3_baby_delete_title)
+                val hint = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_hint,
+                    G3DateNumeric(milestone.occurredAt), profileName) else stringResource(R.string.g3_record_delete_hint)
+                JournalHeading(title, hint, 20)
                 deleteError?.let { JournalNotice(stringResource(it), error = true) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     JournalAction(stringResource(android.R.string.cancel), { deletingId = null }, Modifier.weight(1f),
@@ -291,20 +311,18 @@ private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: ()
             .plus(" · ").plus(stringResource(R.string.g3_value_unit, G3Number(reading.lengthOrHeightCm), stringResource(R.string.g3_unit_cm))) },
         event.note,
     )
-    JournalCard(radius = 16, padding = 12) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Icon(event.kind.icon, null, Modifier.size(22.dp), tint = JournalColors.teal)
-            }
-            Column(Modifier.weight(1f)) {
-                JournalText(recordLabel(event), 16, FontWeight.SemiBold)
-                if (detail.isNotEmpty()) JournalText(detail.joinToString(" · "), 13, color = JournalColors.secondary)
-            }
-            val time = event.measurementTime ?: event.occurredAt.takeIf { event.measurement == null }
-            time?.let { JournalText(G3Time(it), 13, color = JournalColors.secondary) }
-            if (!cached) RecordActions(edit, delete)
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(event.kind.icon, null, Modifier.size(22.dp), tint = JournalColors.teal)
         }
+        Column(Modifier.weight(1f)) {
+            JournalText(recordLabel(event), 16, FontWeight.SemiBold)
+            if (detail.isNotEmpty()) JournalText(detail.joinToString(" · "), 13, color = JournalColors.secondary)
+        }
+        val time = event.measurementTime ?: event.occurredAt.takeIf { event.measurement == null }
+        time?.let { JournalText(G3Time(it), 13, FontWeight.SemiBold, JournalColors.secondary) }
+        if (!cached) RecordActions(edit, delete)
     }
 }
 
@@ -313,7 +331,7 @@ private fun RecordActions(edit: () -> Unit, delete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton({ menu = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.g3_record_options), tint = JournalColors.secondary)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.g3_record_options), tint = JournalColors.secondary)
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(stringResource(R.string.g3_record_edit)) }, { menu = false; edit() })
@@ -407,10 +425,12 @@ internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = 
 
 @Composable
 internal fun WhoLink(onClick: () -> Unit) {
-    Surface(onClick, Modifier.fillMaxWidth(), color = JournalColors.tealSoft, shape = RoundedCornerShape(16.dp)) {
+    Surface(onClick, Modifier.fillMaxWidth(), color = JournalColors.card, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.heightIn(min = 68.dp).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Outlined.ShowChart, null, Modifier.size(24.dp), tint = JournalColors.teal)
+            Box(Modifier.size(44.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Outlined.ShowChart, null, Modifier.size(24.dp), tint = JournalColors.teal)
+            }
             Column(Modifier.weight(1f)) {
                 JournalText(stringResource(R.string.g3_baby_who), 15, FontWeight.SemiBold, JournalColors.teal)
                 JournalText(stringResource(R.string.g3_baby_who_hint), 13, color = JournalColors.secondary)

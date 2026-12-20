@@ -177,4 +177,8 @@
     <string name="g3_vaccine_loading">Loading doses…</string>
     <string name="g3_week_example">Example: 16</string>
     <string name="g3_weight_example">Example: 58.4</string>
+    <string name="g3_baby_diaper_short">Diaper</string>
+    <string name="g3_baby_notes_hint">Enter a note</string>
+    <string name="g3_pregnancy_delete_week">Delete the week %1$d milestone?</string>
+    <string name="g3_pregnancy_delete_hint">The %1$s milestone for %2$s and its appointment and weight will be removed permanently.</string>
 </resources>

@@ -3,14 +3,22 @@ package com.glueck.app.features.g3_tracking_chat.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -81,7 +89,7 @@ internal fun MaternalEntryForm(
                 pregnancy -> R.string.g3_pregnancy
                 editing -> R.string.g3_baby_edit
                 else -> R.string.g3_baby_add
-            }), centered = pregnancy, enabled = !working)
+            }), centered = true, enabled = !working)
         },
         footer = {
             JournalAction(stringResource(saveLabel), {
@@ -131,7 +139,10 @@ internal fun MaternalEntryForm(
                 suffix = stringResource(R.string.g3_unit_kg), hint = stringResource(R.string.g3_pregnancy_weight_help),
                 enabled = !working, options = decimals, pill = true, placeholder = stringResource(R.string.g3_weight_example))
         } else {
-            JournalText(if (age == null) profileName else "$profileName · $age", 14, FontWeight.SemiBold, JournalColors.secondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(22.dp), tint = JournalColors.secondary)
+                JournalText(if (age == null) profileName else "$profileName · $age", 14, FontWeight.SemiBold, JournalColors.secondary)
+            }
             val heading = when (kind) {
                 BabyCareKind.FEEDING -> R.string.g3_baby_feeding_title
                 BabyCareKind.DIAPER -> R.string.g3_baby_diaper_title
@@ -139,29 +150,32 @@ internal fun MaternalEntryForm(
                 BabyCareKind.CHILD_MEASUREMENT -> R.string.g3_baby_measurement_title
             }
             JournalHeading(stringResource(heading), stringResource(R.string.g3_baby_form_detail, profileName), 28)
-            MaternalChoice(stringResource(R.string.g3_baby_kind), stringResource(kind.label), BabyCareKind.entries,
-                { stringResource(it.label) }, working || editing, { kind = it; error = null })
+            MaternalOptions(
+                stringResource(R.string.g3_baby_kind), BabyCareKind.entries, kind, !working && !editing,
+                { option -> stringResource(if (option == BabyCareKind.DIAPER) R.string.g3_baby_diaper_short else option.label) },
+            ) { kind = it; error = null }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JournalSelect(stringResource(R.string.g3_baby_date), G3DateNumeric(enteredAt, compact = true), {
                     pickJournalDay(context, day) { selected ->
                         enteredAt = journalTimeOnDay(selected, enteredAt)
                         error = null
                     }
-                }, Modifier.weight(1f), enabled = !working)
+                }, Modifier.weight(1f), enabled = !working, pill = true)
                 JournalSelect(stringResource(if (kind == BabyCareKind.SLEEP) R.string.g3_baby_sleep_time else R.string.g3_baby_time),
                     G3Time(enteredAt), {
                         pickJournalTime(context, enteredAt) { picked ->
                             enteredAt = picked
                             error = null
                         }
-                    }, Modifier.weight(1f), enabled = !working)
+                    }, Modifier.weight(1f), enabled = !working, pill = true)
             }
             when (kind) {
                 BabyCareKind.FEEDING, BabyCareKind.SLEEP -> JournalField(stringResource(R.string.g3_baby_duration), duration,
                     { duration = it; error = null }, enabled = !working, options = numbers, isError = invalid)
-                BabyCareKind.DIAPER -> MaternalChoice(stringResource(R.string.g3_baby_diaper_state),
-                    condition?.let { stringResource(it.label) } ?: stringResource(R.string.g3_record_not_set),
-                    DiaperCondition.entries, { stringResource(it.label) }, working, { condition = it })
+                BabyCareKind.DIAPER -> MaternalOptions(
+                    stringResource(R.string.g3_baby_diaper_state), DiaperCondition.entries, condition, !working,
+                    { stringResource(it.label) },
+                ) { condition = it }
                 BabyCareKind.CHILD_MEASUREMENT -> {
                     JournalField(stringResource(R.string.g3_baby_weight_label), weight, { weight = it; error = null },
                         enabled = !working, options = decimals, isError = invalid)
@@ -171,7 +185,8 @@ internal fun MaternalEntryForm(
                 }
             }
             if (kind != BabyCareKind.CHILD_MEASUREMENT) {
-                JournalField(stringResource(R.string.g3_baby_notes), note, { if (it.length <= 500) note = it }, enabled = !working)
+                JournalField(stringResource(R.string.g3_baby_notes), note, { if (it.length <= 500) note = it },
+                    enabled = !working, pill = true, placeholder = stringResource(R.string.g3_baby_notes_hint))
             } else {
                 TextButton({ showReferenceInputs = !showReferenceInputs }, enabled = !working) {
                     Text(stringResource(R.string.g3_growth_reference))
@@ -203,6 +218,42 @@ internal fun MaternalEntryForm(
             },
             confirmButton = { TextButton({ who = false }) { Text(stringResource(R.string.action_close)) } },
         )
+    }
+}
+
+@Composable
+private fun <T> MaternalOptions(
+    title: String,
+    options: List<T>,
+    selected: T?,
+    enabled: Boolean,
+    label: @Composable (T) -> String,
+    choose: (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        JournalText(title, 14, FontWeight.SemiBold, JournalColors.secondary)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { choice ->
+                val active = choice == selected
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(active, enabled = enabled, role = Role.RadioButton, onClick = { choose(choice) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        Modifier.fillMaxWidth(), shape = CircleShape,
+                        color = if (active) JournalColors.inverse else JournalColors.card,
+                        border = if (active) null else BorderStroke(1.dp, JournalColors.line),
+                    ) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center) {
+                            JournalText(label(choice), 14, FontWeight.SemiBold,
+                                if (active) JournalColors.onInverse else JournalColors.secondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

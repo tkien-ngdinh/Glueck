@@ -177,4 +177,8 @@
     <string name="g3_vaccine_loading">Đang tải danh sách…</string>
     <string name="g3_week_example">VD: 16</string>
     <string name="g3_weight_example">VD: 58,4</string>
+    <string name="g3_baby_diaper_short">Tã</string>
+    <string name="g3_baby_notes_hint">Nhập ghi chú</string>
+    <string name="g3_pregnancy_delete_week">Xóa mốc tuần %1$d?</string>
+    <string name="g3_pregnancy_delete_hint">Mốc ngày %1$s của %2$s, gồm lịch khám và cân nặng đã ghi, sẽ bị xóa. Bạn không thể hoàn tác.</string>
 </resources>
