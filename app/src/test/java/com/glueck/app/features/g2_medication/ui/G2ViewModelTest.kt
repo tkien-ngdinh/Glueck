@@ -25,6 +25,17 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.core.contracts.MedicationProduct
+import com.glueck.app.features.g2_medication.data.AppliedTransition
+import com.glueck.app.features.g2_medication.data.LATEST_TRANSITION
+import com.glueck.app.features.g2_medication.data.LineDraft
+import com.glueck.app.features.g2_medication.data.SavedPrescription
+import com.glueck.app.features.g2_medication.data.TransitionDecision
+import com.glueck.app.features.g2_medication.data.TransitionLine
+import com.glueck.app.features.g2_medication.data.TransitionReview
+import com.glueck.app.features.g2_medication.data.digest
+import com.glueck.app.features.g2_medication.data.transitionId
+import com.glueck.app.features.g2_medication.data.G2WriteCommand
 import com.glueck.app.features.g2_medication.data.C03Image
 import com.glueck.app.features.g2_medication.data.MedicationImport
 import com.glueck.app.features.g2_medication.data.ChangeKind
@@ -503,16 +514,56 @@ class G2ViewModelTest {
     fun changeSetDisplaysOldAndNewRevisionsAndAllReviewStates() = runVmTest {
         owner()
         val viewModel = PrescriptionTransitionViewModel(
-            SavedStateHandle(mapOf("changeSetId" to DEMO_CHANGE_SET_ID)), access,
+            SavedStateHandle(mapOf("changeSetId" to DEMO_CHANGE_SET_ID)), access, repository(), writes(), G2Clock { now },
         ).track()
         runCurrent()
 
-        val changeSet = viewModel.screen.value.data()
+        val changeSet = requireNotNull(viewModel.screen.value.data().demo)
         assertEquals(DEMO_CHANGE_SET_ID, changeSet.id)
         assertEquals(1L, changeSet.scheduleVersion)
         assertTrue(changeSet.previous.prescriptionId != changeSet.latest.prescriptionId)
         assertEquals(listOf(ChangeKind.KEEP, ChangeKind.CHANGE, ChangeKind.STOP, ChangeKind.ADD), changeSet.lines.map { it.kind })
         assertNull(changeSet.lines.single { it.kind == ChangeKind.STOP }.new)
+    }
+
+    @Test
+    fun savedChangeSetIsSentOnceEveryLineIsConfirmedAndThenShowsTheAppliedState() = runVmTest {
+        owner()
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val source = SavedPrescription("rx-new", MedicationProduct("Follow-up", null, null, null), now)
+        val line = TransitionLine("rx-rx-new", ChangeKind.ADD, source, emptyList())
+        val id = transitionId(listOf(source.id))
+        val sent = mutableListOf<G2WriteCommand.Transition>()
+        val saved = object : G2Repository by repository(realMode) {
+            override suspend fun transition(profileId: String, changeSetId: String) = TransitionReview(
+                id, profileId, listOf(source), listOf(line),
+                applied = sent.lastOrNull()?.let { AppliedTransition(id, it.digest(), it.sourceIds, now, now, "uid", emptyList()) },
+            )
+            override suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) {
+                assertEquals(DEMO_PROFILE_ID, profileId)
+                sent += command
+            }
+        }
+        val viewModel = PrescriptionTransitionViewModel(
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now },
+        ).track()
+        runCurrent()
+        val review = requireNotNull(viewModel.screen.value.data().review)
+        assertNull(viewModel.screen.value.data().demo)
+        assertEquals(ChangeKind.ADD, viewModel.drafts.value.of(line).kind)
+
+        viewModel.apply(review)
+        runCurrent()
+        assertTrue(sent.isEmpty())
+        assertEquals(R.string.g2_conflict, viewModel.action.value.errorRes)
+
+        viewModel.save(line, LineDraft(ChangeKind.ADD, "1 tablet", dueAt = now + 60_000L))
+        viewModel.apply(review)
+        runCurrent()
+        assertNull(viewModel.action.value.errorRes)
+        assertEquals(TransitionDecision(ChangeKind.ADD, source.id, emptyList(), listOf(now + 60_000L), "1 tablet"),
+            sent.single().decisions.single())
+        assertNotNull(viewModel.screen.value.data().review?.applied)
     }
 
     @Test

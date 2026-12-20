@@ -14,6 +14,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -145,13 +146,82 @@ internal class FirestoreG2Store @Inject constructor(
                 }
                 job?.ensureActive()
                 access.requireCurrentSession(session)
-                txn.set(ref, identity + mapOf(
-                    "sourceAt" to source.savedAt, "product" to source.product.fields(), "medicationId" to source.id,
-                    "scheduleId" to input.id, "occurrenceId" to input.id, "scheduleZoneId" to SCHEDULE_ZONE,
-                    "dueAt" to input.dueAt, "version" to 1L,
-                    "status" to MedicationOccurrenceStatus.SCHEDULED.name, "changedAt" to now, "savedAt" to now,
-                ))
+                txn.set(ref, identity + newIntakeFields(source, input.id, input.dueAt, now))
             }.await()
+        }
+    }
+
+    private fun newIntakeFields(source: SavedPrescription, id: String, dueAt: Long, now: Long) = mapOf(
+        "sourceAt" to source.savedAt, "product" to source.product.fields(), "medicationId" to source.id,
+        "scheduleId" to id, "occurrenceId" to id, "scheduleZoneId" to SCHEDULE_ZONE, "dueAt" to dueAt, "version" to 1L,
+        "status" to MedicationOccurrenceStatus.SCHEDULED.name, "changedAt" to now, "savedAt" to now,
+    )
+
+    suspend fun transitions(profileId: String): List<AppliedTransition> =
+        authorized(profileId, CareScope.MEDICATION, CareAction.READ) { _, _ ->
+            transitionCollection(profileId).typed(TRANSITION).map(DocumentSnapshot::transition)
+        }
+
+    /** Display name and household of the profile. Reading them needs PROFILE_CORE, which a MEDICATION grant may lack. */
+    suspend fun profileHeader(profileId: String): Pair<String?, String?> =
+        authorized(profileId, CareScope.MEDICATION, CareAction.READ) { _, _ ->
+            val saved = profile(profileId).get(Source.SERVER).await()
+            saved.getString("displayName") to saved.getString("householdId")
+        }
+
+    /** C17: cancels, creates and records one ChangeSet in a single transaction, at most once per ChangeSet ID. */
+    suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) {
+        authorized(profileId, CareScope.MEDICATION, CareAction.WRITE) { session, _ ->
+            if (!validDocumentId(command.changeSetId)) throw ContractError.Conflict()
+            val record = transitionCollection(profileId).document(command.changeSetId)
+            // A transaction cannot query, so a dose added since the review is looked up right before it.
+            if (!record.get(Source.SERVER).await().exists() &&
+                !command.covers(intakeCollection(profileId).typed(INTAKE).map(DocumentSnapshot::intake), System.currentTimeMillis())
+            ) throw ContractError.Conflict()
+            val job = currentCoroutineContext()[Job]
+            access.requireCurrentSession(session)
+            try {
+                db.runTransaction { txn ->
+                    runTransition(FirestoreTransition(profileId, txn), command, session.uid, System.currentTimeMillis()) {
+                        job?.ensureActive()
+                        access.requireCurrentSession(session)
+                    }
+                }.await()
+            } catch (error: FirebaseFirestoreException) {
+                // When another device commits first, the rules deny these stale writes before Firestore reports a conflict.
+                if (error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
+                val saved = record.get(Source.SERVER).await().takeIf(DocumentSnapshot::exists)?.transition() ?: throw error
+                if (saved.digest != command.digest()) throw ContractError.Conflict()
+            }
+        }
+    }
+
+    private inner class FirestoreTransition(private val profileId: String, private val txn: Transaction) : TransitionTransaction {
+        override fun applied(id: String) = txn.get(transitionCollection(profileId).document(id))
+            .takeIf(DocumentSnapshot::exists)?.transition()
+
+        override fun source(id: String) = txn.get(prescriptionCollection(profileId).document(id))
+            .takeIf { it.getString(G2_KIND) == PRESCRIPTION }?.prescription()
+
+        override fun dose(id: String) = txn.get(intakeCollection(profileId).document(id))
+            .takeIf { it.getString(G2_KIND) == INTAKE }?.intake()
+
+        override fun cancel(dose: SavedIntake, now: Long) {
+            txn.update(intakeCollection(profileId).document(dose.occurrence.occurrenceId), mapOf(
+                "status" to MedicationOccurrenceStatus.CANCELED.name, "version" to dose.occurrence.scheduleVersion + 1,
+                "changedAt" to now,
+            ))
+        }
+
+        override fun create(dose: NewDose, now: Long) {
+            txn.set(intakeCollection(profileId).document(dose.id), mapOf(
+                G2_KIND to INTAKE, "prescriptionId" to dose.source.id, "doseText" to dose.doseText,
+                "allocation" to dose.allocation?.fields(), "scheduledAt" to dose.dueAt,
+            ) + newIntakeFields(dose.source, dose.id, dose.dueAt, now))
+        }
+
+        override fun record(transition: AppliedTransition) {
+            txn.set(transitionCollection(profileId).document(transition.id), transition.fields())
         }
     }
 
@@ -618,6 +688,7 @@ internal class FirestoreG2Store @Inject constructor(
     private fun profile(id: String) = db.collection("profiles").document(id)
     private fun prescriptionCollection(id: String) = profile(id).collection("medications")
     private fun intakeCollection(id: String) = profile(id).collection("medication_intakes")
+    private fun transitionCollection(id: String) = profile(id).collection("medication_transitions")
     private fun vaccinationsFor(id: String) = profile(id).collection("vaccinations")
     private fun inventory(id: String) = db.collection("households").document(id).collection("inventory")
     private fun dispenses(id: String) = profile(id).collection("medication_dispenses")

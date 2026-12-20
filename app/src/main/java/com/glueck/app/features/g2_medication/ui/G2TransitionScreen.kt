@@ -2,6 +2,7 @@ package com.glueck.app.features.g2_medication.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +46,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g1_profile_comms.ui.common.sparkleMesh
 import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
 import com.glueck.app.features.g2_medication.data.ChangeKind
+import com.glueck.app.features.g2_medication.data.ChangeLine
 import com.glueck.app.features.g2_medication.data.MedicationChangeSet
 import com.glueck.app.features.g2_medication.data.SCHEDULE_ZONE
 import com.glueck.app.features.g2_medication.data.ScheduleLine
@@ -86,7 +88,7 @@ internal fun TransitionPage(onBack: () -> Unit, changeSet: MedicationChangeSet?,
                         G2Detail(stringResource(R.string.g2_new_line, line.new.display()))
                     }
                 } else {
-                    // No write contract can apply a change set yet, so the action says so instead of pretending.
+                    // The FAKE comparison has no saved schedule behind it, so the action says so instead of pretending.
                     G2Detail(stringResource(R.string.g2_s17_apply_unavailable))
                 }
             }
@@ -95,7 +97,7 @@ internal fun TransitionPage(onBack: () -> Unit, changeSet: MedicationChangeSet?,
     )
 }
 
-private fun ChangeKind.label() = when (this) {
+internal fun ChangeKind.label() = when (this) {
     ChangeKind.KEEP -> R.string.g2_change_keep
     ChangeKind.CHANGE -> R.string.g2_change_adjust
     ChangeKind.STOP -> R.string.g2_change_stop
@@ -103,10 +105,28 @@ private fun ChangeKind.label() = when (this) {
     ChangeKind.UNCLEAR -> R.string.g2_change_unclear
 }
 
+/** One medicine row. [label] replaces the name of the change, [attention] marks a line the user still has to settle. */
+internal class TransitionRow(
+    val line: ChangeLine, val label: Int? = null, val attention: Boolean = line.kind == ChangeKind.UNCLEAR, val onClick: (() -> Unit)? = null,
+)
+
 @Composable
-internal fun PrescriptionTransitionContent(changeSet: MedicationChangeSet) {
+internal fun PrescriptionTransitionContent(changeSet: MedicationChangeSet) = TransitionBody(
+    changeSet.profileName, R.string.g2_s17_date, changeSet.prescribedAt, TransitionStatus(R.string.g2_s17_pending, FrameTone.SUCCESS),
+    changeSet.lines.map { TransitionRow(it) },
+) {
+    Gap(16)
+    S17Note()
+}
+
+/** The S17 frame: badge, number of changes, status, fact card, then [below]. */
+@Composable
+internal fun TransitionBody(
+    profileName: String?, dateLabel: Int, date: Long?, status: TransitionStatus, rows: List<TransitionRow>,
+    below: @Composable ColumnScope.() -> Unit,
+) {
     val dark = isDarkTheme
-    val changed = changeSet.lines.count { it.kind != ChangeKind.KEEP }
+    val changed = rows.count { it.line.kind != ChangeKind.KEEP }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Gap(22)
         // In the light frame the outer ring covers the inner one, so both read as one pale band.
@@ -118,36 +138,37 @@ internal fun PrescriptionTransitionContent(changeSet: MedicationChangeSet) {
         Spacer(Modifier.height(2.3.dp))
         FrameText(stringResource(R.string.g2_s17_subtitle), style = frameText(15, FontWeight.Normal, -0.3f), color = GlueckTheme.colors.textMuted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(11.7.dp))
-        FrameBadge(stringResource(R.string.g2_s17_pending), FrameTone.SUCCESS, minWidth = 82.9.dp, height = 28.dp, radius = 14.dp, bordered = false,
+        FrameBadge(stringResource(status.label), status.tone, minWidth = 82.9.dp, height = 28.dp, radius = 14.dp, bordered = false,
             start = 10.dp, end = 10.dp, tracking = -0.5f)
         Gap(16)
         FrameCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 5.6.dp, bottom = 6.dp)) {
-            changeSet.prescribedAt?.let {
-                S17Row(stringResource(R.string.g2_s17_date), SimpleDateFormat("dd/MM/yyyy · HH:mm", g2Locale())
+            date?.let {
+                S17Row(stringResource(dateLabel), SimpleDateFormat("dd/MM/yyyy · HH:mm", g2Locale())
                     .apply { timeZone = TimeZone.getTimeZone(SCHEDULE_ZONE) }.format(Date(it)))
             }
-            changeSet.profileName?.let { S17Row(stringResource(R.string.g2_s17_profile), it) }
-            if (changeSet.prescribedAt != null || changeSet.profileName != null) {
+            profileName?.let { S17Row(stringResource(R.string.g2_s17_profile), it) }
+            if (date != null || profileName != null) {
                 HorizontalDivider(color = if (dark) Charcoal800 else Slate100)
             }
-            changeSet.lines.forEach { line ->
+            rows.forEach { row ->
+                val line = row.line
                 S17Row(
-                    (line.new ?: line.old)?.product?.displayName ?: stringResource(R.string.g2_no_line), stringResource(line.kind.label()),
-                    when (line.kind) {
-                        ChangeKind.STOP -> if (dark) Emerald300 else Emerald700
-                        ChangeKind.UNCLEAR -> MaterialTheme.colorScheme.error
+                    (line.new ?: line.old)?.product?.displayName ?: stringResource(R.string.g2_no_line), stringResource(row.label ?: line.kind.label()),
+                    when {
+                        row.attention -> MaterialTheme.colorScheme.error
+                        line.kind == ChangeKind.STOP -> if (dark) Emerald300 else Emerald700
                         else -> MaterialTheme.colorScheme.onSurface
                     },
+                    row.onClick,
                 )
             }
         }
-        Gap(16)
-        S17Note()
+        below()
     }
 }
 
 @Composable
-private fun S17Note() {
+internal fun S17Note() {
     val strong = MaterialTheme.colorScheme.onSurface
     val lead = stringResource(R.string.g2_s17_note_lead)
     val state = stringResource(R.string.g2_s17_note_state)
@@ -173,8 +194,9 @@ private fun S17Note() {
 }
 
 @Composable
-private fun S17Row(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun S17Row(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (onClick != null) easyHeight(40.dp) else 40.dp)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FrameText(label, Modifier.weight(1f), style = frameText(14, FontWeight.Normal, -0.5f), color = GlueckTheme.colors.textMuted)
         FrameText(value, style = frameText(14, FontWeight.SemiBold, -0.35f), color = valueColor, textAlign = TextAlign.End)
     }
