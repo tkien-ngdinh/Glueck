@@ -1,8 +1,8 @@
 package com.glueck.app.features.g3_tracking_chat
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.BuildConfig
 import com.glueck.app.MainActivity
 import com.glueck.app.R
+import com.glueck.app.core.data.AppThemeMode
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.google.firebase.FirebaseApp
@@ -50,9 +51,11 @@ class TrackingRoutesEmulatorTest {
         assumeTrue(BuildConfig.USE_FIREBASE_EMULATOR)
         val ctx = compose.activity.applicationContext
         val auth = compose.activity.authRepository
+        val startingTheme = compose.activity.themeModeManager.themeMode.value
         val clients = G4FirebaseClients(ctx, DataSourceMode.EMULATOR)
         val email = "issue111-${UUID.randomUUID()}@example.test"
         try {
+            compose.runOnUiThread { compose.activity.themeModeManager.setThemeMode(AppThemeMode.LIGHT) }
             runBlocking {
                 auth.signOut().getOrThrow()
                 auth.registerEmail(email, "EmulatorTest111!", "Issue 111").getOrThrow()
@@ -149,7 +152,7 @@ class TrackingRoutesEmulatorTest {
             waitFor("Mũi tiêm mẫu")
             capture("S08-tiem-chung-sang")
 
-            compose.runOnUiThread { AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES) }
+            compose.runOnUiThread { compose.activity.themeModeManager.setThemeMode(AppThemeMode.DARK) }
             val vaccinationAction = hasText(ctx.getString(R.string.g3_dose_open))
             val trackingMenu = hasText(ctx.getString(R.string.g3_growth)) and hasClickAction()
             compose.waitUntil(45_000) {
@@ -198,7 +201,7 @@ class TrackingRoutesEmulatorTest {
         } finally {
             compose.runOnUiThread {
                 compose.activity.easyModeManager.setEasyMode(false)
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                compose.activity.themeModeManager.setThemeMode(startingTheme)
             }
             runBlocking { auth.signOut().getOrThrow() }
         }
@@ -252,9 +255,22 @@ class TrackingRoutesEmulatorTest {
         }
         runCatching { automation.waitForIdle(250, 3_000) }
         instrumentation.waitForIdleSync()
-        val bitmap = checkNotNull(automation.takeScreenshot())
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+        val dark = name.endsWith("-toi") || name.endsWith("-toi-easy")
+        repeat(20) {
+            val bitmap = checkNotNull(automation.takeScreenshot())
+            val background = bitmap.getPixel(bitmap.width / 100, bitmap.height * 8 / 100)
+            // The first Firestore frame can reach Compose before SurfaceFlinger has drawn the hero card.
+            val hero = bitmap.getPixel(bitmap.width * 85 / 100, bitmap.height * 29 / 100)
+            val heroReady = !name.startsWith("S08-tang-truong") || Color.green(hero) - Color.red(hero) > 12
+            if ((Color.red(background) < 85) == dark && heroReady) {
+                File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+                return
+            }
+            bitmap.recycle()
+            Thread.sleep(150)
+        }
+        error("Android did not render the expected theme or chart for $name")
     }
 
     private suspend fun seed(clients: G4FirebaseClients, profileId: String) {
