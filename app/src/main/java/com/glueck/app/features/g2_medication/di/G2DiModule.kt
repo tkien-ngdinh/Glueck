@@ -6,6 +6,7 @@ import com.glueck.app.core.contracts.CabinetStockQuery
 import com.glueck.app.core.contracts.LocalReminderScheduleSource
 import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicationSummaryProvider
+import com.glueck.app.core.contracts.MedicationJournalQuery
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.notification.AndroidReminderAlarms
 import com.glueck.app.core.notification.ReminderDelivery
@@ -36,6 +37,16 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object G2DiModule {
+    @Provides
+    fun provideMedicationJournalQuery(
+        mode: DataSourceMode,
+        fake: Provider<FakeG2MedicationReadApi>,
+        real: Provider<FirestoreG2ReadApi>,
+    ): MedicationJournalQuery = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
+    }
+
     @Provides
     @Singleton
     fun provideMedicationSummaryProvider(

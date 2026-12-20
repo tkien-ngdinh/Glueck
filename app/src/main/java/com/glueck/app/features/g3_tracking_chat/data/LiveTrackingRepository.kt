@@ -15,6 +15,7 @@ import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -40,6 +41,8 @@ internal class LiveTrackingRepository @Inject constructor(
             database.withTransaction {
                 dao.clearAllJournal()
                 dao.clearAllGrowth()
+                dao.clearAllThresholds()
+                dao.clearAllMaternalRecords()
             }
         }
     }
@@ -49,9 +52,10 @@ internal class LiveTrackingRepository @Inject constructor(
         onReadDenied = { withContext(NonCancellable) { dao.clearJournal(target.accountId, target.profileId) } },
     ) {
         collection(target, "health_logs").serverSnapshots().map { snapshot ->
-            if (snapshot == null) UiState.Loading
-            else UiState.Success(cacheJournal(target, snapshot.documents).map { row ->
-                HealthReading(HealthMetric.valueOf(row.metric), row.value, row.occurredAt, manuallyAdded = true)
+            val rows = if (snapshot == null) dao.journal(target.accountId, target.profileId)
+            else cacheJournal(target, snapshot.documents)
+            UiState.Success(rows.map { row ->
+                HealthReading(HealthMetric.valueOf(row.metric), row.value, row.occurredAt, row.source != "SENSOR")
             })
         }
     }
@@ -61,7 +65,7 @@ internal class LiveTrackingRepository @Inject constructor(
         onReadDenied = { withContext(NonCancellable) { dao.clearGrowth(target.accountId, target.profileId) } },
     ) {
         collection(target, "maternal_child").serverSnapshots().map { snapshot ->
-            if (snapshot == null) UiState.Loading
+            if (snapshot == null) UiState.Success(dao.growth(target.accountId, target.profileId).map { it.measurement() })
             else {
                 val rows = snapshot.documents.mapNotNull { it.growthRow(target) }
                 val records = database.withTransaction {
@@ -74,6 +78,120 @@ internal class LiveTrackingRepository @Inject constructor(
             }
         }
     }
+
+    fun thresholds(target: G3Target) = access.observe(
+        target, CareScope.HEALTH_TRACKING,
+        onReadDenied = { withContext(NonCancellable) { dao.clearThresholds(target.accountId, target.profileId) } },
+    ) {
+        collection(target, "health_thresholds").serverSnapshots().map { snapshot ->
+            val rows = if (snapshot == null) dao.thresholds(target.accountId, target.profileId)
+            else database.withTransaction {
+                access.assertCurrent(target)
+                val confirmed = snapshot.documents.mapNotNull { thresholdRow(target, it.id, it.data.orEmpty()) }
+                dao.clearThresholds(target.accountId, target.profileId)
+                dao.insertThresholds(confirmed)
+                confirmed
+            }
+            UiState.Success(rows.map(ThresholdRow::toThreshold))
+        }
+    }
+
+    suspend fun setThreshold(target: G3Target, metric: HealthMetric, lower: Double?, upper: Double?): Result<Unit> =
+        g3Result {
+            val threshold = UserThreshold(metric, lower, upper, System.currentTimeMillis(), target.accountId)
+            if (!threshold.isValid) throw ContractError.Conflict(message = "Invalid threshold")
+            access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
+            val ref = collection(target, "health_thresholds").document(metric.name)
+            firebase.firestore.runTransaction { transaction ->
+                access.assertCurrent(target)
+                val previous = thresholdRow(target, metric.name, transaction.get(ref).data.orEmpty())
+                if (previous?.lower != lower || previous?.upper != upper || previous?.setBy != target.accountId) {
+                    transaction.set(ref, mapOf(
+                        "lower" to lower,
+                        "upper" to upper,
+                        "effectiveAtEpochMillis" to threshold.effectiveAt,
+                        "setByAccountId" to threshold.setBy,
+                        "recordedAt" to FieldValue.serverTimestamp(),
+                    ))
+                }
+            }.await()
+            access.assertCurrent(target)
+        }
+
+    fun maternalRecords(target: G3Target) = access.observe(
+        target, CareScope.MATERNAL_CHILD,
+        onReadDenied = {
+            withContext(NonCancellable) { dao.clearMaternalRecords(target.accountId, target.profileId) }
+        },
+    ) {
+        collection(target, "maternal_child").serverSnapshots().map { snapshot ->
+            val rows = if (snapshot == null) dao.maternalRecords(target.accountId, target.profileId)
+            else database.withTransaction {
+                access.assertCurrent(target)
+                val confirmed = snapshot.documents.mapNotNull { maternalRecordRow(target, it.id, it.data.orEmpty()) }
+                dao.clearMaternalRecords(target.accountId, target.profileId)
+                dao.insertMaternalRecords(confirmed)
+                dao.maternalRecords(target.accountId, target.profileId)
+            }
+            UiState.Success(rows.mapNotNull(MaternalRecordRow::toRecord))
+        }
+    }
+
+    /** Retain the same draft ID and expected revision on retry. */
+    suspend fun saveMaternalRecord(
+        target: G3Target, id: String, expectedRevision: Long?, payload: MaternalChildPayload,
+    ): Result<Unit> = g3Result {
+        if (!payload.isValid()) throw ContractError.Conflict(message = "Invalid maternal record")
+        mutateMaternalRecord(target, id, expectedRevision, payload)
+    }
+
+    suspend fun deleteMaternalRecord(target: G3Target, id: String, expectedRevision: Long): Result<Unit> =
+        g3Result { mutateMaternalRecord(target, id, expectedRevision, null) }
+
+    private suspend fun mutateMaternalRecord(
+        target: G3Target, id: String, expectedRevision: Long?, payload: MaternalChildPayload?,
+    ) {
+        if (id.isBlank() || '/' in id || id == "." || id == "..") {
+            throw ContractError.Conflict(message = "Invalid maternal record ID")
+        }
+        access.require(target, CareScope.MATERNAL_CHILD, CareAction.WRITE)
+        val ref = collection(target, "maternal_child").document(id)
+        firebase.firestore.runTransaction { transaction ->
+            access.assertCurrent(target)
+            val next = maternalWriteFields(target, id, transaction.get(ref).data, expectedRevision, payload)
+            if (next != null) {
+                if (payload == null) transaction.set(ref, next, SetOptions.merge())
+                else transaction.set(ref, next)
+            }
+        }.await()
+        access.assertCurrent(target)
+    }
+
+    suspend fun recordStepSession(target: G3Target, sessionId: UUID, steps: Int, endedAt: Long): Result<Unit> =
+        g3Result {
+            if (steps !in 1..100_000 || endedAt < 0) throw ContractError.Conflict(message = "Invalid step session")
+            val ref = collection(target, "health_logs").document("steps-$sessionId")
+            access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
+            firebase.firestore.runTransaction { transaction ->
+                access.assertCurrent(target)
+                val previous = transaction.get(ref)
+                if (previous.exists()) {
+                    if (previous.get("metric") != HealthMetric.Steps.name || previous.get("source") != "SENSOR" ||
+                        (previous.get("value") as? Number)?.toInt() != steps ||
+                        previous.getLong("occurredAtEpochMillis") != endedAt ||
+                        previous.getString("recordedByAccountId") != target.accountId
+                    ) throw ContractError.Conflict(message = "Step session already recorded")
+                } else transaction.set(ref, mapOf(
+                    "metric" to HealthMetric.Steps.name,
+                    "value" to steps,
+                    "occurredAtEpochMillis" to endedAt,
+                    "source" to "SENSOR",
+                    "recordedByAccountId" to target.accountId,
+                    "recordedAt" to FieldValue.serverTimestamp(),
+                ))
+            }.await()
+            access.assertCurrent(target)
+        }
 
     suspend fun addJournal(
         target: G3Target,
@@ -118,15 +236,8 @@ internal class LiveTrackingRepository @Inject constructor(
 
     suspend fun addGrowth(target: G3Target, reading: GrowthMeasurement): Result<Unit> = g3Result {
         if (!reading.isValid) throw ContractError.Conflict(message = "Invalid growth measurement")
-        add(target, CareScope.MATERNAL_CHILD, "maternal_child", mapOf(
-            "type" to "CHILD_MEASUREMENT",
-            "birthEpochDay" to reading.birthDay,
-            "measuredEpochDay" to reading.measuredDay,
-            "sex" to reading.sex?.name,
-            "weightKg" to reading.weightKg,
-            "lengthOrHeightCm" to reading.lengthOrHeightCm,
-            "position" to reading.position?.name,
-        ))
+        val payload = BabyCareEvent(reading.measuredDay * DAY_MILLIS, BabyCareKind.CHILD_MEASUREMENT, measurement = reading)
+        mutateMaternalRecord(target, UUID.randomUUID().toString(), null, payload)
     }
 
     private suspend fun add(target: G3Target, scope: CareScope, collection: String, values: Map<String, Any?>) {
@@ -170,7 +281,8 @@ internal class LiveTrackingRepository @Inject constructor(
             val at = doc.get("occurredAtEpochMillis") as? Long ?: return@mapNotNull null
             val recordedAt = (doc.get("recordedAt") as? com.google.firebase.Timestamp)?.toDate()?.time
                 ?: return@mapNotNull null
-            JournalRow(target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt)
+            val source = if (doc.get("source") == "SENSOR") "SENSOR" else "MANUAL"
+            JournalRow(target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt, source)
         }
 
     private suspend fun cacheJournal(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> {
@@ -184,7 +296,7 @@ internal class LiveTrackingRepository @Inject constructor(
     }
 
     private fun DocumentSnapshot.growthRow(target: G3Target): GrowthRow? {
-        if (get("type") != "CHILD_MEASUREMENT") return null
+        if (get("type") != "CHILD_MEASUREMENT" || get("deleted") == true) return null
         val birthDay = get("birthEpochDay") as? Long
         val measuredDay = get("measuredEpochDay") as? Long ?: return null
         val sex = GrowthSex.entries.firstOrNull { it.name == get("sex") }
