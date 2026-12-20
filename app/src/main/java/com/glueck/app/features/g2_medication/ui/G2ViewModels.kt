@@ -26,7 +26,12 @@ import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.VaccinationLog
 import com.glueck.app.features.g2_medication.data.PurchaseDraft
 import com.glueck.app.features.g2_medication.data.IntakeAllocation
+import com.glueck.app.features.g2_medication.data.parseG2Count
 import com.glueck.app.features.g2_medication.data.parseG2Quantity
+import com.glueck.app.features.g2_medication.data.StockChange
+import com.glueck.app.features.g2_medication.data.StockChangeType
+import com.glueck.app.features.g2_medication.data.StockMovementRecord
+import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.VaccinationDraft
 import com.glueck.app.features.g2_medication.data.SavedVaccination
@@ -190,17 +195,83 @@ internal class MedicationTodayViewModel @Inject constructor(
     fun snooze(occurrenceId: String, version: Long) = submit(G2WriteCommand.Intake(occurrenceId, version, snooze = true))
 }
 
+/** Who may run C05 commands on this screen; [recipientProfileId] is the active profile an issue goes to. */
+internal data class StockActions(val mayWrite: Boolean, val recipientProfileId: String?)
+
+internal data class StockHistory(val lotId: String, val rows: List<StockMovementRecord>, val loading: Boolean = false)
+
 @HiltViewModel
 internal class HouseholdInventoryViewModel @Inject constructor(
     savedState: SavedStateHandle,
-    access: G2Access,
-    repository: G2Repository,
-    writes: G2PendingWrites,
-) : G2WritingViewModel(access, writes, savedState.get<String>("householdId").orEmpty(), setOf(G2WriteKind.PURCHASE)) {
+    private val access: G2Access,
+    private val repository: G2Repository,
+    private val writes: G2PendingWrites,
+) : G2WritingViewModel(access, writes, savedState.get<String>("householdId").orEmpty(),
+    setOf(G2WriteKind.PURCHASE, G2WriteKind.STOCK_CHANGE)) {
     private val householdId = savedState.get<String>("householdId").orEmpty()
     val screen: StateFlow<UiState<List<StockLot>>> = load(repository.changes) {
         access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
         repository.lots(householdId).takeIf { it.isNotEmpty() }
+    }
+    val stockActions: StateFlow<UiState<StockActions>> = load(repository.changes) {
+        val session = access.session.value
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        val mayWrite = g2Result { access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE) }.isSuccess
+        val recipient = session.activeProfileId?.takeIf { profile ->
+            g2Result { access.require(profile, CareScope.MEDICATION, CareAction.WRITE) }.isSuccess
+        }
+        access.requireCurrentSession(session)
+        StockActions(mayWrite, recipient)
+    }
+    private val historyState = MutableStateFlow<StockHistory?>(null)
+    val history = historyState.asStateFlow()
+    private var historyJob: Job? = null
+
+    fun issue(lotId: String, amount: String) {
+        val quantity = parseG2Quantity(amount) ?: return actionError(ContractError.Conflict())
+        val recipient = (stockActions.value as? UiState.Success)?.data?.recipientProfileId
+            ?: return actionError(ContractError.Forbidden())
+        stock(StockChange(StockChangeType.ISSUE, lotId, quantity = quantity, recipientProfileId = recipient))
+    }
+
+    fun transfer(lotId: String, location: String, threshold: String) {
+        val minimum = threshold.trim().takeIf { it.isNotEmpty() }?.let { parseG2Quantity(it) ?: return actionError(ContractError.Conflict()) }
+        stock(StockChange(StockChangeType.TRANSFER, lotId, location = location.trim().ifBlank { null }, minQuantity = minimum))
+    }
+
+    fun stocktake(lotId: String, counted: String, reason: String, threshold: String) {
+        val balance = parseG2Count(counted) ?: return actionError(ContractError.Conflict())
+        val minimum = threshold.trim().takeIf { it.isNotEmpty() }?.let { parseG2Quantity(it) ?: return actionError(ContractError.Conflict()) }
+        if (reason.isBlank()) return actionError(ContractError.Conflict())
+        stock(StockChange(StockChangeType.STOCKTAKE, lotId, quantity = balance, reason = reason.trim(), minQuantity = minimum))
+    }
+
+    private fun stock(change: StockChange) {
+        val requestId = UUID.randomUUID().toString()
+        execute(G2WriteKind.STOCK_CHANGE.name) {
+            writes.submit(householdId, G2WriteCommand.Stock(change), requestId)
+            historyState.value?.let { if (it.lotId == change.lotId) openHistory(it.lotId) }
+        }
+    }
+
+    fun openHistory(lotId: String) {
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            val session = access.session.value
+            historyState.value = StockHistory(lotId, emptyList(), loading = true)
+            val result = g2Result {
+                repository.stockHistory(householdId, lotId).also { access.requireCurrentSession(session) }
+            }
+            result.onSuccess { historyState.value = StockHistory(lotId, it) }.onFailure {
+                historyState.value = null
+                actionError(it)
+            }
+        }
+    }
+
+    fun closeHistory() {
+        historyJob?.cancel()
+        historyState.value = null
     }
     val purchases = load(repository.changes) {
         if (access.demo) return@load null
@@ -247,7 +318,8 @@ internal class VaccinationLogViewModel @Inject constructor(
     private val writes: G2PendingWrites,
     private val renderer: CertificateRenderer? = null,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
-    setOf(G2WriteKind.VACCINATION, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_CHANGE)) {
+    setOf(G2WriteKind.VACCINATION, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_CHANGE,
+        G2WriteKind.VACCINATION_REVIEW)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
     private var pendingCertificate: PendingCertificate? = null
     private val image = MutableStateFlow<CertificatePreview?>(null)
@@ -292,6 +364,10 @@ internal class VaccinationLogViewModel @Inject constructor(
 
     fun remind(item: SavedVaccination, at: Long?) =
         submit(G2WriteCommand.VaccinationReminder(item.draft.id, item.version, at))
+
+    /** DuplicateReview: [merge] folds the duplicate into the kept entry, otherwise both stay as separate doses. */
+    fun review(pair: VaccinationDuplicate, merge: Boolean) =
+        submit(G2WriteCommand.VaccinationReview(pair.duplicate.draft.id, pair.duplicate.version, pair.primary.draft.id, merge))
 
     fun openCertificate(id: String, ref: DocumentRevisionRef, page: Int = 0) {
         val decoder = renderer ?: return

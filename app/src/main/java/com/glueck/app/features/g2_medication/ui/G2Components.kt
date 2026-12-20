@@ -213,6 +213,14 @@ internal fun g2Time(epochMillis: Long, zone: String = SCHEDULE_ZONE): String =
     }.format(Date(epochMillis))
 
 @Composable
+internal fun g2DateTime(epochMillis: Long): String =
+    stringResource(R.string.g2_date_time, g2Date(epochMillis), g2Time(epochMillis))
+
+/** [value], or the localized "not recorded" when there is none. */
+@Composable
+internal fun recorded(value: String?): String = value ?: stringResource(R.string.g2_not_recorded)
+
+@Composable
 internal fun G2RetryPending(state: UiState<Boolean>, busy: Boolean, retry: () -> Unit) {
     if ((state as? UiState.Success)?.data == true) {
         G2SecondaryButton(R.string.g2_retry_pending, retry, enabled = !busy)

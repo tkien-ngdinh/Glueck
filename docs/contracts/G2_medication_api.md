@@ -124,6 +124,43 @@ Chứng từ dùng scope hồ sơ VACCINATION, loại VACCINATION_CERTIFICATE, n
 
 Nhắc mới dùng `g2/s21/{generation}/{profileId}/vax-{id}`. S04 giữ namespace cũ. G2 còn đọc namespace S04/vax của dữ liệu cũ và hủy target cũ theo ID bền khi đối soát sang S21, kể cả khi nhắc đã phát hoặc danh sách đăng ký trong tiến trình mới đang trống. Parser từ chối G2 không nhận diện hoặc thừa đoạn đường dẫn. Target kiểm VACCINATION READ, phiên, enrollment, trạng thái ACTIVE, đúng version, giờ nhắc và dữ liệu máy chủ trước khi mở S21. Cleanup account/generation dùng chung G2. Chủ Rules @doquynh1 và chủ điều hướng @tkien-ngdinh, @bicdiep cần review.
 
+## Kho C05 và C21 → C08 từ #108
+
+### C05: xuất, chuyển chỗ, kiểm kê
+
+Nghiệp vụ kho nằm trong G2 (không đổi chữ ký `CabinetStockQuery`). Mỗi lệnh là `G2WriteCommand.Stock` trong journal mã hóa, dùng UUID của lần xác nhận làm khóa bút toán `households/{householdId}/inventory/stock-{requestId}`. Gửi lại cùng lệnh không trừ kho hai lần; cùng ID với nội dung khác trả `Conflict`.
+
+| Loại | Thay đổi lô | Ràng buộc |
+| --- | --- | --- |
+| `ISSUE` | Trừ lượng dương, giữ vị trí và ngưỡng | Lô còn hạn, không vượt số tồn. Cần `HOUSEHOLD_INVENTORY × WRITE` và `MEDICATION × WRITE` trên hồ sơ nhận (hồ sơ đang mở). |
+| `TRANSFER` | Đổi `location` và/hoặc `minQuantityMicros`, giữ số tồn | Phải có thay đổi. |
+| `STOCKTAKE` | Đặt số đếm được (tăng hoặc giảm, có thể về 0), có thể đổi ngưỡng | Bắt buộc `reason` (1–80 ký tự). Lô hết hạn vẫn kiểm kê được để loại bỏ. |
+
+- Firestore đọc lô và bút toán, kiểm bằng `planStockChange` rồi ghi lô + bút toán trong cùng một transaction. Rules kiểm `beforeMicros` khớp số dư cũ, `afterMicros` khớp số dư mới và không âm, nên hai thiết bị tranh chấp lượng cuối chỉ một bên được commit. FAKE dùng mutex với cùng hàm kiểm tra.
+- Bút toán kho chỉ giữ lô, loại, lượng, trước/sau, lý do, vị trí và ngưỡng. Với `ISSUE`, hồ sơ nhận được ghi ở `profiles/{profileId}/medication_dispenses/stock-{requestId}` trong cùng commit (người cấp, lượng, đơn vị, sản phẩm, `householdId`). Người chỉ có quyền kho không đọc được bản ghi này; bút toán kho không chứa ID hồ sơ.
+- Rules chỉ nhận bút toán `ISSUE` khi cùng commit có đủ bản ghi `medication_dispenses` và bản ghi liên kết `households/{householdId}/g2_stock_postings/stock-{requestId}` (chỉ chứa `profileId`). Quyền `MEDICATION × WRITE` trên hồ sơ nhận được kiểm ở Rules khi tạo bản ghi cấp phát. Mỗi lần xuất có đúng một hồ sơ nhận. Không client nào đọc được bản ghi liên kết, giống `g2_intake_postings`.
+- Lịch sử lô đọc các bút toán `stockMovement` và `intakeMovement` theo `lot`, mới nhất trước.
+- Cảnh báo `stockAlerts`: sắp hết hạn trong 30 ngày, hết hạn, hết hàng, dưới ngưỡng của lô. Lô chưa có ngưỡng: S05 dùng mặc định 2 đơn vị cho nhãn; `CabinetStockQuery` vẫn trả `UNKNOWN` như cũ. Chưa nối nhắc T02a cho cảnh báo kho vì T02a hiện gắn với hồ sơ, còn kho gắn với hộ gia đình.
+
+### C21: DuplicateReview
+
+Hai mục nghi trùng khi cùng tên (bỏ khoảng trắng, không phân biệt hoa thường), cùng ngày theo `Asia/Ho_Chi_Minh`, lô tương thích (một bên trống hoặc giống nhau) và cùng là mũi đã tiêm (bản ghi hoặc kế hoạch `COMPLETED`) hoặc cùng là kế hoạch còn mở. Mục `CANCELED`, `MERGED` hoặc đã được xác nhận riêng (`distinctFrom`) không được đề xuất lại. Mục được giữ ưu tiên có chứng từ, rồi bản ghi hơn kế hoạch, rồi ID nhỏ hơn.
+
+`G2WriteCommand.VaccinationReview(recordId, version, otherId, merge)` dùng transaction kiểm version và cặp nghi trùng. Gộp: `status = MERGED`, `mergedInto`, tắt nhắc. Giữ riêng: thêm `otherId` vào `distinctFrom`. Cả hai tăng version và ghi `history`. Không xóa dữ liệu, không chuyển chứng từ giữa hai mục. Rules kiểm lại cùng điều kiện cặp (tên, ngày theo UTC+7, lô, trạng thái) cho cả hai nhánh; ID mới trong `distinctFrom` phải là chuỗi, khác `recordId` và trỏ tới một mục tiêm còn hiệu lực của cùng hồ sơ.
+
+### C21 → C08: `VaccinationScheduleQuery`
+
+Interface và DTO nằm trong `core/contracts/G2VaccinationContracts.kt`, bind qua Hilt cho mọi chế độ.
+
+| Chữ ký `suspend` | Quyền | Kết quả |
+| --- | --- | --- |
+| `VaccinationScheduleQuery.doses(profileId: String): Result<VaccinationDoseSnapshot>` | `VACCINATION × READ` trên đúng hồ sơ đang mở trong T01 | Danh sách `VaccinationDose`, sắp theo `atEpochMillis` (mục chưa có ngày ở cuối), rồi `doseId` |
+
+- `status`: `PLANNED`, `COMPLETED` hoặc `CANCELED`. Mục `MERGED` không xuất hiện. `performedAtEpochMillis` là ngày tiêm tự khai (bản ghi dùng `date`), `appointmentAtEpochMillis` là ngày hẹn của kế hoạch.
+- `duplicateReviewPending = true` khi mục còn nằm trong một cặp nghi trùng chưa xử lý; C08 không nên đếm cả hai mục.
+- `version` là version của mục đã lưu (FAKE trả `null`). Đọc không đăng ký hay đối soát nhắc T02a.
+- Lỗi theo bảng "Rỗng, lỗi và đổi phiên" ở trên. FAKE trả nhật ký mẫu của `profile-self-001`; hồ sơ khác trả danh sách rỗng sau kiểm quyền.
+
 ## Fake và các điểm tích hợp của #37
 
 - `FAKE` dùng dữ liệu tổng hợp trong bộ nhớ và cấp quyền theo hai bảng UID/đích độc lập. Tài khoản demo OWNER đọc được `profile-self-001` và `household-demo-001`. FAMILY_CAREGIVER chỉ đọc thuốc khi chọn `profile-self-001`. VIEW_ONLY chỉ đọc kho `household-demo-001`. Fixture có một thuốc thiếu hàm lượng/dạng/liều và một occurrence đến hạn sau một giờ kể từ lúc tạo Fake. Unit test cấp fixture và đồng hồ riêng, chạy được khi chưa provision catalog DAV.
