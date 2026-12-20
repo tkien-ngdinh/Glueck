@@ -6,9 +6,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -63,37 +64,44 @@ class TrackingRoutesEmulatorTest {
             runBlocking { seed(clients, profileId) }
             compose.onAllNodes(trackingTab).onFirst().performClick()
             tap(R.string.g3_journal)
+            capture("S07-ghi-chi-so-sang")
             tap(R.string.showcase_s07_history)
-            tap(R.string.g3_threshold_edit)
-            capture("S07-threshold-form")
-            val upper = ctx.getString(R.string.g3_threshold_max, ctx.getString(R.string.g3_unit_mmhg))
-            compose.onNode(hasText(upper)).performTextReplacement("125")
-            tap(R.string.g3_save)
-            val threshold = ctx.getString(R.string.g3_threshold_max_value, "125", ctx.getString(R.string.g3_unit_mmhg))
-            waitFor(threshold)
-            capture("S07-history")
-            val marker = hasText("Khám định kỳ", substring = true)
-            compose.waitUntil(20_000) { compose.onAllNodes(marker).fetchSemanticsNodes().isNotEmpty() }
+            waitFor("Khám định kỳ")
+            capture("S07-lich-su-sang", compose.onRoot().captureToImage().asAndroidBitmap())
+            val marker = hasText("Khám định kỳ")
             compose.onAllNodes(marker and hasClickAction()).onFirst().bringIntoView().performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
-            capture("S07-visit-marker")
             tap(R.string.action_close)
 
-            tap(R.string.g3_step_session)
-            tap(R.string.g3_step_start)
-            val fallback = ctx.getString(R.string.g3_step_unavailable)
-            val permission = ctx.getString(R.string.g3_step_permission)
-            compose.waitUntil(10_000) {
-                compose.onAllNodes(hasText(fallback).or(hasText(permission)).or(hasText(ctx.getString(R.string.g3_step_end))))
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            capture("S07-step-session")
+            tap(R.string.g3_user_threshold)
+            capture("S07-nguong-sang")
+            input(R.string.g3_threshold_lower, "140")
+            input(R.string.g3_threshold_upper, "125")
+            tap(R.string.g3_threshold_save)
+            waitFor(ctx.getString(R.string.g3_threshold_invalid))
+            capture("S07-nguong-nhap-sai-sang")
+            input(R.string.g3_threshold_lower, "")
+            tap(R.string.g3_threshold_save)
+            val threshold = ctx.getString(R.string.g3_value_unit, "125", ctx.getString(R.string.g3_unit_mmhg))
+            waitFor(threshold)
+            capture("S07-nguong-da-luu-sang")
 
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            waitFor(ctx.getString(R.string.g3_threshold_edit))
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            waitFor(ctx.getString(R.string.showcase_s07_history))
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            back()
+            back()
+            tap(R.string.showcase_s07_metric_bp)
+            tap(R.string.g3_steps)
+            waitFor(ctx.getString(R.string.g3_step_begin))
+            capture("S07-buoc-chan-sang")
+            tap(R.string.g3_manual)
+            waitFor(ctx.getString(R.string.g3_step_manual_title))
+            capture("S07-buoc-chan-nhap-tay-sang")
+            input(R.string.g3_step_number, "240")
+            tap(R.string.g3_save)
+            waitFor(ctx.getString(R.string.g3_history_title))
+            waitFor("240")
+
+            back()
+            back()
             tap(R.string.g3_growth)
             val growthValue = ctx.getString(R.string.g3_value_unit, "11,8", ctx.getString(R.string.g3_unit_kg))
             waitFor(growthValue)
@@ -102,39 +110,44 @@ class TrackingRoutesEmulatorTest {
                 compose.onAllNodes(growth).fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodes(hasText(ctx.getString(R.string.state_loading))).fetchSemanticsNodes().isEmpty()
             }
-            capture("S08-growth", compose.onRoot().captureToImage().asAndroidBitmap())
+            capture("S08-tang-truong-sang", compose.onRoot().captureToImage().asAndroidBitmap())
             tap(R.string.g3_pregnancy)
-            tap(R.string.g3_record_add)
-            capture("S08-pregnancy-form")
-            compose.onNode(hasText(ctx.getString(R.string.g3_pregnancy_week))).performTextReplacement("16")
-            tap(R.string.g3_save)
+            tap(R.string.g3_pregnancy_add)
+            capture("S08-thai-ky-them-sang")
+            input(R.string.g3_pregnancy_week, "16")
+            tap(R.string.g3_pregnancy_save)
             waitFor(ctx.getString(R.string.g3_pregnancy_week_value, 16))
-            tap(R.string.g3_record_edit)
-            compose.onNode(hasText(ctx.getString(R.string.g3_pregnancy_week))).performTextReplacement("17")
-            tap(R.string.g3_save)
+            tap(R.string.g3_record_edit_short)
+            capture("S08-thai-ky-sua-sang")
+            input(R.string.g3_pregnancy_week, "17")
+            tap(R.string.g3_pregnancy_save)
             waitFor(ctx.getString(R.string.g3_pregnancy_week_value, 17))
-            capture("S08-pregnancy")
-            tap(R.string.g3_record_delete)
-            compose.onNode(hasText(ctx.getString(R.string.g3_record_delete)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-            waitFor(ctx.getString(R.string.g3_no_record))
+            capture("S08-thai-ky-sang")
+            tap(R.string.g3_record_delete_confirm)
+            capture("S08-thai-ky-xac-nhan-xoa-sang")
+            compose.onNode(hasText(ctx.getString(R.string.g3_record_delete_confirm)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+            waitFor(ctx.getString(R.string.g3_pregnancy_empty))
+            capture("S08-thai-ky-rong-sang")
 
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            back()
             tap(R.string.g3_baby_journal)
-            tap(R.string.g3_record_add)
+            tap(R.string.g3_baby_add)
+            capture("S08-nhat-ky-be-them-bu-sang")
+            tap(R.string.g3_baby_feeding)
             tap(R.string.g3_baby_diaper)
-            tap(R.string.g3_save)
-            waitFor(ctx.getString(R.string.g3_record_delete))
+            tap(R.string.g3_record_not_set)
+            tap(R.string.g3_baby_wet)
+            input(R.string.g3_baby_notes, "Thay tã sau khi bé thức dậy")
+            capture("S08-nhat-ky-be-them-ta-sang")
+            tap(R.string.g3_baby_save)
             waitFor(ctx.getString(R.string.g3_baby_diaper))
-            capture("S08-baby")
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            capture("S08-nhat-ky-be-sang")
+            back()
             tap(R.string.g3_vaccines)
             waitFor(ctx.getString(R.string.g3_dose_open))
-            capture("S08-vaccination")
-            compose.runOnUiThread {
-                compose.activity.easyModeManager.setEasyMode(true)
-            }
-            compose.waitForIdle()
-            capture("S08-vaccination-easy")
+            waitFor("Mũi tiêm mẫu")
+            capture("S08-tiem-chung-sang")
+
             compose.runOnUiThread { AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES) }
             val vaccinationAction = hasText(ctx.getString(R.string.g3_dose_open))
             val trackingMenu = hasText(ctx.getString(R.string.g3_growth)) and hasClickAction()
@@ -148,8 +161,38 @@ class TrackingRoutesEmulatorTest {
                 tap(R.string.g3_growth)
                 tap(R.string.g3_vaccines)
             }
-            waitFor(ctx.getString(R.string.g3_dose_open))
-            capture("S08-vaccination-dark-easy")
+            waitFor("Mũi tiêm mẫu")
+            capture("S08-tiem-chung-toi")
+            compose.runOnUiThread { compose.activity.easyModeManager.setEasyMode(true) }
+            compose.waitForIdle()
+            capture("S08-tiem-chung-toi-easy")
+            compose.runOnUiThread { compose.activity.easyModeManager.setEasyMode(false) }
+            back()
+            waitFor(growthValue)
+            capture("S08-tang-truong-toi", compose.onRoot().captureToImage().asAndroidBitmap())
+            tap(R.string.g3_pregnancy)
+            tap(R.string.g3_pregnancy_add)
+            capture("S08-thai-ky-them-toi")
+            back()
+            back()
+            tap(R.string.g3_baby_journal)
+            waitFor(ctx.getString(R.string.g3_baby_add))
+            capture("S08-nhat-ky-be-toi")
+            back()
+            back()
+            tap(R.string.g3_journal)
+            tap(R.string.showcase_s07_history)
+            waitFor("Khám định kỳ")
+            capture("S07-lich-su-toi", compose.onRoot().captureToImage().asAndroidBitmap())
+            tap(R.string.g3_user_threshold)
+            waitFor(threshold)
+            capture("S07-nguong-toi")
+            back()
+            back()
+            tap(R.string.showcase_s07_metric_bp)
+            tap(R.string.g3_steps)
+            waitFor(ctx.getString(R.string.g3_step_begin))
+            capture("S07-buoc-chan-toi")
         } finally {
             compose.runOnUiThread {
                 compose.activity.easyModeManager.setEasyMode(false)
@@ -157,6 +200,16 @@ class TrackingRoutesEmulatorTest {
             }
             runBlocking { auth.signOut().getOrThrow() }
         }
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    private fun input(res: Int, text: String) {
+        val label = compose.activity.getString(res)
+        val node = compose.onNode(hasContentDescription(label) and hasSetTextAction())
+        node.bringIntoView().performTextReplacement(text)
     }
 
     private fun tap(res: Int) {
@@ -176,9 +229,14 @@ class TrackingRoutesEmulatorTest {
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
     private fun capture(name: String, frame: Bitmap? = null) {
-        val dir = File(compose.activity.filesDir, "issue111-ui").apply { mkdirs() }
+        val dir = File(compose.activity.filesDir, "issue111-final-ui").apply { mkdirs() }
         compose.waitForIdle()
-        val bitmap = frame ?: checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val dialog = compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
+        val bitmap = frame ?: if (dialog) {
+            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        } else {
+            compose.onRoot().captureToImage().asAndroidBitmap()
+        }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
@@ -189,6 +247,10 @@ class TrackingRoutesEmulatorTest {
         val profile = clients.firestore.collection("profiles").document(profileId)
         val batch = clients.firestore.batch()
         listOf(118, 121, 125).forEachIndexed { index, value ->
+            batch.set(profile.collection("health_logs").document("issue111-diastolic-$index"), mapOf(
+                "metric" to "BloodPressureDiastolic", "value" to 78 + index, "source" to "MANUAL",
+                "occurredAtEpochMillis" to now - day * (3 - index), "recordedAt" to FieldValue.serverTimestamp(),
+            ))
             batch.set(profile.collection("health_logs").document("issue111-$index"), mapOf(
                 "metric" to "BloodPressureSystolic", "value" to value, "source" to "MANUAL",
                 "occurredAtEpochMillis" to now - day * (3 - index), "recordedAt" to FieldValue.serverTimestamp(),

@@ -15,6 +15,7 @@ import com.glueck.app.features.g3_tracking_chat.data.G3IoDispatcher
 import com.glueck.app.features.g3_tracking_chat.data.G3ShortReportRenderer
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_1_2
+import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_2_3
 import com.glueck.app.features.g3_tracking_chat.data.LiveCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
 import com.glueck.app.features.g3_tracking_chat.data.LiveVisitRepository
@@ -39,7 +40,7 @@ internal object G3DiModule {
     fun provideTrackingDatabase(@ApplicationContext context: Context): G3TrackingDatabase =
         Room.databaseBuilder(
             context, G3TrackingDatabase::class.java, File(context.noBackupFilesDir, "glueck-g3-tracking.db").path,
-        ).addMigrations(G3_TRACKING_MIGRATION_1_2).build()
+        ).addMigrations(G3_TRACKING_MIGRATION_1_2, G3_TRACKING_MIGRATION_2_3).build()
 
     @Provides
     @G3IoDispatcher

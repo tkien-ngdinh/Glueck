@@ -1,249 +1,261 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
-import android.Manifest
+import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DirectionsWalk
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.Medication
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.IndeterminateCheckBox
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
-import com.glueck.app.core.designsystem.GlueckTheme
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
-import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiState
-import com.glueck.app.features.g3_tracking_chat.data.G3Target
-import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
-import com.glueck.app.features.g3_tracking_chat.data.HealthReading
-import com.glueck.app.features.g3_tracking_chat.data.JournalMarker
-import com.glueck.app.features.g3_tracking_chat.data.JournalMarkerKind
-import com.glueck.app.features.g3_tracking_chat.data.UserThreshold
-import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
-import com.glueck.app.features.g3_tracking_chat.data.validReading
-import com.glueck.app.features.g3_tracking_chat.viewmodel.StepRecording
+import com.glueck.app.features.g3_tracking_chat.data.*
 import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingDetailsViewModel
+import java.text.SimpleDateFormat
 import java.util.Calendar
-import kotlinx.coroutines.launch
+import java.util.Date
+import java.util.Locale
+
+private const val MMHG_TO_KPA = 0.133322387415
 
 @Composable
 internal fun LiveJournalHistory(
     target: G3Target,
-    readings: List<HealthReading>,
+    readings: UiState<List<HealthReading>>,
     back: () -> Unit,
+    retryReadings: () -> Unit,
+    profileName: String?,
+    initialMetric: HealthMetric? = null,
     vm: TrackingDetailsViewModel = hiltViewModel(),
 ) {
-    var metric by rememberSaveable { mutableStateOf(HealthMetric.BloodPressureSystolic) }
+    var metric by rememberSaveable { mutableStateOf(initialMetric) }
     var days by rememberSaveable { mutableIntStateOf(7) }
+    var start by rememberSaveable { mutableStateOf<Long?>(null) }
+    var end by rememberSaveable { mutableStateOf<Long?>(null) }
+    var kpa by rememberSaveable { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var editThreshold by rememberSaveable { mutableStateOf(false) }
-    var pendingMarker by remember { mutableStateOf<String?>(null) }
+    var pendingMarker by rememberSaveable { mutableStateOf<String?>(null) }
     val now = remember { System.currentTimeMillis() }
-    val range = remember(days, now) { calendarRange(now, days) }
+    val range = remember(days, start, end, now) {
+        val customStart = start
+        val customEnd = end
+        if (customStart != null && customEnd != null) customStart to customEnd else calendarRange(now, days)
+    }
+    val selected = metric ?: HealthMetric.BloodPressureSystolic
+    val bloodPressure = selected == HealthMetric.BloodPressureSystolic || selected == HealthMetric.BloodPressureDiastolic
     val thresholds by remember(target, reload) { vm.tracking.thresholds(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val medicine by remember(target, range, reload) { vm.sources.medicationMarkers(target, range.first, range.second) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val visits by remember(target, range, reload) { vm.sources.visitMarkers(target, range.first, range.second) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val visible = remember(readings, metric, range) {
-        readings.filter { it.metric == metric && it.at >= range.first && it.at < range.second }.sortedBy { it.at }
-    }
+    val matching = readings.items().filter { it.at >= range.first && it.at < range.second }.sortedBy { it.at }
+    val visible = matching.filter { it.metric == selected }
+    val diastolic = if (metric == null) matching.filter { it.metric == HealthMetric.BloodPressureDiastolic } else emptyList()
     val markers = (medicine.items() + visits.items()).sortedBy { it.at }
-    val threshold = thresholds.items().firstOrNull { it.metric == metric }
-    val over = threshold?.let { limit -> visible.lastOrNull(limit::exceededBy) }
-    var openSteps by rememberSaveable { mutableStateOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, target, vm) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) vm.finishSteps()
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            vm.finishSteps()
-        }
-    }
+    val threshold = thresholds.items().firstOrNull { it.metric == selected }
+    val unit = if (kpa && bloodPressure) "kPa" else stringResource(selected.unit)
+    val scale = if (kpa && bloodPressure) MMHG_TO_KPA else 1.0
 
-    val closeSteps = { vm.finishSteps(); openSteps = false }
-    BackHandler(enabled = openSteps || editThreshold) {
-        if (openSteps) closeSteps() else editThreshold = false
+    BackHandler(!editThreshold, back)
+    if (editThreshold) {
+        JournalThreshold(selected, thresholds.items(), profileName, target.accountId, { editThreshold = false }) { choice, lower, upper ->
+            vm.tracking.setThreshold(target, choice, lower, upper)
+        }
+        return
     }
-    if (openSteps) {
-        TrackingStack(stringResource(R.string.g3_step_session), closeSteps, actions = {
-            TextButton(closeSteps) { Text(stringResource(R.string.g3_manual)) }
-        }) {
-            StepSessionPanel(vm, target)
+    val title = stringResource(R.string.g3_history_title)
+    val context = LocalContext.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val journal = stringResource(R.string.g3_journal)
+    val detail = profileName?.let { "$journal · $it" } ?: journal
+    val metricLabel = metric?.let { stringResource(it.label) } ?: stringResource(R.string.showcase_s07_metric_bp)
+    val chooseDates = {
+        fun pick(initial: Long, minimum: Long?, select: (Long) -> Unit) {
+            val calendar = Calendar.getInstance().apply { timeInMillis = initial }
+            DatePickerDialog(context, { _, year, month, day ->
+                calendar.clear()
+                calendar.set(year, month, day)
+                select(calendar.timeInMillis)
+            }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).apply {
+                minimum?.let { datePicker.minDate = it }
+            }.show()
         }
-    } else if (editThreshold && thresholds is UiState.Success) {
-        ThresholdDialog(metric, threshold, { editThreshold = false }) { lower, upper ->
-            vm.tracking.setThreshold(target, metric, lower, upper)
-        }
-    } else {
-        val label = stringResource(metric.label)
-        val unit = stringResource(metric.unit)
-        val latest = visible.lastOrNull()
-        var chooseMetric by remember { mutableStateOf(false) }
-        var manual by rememberSaveable { mutableStateOf(false) }
-        TrackingStack(stringResource(R.string.g3_journal), back = { vm.finishSteps(); back() }, actions = {
-            TextButton({ openSteps = true; metric = HealthMetric.Steps }) {
-                Text(stringResource(R.string.g3_step_session))
+        pick(range.first, null) { from ->
+            pick(maxOf(from, range.second - 1), from) { until ->
+                start = from
+                end = Calendar.getInstance().apply { timeInMillis = until; add(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
             }
-        }) {
-            ActivityTabs(listOf(7, 14, 30), days, { stringResource(R.string.g3_n_days, it) }, { days = it })
-            ActivityPanel(stringResource(R.string.g3_tracking_overview)) {
-                Box {
-                    TextButton({ chooseMetric = true }) { Text("$label ▾") }
-                    DropdownMenu(expanded = chooseMetric, onDismissRequest = { chooseMetric = false }) {
-                        HealthMetric.entries.forEach { choice ->
-                            DropdownMenuItem(text = { Text(stringResource(choice.label)) }, onClick = {
-                                metric = choice
-                                chooseMetric = false
-                            })
+        }
+    }
+    JournalPage(header = { JournalBack(back, title, detail = detail) }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            JournalFilter(metricLabel, Modifier.weight(1f), primary = true) { dismiss ->
+                DropdownMenuItem({ Text(stringResource(R.string.showcase_s07_metric_bp)) }, { metric = null; dismiss() })
+                HealthMetric.entries.forEach { choice ->
+                    DropdownMenuItem({ Text(stringResource(choice.label)) }, { metric = choice; dismiss() })
+                }
+            }
+            val rangeLabel = dateRangeLabel(range, locale)
+            JournalFilter(rangeLabel, Modifier.weight(1f)) { dismiss ->
+                listOf(7, 14, 30).forEach { period ->
+                    DropdownMenuItem({ Text(stringResource(R.string.g3_n_days, period)) }, {
+                        days = period
+                        start = null
+                        end = null
+                        dismiss()
+                    })
+                }
+                DropdownMenuItem({ Text(stringResource(R.string.g3_history_custom_range)) }, { dismiss(); chooseDates() })
+            }
+            JournalFilter(unit, Modifier.weight(1f), enabled = bloodPressure) { dismiss ->
+                listOf(stringResource(selected.unit), "kPa").forEachIndexed { index, option ->
+                    DropdownMenuItem({ Text(option) }, { kpa = index == 1; dismiss() })
+                }
+            }
+        }
+
+        when (val state = readings) {
+            is UiState.Success -> {
+                JournalCard(gap = 12) {
+                    val latest = visible.lastOrNull()
+                    if (latest != null) {
+                        val bottom = diastolic.lastOrNull { it.at == latest.at }
+                        val value = listOfNotNull(latest, bottom).map { G3Number(it.value * scale) }.joinToString("/")
+                        JournalText(stringResource(R.string.g3_date_time, stringResource(R.string.g3_tracking_latest),
+                            G3DateNumeric(latest.at, compact = true)), 12, color = JournalColors.secondary)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            JournalText(value, 26, FontWeight.Bold)
+                            JournalText(unit, 13, color = JournalColors.secondary)
+                            Spacer(Modifier.weight(1f))
+                            if (metric == null) {
+                                Column {
+                                    JournalText(stringResource(HealthMetric.BloodPressureSystolic.label), 11, color = JournalColors.teal)
+                                    JournalText(stringResource(HealthMetric.BloodPressureDiastolic.label), 11, color = JournalColors.secondary)
+                                }
+                            }
+                        }
+                    } else JournalText(stringResource(R.string.g3_no_readings), 15, FontWeight.SemiBold)
+                    if (latest != null || markers.isNotEmpty()) {
+                        JournalTimeline(visible, diastolic, markers, range, scale, metricLabel) { pendingMarker = it.id }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            JournalMarkerKind.entries.filterNot { it == JournalMarkerKind.VISIT }.forEach { kind ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(kind.icon, null, Modifier.size(16.dp), tint = journalMarkerColors(kind).second)
+                                    JournalText(stringResource(kind.label), 12, color = JournalColors.secondary)
+                                }
+                            }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.xs)) {
-                    MetricTile(Modifier.weight(1f), stringResource(R.string.g3_tracking_latest),
-                        latest?.let { stringResource(R.string.g3_value_unit, G3Number(it.value), unit) } ?: "—",
-                        latest?.let { G3Date(it.at, compact = true) })
-                    MetricTile(Modifier.weight(1f), stringResource(R.string.g3_user_threshold),
-                        threshold?.let {
-                            listOfNotNull(
-                                it.lower?.let { bound -> stringResource(R.string.g3_threshold_min_value, G3Number(bound), unit) },
-                                it.upper?.let { bound -> stringResource(R.string.g3_threshold_max_value, G3Number(bound), unit) },
-                            ).joinToString(" · ")
-                        } ?: "—",
-                        threshold?.let { stringResource(R.string.g3_threshold_effective, G3Date(it.effectiveAt, compact = true)) })
-                }
-                if (latest == null) G3Note(stringResource(R.string.g3_no_readings))
-                G3Plot(visible.map { it.value }, visible.map { it.at }, label, markers = markers, range = range,
-                    onMarker = { pendingMarker = it.id })
-                if (latest != null || markers.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        G3Note(G3Date(range.first, compact = true))
-                        G3Note(G3Date(range.second - 1, compact = true))
+                threshold?.let { saved ->
+                    visible.lastOrNull(saved::exceededBy)?.let {
+                        JournalNotice(stringResource(R.string.g3_threshold_exceeded, G3Number(it.value * scale), unit, G3DateNumeric(it.at)),
+                            error = true)
                     }
                 }
-                over?.let {
-                    Text(stringResource(R.string.g3_threshold_exceeded, G3Number(it.value), unit, G3Date(it.at)),
-                        color = MaterialTheme.colorScheme.error)
-                }
-                if (thresholds is UiState.Success) {
-                    TextButton({ editThreshold = true }) { Text(stringResource(R.string.g3_threshold_edit)) }
-                } else LiveStatus(thresholds) { reload++ }
             }
-            ActivityPanel(stringResource(R.string.g3_journal_markers)) {
-                if (medicine is UiState.Error || visits is UiState.Error) {
-                    G3Note(stringResource(R.string.g3_journal_partial))
-                    TextButton({ reload++ }) { Text(stringResource(R.string.action_retry)) }
-                }
-                if (medicine is UiState.Loading || visits is UiState.Loading) G3Note(stringResource(R.string.state_loading))
-                if (markers.isEmpty() && medicine is UiState.Success && visits is UiState.Success) G3Empty(stringResource(R.string.g3_no_record))
-                markers.asReversed().forEach { marker ->
-                    ActivityRow(marker.title,
-                        stringResource(R.string.g3_marker_details, stringResource(marker.kind.label), G3Date(marker.at, compact = true), G3Time(marker.at)),
-                        if (marker.kind == JournalMarkerKind.VISIT) Icons.Outlined.Event else Icons.Outlined.Medication,
-                        onClick = { pendingMarker = marker.id })
-                }
+            UiState.Loading -> JournalNotice(stringResource(R.string.state_loading))
+            is UiState.Error -> {
+                JournalNotice(stringResource(state.messageResId ?: R.string.g3_journal_partial), error = true)
+                JournalAction(stringResource(R.string.action_retry), retryReadings, secondary = true)
             }
-            ActivityPanel(stringResource(R.string.g3_entries)) {
-                visible.asReversed().forEach { reading ->
-                    ActivityRow(stringResource(R.string.g3_value_unit, G3Number(reading.value), unit),
-                        stringResource(R.string.g3_date_time, G3Date(reading.at, compact = true), G3Time(reading.at)),
-                        if (reading.manuallyAdded) Icons.Outlined.Edit else Icons.Outlined.DirectionsWalk,
-                        trailing = { G3Note(stringResource(if (reading.manuallyAdded) R.string.g3_manual else R.string.g3_step_sensor)) })
+            else -> JournalNotice(stringResource(R.string.g3_no_readings))
+        }
+
+        if (visits is UiState.Error || medicine is UiState.Error) {
+            val error = ((visits as? UiState.Error) ?: (medicine as? UiState.Error))?.messageResId
+            JournalNotice(stringResource(R.string.g3_journal_partial), error?.let { stringResource(it) }, error = true)
+            if (error != R.string.g3_permission) JournalAction(stringResource(R.string.action_retry), { reload++ }, secondary = true)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            JournalText(stringResource(R.string.g3_history_markers), 16, FontWeight.SemiBold)
+            JournalText(stringResource(R.string.g3_marker_count, markers.size), 12, color = JournalColors.secondary)
+        }
+        if (medicine == UiState.Loading || visits == UiState.Loading) {
+            JournalText(stringResource(R.string.state_loading), color = JournalColors.secondary)
+        } else if (markers.isEmpty()) {
+            JournalCard { JournalText(stringResource(R.string.g3_no_record), color = JournalColors.secondary) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            markers.asReversed().forEach { marker ->
+                val (fill, ink) = journalMarkerColors(marker.kind)
+                Surface({ pendingMarker = marker.id }, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    color = JournalColors.card, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(marker.kind.icon, null, Modifier.size(18.dp), tint = ink)
+                        Column(Modifier.weight(1f)) {
+                            JournalText(marker.title, 14, FontWeight.SemiBold)
+                            JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(marker.at, compact = true), G3Time(marker.at)),
+                                12, color = JournalColors.secondary)
+                        }
+                        JournalTag(stringResource(if (marker.kind == JournalMarkerKind.VISIT) R.string.g3_visit_scheduled
+                            else marker.kind.label), fill, ink)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = JournalColors.secondary)
+                    }
                 }
-                GlueckButton(stringResource(R.string.g3_add_reading), { manual = true }, Modifier.fillMaxWidth())
             }
         }
-        if (manual) ManualReadingDialog(metric, { manual = false }) { vm.tracking.addJournal(target, metric, it) }
+        if (thresholds is UiState.Success) {
+            Surface({ editThreshold = true }, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                color = JournalColors.muted, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.heightIn(min = 62.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        JournalText(stringResource(R.string.g3_user_threshold), 15, FontWeight.SemiBold)
+                        JournalText(threshold?.let { stringResource(R.string.g3_threshold_effective, G3DateNumeric(it.effectiveAt, compact = true)) }
+                            ?: stringResource(R.string.g3_threshold_edit), 12, color = JournalColors.secondary)
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = JournalColors.secondary)
+                }
+            }
+        } else LiveStatus(thresholds) { reload++ }
     }
     markers.firstOrNull { it.id == pendingMarker }?.let { marker ->
         AlertDialog(
-            onDismissRequest = { pendingMarker = null },
-            title = { Text(marker.title) },
-            text = { Text(stringResource(R.string.g3_marker_details, stringResource(marker.kind.label), G3Date(marker.at), G3Time(marker.at))) },
+            onDismissRequest = { pendingMarker = null }, title = { Text(marker.title) },
+            text = { Text(stringResource(R.string.g3_marker_details, stringResource(marker.kind.label), G3DateNumeric(marker.at), G3Time(marker.at))) },
             confirmButton = { TextButton({ pendingMarker = null }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 }
 
 @Composable
-private fun MetricTile(modifier: Modifier, label: String, value: String, note: String?) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.xs)) {
-            G3Note(label)
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            if (note != null) G3Note(note)
+private fun JournalFilter(
+    label: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    menu: @Composable ColumnScope.(() -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val color = if (primary && JournalColors.dark) Color(0xFF17B26A) else if (primary) JournalColors.inverse else JournalColors.card
+    val ink = if (!primary) JournalColors.ink else if (JournalColors.dark) Color(0xFF101828) else JournalColors.onInverse
+    Box(modifier) {
+        Surface({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = CircleShape, color = color) {
+            Row(Modifier.padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                JournalText(label, 13, FontWeight.SemiBold, ink, Modifier.weight(1f))
+                if (enabled) JournalText("⌄", 12, color = ink)
+            }
         }
+        DropdownMenu(open, { open = false }, content = { menu { open = false } })
     }
-}
-
-@Composable
-private fun ManualReadingDialog(metric: HealthMetric, dismiss: () -> Unit, save: suspend (Double) -> Result<Unit>) {
-    var value by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<Int?>(null) }
-    var working by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!working) dismiss() },
-        title = { Text(stringResource(R.string.g3_add_reading)) },
-        text = {
-            GlueckTextField(value, { value = it; error = null },
-                stringResource(R.string.g3_value_unit, stringResource(metric.label), stringResource(metric.unit)),
-                errorMessage = error?.let { stringResource(it) },
-                keyboardOptions = KeyboardOptions(keyboardType = if (metric == HealthMetric.Steps) KeyboardType.Number else KeyboardType.Decimal))
-        },
-        confirmButton = {
-            GlueckButton(stringResource(R.string.g3_save), {
-                val number = value.trim().replace(',', '.').toDoubleOrNull()
-                if (number == null || !validReading(metric, number)) error = R.string.g3_invalid_reading
-                else {
-                    working = true
-                    scope.launch {
-                        save(number).onSuccess { dismiss() }.onFailure { error = g3LiveError(it) }
-                        working = false
-                    }
-                }
-            }, enabled = !working)
-        },
-        dismissButton = { TextButton(dismiss, enabled = !working) { Text(stringResource(android.R.string.cancel)) } },
-    )
 }
 
 private fun calendarRange(now: Long, days: Int): Pair<Long, Long> {
@@ -262,87 +274,38 @@ private fun calendarRange(now: Long, days: Int): Pair<Long, Long> {
 
 internal fun <T : Any> UiState<List<T>>.items(): List<T> = (this as? UiState.Success)?.data.orEmpty()
 
-private val JournalMarkerKind.label: Int get() = when (this) {
-    JournalMarkerKind.MEDICATION_DUE -> R.string.g3_marker_med_due
-    JournalMarkerKind.MEDICATION_RECORDED -> R.string.g3_marker_med_recorded
-    JournalMarkerKind.MEDICATION_STOCK_POSTED -> R.string.g3_marker_med_posted
+internal val JournalMarkerKind.label: Int get() = when (this) {
+    JournalMarkerKind.MEDICATION_DUE -> R.string.g3_marker_due_short
+    JournalMarkerKind.MEDICATION_RECORDED -> R.string.g3_marker_recorded_short
+    JournalMarkerKind.MEDICATION_STOCK_POSTED -> R.string.g3_marker_posted_short
     JournalMarkerKind.VISIT -> R.string.g3_marker_visit
 }
 
 @Composable
-private fun StepSessionPanel(vm: TrackingDetailsViewModel, target: G3Target) {
-    val state by vm.recording.collectAsStateWithLifecycle()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) vm.startSteps(target)
-    }
-    ActivityPanel(stringResource(R.string.g3_tracking_overview), stringResource(R.string.g3_step_sensor)) {
-        when (val recording = state) {
-            StepRecording.Idle -> GlueckButton(stringResource(R.string.g3_step_start), { vm.startSteps(target) })
-            StepRecording.Unavailable -> G3Note(stringResource(R.string.g3_step_unavailable))
-            StepRecording.PermissionRequired -> {
-                G3Note(stringResource(R.string.g3_step_permission))
-                TextButton({ permission.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
-                    Text(stringResource(R.string.g3_step_grant))
-                }
-            }
-            is StepRecording.Active -> {
-                Text(stringResource(R.string.g3_value_unit, G3Number(recording.count), stringResource(R.string.g3_unit_steps)),
-                    style = MaterialTheme.typography.displaySmall)
-                GlueckButton(stringResource(R.string.g3_step_end), vm::finishSteps)
-            }
-            is StepRecording.Pending -> {
-                Text(stringResource(R.string.g3_value_unit, G3Number(recording.count), stringResource(R.string.g3_unit_steps)),
-                    style = MaterialTheme.typography.displaySmall)
-                recording.error?.let { G3Note(stringResource(g3LiveError(it))) }
-                GlueckButton(stringResource(R.string.g3_save), { vm.saveSteps(target) }, enabled = !recording.saving)
-                TextButton(vm::discardSteps, enabled = !recording.saving) { Text(stringResource(android.R.string.cancel)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThresholdDialog(
-    metric: HealthMetric,
-    current: UserThreshold?,
-    dismiss: () -> Unit,
-    save: suspend (Double?, Double?) -> Result<Unit>,
-) {
-    var lower by rememberSaveable { mutableStateOf(current?.lower.inputText()) }
-    var upper by rememberSaveable { mutableStateOf(current?.upper.inputText()) }
-    var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Int?>(null) }
-    val scope = rememberCoroutineScope()
-    val unit = stringResource(metric.unit)
-    BackHandler { if (!working) dismiss() }
-    TrackingStack(
-        title = stringResource(R.string.g3_user_threshold),
-        back = { if (!working) dismiss() },
-        footer = {
-            GlueckButton(stringResource(R.string.g3_save), {
-                val min = lower.trim().replace(',', '.').toDoubleOrNull()
-                val max = upper.trim().replace(',', '.').toDoubleOrNull()
-                if ((lower.isNotBlank() && min == null) || (upper.isNotBlank() && max == null) ||
-                    !UserThreshold(metric, min, max, 0, "").isValid
-                ) {
-                    error = R.string.g3_threshold_invalid
-                } else {
-                    working = true
-                    scope.launch {
-                        save(min, max).onSuccess { dismiss() }.onFailure { error = g3LiveError(it) }
-                        working = false
-                    }
-                }
-            }, Modifier.fillMaxWidth(), enabled = !working, variant = GlueckButtonVariant.Inverse)
-        },
-    ) {
-        ActivityRow(stringResource(metric.label), unit, Icons.Outlined.Edit)
-        GlueckTextField(lower, { lower = it; error = null }, stringResource(R.string.g3_threshold_min, unit),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        GlueckTextField(upper, { upper = it; error = null }, stringResource(R.string.g3_threshold_max, unit),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        error?.let { G3Note(stringResource(it)) }
-    }
+internal fun journalMarkerColors(kind: JournalMarkerKind): Pair<Color, Color> = when (kind) {
+    JournalMarkerKind.MEDICATION_DUE -> JournalColors.warningSoft to JournalColors.warning
+    JournalMarkerKind.MEDICATION_RECORDED -> JournalColors.tealSoft to JournalColors.teal
+    JournalMarkerKind.MEDICATION_STOCK_POSTED -> JournalColors.greenSoft to JournalColors.green
+    JournalMarkerKind.VISIT -> JournalColors.muted to JournalColors.ink
 }
 
 internal fun Double?.inputText(): String = this?.toString()?.removeSuffix(".0").orEmpty()
+
+internal val JournalMarkerKind.icon get() = when (this) {
+    JournalMarkerKind.VISIT -> Icons.Outlined.Event
+    JournalMarkerKind.MEDICATION_DUE -> Icons.Outlined.Circle
+    JournalMarkerKind.MEDICATION_RECORDED -> Icons.Outlined.CheckCircle
+    JournalMarkerKind.MEDICATION_STOCK_POSTED -> Icons.Outlined.IndeterminateCheckBox
+}
+
+private fun dateRangeLabel(range: Pair<Long, Long>, locale: Locale): String {
+    val start = Date(range.first)
+    val end = Date(range.second - 1)
+    val month = SimpleDateFormat("MM/yyyy", locale)
+    val numeric = SimpleDateFormat("dd/MM/yyyy", locale)
+    return if (month.format(start) == month.format(end)) {
+        SimpleDateFormat("dd", locale).format(start) + "–" + numeric.format(end)
+    } else {
+        numeric.format(start) + "–" + numeric.format(end)
+    }
+}

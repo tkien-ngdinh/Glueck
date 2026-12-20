@@ -133,7 +133,7 @@ internal class LiveTrackingRepository @Inject constructor(
                 dao.insertMaternalRecords(confirmed)
                 dao.maternalRecords(target.accountId, target.profileId)
             }
-            UiState.Success(rows.mapNotNull(MaternalRecordRow::toRecord))
+            UiState.Success(MaternalRecordSnapshot(rows.mapNotNull(MaternalRecordRow::toRecord), fromCache = snapshot == null))
         }
     }
 

@@ -65,6 +65,9 @@ internal data class MaternalRecordRow(
     val sex: String?,
     val lengthOrHeightCm: Double?,
     val position: String?,
+    val note: String? = null,
+    val diaperCondition: String? = null,
+    val measurementTime: Long? = null,
 )
 
 @Dao
@@ -106,7 +109,7 @@ internal interface G3TrackingDao {
 
 @Database(
     entities = [JournalRow::class, GrowthRow::class, ThresholdRow::class, MaternalRecordRow::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 internal abstract class G3TrackingDatabase : RoomDatabase() {
@@ -136,5 +139,13 @@ internal val G3_TRACKING_MIGRATION_1_2 = object : Migration(1, 2) {
             )
             """.trimIndent(),
         )
+    }
+}
+
+internal val G3_TRACKING_MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE maternal_records ADD COLUMN note TEXT")
+        db.execSQL("ALTER TABLE maternal_records ADD COLUMN diaperCondition TEXT")
+        db.execSQL("ALTER TABLE maternal_records ADD COLUMN measurementTime INTEGER")
     }
 }

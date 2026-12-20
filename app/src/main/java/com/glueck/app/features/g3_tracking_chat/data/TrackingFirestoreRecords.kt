@@ -15,6 +15,9 @@ internal fun MaternalChildPayload.firestoreFields(): Map<String, Any?> = when (t
         "type" to kind.name,
         "occurredAtEpochMillis" to occurredAt,
         "durationMinutes" to durationMinutes,
+        "note" to note,
+        "diaperCondition" to diaperCondition?.name,
+        "measurementTimeEpochMillis" to measurementTime,
         "birthEpochDay" to measurement?.birthDay,
         "measuredEpochDay" to measurement?.measuredDay,
         "sex" to measurement?.sex?.name,
@@ -47,6 +50,10 @@ internal fun maternalRecordRow(target: G3Target, id: String, fields: Map<String,
         sex = fields["sex"] as? String,
         lengthOrHeightCm = (fields["lengthOrHeightCm"] as? Number)?.toDouble(),
         position = fields["position"] as? String,
+        note = fields["note"] as? String,
+        diaperCondition = fields["diaperCondition"] as? String,
+        measurementTime = (fields["measurementTimeEpochMillis"] as? Number)?.toLong(),
+
     ).takeIf { it.toRecord() != null }
 }
 
@@ -65,7 +72,8 @@ internal fun MaternalRecordRow.toRecord(): MaternalChildRecord? {
                 MeasurementPosition.entries.firstOrNull { it.name == position },
             )
         } else null
-        BabyCareEvent(occurredAt, eventKind, durationMinutes, measurement)
+        BabyCareEvent(occurredAt, eventKind, durationMinutes, measurement, note,
+            DiaperCondition.entries.firstOrNull { it.name == diaperCondition }, measurementTime)
     }
     if (revision < 1 || !payload.isValid()) return null
     return MaternalChildRecord(id, revision, payload)

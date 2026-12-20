@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -119,8 +120,8 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                                     onOpenC17 = { navController.navigateToScreen(GlueckScreen.S17PrescriptionTransition) },
                                 )
                             }
-                            ScreenId.S07 -> LiveJournalRoute(target, back)
-                            ScreenId.S08 -> LiveMaternalScreen(target, back, openVaccination = {
+                            ScreenId.S07 -> LiveJournalRoute(target, back, g3ProfileName(target))
+                            ScreenId.S08 -> LiveMaternalScreen(target, back, g3ProfileName(target), openVaccination = {
                                 navController.navigateToScreen(GlueckScreen.S21VaccinationLog, target.profileId)
                             })
                             ScreenId.S25 -> LiveChatRoute(target, back)
@@ -195,4 +196,12 @@ private fun G3SessionGate(
             else -> content(session, true)
         }
     }
+}
+
+@Composable
+private fun g3ProfileName(target: G3Target, vm: G3LiveViewModel = hiltViewModel()): String? {
+    val name by produceState<String?>(null, target) {
+        value = vm.profiles.profile(target.profileId).getOrNull()?.displayName?.takeIf(String::isNotBlank)
+    }
+    return name
 }

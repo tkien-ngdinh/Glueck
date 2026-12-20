@@ -37,7 +37,7 @@ class TrackingDetailsTest {
     @Test fun maternalProjectionRoundTripsAndRetainsLegacyChildMeasurements() {
         val pregnancy = Pregnancy(1000, 16, 2000, 58.5)
         val feeding = BabyCareEvent(2000, BabyCareKind.FEEDING, 20)
-        val diaper = BabyCareEvent(2000, BabyCareKind.DIAPER)
+        val diaper = BabyCareEvent(2000, BabyCareKind.DIAPER, note = "Changed after lunch", diaperCondition = DiaperCondition.WET)
         val sleep = BabyCareEvent(2000, BabyCareKind.SLEEP, 50)
         for (payload in listOf(pregnancy, feeding, diaper, sleep)) {
             val fields = payload.firestoreFields() + ("revision" to 4)

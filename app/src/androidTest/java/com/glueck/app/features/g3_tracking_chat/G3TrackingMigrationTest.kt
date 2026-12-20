@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_1_2
+import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_2_3
 import com.glueck.app.features.g3_tracking_chat.data.ThresholdRow
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -44,7 +45,7 @@ class G3TrackingMigrationTest {
         }
 
         val db = Room.databaseBuilder(context, G3TrackingDatabase::class.java, name)
-            .addMigrations(G3_TRACKING_MIGRATION_1_2)
+            .addMigrations(G3_TRACKING_MIGRATION_1_2, G3_TRACKING_MIGRATION_2_3)
             .build()
         try {
             val dao = db.records()

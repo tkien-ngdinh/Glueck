@@ -24,6 +24,8 @@ internal data class UserThreshold(
 
 internal enum class BabyCareKind { FEEDING, DIAPER, SLEEP, CHILD_MEASUREMENT }
 
+internal enum class DiaperCondition { WET, SOILED, MIXED }
+
 internal sealed interface MaternalChildPayload {
     val occurredAt: Long
 }
@@ -40,6 +42,9 @@ internal data class BabyCareEvent(
     val kind: BabyCareKind,
     val durationMinutes: Int? = null,
     val measurement: GrowthMeasurement? = null,
+    val note: String? = null,
+    val diaperCondition: DiaperCondition? = null,
+    val measurementTime: Long? = null,
 ) : MaternalChildPayload
 
 internal data class MaternalChildRecord(
@@ -48,12 +53,17 @@ internal data class MaternalChildRecord(
     val payload: MaternalChildPayload,
 )
 
+internal data class MaternalRecordSnapshot(val records: List<MaternalChildRecord>, val fromCache: Boolean)
+
 internal fun MaternalChildPayload.isValid(): Boolean =
     when (this) {
         is Pregnancy -> occurredAt >= 0 && gestationalWeek in 0..45 &&
             (visitAt == null || visitAt >= 0) &&
             (weightKg == null || validReading(HealthMetric.Weight, weightKg))
-        is BabyCareEvent -> when (kind) {
+        is BabyCareEvent -> (note == null || note.length <= 500) &&
+            (diaperCondition == null || kind == BabyCareKind.DIAPER) &&
+            (measurementTime == null || (kind == BabyCareKind.CHILD_MEASUREMENT && measurementTime >= 0)) &&
+            when (kind) {
             BabyCareKind.FEEDING -> occurredAt >= 0 && measurement == null && (durationMinutes == null || durationMinutes in 1..1440)
             BabyCareKind.DIAPER -> occurredAt >= 0 && measurement == null && durationMinutes == null
             BabyCareKind.SLEEP -> occurredAt >= 0 && measurement == null &&

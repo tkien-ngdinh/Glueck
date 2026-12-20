@@ -1,356 +1,556 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChildCare
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MedicalServices
-import androidx.compose.material.icons.outlined.Vaccines
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.contracts.VaccinationDose
 import com.glueck.app.core.contracts.VaccinationDoseStatus
-import com.glueck.app.core.designsystem.GlueckTheme
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
-import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.UiState
-import com.glueck.app.features.g3_tracking_chat.data.BabyCareEvent
-import com.glueck.app.features.g3_tracking_chat.data.BabyCareKind
-import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
-import com.glueck.app.features.g3_tracking_chat.data.G3Target
-import com.glueck.app.features.g3_tracking_chat.data.MaternalChildPayload
-import com.glueck.app.features.g3_tracking_chat.data.MaternalChildRecord
-import com.glueck.app.features.g3_tracking_chat.data.Pregnancy
-import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
-import com.glueck.app.features.g3_tracking_chat.data.isValid
+import com.glueck.app.features.g3_tracking_chat.data.*
 import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingDetailsViewModel
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-private enum class MaternalSection(val label: Int) {
-    GROWTH(R.string.g3_growth_dashboard_title),
-    PREGNANCY(R.string.g3_pregnancy),
-    BABY(R.string.g3_baby_journal),
-    VACCINES(R.string.g3_vaccines),
-}
+private enum class MaternalSection { GROWTH, PREGNANCY, BABY, VACCINES }
 
 @Composable
 internal fun LiveMaternalScreen(
     target: G3Target,
     back: () -> Unit,
+    profileName: String?,
     openVaccination: () -> Unit,
     vm: TrackingDetailsViewModel = hiltViewModel(),
 ) {
     var section by rememberSaveable { mutableStateOf(MaternalSection.GROWTH) }
-    val overview = { section = MaternalSection.GROWTH }
+    var startWithMeasure by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(false) }
+    val overview = { section = MaternalSection.GROWTH; startWithMeasure = false }
+    val openMeasurements: () -> Unit = { startWithMeasure = true; section = MaternalSection.BABY }
     BackHandler(enabled = section != MaternalSection.GROWTH, onBack = overview)
-    if (section == MaternalSection.GROWTH) {
-        LiveGrowthOverview(target, back) { record ->
-            G3QuickActionsCard {
-                G3QuickAction(stringResource(R.string.g3_growth_record_action), Icons.Outlined.MedicalServices, primary = true, onClick = record)
-                G3QuickAction(stringResource(R.string.g3_pregnancy), Icons.Outlined.FavoriteBorder) { section = MaternalSection.PREGNANCY }
-                G3QuickAction(stringResource(R.string.g3_baby_journal), Icons.Outlined.ChildCare) { section = MaternalSection.BABY }
-                G3QuickAction(stringResource(R.string.g3_vaccines), Icons.Outlined.Vaccines) { section = MaternalSection.VACCINES }
+    val name = profileName ?: stringResource(R.string.g3_profile_current)
+    when (section) {
+        MaternalSection.GROWTH -> LiveGrowthOverview(
+            target, back, profileName = name, openMeasurements = openMeasurements,
+            openDetails = details, setDetails = { details = it },
+        ) {
+            JournalCard(padding = 16, gap = 12) {
+                JournalText(stringResource(R.string.g3_maternal_care), 15, FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MaternalShortcut(R.string.g3_pregnancy, Icons.Outlined.FavoriteBorder) { section = MaternalSection.PREGNANCY }
+                    MaternalShortcut(R.string.g3_baby_journal, Icons.AutoMirrored.Outlined.MenuBook) { section = MaternalSection.BABY }
+                    MaternalShortcut(R.string.g3_vaccines, Icons.Outlined.Vaccines, highlighted = true) { section = MaternalSection.VACCINES }
+                }
             }
         }
-    } else {
-        when (section) {
-            MaternalSection.GROWTH -> Unit
-            MaternalSection.PREGNANCY -> MaternalRecords(target, pregnancy = true, vm, overview)
-            MaternalSection.BABY -> MaternalRecords(target, pregnancy = false, vm, overview, openGrowth = overview)
-            MaternalSection.VACCINES -> TrackingStack(stringResource(section.label), overview) {
-                VaccinationTimeline(target, vm, openVaccination)
-            }
-        }
+        MaternalSection.PREGNANCY -> MaternalRecords(target, true, name, vm, overview)
+        MaternalSection.BABY -> MaternalRecords(target, false, name, vm, overview, startWithMeasure,
+            openGrowth = { details = true; overview() })
+        MaternalSection.VACCINES -> VaccinationTimeline(target, vm, name, overview, openVaccination)
     }
 }
 
 @Composable
 private fun MaternalRecords(
-    target: G3Target, pregnancy: Boolean, vm: TrackingDetailsViewModel, back: () -> Unit,
+    target: G3Target,
+    pregnancy: Boolean,
+    profileName: String,
+    vm: TrackingDetailsViewModel,
+    back: () -> Unit,
+    startWithMeasure: Boolean = false,
     openGrowth: (() -> Unit)? = null,
 ) {
     var reload by remember { mutableIntStateOf(0) }
     val records by remember(target, reload) { vm.tracking.maternalRecords(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    var draftId by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftId by rememberSaveable { mutableStateOf(if (startWithMeasure) UUID.randomUUID().toString() else null) }
+    var firstKind by rememberSaveable { mutableStateOf(if (startWithMeasure) BabyCareKind.CHILD_MEASUREMENT else BabyCareKind.FEEDING) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
-    val visible = records.items().filter { (it.payload is Pregnancy) == pregnancy }
+    val snapshot = (records as? UiState.Success)?.data
+    val all = snapshot?.records.orEmpty()
+    val visible = all.filter { (it.payload is Pregnancy) == pregnancy }
     val editing = visible.firstOrNull { it.id == editingId }
-    val title = stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal)
+    val latestMeasure = all.firstNotNullOfOrNull { (it.payload as? BabyCareEvent)?.measurement }
+    val latestAge = latestMeasure?.ageDays?.let { stringResource(R.string.g3_child_age, (it / 30.4375).toInt()) }
+    val today = remember { journalLocalDay(System.currentTimeMillis()) }
+    var day by rememberSaveable { mutableLongStateOf(today) }
 
+    val start: (BabyCareKind) -> Unit = {
+        editingId = null
+        firstKind = it
+        draftId = UUID.randomUUID().toString()
+    }
+    val closeDraft = { draftId = null; editingId = null }
+    val openEdit: (MaternalChildRecord) -> Unit = { editingId = it.id; draftId = it.id }
+    val openDelete: (MaternalChildRecord) -> Unit = { deletingId = it.id; deleteError = null }
     val id = draftId
-    val payload = editing?.payload
-    val growth = (payload as? BabyCareEvent)?.measurement
-    val hasDraft = records is UiState.Success && id != null && (editingId == null || editing != null)
-    if (hasDraft && id != null && growth == null) {
-        MaternalEntryForm(pregnancy, payload, { draftId = null }) {
-            vm.tracking.saveMaternalRecord(target, id, editing?.revision, it)
+    if (snapshot != null && id != null && (editingId == null || editing != null)) {
+        MaternalEntryForm(pregnancy, profileName, latestAge, editing?.payload, latestMeasure, firstKind, day,
+            closeDraft) { payload ->
+            vm.tracking.saveMaternalRecord(target, id, editing?.revision, payload).onSuccess {
+                if (!pregnancy) day = recordDay(payload)
+            }
         }
         return
     }
-
-    TrackingStack(title, back) {
-    ActivityPanel(stringResource(R.string.g3_entries)) {
-        if (records is UiState.Success) {
-            if (visible.isEmpty()) G3Empty(stringResource(R.string.g3_no_record))
-            visible.forEach { record ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                MaternalRecordSummary(record)
-                Row(horizontalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
-                    TextButton({ editingId = record.id; draftId = record.id }) {
-                        Text(stringResource(R.string.g3_record_edit))
-                    }
-                    TextButton({ deletingId = record.id; deleteError = null }) {
-                        Text(stringResource(R.string.g3_record_delete))
-                    }
-                }
-            }
-            GlueckButton(stringResource(R.string.g3_record_add), {
-                editingId = null
-                draftId = UUID.randomUUID().toString()
-            }, Modifier.fillMaxWidth())
-            if (openGrowth != null) {
-                GlueckButton(stringResource(R.string.g3_add_reading), openGrowth, Modifier.fillMaxWidth(),
-                    variant = GlueckButtonVariant.Secondary)
-            }
-        } else LiveStatus(records) { reload++ }
-    }
-    }
-
-    if (hasDraft && id != null && growth != null && editing != null) {
-            GrowthEntryDialog(growth, { draftId = null }, editing = growth) { reading ->
-                val update = BabyCareEvent(reading.measuredDay * DAY_MILLIS, BabyCareKind.CHILD_MEASUREMENT, measurement = reading)
-                vm.tracking.saveMaternalRecord(target, id, editing.revision, update)
-            }
-    }
-
-    visible.firstOrNull { it.id == deletingId }?.let { record ->
-        AlertDialog(
-            onDismissRequest = { if (!deleting) deletingId = null },
-            title = { Text(stringResource(R.string.g3_record_delete)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
-                    MaternalRecordSummary(record)
-                    deleteError?.let { G3Note(stringResource(it)) }
-                }
-            },
-            confirmButton = {
-                GlueckButton(stringResource(R.string.g3_record_delete), {
-                    deleting = true
-                    scope.launch {
-                        vm.tracking.deleteMaternalRecord(target, record.id, record.revision)
-                            .onSuccess { deletingId = null }.onFailure { deleteError = g3LiveError(it) }
-                        deleting = false
-                    }
-                }, enabled = !deleting, variant = GlueckButtonVariant.Danger)
-            },
-            dismissButton = { TextButton({ deletingId = null }, enabled = !deleting) { Text(stringResource(android.R.string.cancel)) } },
-        )
-    }
-}
-
-@Composable
-private fun MaternalRecordSummary(record: MaternalChildRecord) {
-    val payload = record.payload
-    when (payload) {
-        is Pregnancy -> {
-            ActivityRow(
-                stringResource(R.string.g3_pregnancy_week_value, payload.gestationalWeek),
-                stringResource(R.string.g3_date_time, G3Date(payload.occurredAt), G3Time(payload.occurredAt)),
-                Icons.Outlined.FavoriteBorder,
-            )
-            payload.visitAt?.let { G3Note(stringResource(R.string.g3_pregnancy_visit_value, G3Date(it), G3Time(it))) }
-            payload.weightKg?.let { G3Note(stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg))) }
-        }
-        is BabyCareEvent -> {
-            val detail = if (payload.kind == BabyCareKind.CHILD_MEASUREMENT) G3DateNumeric(payload.occurredAt, utc = true)
-                else stringResource(R.string.g3_date_time, G3Date(payload.occurredAt), G3Time(payload.occurredAt))
-            ActivityRow(stringResource(payload.kind.label), detail, Icons.Outlined.ChildCare)
-            payload.durationMinutes?.let { G3Note(stringResource(R.string.g3_minutes, it)) }
-            payload.measurement?.let {
-                G3Note(stringResource(R.string.g3_value_unit, G3Number(it.weightKg), stringResource(R.string.g3_unit_kg)))
-                G3Note(stringResource(R.string.g3_value_unit, G3Number(it.lengthOrHeightCm), stringResource(R.string.g3_unit_cm)))
-            }
-        }
-    }
-}
-
-private val BabyCareKind.label: Int get() = when (this) {
-    BabyCareKind.FEEDING -> R.string.g3_baby_feeding
-    BabyCareKind.DIAPER -> R.string.g3_baby_diaper
-    BabyCareKind.SLEEP -> R.string.g3_baby_sleep
-    BabyCareKind.CHILD_MEASUREMENT -> R.string.g3_growth_measurements
-}
-
-@Composable
-private fun MaternalEntryForm(
-    pregnancy: Boolean,
-    previous: MaternalChildPayload?,
-    dismiss: () -> Unit,
-    save: suspend (MaternalChildPayload) -> Result<Unit>,
-) {
-    val oldPregnancy = previous as? Pregnancy
-    val oldEvent = previous as? BabyCareEvent
-    var date by rememberSaveable {
-        mutableStateOf(maternalDateFormat().format(Date(previous?.occurredAt ?: System.currentTimeMillis())))
-    }
-    var week by rememberSaveable { mutableStateOf(oldPregnancy?.gestationalWeek?.toString().orEmpty()) }
-    var visit by rememberSaveable { mutableStateOf(oldPregnancy?.visitAt?.let { maternalDateFormat().format(Date(it)) }.orEmpty()) }
-    var weight by rememberSaveable { mutableStateOf(oldPregnancy?.weightKg.inputText()) }
-    var kind by rememberSaveable { mutableStateOf(oldEvent?.kind ?: BabyCareKind.FEEDING) }
-    var duration by rememberSaveable { mutableStateOf(oldEvent?.durationMinutes?.toString().orEmpty()) }
-    var error by remember { mutableStateOf<Int?>(null) }
-    var working by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    BackHandler { if (!working) dismiss() }
-    TrackingStack(
-        title = stringResource(if (previous == null) R.string.g3_record_add else R.string.g3_record_edit),
-        back = { if (!working) dismiss() },
-        footer = {
-            GlueckButton(stringResource(R.string.g3_save), {
-                val at = parseMaternalDate(date)
-                val visitAt = parseMaternalDate(visit)
-                val kg = weight.trim().replace(',', '.').toDoubleOrNull()
-                val gestation = week.toIntOrNull()
-                val minutes = duration.toIntOrNull()
-                val draft = when {
-                    at == null -> null
-                    pregnancy && gestation != null && (visit.isBlank() || visitAt != null) && (weight.isBlank() || kg != null) ->
-                        Pregnancy(at, gestation, visitAt, kg)
-                    !pregnancy && (kind == BabyCareKind.DIAPER || duration.isBlank() || minutes != null) ->
-                        BabyCareEvent(at, kind, if (kind == BabyCareKind.DIAPER) null else minutes)
-                    else -> null
-                }
-                if (draft?.isValid() != true) {
-                    error = R.string.g3_invalid_reading
-                } else {
-                    working = true
-                    scope.launch {
-                        save(draft).onSuccess { dismiss() }.onFailure { error = g3LiveError(it) }
-                        working = false
-                    }
-                }
-            }, Modifier.fillMaxWidth(), enabled = !working, variant = GlueckButtonVariant.Inverse)
-        },
+    val title = stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal)
+    JournalPage(
+        header = { JournalBack(back, title, centered = pregnancy) },
+        footer = if (!pregnancy && snapshot != null && !snapshot.fromCache) {
+            { JournalAction(stringResource(R.string.g3_baby_add), { start(BabyCareKind.FEEDING) }, accent = true) }
+        } else null,
     ) {
-        ActivityRow(
-            stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal), "",
-            if (pregnancy) Icons.Outlined.FavoriteBorder else Icons.Outlined.ChildCare,
-        )
-        MaternalDateField(stringResource(R.string.g3_record_time_input), date, { date = it }, working)
-        if (pregnancy) {
-            GlueckTextField(week, { week = it }, stringResource(R.string.g3_pregnancy_week),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            MaternalDateField(stringResource(R.string.g3_pregnancy_visit_input), visit, { visit = it }, working, optional = true)
-            GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_pregnancy_weight),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        } else {
-            if (oldEvent == null) ActivityTabs(
-                listOf(BabyCareKind.FEEDING, BabyCareKind.DIAPER, BabyCareKind.SLEEP),
-                kind, { stringResource(it.label) }, { kind = it },
+        val state = records
+        when {
+            snapshot == null -> when (state) {
+                is UiState.Error -> {
+                    JournalNotice(stringResource(state.messageResId ?: R.string.g3_record_not_set), error = true)
+                    JournalAction(stringResource(R.string.action_retry), { reload++ }, secondary = true)
+                }
+                UiState.Loading -> JournalNotice(stringResource(R.string.state_loading))
+                else -> JournalNotice(stringResource(R.string.g3_no_record))
+            }
+            pregnancy -> PregnancyList(
+                profileName, visible, snapshot.fromCache, add = { start(BabyCareKind.FEEDING) },
+                edit = openEdit, delete = openDelete,
             )
-            if (kind != BabyCareKind.DIAPER) {
-                GlueckTextField(duration, { duration = it }, stringResource(R.string.g3_baby_duration),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            else -> {
+                MaternalHero(profileName, latestAge ?: stringResource(R.string.g3_baby_journal))
+                val entries = visible.filter { recordDay(it.payload) == day }
+                    .sortedByDescending { (it.payload as? BabyCareEvent)?.measurementTime ?: it.payload.occurredAt }
+                val formatted = G3DateNumeric(day * DAY_MILLIS, compact = true, utc = true)
+                val label = when (day) {
+                    today -> stringResource(R.string.g3_baby_today, formatted)
+                    today - 1 -> stringResource(R.string.g3_baby_yesterday, formatted)
+                    else -> formatted
+                }
+                val context = LocalContext.current
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallMaternalAction(Icons.Outlined.Event, stringResource(R.string.g3_baby_date)) {
+                        pickJournalDay(context, day) { day = it }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        JournalText(label, 17, FontWeight.SemiBold)
+                        JournalText(stringResource(R.string.g3_baby_event_count, entries.size), 13, color = JournalColors.secondary)
+                    }
+                    SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.g3_baby_previous_day)) { day-- }
+                    SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.g3_baby_next_day)) { day++ }
+                }
+                if (snapshot.fromCache) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
+                if (entries.isEmpty()) {
+                    MaternalEmpty(Icons.Outlined.ChildCare, stringResource(R.string.g3_baby_empty), stringResource(R.string.g3_baby_empty_detail))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    entries.forEach { record ->
+                        BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                    }
+                }
+                openGrowth?.let { WhoLink(it) }
             }
         }
-        error?.let { G3Note(stringResource(it)) }
+    }
+    visible.firstOrNull { it.id == deletingId }?.let { record ->
+        Dialog(onDismissRequest = { if (!deleting) deletingId = null }) {
+            JournalCard(radius = 26, padding = 20, gap = 16) {
+                JournalHeading(stringResource(if (pregnancy) R.string.g3_pregnancy_delete_title else R.string.g3_baby_delete_title),
+                    stringResource(R.string.g3_record_delete_hint), 24)
+                JournalText(recordLabel(record.payload), 16, FontWeight.SemiBold)
+                deleteError?.let { JournalNotice(stringResource(it), error = true) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    JournalAction(stringResource(android.R.string.cancel), { deletingId = null }, Modifier.weight(1f),
+                        enabled = !deleting, secondary = true)
+                    JournalAction(stringResource(R.string.g3_record_delete_confirm), {
+                        deleting = true
+                        scope.launch {
+                            vm.tracking.deleteMaternalRecord(target, record.id, record.revision)
+                                .onSuccess { deletingId = null }.onFailure { deleteError = g3LiveError(it) }
+                            deleting = false
+                        }
+                    }, Modifier.weight(1f), enabled = !deleting, destructive = true)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun MaternalDateField(
-    label: String, value: String, setValue: (String) -> Unit, working: Boolean, optional: Boolean = false,
+private fun ColumnScope.PregnancyList(
+    name: String,
+    records: List<MaternalChildRecord>,
+    cached: Boolean,
+    add: () -> Unit,
+    edit: (MaternalChildRecord) -> Unit,
+    delete: (MaternalChildRecord) -> Unit,
 ) {
-    val context = LocalContext.current
-    val instant = parseMaternalDate(value)
-    val text = if (instant == null) stringResource(R.string.g3_select_date)
-    else stringResource(R.string.g3_date_time, G3Date(instant), G3Time(instant))
-    G3Note(label)
-    GlueckButton(text, {
-        val calendar = Calendar.getInstance().apply { if (instant != null) timeInMillis = instant }
-        DatePickerDialog(context, { _, year, month, day ->
-            calendar.set(year, month, day)
-            TimePickerDialog(context, { _, hour, minute ->
-                calendar.set(Calendar.HOUR_OF_DAY, hour)
-                calendar.set(Calendar.MINUTE, minute)
-                setValue(maternalDateFormat().format(calendar.time))
-            }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE),
-                android.text.format.DateFormat.is24HourFormat(context)).show()
-        }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
-    }, Modifier.fillMaxWidth(), enabled = !working, variant = GlueckButtonVariant.Secondary)
-    if (optional && value.isNotBlank()) {
-        TextButton({ setValue("") }, enabled = !working) { Text(stringResource(R.string.g3_clear_date)) }
+    val last = records.firstOrNull()?.payload as? Pregnancy
+    val nextVisit = records.mapNotNull { (it.payload as Pregnancy).visitAt }.filter { it >= System.currentTimeMillis() }.minOrNull()
+    val milestones = remember { BringIntoViewRequester() }
+    val appointments = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    MaternalHero(name, stringResource(R.string.g3_pregnancy_profile), last)
+    G3QuickActionsCard {
+        G3QuickAction(stringResource(R.string.g3_pregnancy_shortcut), Icons.Outlined.FavoriteBorder, primary = true) {
+            scope.launch { milestones.bringIntoView() }
+        }
+        G3QuickAction(stringResource(R.string.g3_marker_visit), Icons.Outlined.Event) {
+            scope.launch { if (last != null) appointments.bringIntoView() else milestones.bringIntoView() }
+        }
+        if (!cached) {
+            G3QuickAction(stringResource(R.string.g3_pregnancy_add), Icons.Outlined.Add, onClick = add)
+        }
+    }
+    if (cached) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
+    if (last != null) {
+        Row(Modifier.bringIntoViewRequester(appointments), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            JournalCard(Modifier.weight(1f), padding = 12) {
+                JournalText(stringResource(R.string.g3_pregnancy_next_visit), 12, color = JournalColors.secondary)
+                JournalText(nextVisit?.let { stringResource(R.string.g3_date_time, G3DateNumeric(it, compact = true), G3Time(it)) }
+                    ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold)
+            }
+            JournalCard(Modifier.weight(1f), padding = 12) {
+                JournalText(stringResource(R.string.g3_mother_weight), 12, color = JournalColors.secondary)
+                JournalText(last.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
+                    ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().bringIntoViewRequester(milestones), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        JournalText(stringResource(R.string.g3_pregnancy_timeline), 20, FontWeight.Bold)
+        if (!cached) TextButton(add) { Text(stringResource(R.string.g3_pregnancy_add)) }
+    }
+    if (records.isEmpty()) MaternalEmpty(Icons.Outlined.FavoriteBorder, stringResource(R.string.g3_pregnancy_empty),
+        stringResource(R.string.g3_pregnancy_empty_detail))
+    records.forEach { record ->
+        val pregnancy = record.payload as Pregnancy
+        JournalCard(padding = 12, radius = 16) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                JournalText(recordLabel(pregnancy), 17, FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(pregnancy.occurredAt, compact = true), G3Time(pregnancy.occurredAt)),
+                    12, color = JournalColors.secondary)
+            }
+            val weight = pregnancy.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
+            val visit = pregnancy.visitAt?.let { stringResource(R.string.g3_pregnancy_visit_value, G3DateNumeric(it, compact = true), G3Time(it)) }
+            JournalText(listOfNotNull(weight, visit).joinToString(" · ").ifEmpty { stringResource(R.string.g3_record_not_set) },
+                14, color = JournalColors.secondary)
+            if (!cached) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    OutlinedButton({ edit(record) }, Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, JournalColors.line)) {
+                        JournalText(stringResource(R.string.g3_record_edit_short), 14, FontWeight.SemiBold)
+                    }
+                    OutlinedButton({ delete(record) }, Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, JournalColors.line)) {
+                        JournalText(stringResource(R.string.g3_record_delete_confirm), 14, FontWeight.SemiBold, JournalColors.danger)
+                    }
+                }
+            }
+        }
     }
 }
 
-private fun maternalDateFormat() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply { isLenient = false }
-
-private fun parseMaternalDate(text: String): Long? {
-    if (!text.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}"))) return null
-    return runCatching { maternalDateFormat().parse(text)?.time }.getOrNull()
+@Composable
+private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: () -> Unit, delete: () -> Unit) {
+    val event = record.payload as BabyCareEvent
+    val detail = listOfNotNull(
+        event.durationMinutes?.let { stringResource(R.string.g3_minutes, it) },
+        event.diaperCondition?.let { stringResource(it.label) },
+        event.measurement?.let { reading -> stringResource(R.string.g3_value_unit, G3Number(reading.weightKg), stringResource(R.string.g3_unit_kg))
+            .plus(" · ").plus(stringResource(R.string.g3_value_unit, G3Number(reading.lengthOrHeightCm), stringResource(R.string.g3_unit_cm))) },
+        event.note,
+    )
+    JournalCard(radius = 16, padding = 12) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(event.kind.icon, null, Modifier.size(22.dp), tint = JournalColors.teal)
+            }
+            Column(Modifier.weight(1f)) {
+                JournalText(recordLabel(event), 16, FontWeight.SemiBold)
+                if (detail.isNotEmpty()) JournalText(detail.joinToString(" · "), 13, color = JournalColors.secondary)
+            }
+            val time = event.measurementTime ?: event.occurredAt.takeIf { event.measurement == null }
+            time?.let { JournalText(G3Time(it), 13, color = JournalColors.secondary) }
+            if (!cached) RecordActions(edit, delete)
+        }
+    }
 }
 
 @Composable
-private fun VaccinationTimeline(target: G3Target, vm: TrackingDetailsViewModel, openVaccination: () -> Unit) {
+private fun RecordActions(edit: () -> Unit, delete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ menu = true }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.g3_record_options), tint = JournalColors.secondary)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.g3_record_edit)) }, { menu = false; edit() })
+            DropdownMenuItem({ Text(stringResource(R.string.g3_record_delete)) }, { menu = false; delete() })
+        }
+    }
+}
+
+@Composable
+internal fun RowScope.MaternalShortcut(label: Int, icon: ImageVector, highlighted: Boolean = false,
+    enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(onClick, Modifier.weight(1f), enabled = enabled,
+        color = if (highlighted) JournalColors.tealSoft else JournalColors.muted, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.heightIn(min = 58.dp).padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, Modifier.size(20.dp), tint = if (highlighted) JournalColors.teal else JournalColors.ink)
+            Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
+                color = if (highlighted) JournalColors.teal else JournalColors.ink, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+internal fun SmallMaternalAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Surface(onClick, Modifier.size(48.dp), color = JournalColors.card, shape = CircleShape) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(22.dp), tint = JournalColors.secondary)
+        }
+    }
+}
+
+@Composable
+internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = null) {
+    val ivory = Color(0xFFF5F5F7)
+    val white = Color.White
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).drawWithCache {
+            val base = Brush.verticalGradient(listOf(Color(0xFF0B1020), Color(0xFF162B38)))
+            val light = Brush.radialGradient(listOf(Color(0xA5008C8B), Color.Transparent),
+                center = Offset(size.width * .92f, size.height * .12f), radius = size.width * .68f)
+            val warm = Brush.radialGradient(listOf(Color(0x46FDDCAB), Color.Transparent),
+                center = Offset(size.width * .64f, size.height), radius = size.width * .55f)
+            onDrawBehind {
+                drawRect(base)
+                drawRect(light)
+                drawRect(warm)
+                repeat(13) { index ->
+                    val y = size.height * index / 12f
+                    val line = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(0f, y)
+                        cubicTo(size.width * .35f, y - 36.dp.toPx(), size.width * .48f, y + 36.dp.toPx(), size.width * .72f, y)
+                        cubicTo(size.width * .84f, y - 18.dp.toPx(), size.width * .93f, y - 22.dp.toPx(), size.width, y - 11.dp.toPx())
+                    }
+                    drawPath(line, Color.White.copy(alpha = .095f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                }
+            }
+        }.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (pregnancy == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Color(0xFF006B6D), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(24.dp), tint = white)
+                }
+                Column(Modifier.weight(1f)) {
+                    JournalText(name, 20, FontWeight.Bold, white)
+                    JournalText(detail, 13, color = ivory)
+                }
+                JournalText("Glueck", 17, FontWeight.SemiBold, white)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                JournalText("Glueck", 17, FontWeight.SemiBold, white)
+                JournalTag(stringResource(R.string.g3_pregnancy_period, when (pregnancy.gestationalWeek) {
+                    in 0..13 -> 1
+                    in 14..27 -> 2
+                    else -> 3
+                }), Color.White.copy(alpha = .16f), white)
+            }
+            Column(Modifier.heightIn(min = 74.dp), verticalArrangement = Arrangement.Center) {
+                JournalText(detail, 14, color = ivory)
+                JournalText(recordLabel(pregnancy), 28, FontWeight.Bold, white)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                JournalText(name, 15, FontWeight.SemiBold, white, Modifier.weight(1f))
+                JournalText(G3DateNumeric(pregnancy.occurredAt), 13, color = ivory)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WhoLink(onClick: () -> Unit) {
+    Surface(onClick, Modifier.fillMaxWidth(), color = JournalColors.tealSoft, shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.heightIn(min = 68.dp).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Outlined.ShowChart, null, Modifier.size(24.dp), tint = JournalColors.teal)
+            Column(Modifier.weight(1f)) {
+                JournalText(stringResource(R.string.g3_baby_who), 15, FontWeight.SemiBold, JournalColors.teal)
+                JournalText(stringResource(R.string.g3_baby_who_hint), 13, color = JournalColors.secondary)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = JournalColors.teal)
+        }
+    }
+}
+
+@Composable
+internal fun MaternalEmpty(icon: ImageVector, title: String, details: String) {
+    JournalCard(padding = 20, gap = 12) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, Modifier.size(32.dp), tint = JournalColors.teal)
+            JournalText(title, 17, FontWeight.SemiBold)
+            Text(details, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = JournalColors.secondary)
+        }
+    }
+}
+
+@Composable
+private fun VaccinationTimeline(
+    target: G3Target,
+    vm: TrackingDetailsViewModel,
+    name: String,
+    back: () -> Unit,
+    openVaccination: () -> Unit,
+) {
     var reload by remember { mutableIntStateOf(0) }
     val doses by remember(target, reload) { vm.sources.vaccinationDoses(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    ActivityPanel(stringResource(R.string.g3_vaccines)) {
-        if (doses is UiState.Success) {
-            val entries = doses.items()
-            if (entries.isEmpty()) G3Empty(stringResource(R.string.g3_no_record))
-            entries.forEach { dose ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                val status = when (dose.status) {
-                    VaccinationDoseStatus.PLANNED -> R.string.g3_dose_planned
-                    VaccinationDoseStatus.COMPLETED -> R.string.g3_dose_completed
-                    VaccinationDoseStatus.CANCELED -> R.string.g3_dose_canceled
-                }
-                val date = dose.atEpochMillis?.let { G3Date(it) } ?: stringResource(R.string.g3_dose_undated)
-                ActivityRow(dose.name, stringResource(R.string.g3_dose_summary, stringResource(status), date), Icons.Outlined.Vaccines)
-                if (dose.duplicateReviewPending) G3Note(stringResource(R.string.g3_dose_duplicate))
-                if (dose.status == VaccinationDoseStatus.COMPLETED && !dose.hasCertificate) {
-                    G3Note(stringResource(R.string.g3_dose_no_certificate))
+    val state = doses
+    val allowed = state is UiState.Success
+    JournalPage(
+        header = { JournalBack(back, stringResource(R.string.g3_growth_dashboard_title)) },
+        footer = if (allowed) { { JournalAction(stringResource(R.string.g3_dose_open), openVaccination, accent = true,
+            pill = false, trailing = Icons.AutoMirrored.Rounded.KeyboardArrowRight) } } else null,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            JournalHeading(stringResource(R.string.g3_vaccines))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                JournalText(name, 16, color = JournalColors.secondary)
+                JournalTag(stringResource(R.string.g3_vaccine_read_only), JournalColors.tealSoft, JournalColors.teal)
+            }
+        }
+        when (state) {
+            UiState.Loading -> JournalCard(padding = 20, gap = 16) {
+                JournalText(stringResource(R.string.g3_vaccine_loading), 17, FontWeight.SemiBold)
+                repeat(3) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.size(150.dp, 12.dp).background(JournalColors.muted, CircleShape))
+                            Box(Modifier.size(105.dp, 10.dp).background(JournalColors.muted, CircleShape))
+                        }
+                        Box(Modifier.size(60.dp, 24.dp).background(JournalColors.muted, CircleShape))
+                    }
                 }
             }
-            GlueckButton(stringResource(R.string.g3_dose_open), openVaccination, Modifier.fillMaxWidth(), variant = GlueckButtonVariant.Secondary)
-        } else LiveStatus(doses) { reload++ }
+            is UiState.Success -> {
+                val entries = state.data
+                if (entries.isEmpty()) MaternalEmpty(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
+                    stringResource(R.string.g3_vaccine_empty_detail))
+                val grouped = entries.partition { it.status == VaccinationDoseStatus.PLANNED }
+                if (grouped.first.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_plans), grouped.first)
+                if (grouped.second.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_records),
+                    grouped.second.sortedByDescending { it.atEpochMillis ?: Long.MIN_VALUE })
+            }
+            is UiState.Error -> {
+                val denied = state.messageResId == R.string.g3_permission
+                MaternalEmpty(Icons.Outlined.Vaccines, stringResource(if (denied) R.string.g3_vaccine_forbidden else R.string.g3_vaccine_error),
+                    stringResource(state.messageResId ?: R.string.g3_vaccine_error))
+                if (!denied) JournalAction(stringResource(R.string.action_retry), { reload++ }, secondary = true)
+            }
+            UiState.Empty -> MaternalEmpty(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
+                stringResource(R.string.g3_vaccine_empty_detail))
+        }
     }
+}
+
+@Composable
+private fun VaccinationGroup(title: String, doses: List<VaccinationDose>) {
+    JournalCard(padding = 16, gap = 12) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(4.dp, 16.dp).background(JournalColors.teal, CircleShape))
+            JournalText(title, 17, FontWeight.SemiBold)
+        }
+        doses.forEachIndexed { index, dose ->
+            if (index > 0) HorizontalDivider(color = JournalColors.line)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    JournalText(dose.name, 15, FontWeight.SemiBold)
+                    val date = dose.atEpochMillis?.let {
+                        stringResource(if (dose.status == VaccinationDoseStatus.COMPLETED) R.string.g3_vaccine_actual_date
+                            else R.string.g3_vaccine_planned_date, G3DateNumeric(it, compact = true))
+                    }
+                    JournalText(date ?: stringResource(R.string.g3_dose_undated), 13,
+                        color = if (date == null) JournalColors.warning else JournalColors.secondary)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    when (dose.status) {
+                        VaccinationDoseStatus.PLANNED -> JournalTag(stringResource(R.string.g3_dose_planned), JournalColors.tealSoft, JournalColors.teal)
+                        VaccinationDoseStatus.COMPLETED -> JournalTag(stringResource(R.string.g3_dose_completed), JournalColors.greenSoft, JournalColors.green)
+                        VaccinationDoseStatus.CANCELED -> JournalTag(stringResource(R.string.g3_dose_canceled))
+                    }
+                    if (dose.duplicateReviewPending) JournalTag(stringResource(R.string.g3_vaccine_duplicate_short), JournalColors.warningSoft, JournalColors.warning)
+                    if (dose.status == VaccinationDoseStatus.COMPLETED && !dose.hasCertificate) {
+                        JournalTag(stringResource(R.string.g3_dose_no_certificate), JournalColors.warningSoft, JournalColors.warning)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun recordLabel(payload: MaternalChildPayload): String = when (payload) {
+    is Pregnancy -> stringResource(R.string.g3_pregnancy_week_value, payload.gestationalWeek)
+    is BabyCareEvent -> stringResource(payload.kind.label)
+}
+
+private fun recordDay(payload: MaternalChildPayload): Long =
+    (payload as? BabyCareEvent)?.measurement?.measuredDay ?: journalLocalDay(payload.occurredAt)
+
+internal val BabyCareKind.label: Int get() = when (this) {
+    BabyCareKind.FEEDING -> R.string.g3_baby_feeding
+    BabyCareKind.DIAPER -> R.string.g3_baby_diaper
+    BabyCareKind.SLEEP -> R.string.g3_baby_sleep
+    BabyCareKind.CHILD_MEASUREMENT -> R.string.g3_baby_measurement_short
+}
+
+internal val BabyCareKind.icon: ImageVector get() = when (this) {
+    BabyCareKind.FEEDING -> Icons.Outlined.Restaurant
+    BabyCareKind.DIAPER -> Icons.Outlined.ChildCare
+    BabyCareKind.SLEEP -> Icons.Outlined.Bedtime
+    BabyCareKind.CHILD_MEASUREMENT -> Icons.Outlined.Straighten
+}
+
+internal val DiaperCondition.label: Int get() = when (this) {
+    DiaperCondition.WET -> R.string.g3_baby_wet
+    DiaperCondition.SOILED -> R.string.g3_baby_soiled
+    DiaperCondition.MIXED -> R.string.g3_baby_mixed
 }
