@@ -104,12 +104,16 @@ service cloud.firestore {
         && (!('expiresAt' in grant) || grant.expiresAt == null || request.time < grant.expiresAt);
     }
 
-    function isValidGrantForAction(grant, expectedType, expectedTargetId, expectedOwnerId, scope, action) {
+    function isActiveGrantForTarget(grant, expectedType, expectedTargetId, expectedOwnerId) {
       return grant.targetType == expectedType
         && grant.profileId == expectedTargetId
         && grant.ownerAccountId == expectedOwnerId
         && grant.granteeAccountId == currentUid()
-        && isGrantValidNow(grant)
+        && isGrantValidNow(grant);
+    }
+
+    function isValidGrantForAction(grant, expectedType, expectedTargetId, expectedOwnerId, scope, action) {
+      return isActiveGrantForTarget(grant, expectedType, expectedTargetId, expectedOwnerId)
         && grant.scopes is map
         && scope in grant.scopes
         && action in grant.scopes[scope];
@@ -162,6 +166,12 @@ service cloud.firestore {
         || (hasHouseholdScopeAction(householdId, data.scope, action)
             && grantEngagementAllows(get(householdGrantPath(householdId, currentUid())).data,
                  data.engagementId, action));
+    }
+
+    // A publish transaction reads the slot before creating it. Its scope is known on write.
+    function canReadMissingTimelineEvent(grant, target, targetType, targetId) {
+      return exists(grant) && exists(target)
+        && isActiveGrantForTarget(get(grant).data, targetType, targetId, get(target).data.ownerAccountId);
     }
 
     function validTimelineSource(kind, scope) {
@@ -815,7 +825,8 @@ service cloud.firestore {
 
       match /timeline/{eventId} {
         allow get: if isSignedIn() && (resource == null
-          ? (isProfileOwner(profileId) || exists(profileGrantPath(profileId, currentUid())))
+          ? (isProfileOwner(profileId) || canReadMissingTimelineEvent(
+              profileGrantPath(profileId, currentUid()), profilePath(profileId), 'PROFILE', profileId))
           : profileTimelineAccess(profileId, resource.data, 'READ'));
         allow list: if profileTimelineAccess(profileId, resource.data, 'READ');
         allow create: if isSignedIn() && isValidProfileScope(request.resource.data.scope)
@@ -1045,7 +1056,8 @@ service cloud.firestore {
     match /households/{householdId} {
       match /timeline/{eventId} {
         allow get: if isSignedIn() && (resource == null
-          ? (isHouseholdOwner(householdId) || exists(householdGrantPath(householdId, currentUid())))
+          ? (isHouseholdOwner(householdId) || canReadMissingTimelineEvent(
+              householdGrantPath(householdId, currentUid()), householdPath(householdId), 'HOUSEHOLD', householdId))
           : householdTimelineAccess(householdId, resource.data, 'READ'));
         allow list: if householdTimelineAccess(householdId, resource.data, 'READ');
         allow create: if isSignedIn() && isValidHouseholdScope(request.resource.data.scope)

@@ -23,14 +23,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +57,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
@@ -77,6 +83,7 @@ import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.glueckPageBackground
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.Profile
 import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.ProfileUpdate
 import com.glueck.app.core.data.DataSourceMode
@@ -85,6 +92,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /**
@@ -110,6 +119,7 @@ data class AppProfileSetupUiState(
     val isEditingName: Boolean = false,
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
+    val saveCompleted: Boolean = false,
 )
 
 /**
@@ -141,16 +151,22 @@ class AppProfileSetupViewModel internal constructor(
 
     private val _uiState = MutableStateFlow(loadInitialState(initialEasyMode))
     val uiState: StateFlow<AppProfileSetupUiState> = _uiState.asStateFlow()
-    private var editedName = false
+    private var originalName = _uiState.value.displayName
+    private var nameEditedBy: String? = null
+    private val profileLoadMutex = Mutex()
+    private var loadedProfile: Pair<String, Profile>? = null
 
     init {
         val session = auth?.currentSession?.value
         if (session?.isSignedIn == true && !session.needsEmailVerification && profiles != null) {
-            _uiState.update { it.copy(displayName = session.displayName) }
+            originalName = session.displayName
+            _uiState.update { it.copy(displayName = originalName) }
             viewModelScope.launch {
-                val primary = profiles.ensurePrimaryProfile(session.displayName).getOrNull()
-                if (primary != null && !editedName && auth?.currentSession?.value?.uid == session.uid) {
-                    _uiState.update { it.copy(displayName = primary.displayName) }
+                val primary = loadPrimaryProfile(session.uid, session.displayName) ?: return@launch
+                if (auth?.currentSession?.value?.uid != session.uid) return@launch
+                originalName = primary.displayName
+                if (nameEditedBy == null && !_uiState.value.saveCompleted) {
+                    _uiState.update { it.copy(displayName = originalName) }
                 }
             }
         }
@@ -186,14 +202,16 @@ class AppProfileSetupViewModel internal constructor(
 
     /** Opens or dismisses the inline profile name edit dialog. */
     fun setEditingName(editing: Boolean) {
-        _uiState.update { it.copy(isEditingName = editing) }
+        if (editing && _uiState.value.saving) return
+        _uiState.update { it.copy(isEditingName = editing, saveFailed = it.saveFailed && !editing) }
     }
 
     /** Saves a non-blank display name, persists it locally, and closes the edit dialog. */
     fun updateDisplayName(newName: String) {
+        if (_uiState.value.saving) return
         val trimmed = newName.trim()
-        if (trimmed.isNotEmpty()) {
-            editedName = true
+        if (trimmed.isNotEmpty() && trimmed != _uiState.value.displayName) {
+            nameEditedBy = auth?.currentSession?.value?.uid?.takeIf { trimmed != originalName }
             _uiState.update { it.copy(displayName = trimmed, isEditingName = false) }
             persistCurrentState(completed = false)
         } else {
@@ -202,35 +220,60 @@ class AppProfileSetupViewModel internal constructor(
     }
 
     /** Commits all profile setup fields to [ProfileSetupPreferencesStore] before leaving the screen. */
-    fun saveProfileSetup(onSaved: () -> Unit = {}) {
-        if (_uiState.value.saving) return
-        if (auth == null || profiles == null) {
-            persistCurrentState(completed = true)
-            onSaved()
+    fun saveProfileSetup() {
+        val current = _uiState.value
+        if (current.saving || current.saveCompleted) return
+        if (auth == null || profiles == null || nameEditedBy == null) {
+            completeSave()
             return
         }
         val session = auth.currentSession.value
-        if (!session.isSignedIn || session.needsEmailVerification) {
+        if (!session.isSignedIn || session.needsEmailVerification || nameEditedBy != session.uid) {
             _uiState.update { it.copy(saveFailed = true) }
             return
         }
-        val name = _uiState.value.displayName
         _uiState.update { it.copy(saving = true, saveFailed = false) }
         viewModelScope.launch {
-            val profile = profiles.ensurePrimaryProfile(session.displayName).getOrNull()
-            val sameAccount = auth.currentSession.value.uid == session.uid
-            val saved = if (sameAccount && profile != null && editedName && profile.displayName != name) {
-                profiles.updateProfile(profile.profileId, profile.revision, ProfileUpdate(name, profile.birthYear)).isSuccess
+            val profile = loadPrimaryProfile(session.uid, session.displayName)
+            val saved = if (profile != null && auth.currentSession.value.uid == session.uid) {
+                if (profile.displayName == current.displayName) profile else profiles.updateProfile(
+                    profile.profileId,
+                    profile.revision,
+                    ProfileUpdate(current.displayName, profile.birthYear),
+                ).getOrNull()
             } else {
-                sameAccount && profile != null
+                null
             }
-            val success = saved && auth.currentSession.value.uid == session.uid
-            _uiState.update { it.copy(saving = false, saveFailed = !success) }
-            if (success) {
-                persistCurrentState(completed = true)
-                onSaved()
+            if (saved != null && auth.currentSession.value.uid == session.uid) {
+                loadedProfile = session.uid to saved
+                originalName = saved.displayName
+                nameEditedBy = null
+                completeSave()
+            } else {
+                loadedProfile = null
+                _uiState.update { it.copy(saving = false, saveFailed = true) }
             }
         }
+    }
+
+    private suspend fun loadPrimaryProfile(uid: String, displayName: String): Profile? = profileLoadMutex.withLock {
+        if (auth?.currentSession?.value?.uid != uid) return@withLock null
+        loadedProfile?.takeIf { it.first == uid }?.let { return@withLock it.second }
+        val profile = profiles?.ensurePrimaryProfile(displayName)?.getOrNull() ?: return@withLock null
+        if (auth?.currentSession?.value?.uid != uid) return@withLock null
+        loadedProfile = uid to profile
+        profile
+    }
+
+    private fun completeSave() {
+        persistCurrentState(completed = true)
+        _uiState.update { it.copy(saving = false, saveFailed = false, saveCompleted = true) }
+    }
+
+    fun consumeSaveCompletion(): Boolean {
+        if (!_uiState.value.saveCompleted) return false
+        _uiState.update { it.copy(saveCompleted = false) }
+        return true
     }
 
     private fun persistCurrentState(completed: Boolean) {
@@ -262,6 +305,13 @@ fun AppProfileSetupScreen(
     viewModel: AppProfileSetupViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val currentOnContinue by rememberUpdatedState(onContinue)
+    LaunchedEffect(state.saveCompleted, lifecycleState) {
+        if (state.saveCompleted && lifecycleState == Lifecycle.State.RESUMED && viewModel.consumeSaveCompletion()) {
+            currentOnContinue()
+        }
+    }
     AppProfileSetupContent(
         state = state,
         onSkip = onSkip,
@@ -271,7 +321,7 @@ fun AppProfileSetupScreen(
         onEditNameClick = { viewModel.setEditingName(true) },
         onDismissEditName = { viewModel.setEditingName(false) },
         onSaveName = viewModel::updateDisplayName,
-        onContinue = { viewModel.saveProfileSetup(onContinue) },
+        onContinue = viewModel::saveProfileSetup,
         modifier = modifier,
     )
 }
@@ -572,23 +622,25 @@ fun AppProfileSetupContent(
                 }
             }
 
-            if (state.saveFailed) {
-                Text(
-                    text = stringResource(R.string.g1a_profile_sync_failed),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
         // Bottom primary pill CTA
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
         ) {
+            if (state.saveFailed) {
+                Text(
+                    text = stringResource(R.string.g1a_profile_sync_failed),
+                    style = MaterialTheme.typography.bodyMedium.scaledForEasyMode(),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = spacing.sm),
+                )
+            }
             Button(
-                enabled = !state.saving,
+                enabled = !state.saving && !state.saveCompleted,
                 onClick = onContinue,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -599,6 +651,14 @@ fun AppProfileSetupContent(
                     .fillMaxWidth()
                     .heightIn(min = 54.dp),
             ) {
+                if (state.saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.size(spacing.sm))
+                }
                 Text(
                     text = stringResource(R.string.app_common_continue),
                     style = MaterialTheme.typography.titleMedium,
