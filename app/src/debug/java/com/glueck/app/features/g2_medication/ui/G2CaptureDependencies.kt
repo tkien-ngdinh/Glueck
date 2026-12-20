@@ -11,4 +11,5 @@ import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 interface G2CaptureDependencies {
     fun auth(): com.glueck.app.core.auth.AuthRepository
     fun medications(): FakeG2MedicationReadApi
+    fun fakeAccess(): com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 }

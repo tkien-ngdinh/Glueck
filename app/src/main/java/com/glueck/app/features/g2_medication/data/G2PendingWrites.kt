@@ -99,8 +99,9 @@ internal class G2PendingWrites internal constructor(
                 val kinds = when (command) {
                     is G2WriteCommand.Intake, is G2WriteCommand.ScheduleChange ->
                         setOf(G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.SCHEDULE_CHANGE)
-                    is G2WriteCommand.VaccinationChange, is G2WriteCommand.VaccinationReminder ->
-                        setOf(G2WriteKind.VACCINATION_CHANGE, G2WriteKind.VACCINATION_REMINDER)
+                    is G2WriteCommand.VaccinationChange, is G2WriteCommand.VaccinationReminder,
+                    is G2WriteCommand.VaccinationReview ->
+                        setOf(G2WriteKind.VACCINATION_CHANGE, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_REVIEW)
                     else -> setOf(command.kind)
                 }
                 val outstanding = store.list(scope, kinds)
@@ -212,6 +213,14 @@ internal class G2PendingWrites internal constructor(
             repository.updateVaccinationReminder(scope.targetId, command.planId, command.version, command.dueAt)
             null
         }
+        is G2WriteCommand.Stock -> {
+            repository.changeStock(scope.targetId, write.id, command.change)
+            null
+        }
+        is G2WriteCommand.VaccinationReview -> {
+            repository.reviewVaccination(scope.targetId, command)
+            null
+        }
     }
 
     private suspend fun <T> watchAccess(
@@ -264,6 +273,10 @@ internal class G2PendingWrites internal constructor(
     private suspend fun authorizeDependencies(session: UserSession, command: G2WriteCommand) {
         if (command is G2WriteCommand.Import && command.type == ImportKind.RECEIPT && !access.demo) {
             access.require(command.householdId ?: throw ContractError.Conflict(), CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
+        }
+        // An issue is handed to a profile, so it also needs the right to write that profile's medication.
+        if (command is G2WriteCommand.Stock) {
+            command.change.recipientProfileId?.let { access.require(it, CareScope.MEDICATION, CareAction.WRITE) }
         }
         access.requireCurrentSession(session)
     }

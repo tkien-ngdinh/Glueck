@@ -196,6 +196,54 @@ class FakeG2MedicationReadApi internal constructor(
             fixtures.lots[householdId].orEmpty().sortedBy(StockLot::expiresAtEpochMillis)
         }
 
+    /** C05 command on the FAKE cabinet. The mutex plays the role of the Firestore transaction. */
+    internal suspend fun changeStock(householdId: String, requestId: String, change: StockChange) = mutex.withLock {
+        if (!validDocumentId(requestId)) throw ContractError.Conflict()
+        read(householdId, fixtures.stockGrants, activeProfileRequired = false) { now ->
+            val snapshot = fixtures
+            val movementId = "stock-$requestId"
+            val history = snapshot.stockMovements[householdId].orEmpty()
+            history.firstOrNull { it.id == movementId }?.let { saved ->
+                if (!saved.sameRequest(change)) throw ContractError.Conflict()
+                return@read
+            }
+            val lots = snapshot.lots[householdId].orEmpty()
+            val lot = lots.firstOrNull { it.lotId == change.lotId } ?: throw ContractError.NotFound()
+            val balance = LotBalance(lot.quantity.g2Micros() ?: throw ContractError.Conflict(), lot.unit,
+                lot.expiresAtEpochMillis, lot.location, lot.minQuantity?.let { it.g2Micros() ?: throw ContractError.Conflict() })
+            val plan = planStockChange(balance, change, now)
+            val updated = lot.copy(quantity = plan.afterMicros.g2Quantity(), location = plan.toLocation,
+                minQuantity = plan.minQuantityMicros?.g2Quantity())
+            val delta = BigDecimal.valueOf(plan.afterMicros - plan.beforeMicros, 6)
+            val cabinet = snapshot.cabinets[householdId]
+            val record = StockMovementRecord(
+                movementId, lot.lotId, plan.type, plan.amountMicros.g2Quantity(), plan.beforeMicros.g2Quantity(),
+                plan.afterMicros.g2Quantity(), lot.unit, now, change.reason, plan.fromLocation, plan.toLocation,
+                change.recipientProfileId, plan.minQuantityMicros?.g2Quantity(),
+            )
+            state.value = snapshot.copy(
+                lots = snapshot.lots + (householdId to lots.map { if (it.lotId == lot.lotId) updated else it }),
+                cabinets = if (cabinet == null || delta.signum() == 0) snapshot.cabinets else snapshot.cabinets + (householdId to cabinet.copy(
+                    updatedAtEpochMillis = now,
+                    items = cabinet.items.map { item ->
+                        val available = item.availableQuantity
+                        if (item.stockId != lot.stockId || item.unit != lot.unit || available == null) item
+                        else item.copy(availableQuantity = (available + delta).max(BigDecimal.ZERO).stripTrailingZeros())
+                    },
+                )),
+                stockMovements = snapshot.stockMovements + (householdId to history + record),
+            )
+        }.getOrThrow()
+    }
+
+    internal fun stockHistory(householdId: String, lotId: String): Result<List<StockMovementRecord>> =
+        read(householdId, fixtures.stockGrants, activeProfileRequired = false) {
+            // Newest first; movements of the same millisecond keep their commit order.
+            fixtures.stockMovements[householdId].orEmpty().filter { it.lotId == lotId }.withIndex()
+                .sortedWith(compareByDescending<IndexedValue<StockMovementRecord>> { it.value.changedAt }.thenByDescending { it.index })
+                .map { it.value }
+        }
+
     internal suspend fun today(profileId: String, scheduler: LocalReminderScheduler): List<DayIntake> = mutex.withLock {
         if (reviewReadDelayMillis > 0) kotlinx.coroutines.delay(reviewReadDelayMillis)
         if (reviewReadError) error("Synthetic visual review read failure")
@@ -395,6 +443,8 @@ internal data class FakeG2MedicationFixtures(
     val lots: Map<String, List<StockLot>> = emptyMap(),
     val allocations: Map<String, StockAllocation> = emptyMap(),
     val recordedMovements: Map<String, Boolean> = emptyMap(),
+    /** C05 movements per household, oldest first. */
+    val stockMovements: Map<String, List<StockMovementRecord>> = emptyMap(),
 ) {
     fun deductStock(occurrenceId: String, now: Long): FakeG2MedicationFixtures? {
         val allocation = allocations[occurrenceId] ?: return null
