@@ -2,9 +2,17 @@ package com.glueck.app.review
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -12,12 +20,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.GlueckShell
 import com.glueck.app.MainActivity
+import com.glueck.app.R
 import com.glueck.app.core.data.AppLanguagePreference
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
+import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupContent
+import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupUiState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,6 +56,48 @@ class G4VisualCaptureTest {
     @Test fun appProfileLightEasy() = captureScreen("APP-PROFILE", AppCommonRoutes.PROFILE_SETUP, dark = false, easy = true, captureScroll = true)
     @Test fun appProfileDarkNormal() = captureScreen("APP-PROFILE", AppCommonRoutes.PROFILE_SETUP, dark = true, easy = false, captureScroll = true)
     @Test fun appProfileDarkEasy() = captureScreen("APP-PROFILE", AppCommonRoutes.PROFILE_SETUP, dark = true, easy = true, captureScroll = true)
+
+    @Test
+    fun appProfileSaveFeedbackStaysBesideContinueOnShortEasyModeScreen() {
+        val state = mutableStateOf(AppProfileSetupUiState())
+        var saveAttempts = 0
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                GlueckTheme(darkTheme = true, easyMode = true) {
+                    AppProfileSetupContent(
+                        state = state.value,
+                        onSkip = {},
+                        onSelectRelation = {},
+                        onToggleCareReminders = {},
+                        onToggleEasyMode = {},
+                        onEditNameClick = {},
+                        onDismissEditName = {},
+                        onSaveName = {},
+                        onContinue = {
+                            saveAttempts++
+                            state.value = state.value.copy(saving = true, saveFailed = false)
+                        },
+                        modifier = Modifier.height(480.dp),
+                    )
+                }
+            }
+        }
+        val continueButton = composeRule.onNodeWithText(composeRule.activity.getString(R.string.app_common_continue))
+        continueButton.performClick()
+        continueButton.assertIsNotEnabled()
+        composeRule.runOnIdle { state.value = state.value.copy(saving = false, saveFailed = true) }
+
+        val error = composeRule.onNodeWithText(composeRule.activity.getString(R.string.g1a_profile_sync_failed))
+        error.assertIsDisplayed()
+        continueButton.assertIsDisplayed()
+        assertTrue(error.fetchSemanticsNode().boundsInRoot.bottom < continueButton.fetchSemanticsNode().boundsInRoot.top)
+        saveWindowScreenshot("app_profile_save_error_dark_easy.png")
+
+        continueButton.performClick()
+        error.assertDoesNotExist()
+        continueButton.assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(2, saveAttempts) }
+    }
 
     @Test fun appPermissionsLightNormal() = captureScreen("APP-PERMISSIONS", AppCommonRoutes.PERMISSIONS, dark = false, easy = false, captureScroll = true)
     @Test fun appPermissionsLightEasy() = captureScreen("APP-PERMISSIONS", AppCommonRoutes.PERMISSIONS, dark = false, easy = true, captureScroll = true)

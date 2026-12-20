@@ -23,12 +23,8 @@ import com.glueck.app.core.ui.HideBottomBar
 import com.glueck.app.core.navigation.popBackStackSafe
 import com.glueck.app.features.g1_profile_comms.ui.call.CallRoute
 import com.glueck.app.features.g1_profile_comms.ui.help.HelpRoute
-import com.glueck.app.features.g1_profile_comms.ui.account.ForgotPasswordScreen
-import com.glueck.app.features.g1_profile_comms.ui.account.LoginScreen
-import com.glueck.app.features.g1_profile_comms.ui.account.ResetSentScreen
-import com.glueck.app.features.g1_profile_comms.ui.account.SignUpScreen
-import com.glueck.app.features.g1_profile_comms.ui.account.VerifyEmailScreen
-import com.glueck.app.features.g1_profile_comms.ui.home.G1HomeViewModel
+import com.glueck.app.GlueckAccountLaunchFlow
+import com.glueck.app.features.g1_profile_comms.ui.account.AccountViewModel
 import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackRoute
 import com.glueck.app.features.g1_profile_comms.ui.privacy.PrivateSpaceRoute
 import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileRoute
@@ -45,8 +41,6 @@ fun NavGraphBuilder.g1ProfileCommsGraph(navController: NavController) {
     val offline = GlueckScreen.byScreenId(ScreenId.S19)
 
     val openScreen: (GlueckScreen, String?) -> Unit = { screen, arg -> navController.navigateToScreen(screen, arg) }
-    val toLogin: () -> Unit = { navController.popBackStack(AppRoute.ProfilesComms.route, inclusive = false) }
-    fun open(route: String) = navController.navigate(route) { launchSingleTop = true }
 
     // The tab is APP-LOGIN while signed out and S01 once there is a session.
     composable(AppRoute.ProfilesComms.route) {
@@ -54,26 +48,19 @@ fun NavGraphBuilder.g1ProfileCommsGraph(navController: NavController) {
             onOpen = openScreen,
             onSignedInByEmail = { navController.navigateToTopLevelRoute(AppRoute.FamilyHome) },
             onLeave = { navController.navigateToTopLevelRoute(AppRoute.FamilyHome) },
-            onSignUp = { open(AccountRoutes.SIGN_UP) },
-            onForgot = { open(AccountRoutes.FORGOT) },
         )
     }
     composable(AccountRoutes.SIGN_UP) {
-        SignUpScreen(onBack = back, onLogin = toLogin, onCreate = { open(AccountRoutes.verify(it)) })
+        AccountRoute("signup", back)
     }
     composable(AccountRoutes.FORGOT) {
-        ForgotPasswordScreen(onBack = back, onLogin = toLogin, onSend = { open(AccountRoutes.resetSent(it)) })
+        AccountRoute("forgot", back)
     }
     composable(AccountRoutes.RESET_SENT, arguments = AccountRoutes.emailArguments) { entry ->
-        ResetSentScreen(email = entry.arguments?.getString("email").orEmpty(), onBack = back, onLogin = toLogin)
+        AccountRoute("reset-sent", back, entry.arguments?.getString("email").orEmpty())
     }
     composable(AccountRoutes.VERIFY, arguments = AccountRoutes.emailArguments) { entry ->
-        VerifyEmailScreen(
-            email = entry.arguments?.getString("email").orEmpty(),
-            onBack = back,
-            onVerified = toLogin,
-            onChangeEmail = back,
-        )
+        AccountRoute("verify", back, entry.arguments?.getString("email").orEmpty())
     }
     g1Screen(profile) { ProfileRoute(onOpen = openScreen) }
     g1Screen(call) { CallRoute(onBack = back) }
@@ -92,43 +79,32 @@ fun NavGraphBuilder.g1ProfileCommsGraph(navController: NavController) {
 }
 
 @Composable
+private fun AccountRoute(route: String, onBack: () -> Unit, email: String = "") {
+    val account: AccountViewModel = hiltViewModel()
+    GlueckAccountLaunchFlow(account.auth, onBack, route, email)
+}
+
+@Composable
 private fun ProfilesTab(
     onOpen: (GlueckScreen, String?) -> Unit,
     onSignedInByEmail: () -> Unit,
     onLeave: () -> Unit,
-    onSignUp: () -> Unit,
-    onForgot: () -> Unit,
-    viewModel: G1HomeViewModel = hiltViewModel(),
+    account: AccountViewModel = hiltViewModel(),
 ) {
-    val session by viewModel.session.collectAsStateWithLifecycle()
-    val emailSignIn by viewModel.emailSignIn.collectAsStateWithLifecycle()
-    // Only the email form leads on to the home tab; a demo role stays here and shows S01.
-    var emailSubmitted by rememberSaveable { mutableStateOf(false) }
+    val session by account.auth.currentSession.collectAsStateWithLifecycle()
+    var formOpened by rememberSaveable { mutableStateOf(!session.isSignedIn) }
 
-    if (session.isSignedIn) {
-        if (emailSubmitted) {
-            LaunchedEffect(Unit) {
-                emailSubmitted = false
+    if (session.isSignedIn && !session.needsEmailVerification) {
+        LaunchedEffect(session.uid) {
+            if (formOpened && session.activeProfileId == null && account.prepareProfile(session).isSuccess) {
                 onSignedInByEmail()
             }
+            formOpened = false
         }
         ProfileRoute(onOpen = onOpen)
     } else {
         HideBottomBar()
-        LoginScreen(
-            state = emailSignIn,
-            onBack = onLeave,
-            onSignIn = { email, password ->
-                emailSubmitted = true
-                viewModel.signInWithEmail(email, password)
-            },
-            onDemoSignIn = {
-                emailSubmitted = false
-                viewModel.signIn(it)
-            },
-            onSignUp = onSignUp,
-            onForgot = onForgot,
-        )
+        GlueckAccountLaunchFlow(account.auth, onLeave)
     }
 }
 

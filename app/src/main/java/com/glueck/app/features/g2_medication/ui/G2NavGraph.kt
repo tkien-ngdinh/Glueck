@@ -191,8 +191,17 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val purchases by viewModel.purchases.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
+        val stockActions by viewModel.stockActions.collectAsStateWithLifecycle()
+        val stockHistory by viewModel.history.collectAsStateWithLifecycle()
         val home = hiltViewModel<G2HomeViewModel>()
         val inventoryDemo = home.demo
+        val stockCallbacks = (stockActions as? UiState.Success)?.data?.let { allowed ->
+            StockCallbacks(
+                mayWrite = allowed.mayWrite, canIssue = allowed.recipientProfileId != null, busy = action.busyId != null,
+                issue = viewModel::issue, transfer = viewModel::transfer, stocktake = viewModel::stocktake,
+                history = viewModel::openHistory,
+            )
+        }
         // A real household does not say which profile a receipt belongs to, so the active one is used.
         val session by home.session.collectAsStateWithLifecycle()
         val importProfile = if (inventoryDemo) DEMO_PROFILE_ID else session.activeProfileId
@@ -205,6 +214,9 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     movement = demoStockMovement.takeIf { inventoryDemo },
                     onAddLot = openImport,
                     onProfiles = if (inventoryDemo) ({ navController.navigateToTopLevelRoute(AppRoute.ProfilesComms) }) else null,
+                    stock = stockCallbacks,
+                    history = stockHistory,
+                    onCloseHistory = viewModel::closeHistory,
                 )
             }
             action.errorRes?.let { G2Feedback(it, error = true) }
@@ -253,7 +265,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
-                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change)
+                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change,
+                        viewModel::review)
                 }
                 preview?.let { image ->
                     CertificateDialog(image, viewModel::closeCertificate) { page ->

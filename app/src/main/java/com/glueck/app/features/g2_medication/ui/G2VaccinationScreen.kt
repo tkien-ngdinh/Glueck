@@ -188,7 +188,7 @@ private fun VaccinationList(entries: List<VaccinationEntry>, row: @Composable (V
 }
 
 @Composable
-private fun dayMonth(date: Long?): String =
+internal fun dayMonth(date: Long?): String =
     if (date == null) "—" else SimpleDateFormat("dd/MM", g2Locale()).apply { timeZone = zone }.format(Date(date))
 
 @Composable

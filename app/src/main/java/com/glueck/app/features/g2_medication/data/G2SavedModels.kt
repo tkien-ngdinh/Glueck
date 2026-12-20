@@ -60,4 +60,8 @@ internal data class SavedVaccination(
     val status: String = "ACTIVE",
     val appointmentAt: Long = draft.date,
     val performedAt: Long? = null,
+    /** Set when DuplicateReview merged this entry into another one (status [MERGED]). */
+    val mergedInto: String? = null,
+    /** Entries the user confirmed are separate doses, so DuplicateReview no longer pairs them. */
+    val distinctFrom: Set<String> = emptySet(),
 )

@@ -81,6 +81,12 @@ internal object G2ReminderDiModule {
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
+    /** C21 → C08 read contract (#108). The query reads through the mode's G2 repository. */
+    @Provides
+    fun provideVaccinationScheduleQuery(
+        query: com.glueck.app.features.g2_medication.data.G2VaccinationQuery,
+    ): com.glueck.app.core.contracts.VaccinationScheduleQuery = query
+
     @Provides
     fun provideG2PendingStore(store: EncryptedG2PendingStore): G2PendingStore = store
     @Provides
