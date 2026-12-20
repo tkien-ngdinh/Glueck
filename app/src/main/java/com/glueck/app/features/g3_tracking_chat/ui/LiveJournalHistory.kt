@@ -206,8 +206,7 @@ internal fun LiveJournalHistory(
                             JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(marker.at, compact = true), G3Time(marker.at)),
                                 12, color = JournalColors.secondary)
                         }
-                        JournalTag(stringResource(if (marker.kind == JournalMarkerKind.VISIT) R.string.g3_visit_scheduled
-                            else marker.kind.label), fill, ink)
+                        JournalTag(stringResource(marker.visitStatus?.labelRes ?: marker.kind.label), fill, ink)
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = JournalColors.secondary)
                     }
                 }

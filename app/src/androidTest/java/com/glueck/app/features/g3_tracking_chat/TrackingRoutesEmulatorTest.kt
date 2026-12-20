@@ -91,6 +91,7 @@ class TrackingRoutesEmulatorTest {
 
             back()
             back()
+            waitFor(ctx.getString(R.string.showcase_s07_history))
             tap(R.string.showcase_s07_metric_bp)
             tap(R.string.g3_steps)
             capture("S07-buoc-chan-sang")
@@ -190,6 +191,7 @@ class TrackingRoutesEmulatorTest {
             capture("S07-nguong-toi")
             back()
             back()
+            waitFor(ctx.getString(R.string.showcase_s07_history))
             tap(R.string.showcase_s07_metric_bp)
             tap(R.string.g3_steps)
             waitFor(ctx.getString(R.string.g3_step_begin))
@@ -205,6 +207,7 @@ class TrackingRoutesEmulatorTest {
 
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
     }
 
     private fun input(res: Int, text: String) {
@@ -234,7 +237,7 @@ class TrackingRoutesEmulatorTest {
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
     private fun capture(name: String, frame: Bitmap? = null) {
-        val dir = File(compose.activity.filesDir, "issue111-verified-ui").apply { mkdirs() }
+        val dir = File(compose.activity.filesDir, "issue111-approved-frames").apply { mkdirs() }
         compose.waitForIdle()
         val dialog = compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
         val bitmap = frame ?: if (dialog) {

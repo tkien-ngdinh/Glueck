@@ -170,7 +170,6 @@
     <string name="g3_growth_measure_position">Measurement position</string>
     <string name="g3_threshold_blank">Leave blank</string>
     <string name="g3_threshold_applied">Applied</string>
-    <string name="g3_visit_scheduled">Scheduled</string>
     <string name="g3_chart_month">%1$d</string>
     <string name="g3_record_edit_short">Edit</string>
     <string name="g3_record_options">Entry options</string>

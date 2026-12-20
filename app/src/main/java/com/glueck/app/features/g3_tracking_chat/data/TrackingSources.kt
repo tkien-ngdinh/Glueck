@@ -37,7 +37,7 @@ internal class TrackingSources @Inject constructor(
             flow {
                 val entries = visits.listVisits(target.profileId).getOrThrow()
                 emit(UiState.Success(entries.filterNot { it.status == VisitStatus.CANCELLED }.map {
-                    JournalMarker("visit:${it.visitId}", JournalMarkerKind.VISIT, it.title, it.scheduledAtEpochMillis)
+                    JournalMarker("visit:${it.visitId}", JournalMarkerKind.VISIT, it.title, it.scheduledAtEpochMillis, it.status)
                 }.inJournalRange(from, until)))
             }
         }

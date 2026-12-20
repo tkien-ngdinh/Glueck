@@ -38,6 +38,8 @@ internal fun JournalTimeline(
     val grid = JournalColors.line
     val markerColors = JournalMarkerKind.entries.associateWith { journalMarkerColors(it).second }
     val values = (main + secondary).map { it.value * scale }
+    val hasReadings = values.isNotEmpty()
+    val plotHeight = if (hasReadings) 116.dp else 8.dp
     val min = values.minOrNull() ?: 0.0
     val max = values.maxOrNull() ?: 1.0
     val spread = (max - min).coerceAtLeast(1.0)
@@ -56,8 +58,8 @@ internal fun JournalTimeline(
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = description }) {
         Column(Modifier.width(64.dp)) {
-            Column(Modifier.height(116.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                labels.forEach { JournalText(G3Number(kotlin.math.round(it * 10) / 10), 11, color = JournalColors.secondary) }
+            Column(Modifier.height(plotHeight), verticalArrangement = Arrangement.SpaceBetween) {
+                if (hasReadings) labels.forEach { JournalText(G3Number(kotlin.math.round(it * 10) / 10), 11, color = JournalColors.secondary) }
             }
             Column(Modifier.height(52.dp), verticalArrangement = Arrangement.SpaceAround) {
                 JournalText(stringResource(R.string.g3_history_med_lane), 12, color = JournalColors.secondary)
@@ -65,9 +67,9 @@ internal fun JournalTimeline(
             }
         }
         Column(Modifier.weight(1f)) {
-            Canvas(Modifier.fillMaxWidth().height(168.dp).pointerInput(markers, range) {
+            Canvas(Modifier.fillMaxWidth().height(plotHeight + 52.dp).pointerInput(markers, range, plotHeight) {
                 detectTapGestures { tap ->
-                    val chartBottom = 116.dp.toPx()
+                    val chartBottom = plotHeight.toPx()
                     if (tap.y >= chartBottom) {
                         val visit = tap.y >= (chartBottom + 26.dp.toPx())
                         markers.filter { (it.kind == JournalMarkerKind.VISIT) == visit }
@@ -78,20 +80,20 @@ internal fun JournalTimeline(
                 }
             }) {
                 val chartTop = 8.dp.toPx()
-                val chartBottom = 110.dp.toPx()
-                for (line in 0..3) {
+                val chartBottom = (plotHeight - 6.dp).toPx()
+                if (hasReadings) for (line in 0..3) {
                     val y = chartTop + (chartBottom - chartTop) * line / 3
                     drawLine(grid, Offset(0f, y), Offset(this.size.width, y))
                 }
-                val midMedicine = 129.dp.toPx()
-                val midVisit = 155.dp.toPx()
+                val midMedicine = (plotHeight + 13.dp).toPx()
+                val midVisit = (plotHeight + 39.dp).toPx()
                 drawLine(grid, Offset(0f, midMedicine), Offset(this.size.width, midMedicine))
                 drawLine(grid, Offset(0f, midVisit), Offset(this.size.width, midVisit))
                 markers.forEach { marker ->
                     val x = (progress(marker.at) * this.size.width).coerceIn(5.dp.toPx(), (this.size.width - 5.dp.toPx()).coerceAtLeast(5.dp.toPx()))
                     val y = if (marker.kind == JournalMarkerKind.VISIT) midVisit else midMedicine
                     val ink = markerColors.getValue(marker.kind)
-                    drawLine(ink.copy(alpha = .35f), Offset(x, chartTop), Offset(x, y),
+                    if (hasReadings) drawLine(ink.copy(alpha = .35f), Offset(x, chartTop), Offset(x, y),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
                     if (marker.kind == JournalMarkerKind.VISIT) {
                         drawRoundRect(ink, Offset(x - 4.dp.toPx(), y - 4.dp.toPx()),

@@ -170,7 +170,6 @@
     <string name="g3_growth_measure_position">Tư thế đo</string>
     <string name="g3_threshold_blank">Để trống</string>
     <string name="g3_threshold_applied">Đang áp dụng</string>
-    <string name="g3_visit_scheduled">Đã lên lịch</string>
     <string name="g3_chart_month">T%1$d</string>
     <string name="g3_record_edit_short">Sửa</string>
     <string name="g3_record_options">Tùy chọn ghi nhận</string>

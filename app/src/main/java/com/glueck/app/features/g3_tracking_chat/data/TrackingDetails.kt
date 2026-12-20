@@ -92,6 +92,7 @@ internal data class JournalMarker(
     val kind: JournalMarkerKind,
     val title: String,
     val at: Long,
+    val visitStatus: VisitStatus? = null,
 )
 
 internal fun List<JournalMarker>.inJournalRange(from: Long, until: Long): List<JournalMarker> =
