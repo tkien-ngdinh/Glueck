@@ -2,8 +2,10 @@ package com.glueck.app.features.g3_tracking_chat
 
 import android.graphics.Bitmap
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -92,8 +95,14 @@ class TrackingRoutesEmulatorTest {
             waitFor(ctx.getString(R.string.showcase_s07_history))
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             tap(R.string.g3_growth)
-            waitFor(ctx.getString(R.string.g3_who_label))
-            capture("S08-growth")
+            val growthValue = ctx.getString(R.string.g3_value_unit, "11,8", ctx.getString(R.string.g3_unit_kg))
+            waitFor(growthValue)
+            val growth = hasText(growthValue)
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(growth).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasText(ctx.getString(R.string.state_loading))).fetchSemanticsNodes().isEmpty()
+            }
+            capture("S08-growth", compose.onRoot().captureToImage().asAndroidBitmap())
             tap(R.string.g3_pregnancy)
             tap(R.string.g3_record_add)
             capture("S08-pregnancy-form")
@@ -114,6 +123,7 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_record_add)
             tap(R.string.g3_baby_diaper)
             tap(R.string.g3_save)
+            waitFor(ctx.getString(R.string.g3_record_delete))
             waitFor(ctx.getString(R.string.g3_baby_diaper))
             capture("S08-baby")
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -151,7 +161,7 @@ class TrackingRoutesEmulatorTest {
 
     private fun tap(res: Int) {
         val text = compose.activity.getString(res)
-        val matcher = hasText(text) and hasClickAction()
+        val matcher = (hasText(text) or hasContentDescription(text)) and hasClickAction()
         compose.waitUntil(25_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(matcher).onFirst().bringIntoView().performClick()
     }
@@ -165,10 +175,10 @@ class TrackingRoutesEmulatorTest {
     private fun SemanticsNodeInteraction.bringIntoView(): SemanticsNodeInteraction =
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
-    private fun capture(name: String) {
+    private fun capture(name: String, frame: Bitmap? = null) {
         val dir = File(compose.activity.filesDir, "issue111-ui").apply { mkdirs() }
         compose.waitForIdle()
-        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val bitmap = frame ?: checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
