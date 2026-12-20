@@ -1341,7 +1341,7 @@ before shift transfer.</string>
     <string name="g1a_login_title">Welcome back</string>
     <string name="g1a_name">Full name</string>
     <string name="g1a_next_step">Next step</string>
-    <string name="g1a_no_email_sent">This demo does not send real email.</string>
+    <string name="g1a_reset_resent">Password reset link sent again.</string>
     <string name="g1a_open_link_step">Open the link in the email</string>
     <string name="g1a_or_email">Or sign up with email</string>
     <string name="g1a_password">Password</string>
@@ -1645,6 +1645,14 @@ before shift transfer.</string>
     <string name="push_title_chat_message">New family message</string>
     <string name="push_title_access_changed">Profile access updated</string>
     <string name="push_title_sync_hint">Data sync update</string>
+    <string name="g1a_google_failed">Google sign-in failed. Please try again.</string>
+    <string name="g1a_google_config_missing">Google sign-in is not configured for this build.</string>
+    <string name="g1a_signup_failed">Could not create the account. Check your email and password and try again.</string>
+    <string name="g1a_send_failed">Could not send the email. Please try again.</string>
+    <string name="g1a_verify_pending">Email is still unverified. Open the link we sent, then try again.</string>
+    <string name="g1a_verification_sent">Verification email sent again.</string>
+    <string name="g1a_profile_sync_failed">Could not sync your profile.</string>
+    <string name="g1a_retry">Try again</string>
     <!-- C05 issue / transfer / stocktake and C21 duplicate review (#108) -->
     <string name="g2_not_recorded">not recorded</string>
     <string name="g2_stock_lot_title">%1$s · Lot %2$s</string>

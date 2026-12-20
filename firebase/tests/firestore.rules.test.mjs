@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,13 +9,18 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +85,111 @@ async function seedHousehold(householdId, ownerUid) {
     });
   });
 }
+
+describe("C01 Firestore timeline (#107)", () => {
+  it("checks source scope, preserves revisions and blocks a revoked timeline reader", async () => {
+    await seedProfile("p107", "owner107");
+    const owner = testEnv.authenticatedContext("owner107").firestore();
+    const reader = testEnv.authenticatedContext("reader107").firestore();
+    const grant = doc(owner, "profile_grants", "PROFILE__p107__reader107");
+    await assertSucceeds(setDoc(grant, {
+      targetType: "PROFILE", profileId: "p107", ownerAccountId: "owner107",
+      granteeAccountId: "reader107", role: "VIEW_ONLY", status: "ACTIVE",
+      scopes: { HEALTH_TRACKING: ["READ"] }, revision: 1,
+      effectiveFrom: Timestamp.fromMillis(1), updatedAt: serverTimestamp(),
+    }));
+    const item = {
+      scope: "HEALTH_TRACKING", sourceType: "HEALTH_LOG", sourceId: "health1",
+      sourceRevision: 1, engagementId: null,
+      createdByAccountId: "owner107", publishedByAccountId: "owner107",
+      timestampUtcEpochMillis: 10, summary: "Activity logged", withdrawn: false,
+    };
+    const path = ["profiles", "p107", "timeline", "health1"];
+    const ref = doc(owner, ...path);
+    const missing = doc(reader, "profiles", "p107", "timeline", "next-health-log");
+    await assertSucceeds(getDoc(ref));
+    assert.equal((await assertSucceeds(getDoc(missing))).exists(), false);
+    await assertFails(setDoc(ref, { ...item, scope: "PROFILE_CORE" }));
+    await assertSucceeds(setDoc(ref, item));
+    const scoped = query(collection(reader, "profiles", "p107", "timeline"),
+      where("scope", "==", "HEALTH_TRACKING"));
+    await assertSucceeds(getDocs(scoped));
+    await assertFails(getDocs(collection(reader, "profiles", "p107", "timeline")));
+    await assertFails(setDoc(ref, { ...item, summary: "Same revision conflict" }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, {
+      ...item, sourceRevision: 2, withdrawn: true, summary: null, timestampUtcEpochMillis: null,
+    }));
+    await assertFails(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 3 }));
+    await assertSucceeds(updateDoc(grant, { status: "REVOKED", revision: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(reader, ...path)));
+    await assertFails(getDoc(missing));
+    await assertFails(getDocs(scoped));
+  });
+
+  it("allows household timeline publishing only within the effective grant scope", async () => {
+    await seedHousehold("h107", "owner107");
+    const owner = testEnv.authenticatedContext("owner107").firestore();
+    const caregiver = testEnv.authenticatedContext("caregiver107").firestore();
+    const outsider = testEnv.authenticatedContext("outsider107").firestore();
+    const grant = doc(owner, "profile_grants", "HOUSEHOLD__h107__caregiver107");
+    const grantData = {
+      targetType: "HOUSEHOLD", profileId: "h107", ownerAccountId: "owner107",
+      granteeAccountId: "caregiver107", role: "FAMILY_CAREGIVER", status: "ACTIVE",
+      scopes: { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] }, revision: 1,
+      effectiveFrom: Timestamp.fromMillis(1), updatedAt: serverTimestamp(),
+    };
+    const next = (db, id) => doc(db, "households", "h107", "timeline", id);
+    const missing = next(caregiver, "future-receipt");
+    const receipt = {
+      scope: "HOUSEHOLD_INVENTORY", sourceType: "STOCK_RECEIPT", sourceId: "receipt",
+      sourceRevision: 1, engagementId: null,
+      createdByAccountId: "caregiver107", publishedByAccountId: "caregiver107",
+      timestampUtcEpochMillis: 10, summary: "Stock received", withdrawn: false,
+    };
+    const handover = {
+      ...receipt, scope: "SHARED_ASSETS", sourceType: "ASSET_HANDOVER", sourceId: "handover",
+    };
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fixture = doc(ctx.firestore(), "profile_grants", grant.id);
+      await setDoc(fixture, { ...grantData, expiresAt: Timestamp.fromMillis(2) });
+    });
+    await assertFails(getDoc(missing));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fixture = doc(ctx.firestore(), "profile_grants", grant.id);
+      await setDoc(fixture, { ...grantData, effectiveFrom: Timestamp.fromMillis(Date.now() + 600_000) });
+    });
+    await assertFails(getDoc(missing));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), "profile_grants", grant.id));
+    });
+
+    await assertSucceeds(setDoc(grant, grantData));
+    assert.equal((await assertSucceeds(getDoc(next(owner, "future-receipt")))).exists(), false);
+    assert.equal((await assertSucceeds(getDoc(missing))).exists(), false);
+    await assertFails(getDoc(next(outsider, "future-receipt")));
+    const caregiverReceipt = next(caregiver, "receipt");
+    await assertSucceeds(runTransaction(caregiver, async (tx) => {
+      assert.equal((await tx.get(caregiverReceipt)).exists(), false);
+      tx.set(caregiverReceipt, receipt);
+    }));
+    await assertSucceeds(getDoc(next(owner, "receipt")));
+    await assertSucceeds(getDoc(caregiverReceipt));
+    await assertFails(setDoc(next(caregiver, "handover"), handover));
+    await assertSucceeds(setDoc(next(owner, "handover"), {
+      ...handover, createdByAccountId: "owner107", publishedByAccountId: "owner107",
+    }));
+    await assertFails(getDoc(next(caregiver, "handover")));
+    await assertFails(deleteDoc(caregiverReceipt));
+    await assertFails(deleteDoc(next(owner, "receipt")));
+
+    await assertSucceeds(updateDoc(grant, { status: "REVOKED", revision: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(caregiverReceipt));
+    await assertFails(getDoc(missing));
+  });
+});
 
 describe("C02 Firestore Security Rules (#54)", () => {
   // 1. Valid grant & scope enforcement

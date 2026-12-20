@@ -1340,7 +1340,7 @@ trước khi chuyển ca.</string>
     <string name="g1a_login_title">Chào mừng trở lại</string>
     <string name="g1a_name">Họ và tên</string>
     <string name="g1a_next_step">Bước tiếp theo</string>
-    <string name="g1a_no_email_sent">Bản demo chưa gửi email thật.</string>
+    <string name="g1a_reset_resent">Đã gửi lại liên kết đặt lại mật khẩu.</string>
     <string name="g1a_open_link_step">Mở liên kết trong email</string>
     <string name="g1a_or_email">Hoặc đăng ký bằng email</string>
     <string name="g1a_password">Mật khẩu</string>
@@ -1646,6 +1646,14 @@ trước khi chuyển ca.</string>
     <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
+    <string name="g1a_google_failed">Không thể đăng nhập với Google. Vui lòng thử lại.</string>
+    <string name="g1a_google_config_missing">Bản cài này chưa có cấu hình đăng nhập Google.</string>
+    <string name="g1a_signup_failed">Không thể tạo tài khoản. Kiểm tra email và mật khẩu rồi thử lại.</string>
+    <string name="g1a_send_failed">Không gửi được email. Vui lòng thử lại.</string>
+    <string name="g1a_verify_pending">Email chưa được xác thực. Hãy mở liên kết đã gửi rồi thử lại.</string>
+    <string name="g1a_verification_sent">Đã gửi lại email xác thực.</string>
+    <string name="g1a_profile_sync_failed">Chưa đồng bộ được hồ sơ.</string>
+    <string name="g1a_retry">Thử lại</string>
     <!-- C05 xuất / chuyển chỗ / kiểm kê và C21 nghi trùng (#108) -->
     <string name="g2_not_recorded">chưa ghi</string>
     <string name="g2_stock_lot_title">%1$s · Lô %2$s</string>

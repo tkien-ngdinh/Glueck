@@ -6,6 +6,7 @@ import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.features.g4_care_coordination.data.GrantTargetType
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentQuery
@@ -110,6 +111,13 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     }
 
     // region Profile
+
+    override suspend fun ensurePrimaryProfile(displayName: String): Result<Profile> = guarded { actor, generation ->
+        requireInput(displayName)
+        committing {
+            remote.ensurePrimaryProfile(actor, displayName.trim()) { ensureSession(actor, generation) }
+        }
+    }
 
     override suspend fun visibleProfiles(): Result<List<Profile>> = guarded { actor, _ ->
         access.listVisibleProfiles(actor, CareScope.PROFILE_CORE).getOrThrow()
@@ -683,6 +691,9 @@ data class DocumentListFilter(
  * `change` function against the stored value atomically; `change` may throw a ContractError to abort.
  */
 interface ProfileDocumentRemote {
+    suspend fun ensurePrimaryProfile(actor: String, displayName: String, guard: () -> Unit): Profile =
+        throw ContractError.Forbidden()
+
     suspend fun readProfile(profileId: String): Profile?
 
     /** Fails with NotFound when the profile does not exist. */
@@ -737,6 +748,54 @@ class FirebaseProfileDocumentRemote @Inject constructor(
 ) : ProfileDocumentRemote {
     private val firestore get() = clients.firestore
     private val storage get() = clients.storage
+
+    override suspend fun ensurePrimaryProfile(actor: String, displayName: String, guard: () -> Unit): Profile = call {
+        val owned = firestore.collection("profiles").whereEqualTo("ownerAccountId", actor)
+            .get(Source.SERVER).await().documents
+        val existing = owned.firstOrNull { it.id == actor } ?: owned.minByOrNull { it.id }
+        guard()
+        val ref = profileRef(existing?.id ?: actor)
+        if (existing == null) {
+            firestore.runTransaction { tx ->
+                guard()
+                if (!tx.get(ref).exists()) {
+                    tx.set(ref, mapOf(
+                        "ownerAccountId" to actor,
+                        "displayName" to displayName,
+                        "revision" to 1L,
+                        "updatedByAccountId" to actor,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ))
+                }
+            }.await()
+        }
+        val grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, ref.id, actor)
+        val grant = firestore.collection("profile_grants").document(grantId)
+        // Profile creation must be acknowledged before Rules permit the owner to create a grant.
+        // If the second write fails, the next attempt finds the same profile and resumes here.
+        firestore.runTransaction { tx ->
+            guard()
+            if (!tx.get(grant).exists()) {
+                tx.set(grant, mapOf(
+                    "targetType" to GrantTargetType.PROFILE.name,
+                    "profileId" to ref.id,
+                    "ownerAccountId" to actor,
+                    "granteeAccountId" to actor,
+                    "role" to CareRole.OWNER.name,
+                    "purpose" to "Primary profile",
+                    "status" to "ACTIVE",
+                    "scopes" to CareScope.entries
+                        .filter { GrantTargetType.forScope(it) == GrantTargetType.PROFILE }
+                        .associate { it.name to CareAction.entries.map(CareAction::name) },
+                    "revision" to 1L,
+                    "effectiveFrom" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ))
+            }
+        }.await()
+        guard()
+        ref.get(Source.SERVER).await().toProfile()
+    }
 
     override suspend fun readProfile(profileId: String): Profile? = call {
         val snapshot = profileRef(profileId).get(Source.SERVER).await()

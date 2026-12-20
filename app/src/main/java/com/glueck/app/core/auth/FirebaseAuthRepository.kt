@@ -7,7 +7,9 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.userProfileChangeRequest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -116,20 +118,58 @@ class FirebaseAuthRepository internal constructor(
         return signInAs(email.trim()) { gateway.signIn(it, password) }
     }
 
+    override suspend fun registerEmail(email: String, password: String, name: String): Result<UserSession> {
+        if (email.isBlank() || password.isBlank() || name.isBlank()) {
+            return Result.failure(ContractError.Conflict(message = "Email, password and name are required"))
+        }
+        return signInAs(email.trim()) { gateway.register(it, password, name.trim()) }
+    }
+
+    override suspend fun signInWithGoogle(idToken: String): Result<UserSession> {
+        if (idToken.isBlank()) return Result.failure(ContractError.Unauthenticated())
+        return signInAs(null) { gateway.signInWithGoogle(idToken) }
+    }
+
+    override suspend fun sendEmailVerification(): Result<Unit> = authResult {
+        transition.withLock { gateway.sendEmailVerification() }
+    }
+
+    override suspend fun refreshEmailVerification(): Result<Boolean> = authResult {
+        transition.withLock {
+            val previous = _currentSession.value
+            if (!previous.isSignedIn) throw ContractError.Unauthenticated()
+            val user = gateway.reloadUser()
+            if (previous.uid != user.uid) throw ContractError.Unauthenticated()
+            val updated = sessionFor(user, _currentSession.value.activeProfileId)
+            _currentSession.value = updated
+            !updated.needsEmailVerification
+        }
+    }
+
+    override suspend fun sendPasswordReset(email: String): Result<Unit> = authResult {
+        if (email.isBlank()) throw ContractError.Conflict(message = "Email is required")
+        gateway.sendPasswordReset(email.trim())
+    }
+
     /** Cleans up first when the account changes, then signs in; a failed sign-in keeps the old session. */
-    private suspend fun signInAs(email: String, signIn: suspend (String) -> AuthUser): Result<UserSession> =
-        try {
+    private suspend fun signInAs(email: String?, signIn: suspend (String) -> AuthUser): Result<UserSession> =
+        authResult {
             transition.withLock {
                 cleanupRegistry.duringTransition {
                     val previous = _currentSession.value
-                    if (previous.isSignedIn && !previous.email.equals(email, ignoreCase = true)) {
+                    if (previous.isSignedIn && (email == null || !previous.email.equals(email, ignoreCase = true))) {
                         cleanUp(CleanupReason.ACCOUNT_SWITCH)
                     }
-                    val user = signIn(email)
+                    val user = signIn(email.orEmpty())
                     val keepProfile = previous.activeProfileId.takeIf { previous.uid == user.uid }
                     sessionFor(user, keepProfile).also { _currentSession.value = it }
                 }
-            }.let { Result.success(it) }
+            }
+        }
+
+    private suspend fun <T> authResult(action: suspend () -> T): Result<T> =
+        try {
+            Result.success(action())
         } catch (e: CancellationException) {
             throw e
         } catch (e: ContractError) {
@@ -138,11 +178,16 @@ class FirebaseAuthRepository internal constructor(
             Result.failure(ContractError.Retryable(e.message ?: "Sign-in failed"))
         }
 
-    override suspend fun setActiveProfile(profileId: String): Result<Unit> {
+    override suspend fun setActiveProfile(profileId: String): Result<Unit> =
+        setActiveProfileFor(_currentSession.value.uid, profileId)
+
+    override suspend fun setActiveProfileFor(uid: String, profileId: String): Result<Unit> {
         if (profileId.isBlank()) return Result.failure(ContractError.Conflict(message = "Blank profile ID"))
         while (true) {
             val session = _currentSession.value
-            if (!session.isSignedIn) return Result.failure(ContractError.Unauthenticated())
+            if (!session.isSignedIn || session.uid != uid || session.needsEmailVerification) {
+                return Result.failure(ContractError.Unauthenticated())
+            }
             if (_currentSession.compareAndSet(session, session.copy(activeProfileId = profileId))) {
                 return Result.success(Unit)
             }
@@ -197,22 +242,27 @@ class FirebaseAuthRepository internal constructor(
 
     private fun sessionFor(user: AuthUser?, activeProfileId: String? = null): UserSession {
         if (user == null) return signedOut
-        val demoRole = DemoAccounts.roleOf(user.email)
-        // An unknown account gets the least privileged label and no profile until one is chosen.
-        val role = demoRole ?: CareRole.VIEW_ONLY
+        val demoRole = DemoAccounts.roleOf(user.email).takeIf { demoSignInAllowed }
+        val fallbackName = user.email.substringBefore('@').ifBlank { user.uid }
         return UserSession(
             uid = user.uid,
-            displayName = user.displayName.ifBlank { DemoAccounts.displayNameFor(role) },
+            displayName = user.displayName.ifBlank { demoRole?.let(DemoAccounts::displayNameFor) ?: fallbackName },
             email = user.email,
             isSignedIn = true,
             activeProfileId = activeProfileId ?: DemoAccounts.DEMO_PROFILE_ID.takeIf { demoRole != null },
-            defaultRole = role,
+            defaultRole = demoRole ?: CareRole.VIEW_ONLY,
+            needsEmailVerification = demoRole == null && !user.emailVerified,
         )
     }
 }
 
 /** Signed-in Firebase account, reduced to what T01 needs. */
-data class AuthUser(val uid: String, val email: String, val displayName: String)
+data class AuthUser(
+    val uid: String,
+    val email: String,
+    val displayName: String,
+    val emailVerified: Boolean = true,
+)
 
 /**
  * The only door to FirebaseAuth for T01. Keeps [FirebaseAuthRepository] testable on the JVM and keeps
@@ -229,6 +279,12 @@ interface AuthGateway {
 
     /** Signs in an existing account; never creates one. */
     suspend fun signIn(email: String, password: String): AuthUser
+
+    suspend fun register(email: String, password: String, name: String): AuthUser = throw ContractError.Forbidden()
+    suspend fun signInWithGoogle(idToken: String): AuthUser = throw ContractError.Forbidden()
+    suspend fun sendEmailVerification(): Unit = throw ContractError.Forbidden()
+    suspend fun reloadUser(): AuthUser = throw ContractError.Forbidden()
+    suspend fun sendPasswordReset(email: String): Unit = throw ContractError.Forbidden()
 
     fun signOut()
 }
@@ -269,9 +325,49 @@ class FirebaseAuthGateway @Inject constructor(
             ?: throw ContractError.Unauthenticated("Sign-in returned no user")).toAuthUser()
     }
 
+    override suspend fun register(email: String, password: String, name: String): AuthUser = mapErrors {
+        val user = auth.createUserWithEmailAndPassword(email, password).await().user
+            ?: throw ContractError.Unauthenticated()
+        // The account already exists at this point. Profile-name failure must not strand sign-up.
+        try {
+            user.updateProfile(userProfileChangeRequest { displayName = name }).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The account can still verify and edit its profile after sign-in.
+        }
+        user.toAuthUser()
+    }
+
+    override suspend fun signInWithGoogle(idToken: String): AuthUser = mapErrors {
+        val credential = GoogleAuthProvider.getCredential(idToken, null)
+        (auth.signInWithCredential(credential).await().user ?: throw ContractError.Unauthenticated()).toAuthUser()
+    }
+
+    override suspend fun sendEmailVerification(): Unit = mapErrors {
+        requireUser().sendEmailVerification().await()
+    }
+
+    override suspend fun reloadUser(): AuthUser = mapErrors {
+        val user = requireUser()
+        user.reload().await()
+        if (user.isEmailVerified) user.getIdToken(true).await()
+        user.toAuthUser()
+    }
+
+    override suspend fun sendPasswordReset(email: String): Unit = mapErrors {
+        try {
+            auth.sendPasswordResetEmail(email).await()
+        } catch (_: FirebaseAuthInvalidUserException) {
+            // Show the same result for registered and unregistered addresses.
+        }
+    }
+
     override fun signOut() = auth.signOut()
 
-    private fun FirebaseUser.toAuthUser() = AuthUser(uid, email.orEmpty(), displayName.orEmpty())
+    private fun requireUser(): FirebaseUser = auth.currentUser ?: throw ContractError.Unauthenticated()
+
+    private fun FirebaseUser.toAuthUser() = AuthUser(uid, email.orEmpty(), displayName.orEmpty(), isEmailVerified)
 
     private inline fun <T> mapErrors(block: () -> T): T = try {
         block()

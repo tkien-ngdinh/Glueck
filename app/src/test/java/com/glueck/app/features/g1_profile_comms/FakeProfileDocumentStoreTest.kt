@@ -272,7 +272,11 @@ class FakeProfileDocumentStoreTest {
         }
         assertSame(store, G1DiModule.provideProfileRepository(DataSourceMode.FAKE, fake, unusedReal))
         assertSame(store, G1DiModule.provideDocumentRepository(DataSourceMode.FAKE, fake, unusedReal))
-        assertSame(store, G1DiModule.provideTimelineAdapter(DataSourceMode.FAKE, fake))
+        val realTimelineRequested = IllegalStateException("Firestore timeline provider requested")
+        val realTimeline = Provider<com.glueck.app.features.g1_profile_comms.data.FirestoreTimelineAdapter> {
+            throw realTimelineRequested
+        }
+        assertSame(store, G1DiModule.provideTimelineAdapter(DataSourceMode.FAKE, fake, realTimeline))
 
         val unused = Provider<FakeProfileDocumentStore> { error("Loaded Fake in a real data mode") }
         for (mode in listOf(DataSourceMode.EMULATOR, DataSourceMode.FIREBASE)) {
@@ -280,9 +284,10 @@ class FakeProfileDocumentStoreTest {
             assertTrue(repository is FirestoreProfileDocumentRepository)
             assertFailure<ContractError.Unauthenticated>(repository.visibleProfiles())
             assertTrue(G1DiModule.provideDocumentRepository(mode, unused, real) is FirestoreProfileDocumentRepository)
-            // The timeline has no real source yet and must not fall back to fake data.
-            assertFailure<ContractError.NotFound>(
-                G1DiModule.provideTimelineAdapter(mode, unused).timeline(TimelineQuery(profileId)),
+            // Only the binding is under test here. The Firestore adapter runs against the Android emulator.
+            assertSame(
+                realTimelineRequested,
+                runCatching { G1DiModule.provideTimelineAdapter(mode, unused, realTimeline) }.exceptionOrNull(),
             )
         }
     }

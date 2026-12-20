@@ -104,12 +104,16 @@ service cloud.firestore {
         && (!('expiresAt' in grant) || grant.expiresAt == null || request.time < grant.expiresAt);
     }
 
-    function isValidGrantForAction(grant, expectedType, expectedTargetId, expectedOwnerId, scope, action) {
+    function isActiveGrantForTarget(grant, expectedType, expectedTargetId, expectedOwnerId) {
       return grant.targetType == expectedType
         && grant.profileId == expectedTargetId
         && grant.ownerAccountId == expectedOwnerId
         && grant.granteeAccountId == currentUid()
-        && isGrantValidNow(grant)
+        && isGrantValidNow(grant);
+    }
+
+    function isValidGrantForAction(grant, expectedType, expectedTargetId, expectedOwnerId, scope, action) {
+      return isActiveGrantForTarget(grant, expectedType, expectedTargetId, expectedOwnerId)
         && grant.scopes is map
         && scope in grant.scopes
         && action in grant.scopes[scope];
@@ -147,6 +151,74 @@ service cloud.firestore {
     function hasDocumentAccess(profileId, scope, action, docEngagementId) {
       return hasProfileScopeAction(profileId, scope, action)
         && grantEngagementAllows(get(profileGrantPath(profileId, currentUid())).data, docEngagementId, action);
+    }
+
+    // Timeline metadata follows the source scope, including its engagement.
+    function profileTimelineAccess(profileId, data, action) {
+      return isProfileOwner(profileId)
+        || hasDocumentAccess(profileId, data.scope, action, data.engagementId)
+        || (action == 'WRITE' && data.scope == 'MEDICATION' && data.sourceType == 'MEDICATION_INTAKE'
+            && hasDocumentAccess(profileId, data.scope, 'CONFIRM_INTAKE', data.engagementId));
+    }
+
+    function householdTimelineAccess(householdId, data, action) {
+      return isHouseholdOwner(householdId)
+        || (hasHouseholdScopeAction(householdId, data.scope, action)
+            && grantEngagementAllows(get(householdGrantPath(householdId, currentUid())).data,
+                 data.engagementId, action));
+    }
+
+    // A publish transaction reads the slot before creating it. Its scope is known on write.
+    function canReadMissingTimelineEvent(grant, target, targetType, targetId) {
+      return exists(grant) && exists(target)
+        && isActiveGrantForTarget(get(grant).data, targetType, targetId, get(target).data.ownerAccountId);
+    }
+
+    function validTimelineSource(kind, scope) {
+      return (kind == 'HEALTH_HISTORY' && scope == 'PROFILE_CORE')
+        || (kind == 'DOCUMENT' && scope in [
+             'PROFILE_CORE', 'MEDICATION', 'VACCINATION', 'VISITS_REPORTS', 'HOUSEHOLD_INVENTORY', 'SHARED_ASSETS'
+           ])
+        || (kind in ['PRESCRIPTION', 'MEDICATION_INTAKE'] && scope == 'MEDICATION')
+        || (kind == 'STOCK_RECEIPT' && scope == 'HOUSEHOLD_INVENTORY')
+        || (kind == 'VACCINATION' && scope == 'VACCINATION')
+        || (kind == 'VISIT' && scope == 'VISITS_REPORTS')
+        || (kind == 'HEALTH_LOG' && scope == 'HEALTH_TRACKING')
+        || (kind == 'MATERNAL_CHILD_EVENT' && scope == 'MATERNAL_CHILD')
+        || (kind == 'CARE_TASK' && scope == 'CARE_TASKS_HANDOFF')
+        || (kind == 'ASSET_HANDOVER' && scope == 'SHARED_ASSETS');
+    }
+
+    function validTimelineRecord(data) {
+      return data.keys().hasOnly([
+          'scope', 'sourceType', 'sourceId', 'sourceRevision', 'engagementId', 'createdByAccountId',
+          'publishedByAccountId', 'timestampUtcEpochMillis', 'summary', 'withdrawn'
+        ])
+        && validTimelineSource(data.sourceType, data.scope)
+        && data.sourceId is string && data.sourceId.size() > 0
+        && data.sourceRevision is int && data.sourceRevision >= 0
+        && (data.engagementId == null || data.engagementId is string)
+        && data.publishedByAccountId == currentUid()
+        && data.withdrawn is bool
+        && (data.withdrawn
+          ? (data.timestampUtcEpochMillis == null && data.summary == null
+              && (data.createdByAccountId == null || data.createdByAccountId is string))
+          : (data.timestampUtcEpochMillis is int && (data.summary == null || data.summary is string)
+              && data.createdByAccountId is string));
+    }
+
+    function validTimelineCreate(data) {
+      return validTimelineRecord(data)
+        && data.createdByAccountId == (data.withdrawn ? null : currentUid());
+    }
+
+    function validTimelineUpdate(old, next) {
+      return validTimelineRecord(next)
+        && next.sourceType == old.sourceType && next.sourceId == old.sourceId
+        && next.createdByAccountId == (old.createdByAccountId != null || next.withdrawn
+             ? old.createdByAccountId : currentUid())
+        && (next.sourceRevision > old.sourceRevision
+            || (next.sourceRevision == old.sourceRevision && !old.withdrawn && next.withdrawn));
     }
 
     // Revisions are append-only: older ones keep content, author and checksum. Only the latest
@@ -752,11 +824,19 @@ service cloud.firestore {
       }
 
       match /timeline/{eventId} {
-        allow read: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'READ');
-        allow create: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'PROFILE_CORE', 'WRITE');
-        allow update, delete: if false;
+        allow get: if isSignedIn() && (resource == null
+          ? (isProfileOwner(profileId) || canReadMissingTimelineEvent(
+              profileGrantPath(profileId, currentUid()), profilePath(profileId), 'PROFILE', profileId))
+          : profileTimelineAccess(profileId, resource.data, 'READ'));
+        allow list: if profileTimelineAccess(profileId, resource.data, 'READ');
+        allow create: if isSignedIn() && isValidProfileScope(request.resource.data.scope)
+          && validTimelineCreate(request.resource.data)
+          && profileTimelineAccess(profileId, request.resource.data, 'WRITE');
+        allow update: if isSignedIn() && isValidProfileScope(request.resource.data.scope)
+          && validTimelineUpdate(resource.data, request.resource.data)
+          && profileTimelineAccess(profileId, resource.data, 'WRITE')
+          && profileTimelineAccess(profileId, request.resource.data, 'WRITE');
+        allow delete: if false;
       }
 
       // G2: Prescriptions, medication schedules & intake records
@@ -974,6 +1054,21 @@ service cloud.firestore {
     // --- 3. Household-Scoped Collections (Strictly decoupled from medical profiles) ---
 
     match /households/{householdId} {
+      match /timeline/{eventId} {
+        allow get: if isSignedIn() && (resource == null
+          ? (isHouseholdOwner(householdId) || canReadMissingTimelineEvent(
+              householdGrantPath(householdId, currentUid()), householdPath(householdId), 'HOUSEHOLD', householdId))
+          : householdTimelineAccess(householdId, resource.data, 'READ'));
+        allow list: if householdTimelineAccess(householdId, resource.data, 'READ');
+        allow create: if isSignedIn() && isValidHouseholdScope(request.resource.data.scope)
+          && validTimelineCreate(request.resource.data)
+          && householdTimelineAccess(householdId, request.resource.data, 'WRITE');
+        allow update: if isSignedIn() && isValidHouseholdScope(request.resource.data.scope)
+          && validTimelineUpdate(resource.data, request.resource.data)
+          && householdTimelineAccess(householdId, resource.data, 'WRITE')
+          && householdTimelineAccess(householdId, request.resource.data, 'WRITE');
+        allow delete: if false;
+      }
       allow get: if isHouseholdOwner(householdId)
         || hasHouseholdScopeAction(householdId, 'HOUSEHOLD_INVENTORY', 'READ')
         || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
