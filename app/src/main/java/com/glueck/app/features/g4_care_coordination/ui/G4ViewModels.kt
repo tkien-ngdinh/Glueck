@@ -469,8 +469,16 @@ class S09CareTasksHandoffViewModel @Inject constructor(
     }
 
     private val supportEventsFlow = sessionKeyFlow.flatMapLatest {
-        repository.observeSupportEvents(profileId, engagementId = null).catch {
-            emit(emptyList())
+        flow {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeSupportEvents(profileId, engagementId = null).catch {
+                    emit(emptyList())
+                },
+            )
         }
     }
 
@@ -838,15 +846,31 @@ class S10SupportShiftsViewModel internal constructor(
     }
 
     private val shiftsFlow = sessionKeyFlow.flatMapLatest {
-        repository.observeShifts(engagementId, profileId).catch { err ->
-            localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
-            emit(emptyList())
+        flow {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeShifts(engagementId, profileId).catch { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                    emit(emptyList())
+                },
+            )
         }
     }
 
     private val supportEventsFlow = sessionKeyFlow.flatMapLatest {
-        repository.observeSupportEvents(profileId, engagementId).catch {
-            emit(emptyList())
+        flow {
+            val session = authRepository.currentSession.value
+            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            emitAll(
+                repository.observeSupportEvents(profileId, engagementId).catch {
+                    emit(emptyList())
+                },
+            )
         }
     }
 
