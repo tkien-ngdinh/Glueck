@@ -8,10 +8,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +41,7 @@ import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3Target
@@ -89,50 +96,83 @@ internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveView
 }
 
 @Composable
-internal fun LiveGrowthOverview(target: G3Target, vm: G3LiveViewModel = hiltViewModel()) {
+internal fun LiveGrowthOverview(
+    target: G3Target,
+    back: () -> Unit,
+    vm: G3LiveViewModel = hiltViewModel(),
+    actions: @Composable (record: () -> Unit) -> Unit,
+) {
     var reload by remember { mutableIntStateOf(0) }
     val source = remember(target, reload) { vm.tracking.growth(target) }
     val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var metric by rememberSaveable { mutableStateOf(GrowthMetric.WEIGHT) }
     var editing by rememberSaveable { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
+    var settings by rememberSaveable { mutableStateOf(false) }
+    val spaces = GlueckTheme.spacing
+    Column(Modifier.fillMaxSize().glueckPageBackground(showBottomGlow = true).statusBarsPadding().padding(top = 11.dp)) {
+        G3DashboardHeader(
+            stringResource(R.string.g3_maternal_title), back, stringResource(R.string.g3_settings),
+            Icons.Rounded.Settings, onAction = { settings = true },
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = spaces.md),
+            verticalArrangement = Arrangement.spacedBy(spaces.md),
+        ) {
         val current = state
         if (current is UiState.Success) {
-            G3Section(stringResource(R.string.g3_growth_measurements)) {
-                G3Choices(GrowthMetric.entries, { it == metric }, { stringResource(it.label) }, { metric = it })
-                val readings = current.data.sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
-                val latest = readings.lastOrNull()
-                if (latest != null) {
-                    G3BrandCard(
-                        middleIconRes = R.drawable.ic_nav_tracking,
-                        primaryValue = stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
-                        badge = stringResource(R.string.g3_who_label),
-                        firstLabel = stringResource(R.string.g3_growth_dashboard_title),
-                        firstValue = stringResource(metric.label),
-                        secondLabel = stringResource(R.string.g3_growth_date),
-                        secondValue = formatDay(latest.measuredDay),
-                    )
-                    GrowthChart(readings, latest, metric)
-                    G3Section(stringResource(R.string.g3_entries)) {
-                        val unit = stringResource(metric.unit)
-                        for (reading in readings.asReversed()) {
-                            G3Note(stringResource(
-                                R.string.g3_growth_history_entry,
-                                formatDay(reading.measuredDay), G3Number(reading.value(metric)), unit,
-                            ))
-                        }
+            val readings = current.data.sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
+            val latest = readings.lastOrNull()
+            if (latest != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        G3Note(stringResource(if (metric == GrowthMetric.WEIGHT) R.string.g3_latest_growth else R.string.g3_height))
+                        Text(stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
+                            style = MaterialTheme.typography.displaySmall)
                     }
+                    G3StatusPillBadge(stringResource(R.string.g3_recorded))
+                }
+                G3BrandCard(
+                    middleIconRes = R.drawable.ic_nav_tracking,
+                    primaryValue = latest.ageDays?.let { stringResource(R.string.g3_child_age, (it / 30.4375).toInt()) }
+                        ?: stringResource(R.string.g3_growth_dashboard_title),
+                    badge = stringResource(R.string.g3_who_label),
+                    firstLabel = stringResource(R.string.g3_growth_dashboard_title),
+                    firstValue = stringResource(metric.label),
+                    secondLabel = stringResource(R.string.g3_growth_date),
+                    secondValue = formatDay(latest.measuredDay),
+                )
+            }
+            actions { editing = true }
+            ActivityPanel(stringResource(R.string.g3_growth_measurements)) {
+                if (latest != null) {
+                    GrowthChart(readings, latest, metric)
                 } else {
                     G3Empty(stringResource(R.string.g3_no_record))
                 }
-                GlueckButton(stringResource(R.string.g3_add_reading), { editing = true })
+            }
+            if (readings.isNotEmpty()) ActivityPanel(stringResource(R.string.g3_entries)) {
+                val unit = stringResource(metric.unit)
+                for (reading in readings.asReversed()) {
+                    G3Note(stringResource(
+                        R.string.g3_growth_history_entry,
+                        formatDay(reading.measuredDay), G3Number(reading.value(metric)), unit,
+                    ))
+                }
             }
         } else {
+            actions { }
             LiveStatus(current) { reload++ }
+        }
         }
     }
 
+    if (settings) AlertDialog(
+        onDismissRequest = { settings = false },
+        title = { Text(stringResource(R.string.g3_growth_measurements)) },
+        text = { G3Choices(GrowthMetric.entries, { it == metric }, { stringResource(it.label) }, { metric = it; settings = false }) },
+        confirmButton = { TextButton({ settings = false }) { Text(stringResource(R.string.action_close)) } },
+    )
     val dialogState = state
     if (editing && dialogState is UiState.Success) {
         val last = dialogState.data.lastOrNull()

@@ -2,6 +2,7 @@ package com.glueck.app.features.g3_tracking_chat.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChildCare
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.MedicalServices
+import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -67,20 +73,33 @@ internal fun LiveMaternalScreen(
     vm: TrackingDetailsViewModel = hiltViewModel(),
 ) {
     var section by rememberSaveable { mutableStateOf(MaternalSection.GROWTH) }
-    G3Page(stringResource(R.string.g3_maternal_title), back) {
-        G3Choices(MaternalSection.entries, { it == section }, { stringResource(it.label) }, { section = it })
+    val overview = { section = MaternalSection.GROWTH }
+    BackHandler(enabled = section != MaternalSection.GROWTH, onBack = overview)
+    if (section == MaternalSection.GROWTH) {
+        LiveGrowthOverview(target, back) { record ->
+            G3QuickActionsCard {
+                G3QuickAction(stringResource(R.string.g3_growth_record_action), Icons.Outlined.MedicalServices, primary = true, onClick = record)
+                G3QuickAction(stringResource(R.string.g3_pregnancy), Icons.Outlined.FavoriteBorder) { section = MaternalSection.PREGNANCY }
+                G3QuickAction(stringResource(R.string.g3_baby_journal), Icons.Outlined.ChildCare) { section = MaternalSection.BABY }
+                G3QuickAction(stringResource(R.string.g3_vaccines), Icons.Outlined.Vaccines) { section = MaternalSection.VACCINES }
+            }
+        }
+    } else {
         when (section) {
-            MaternalSection.GROWTH -> LiveGrowthOverview(target)
-            MaternalSection.PREGNANCY -> MaternalRecords(target, pregnancy = true, vm)
-            MaternalSection.BABY -> MaternalRecords(target, pregnancy = false, vm, openGrowth = { section = MaternalSection.GROWTH })
-            MaternalSection.VACCINES -> VaccinationTimeline(target, vm, openVaccination)
+            MaternalSection.GROWTH -> Unit
+            MaternalSection.PREGNANCY -> MaternalRecords(target, pregnancy = true, vm, overview)
+            MaternalSection.BABY -> MaternalRecords(target, pregnancy = false, vm, overview, openGrowth = overview)
+            MaternalSection.VACCINES -> TrackingStack(stringResource(section.label), overview) {
+                VaccinationTimeline(target, vm, openVaccination)
+            }
         }
     }
 }
 
 @Composable
 private fun MaternalRecords(
-    target: G3Target, pregnancy: Boolean, vm: TrackingDetailsViewModel, openGrowth: (() -> Unit)? = null,
+    target: G3Target, pregnancy: Boolean, vm: TrackingDetailsViewModel, back: () -> Unit,
+    openGrowth: (() -> Unit)? = null,
 ) {
     var reload by remember { mutableIntStateOf(0) }
     val records by remember(target, reload) { vm.tracking.maternalRecords(target) }
@@ -95,7 +114,19 @@ private fun MaternalRecords(
     val editing = visible.firstOrNull { it.id == editingId }
     val title = stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal)
 
-    G3Section(title) {
+    val id = draftId
+    val payload = editing?.payload
+    val growth = (payload as? BabyCareEvent)?.measurement
+    val hasDraft = records is UiState.Success && id != null && (editingId == null || editing != null)
+    if (hasDraft && id != null && growth == null) {
+        MaternalEntryForm(pregnancy, payload, { draftId = null }) {
+            vm.tracking.saveMaternalRecord(target, id, editing?.revision, it)
+        }
+        return
+    }
+
+    TrackingStack(title, back) {
+    ActivityPanel(stringResource(R.string.g3_entries)) {
         if (records is UiState.Success) {
             if (visible.isEmpty()) G3Empty(stringResource(R.string.g3_no_record))
             visible.forEach { record ->
@@ -120,21 +151,13 @@ private fun MaternalRecords(
             }
         } else LiveStatus(records) { reload++ }
     }
+    }
 
-    val id = draftId
-    if (records is UiState.Success && id != null && (editingId == null || editing != null)) {
-        val payload = editing?.payload
-        val growth = (payload as? BabyCareEvent)?.measurement
-        if (growth != null) {
+    if (hasDraft && id != null && growth != null && editing != null) {
             GrowthEntryDialog(growth, { draftId = null }, editing = growth) { reading ->
                 val update = BabyCareEvent(reading.measuredDay * DAY_MILLIS, BabyCareKind.CHILD_MEASUREMENT, measurement = reading)
                 vm.tracking.saveMaternalRecord(target, id, editing.revision, update)
             }
-        } else {
-            MaternalEntryDialog(pregnancy, payload, { draftId = null }) {
-                vm.tracking.saveMaternalRecord(target, id, editing?.revision, it)
-            }
-        }
     }
 
     visible.firstOrNull { it.id == deletingId }?.let { record ->
@@ -167,23 +190,24 @@ private fun MaternalRecordSummary(record: MaternalChildRecord) {
     val payload = record.payload
     when (payload) {
         is Pregnancy -> {
-            Text(stringResource(R.string.g3_pregnancy_week_value, payload.gestationalWeek), style = MaterialTheme.typography.titleMedium)
+            ActivityRow(
+                stringResource(R.string.g3_pregnancy_week_value, payload.gestationalWeek),
+                stringResource(R.string.g3_date_time, G3Date(payload.occurredAt), G3Time(payload.occurredAt)),
+                Icons.Outlined.FavoriteBorder,
+            )
             payload.visitAt?.let { G3Note(stringResource(R.string.g3_pregnancy_visit_value, G3Date(it), G3Time(it))) }
             payload.weightKg?.let { G3Note(stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg))) }
         }
         is BabyCareEvent -> {
-            Text(stringResource(payload.kind.label), style = MaterialTheme.typography.titleMedium)
+            val detail = if (payload.kind == BabyCareKind.CHILD_MEASUREMENT) G3DateNumeric(payload.occurredAt, utc = true)
+                else stringResource(R.string.g3_date_time, G3Date(payload.occurredAt), G3Time(payload.occurredAt))
+            ActivityRow(stringResource(payload.kind.label), detail, Icons.Outlined.ChildCare)
             payload.durationMinutes?.let { G3Note(stringResource(R.string.g3_minutes, it)) }
             payload.measurement?.let {
                 G3Note(stringResource(R.string.g3_value_unit, G3Number(it.weightKg), stringResource(R.string.g3_unit_kg)))
                 G3Note(stringResource(R.string.g3_value_unit, G3Number(it.lengthOrHeightCm), stringResource(R.string.g3_unit_cm)))
             }
         }
-    }
-    if ((payload as? BabyCareEvent)?.kind == BabyCareKind.CHILD_MEASUREMENT) {
-        G3Note(G3DateNumeric(payload.occurredAt, utc = true))
-    } else {
-        G3Note(stringResource(R.string.g3_date_time, G3Date(payload.occurredAt), G3Time(payload.occurredAt)))
     }
 }
 
@@ -195,7 +219,7 @@ private val BabyCareKind.label: Int get() = when (this) {
 }
 
 @Composable
-private fun MaternalEntryDialog(
+private fun MaternalEntryForm(
     pregnancy: Boolean,
     previous: MaternalChildPayload?,
     dismiss: () -> Unit,
@@ -214,32 +238,11 @@ private fun MaternalEntryDialog(
     var error by remember { mutableStateOf<Int?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!working) dismiss() },
-        title = { Text(stringResource(if (previous == null) R.string.g3_record_add else R.string.g3_record_edit)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
-                MaternalDateField(stringResource(R.string.g3_record_time_input), date, { date = it }, working)
-                if (pregnancy) {
-                    GlueckTextField(week, { week = it }, stringResource(R.string.g3_pregnancy_week),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    MaternalDateField(stringResource(R.string.g3_pregnancy_visit_input), visit, { visit = it }, working, optional = true)
-                    GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_pregnancy_weight),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                } else {
-                    G3Choices(
-                        if (oldEvent == null) listOf(BabyCareKind.FEEDING, BabyCareKind.DIAPER, BabyCareKind.SLEEP) else listOf(kind),
-                        { it == kind }, { stringResource(it.label) }, { kind = it },
-                    )
-                    if (kind != BabyCareKind.DIAPER) {
-                        GlueckTextField(duration, { duration = it }, stringResource(R.string.g3_baby_duration),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    }
-                }
-                error?.let { G3Note(stringResource(it)) }
-            }
-        },
-        confirmButton = {
+    BackHandler { if (!working) dismiss() }
+    TrackingStack(
+        title = stringResource(if (previous == null) R.string.g3_record_add else R.string.g3_record_edit),
+        back = { if (!working) dismiss() },
+        footer = {
             GlueckButton(stringResource(R.string.g3_save), {
                 val at = parseMaternalDate(date)
                 val visitAt = parseMaternalDate(visit)
@@ -263,10 +266,32 @@ private fun MaternalEntryDialog(
                         working = false
                     }
                 }
-            }, enabled = !working)
+            }, Modifier.fillMaxWidth(), enabled = !working, variant = GlueckButtonVariant.Inverse)
         },
-        dismissButton = { TextButton(dismiss, enabled = !working) { Text(stringResource(android.R.string.cancel)) } },
-    )
+    ) {
+        ActivityRow(
+            stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal), "",
+            if (pregnancy) Icons.Outlined.FavoriteBorder else Icons.Outlined.ChildCare,
+        )
+        MaternalDateField(stringResource(R.string.g3_record_time_input), date, { date = it }, working)
+        if (pregnancy) {
+            GlueckTextField(week, { week = it }, stringResource(R.string.g3_pregnancy_week),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            MaternalDateField(stringResource(R.string.g3_pregnancy_visit_input), visit, { visit = it }, working, optional = true)
+            GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_pregnancy_weight),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        } else {
+            if (oldEvent == null) ActivityTabs(
+                listOf(BabyCareKind.FEEDING, BabyCareKind.DIAPER, BabyCareKind.SLEEP),
+                kind, { stringResource(it.label) }, { kind = it },
+            )
+            if (kind != BabyCareKind.DIAPER) {
+                GlueckTextField(duration, { duration = it }, stringResource(R.string.g3_baby_duration),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+        }
+        error?.let { G3Note(stringResource(it)) }
+    }
 }
 
 @Composable
@@ -307,20 +332,19 @@ private fun VaccinationTimeline(target: G3Target, vm: TrackingDetailsViewModel, 
     var reload by remember { mutableIntStateOf(0) }
     val doses by remember(target, reload) { vm.sources.vaccinationDoses(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    G3Section(stringResource(R.string.g3_vaccines)) {
+    ActivityPanel(stringResource(R.string.g3_vaccines)) {
         if (doses is UiState.Success) {
             val entries = doses.items()
             if (entries.isEmpty()) G3Empty(stringResource(R.string.g3_no_record))
             entries.forEach { dose ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(dose.name, style = MaterialTheme.typography.titleMedium)
                 val status = when (dose.status) {
                     VaccinationDoseStatus.PLANNED -> R.string.g3_dose_planned
                     VaccinationDoseStatus.COMPLETED -> R.string.g3_dose_completed
                     VaccinationDoseStatus.CANCELED -> R.string.g3_dose_canceled
                 }
                 val date = dose.atEpochMillis?.let { G3Date(it) } ?: stringResource(R.string.g3_dose_undated)
-                G3Note(stringResource(R.string.g3_dose_summary, stringResource(status), date))
+                ActivityRow(dose.name, stringResource(R.string.g3_dose_summary, stringResource(status), date), Icons.Outlined.Vaccines)
                 if (dose.duplicateReviewPending) G3Note(stringResource(R.string.g3_dose_duplicate))
                 if (dose.status == VaccinationDoseStatus.COMPLETED && !dose.hasCertificate) {
                     G3Note(stringResource(R.string.g3_dose_no_certificate))

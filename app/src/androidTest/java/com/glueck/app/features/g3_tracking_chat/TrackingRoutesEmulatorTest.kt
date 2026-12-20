@@ -2,10 +2,8 @@ package com.glueck.app.features.g3_tracking_chat
 
 import android.graphics.Bitmap
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -13,11 +11,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.BuildConfig
 import com.glueck.app.MainActivity
 import com.glueck.app.R
@@ -73,8 +71,10 @@ class TrackingRoutesEmulatorTest {
             capture("S07-history")
             val marker = hasText("Khám định kỳ", substring = true)
             compose.waitUntil(20_000) { compose.onAllNodes(marker).fetchSemanticsNodes().isNotEmpty() }
-            compose.onAllNodes(marker).onFirst().bringIntoView()
+            compose.onAllNodes(marker and hasClickAction()).onFirst().bringIntoView().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
             capture("S07-visit-marker")
+            tap(R.string.action_close)
 
             tap(R.string.g3_step_session)
             tap(R.string.g3_step_start)
@@ -86,12 +86,17 @@ class TrackingRoutesEmulatorTest {
             }
             capture("S07-step-session")
 
-            repeat(2) { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() } }
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            waitFor(ctx.getString(R.string.g3_threshold_edit))
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            waitFor(ctx.getString(R.string.showcase_s07_history))
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             tap(R.string.g3_growth)
             waitFor(ctx.getString(R.string.g3_who_label))
             capture("S08-growth")
             tap(R.string.g3_pregnancy)
             tap(R.string.g3_record_add)
+            capture("S08-pregnancy-form")
             compose.onNode(hasText(ctx.getString(R.string.g3_pregnancy_week))).performTextReplacement("16")
             tap(R.string.g3_save)
             waitFor(ctx.getString(R.string.g3_pregnancy_week_value, 16))
@@ -104,22 +109,32 @@ class TrackingRoutesEmulatorTest {
             compose.onNode(hasText(ctx.getString(R.string.g3_record_delete)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
             waitFor(ctx.getString(R.string.g3_no_record))
 
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             tap(R.string.g3_baby_journal)
             tap(R.string.g3_record_add)
             tap(R.string.g3_baby_diaper)
             tap(R.string.g3_save)
             waitFor(ctx.getString(R.string.g3_baby_diaper))
             capture("S08-baby")
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             tap(R.string.g3_vaccines)
             waitFor(ctx.getString(R.string.g3_dose_open))
             capture("S08-vaccination")
             compose.runOnUiThread {
                 compose.activity.easyModeManager.setEasyMode(true)
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
             }
             compose.waitForIdle()
-            if (compose.onAllNodes(hasText(ctx.getString(R.string.g3_dose_open))).fetchSemanticsNodes().isEmpty()) {
-                compose.onAllNodes(trackingTab).onFirst().performClick()
+            capture("S08-vaccination-easy")
+            compose.runOnUiThread { AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES) }
+            val vaccinationAction = hasText(ctx.getString(R.string.g3_dose_open))
+            val trackingMenu = hasText(ctx.getString(R.string.g3_growth)) and hasClickAction()
+            compose.waitUntil(45_000) {
+                compose.onAllNodes(vaccinationAction.or(trackingMenu).or(trackingTab)).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (compose.onAllNodes(vaccinationAction).fetchSemanticsNodes().isEmpty()) {
+                if (compose.onAllNodes(trackingMenu).fetchSemanticsNodes().isEmpty()) {
+                    compose.onAllNodes(trackingTab).onFirst().performClick()
+                }
                 tap(R.string.g3_growth)
                 tap(R.string.g3_vaccines)
             }
@@ -152,7 +167,8 @@ class TrackingRoutesEmulatorTest {
 
     private fun capture(name: String) {
         val dir = File(compose.activity.filesDir, "issue111-ui").apply { mkdirs() }
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        compose.waitForIdle()
+        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }

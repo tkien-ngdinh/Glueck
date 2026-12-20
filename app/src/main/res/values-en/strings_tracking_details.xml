@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="g3_tracking_overview">Overview</string>
+    <string name="g3_tracking_latest">Most recent reading</string>
     <string name="g3_user_threshold">Personal threshold</string>
     <string name="g3_threshold_edit">Set threshold</string>
     <string name="g3_threshold_min">Lower limit (%1$s)</string>

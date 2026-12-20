@@ -141,7 +141,7 @@ internal fun HealthJournalPage(
         val from = (today - period + 1) * DAY_MILLIS
         TrackingState(metric, period, readings.filter { it.metric == metric && it.at >= from }.sortedBy { it.at })
     }
-    HealthJournalContent(state, back, { metric = it }, { period = it }, add = add)
+    HealthJournalContent(state, back, { metric = it }, { period = it }, add)
 }
 
 @Composable
@@ -150,12 +150,6 @@ internal fun HealthJournalContent(
     back: () -> Unit,
     select: (HealthMetric) -> Unit,
     setPeriod: (Int) -> Unit,
-    markers: List<com.glueck.app.features.g3_tracking_chat.data.JournalMarker> = emptyList(),
-    range: Pair<Long, Long>? = null,
-    onMarker: (com.glueck.app.features.g3_tracking_chat.data.JournalMarker) -> Unit = {},
-    measuredBySensor: Boolean = false,
-    actions: @Composable () -> Unit = {},
-    events: @Composable () -> Unit = {},
     add: suspend (HealthMetric, Double) -> Result<Unit>,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -167,15 +161,11 @@ internal fun HealthJournalContent(
             G3Choices(HealthMetric.entries, { it == state.metric }, { stringResource(it.label) }, select)
             G3Choices(listOf(7, 14), { it == state.days }, { stringResource(R.string.g3_n_days, it) }, setPeriod)
         }
-        actions()
         G3Section(label) {
             val readings = state.readings
             val latest = readings.lastOrNull()
             if (latest == null) {
                 G3Empty(stringResource(R.string.g3_no_readings))
-                if (markers.isNotEmpty()) {
-                    G3Plot(emptyList(), emptyList(), stringResource(R.string.g3_journal_markers), markers = markers, range = range, onMarker = onMarker)
-                }
             } else {
                 val latestValue = stringResource(R.string.g3_value_unit, G3Number(latest.value), unit)
                 Text(latestValue, style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
@@ -183,16 +173,14 @@ internal fun HealthJournalContent(
                 G3Plot(
                     readings.map { it.value }, readings.map { it.at },
                     stringResource(R.string.g3_plot_description, label, latestValue),
-                    markers = markers, range = range, onMarker = onMarker,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    G3Note(G3Date(range?.first ?: readings.first().at, compact = true))
-                    if (range != null || readings.size > 1) G3Note(G3Date(range?.second?.minus(1) ?: latest.at, compact = true))
+                    G3Note(G3Date(readings.first().at, compact = true))
+                    if (readings.size > 1) G3Note(G3Date(latest.at, compact = true))
                 }
             }
             GlueckButton(stringResource(R.string.g3_add_reading), { editing = true }, Modifier.fillMaxWidth())
         }
-        events()
         G3Section(stringResource(R.string.g3_entries)) {
             val spacing = GlueckTheme.spacing
             for (reading in state.readings.asReversed()) {
@@ -203,11 +191,7 @@ internal fun HealthJournalContent(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(G3Date(reading.at), style = MaterialTheme.typography.bodyLarge)
-                        G3Note(stringResource(when {
-                            reading.manuallyAdded -> R.string.g3_manual
-                            measuredBySensor -> R.string.g3_step_sensor
-                            else -> R.string.g3_sample_source
-                        }))
+                        G3Note(stringResource(if (reading.manuallyAdded) R.string.g3_manual else R.string.g3_sample_source))
                     }
                     Text(
                         stringResource(R.string.g3_value_unit, G3Number(reading.value), unit),

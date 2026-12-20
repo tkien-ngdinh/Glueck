@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="g3_tracking_overview">Tổng quan</string>
+    <string name="g3_tracking_latest">Số đo mới nhất</string>
     <string name="g3_user_threshold">Ngưỡng cá nhân</string>
     <string name="g3_threshold_edit">Đặt ngưỡng</string>
     <string name="g3_threshold_min">Cận dưới (%1$s)</string>
