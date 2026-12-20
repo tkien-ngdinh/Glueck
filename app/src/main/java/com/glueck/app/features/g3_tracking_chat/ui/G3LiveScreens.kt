@@ -1,5 +1,6 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,31 +68,17 @@ internal class G3LiveViewModel @Inject constructor(
 internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
     var reload by remember { mutableIntStateOf(0) }
     var showingHistory by rememberSaveable { mutableStateOf(false) }
-    var metric by rememberSaveable { mutableStateOf(HealthMetric.BloodPressureSystolic) }
-    var period by rememberSaveable { mutableIntStateOf(7) }
+    BackHandler(enabled = showingHistory) { showingHistory = false }
     val source = remember(target, reload) { vm.tracking.journal(target) }
     val readings by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val current = readings
     if (current is UiState.Success) {
         if (showingHistory) {
-            val today = System.currentTimeMillis() / DAY_MILLIS
-            val from = (today - period + 1) * DAY_MILLIS
-            val state = remember(current.data, metric, period, today) {
-                TrackingState(metric, period, current.data.filter { it.metric == metric && it.at >= from }.sortedBy { it.at })
-            }
-            HealthJournalContent(
-                state = state,
-                back = { showingHistory = false },
-                select = { metric = it },
-                setPeriod = { period = it },
-            ) { selected, value -> vm.tracking.addJournal(target, selected, value) }
+            LiveJournalHistory(target, current.data, back = { showingHistory = false })
         } else {
             HealthJournalEntryForm(
                 back = back,
-                onHistory = {
-                    metric = HealthMetric.BloodPressureSystolic
-                    showingHistory = true
-                },
+                onHistory = { showingHistory = true },
             ) { systolic, diastolic, at ->
                 vm.tracking.addBloodPressure(target, systolic, diastolic, at).onSuccess { reload++ }
             }
@@ -102,14 +89,14 @@ internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveView
 }
 
 @Composable
-internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+internal fun LiveGrowthOverview(target: G3Target, vm: G3LiveViewModel = hiltViewModel()) {
     var reload by remember { mutableIntStateOf(0) }
     val source = remember(target, reload) { vm.tracking.growth(target) }
     val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var metric by rememberSaveable { mutableStateOf(GrowthMetric.WEIGHT) }
     var editing by rememberSaveable { mutableStateOf(false) }
 
-    G3Page(stringResource(R.string.g3_growth), back) {
+    Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
         val current = state
         if (current is UiState.Success) {
             G3Section(stringResource(R.string.g3_growth_measurements)) {
@@ -117,6 +104,15 @@ internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewM
                 val readings = current.data.sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
                 val latest = readings.lastOrNull()
                 if (latest != null) {
+                    G3BrandCard(
+                        middleIconRes = R.drawable.ic_nav_tracking,
+                        primaryValue = stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
+                        badge = stringResource(R.string.g3_who_label),
+                        firstLabel = stringResource(R.string.g3_growth_dashboard_title),
+                        firstValue = stringResource(metric.label),
+                        secondLabel = stringResource(R.string.g3_growth_date),
+                        secondValue = formatDay(latest.measuredDay),
+                    )
                     GrowthChart(readings, latest, metric)
                     G3Section(stringResource(R.string.g3_entries)) {
                         val unit = stringResource(metric.unit)
@@ -193,17 +189,20 @@ private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasure
 }
 
 @Composable
-private fun GrowthEntryDialog(
+internal fun GrowthEntryDialog(
     last: GrowthMeasurement?,
     dismiss: () -> Unit,
+    editing: GrowthMeasurement? = null,
     save: suspend (GrowthMeasurement) -> Result<Unit>,
 ) {
     var birth by rememberSaveable { mutableStateOf(last?.birthDay?.let(::formatDay).orEmpty()) }
-    var measured by rememberSaveable { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())) }
+    var measured by rememberSaveable {
+        mutableStateOf(editing?.measuredDay?.let(::formatDay) ?: SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()))
+    }
     var sex by rememberSaveable { mutableStateOf(last?.sex) }
-    var position by rememberSaveable { mutableStateOf<MeasurementPosition?>(null) }
-    var weight by rememberSaveable { mutableStateOf("") }
-    var height by rememberSaveable { mutableStateOf("") }
+    var position by rememberSaveable { mutableStateOf(editing?.position) }
+    var weight by rememberSaveable { mutableStateOf(editing?.weightKg.inputText()) }
+    var height by rememberSaveable { mutableStateOf(editing?.lengthOrHeightCm.inputText()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val today = parseDay(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()))!!
@@ -339,7 +338,7 @@ internal fun LiveChatRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewMod
 }
 
 @Composable
-private fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
+internal fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
     when (state) {
         UiState.Loading -> G3Note(stringResource(R.string.state_loading))
         is UiState.Error -> G3Empty(stringResource(state.messageResId ?: R.string.state_error_generic), retry)

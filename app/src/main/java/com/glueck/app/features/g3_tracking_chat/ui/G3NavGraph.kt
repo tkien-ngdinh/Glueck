@@ -120,7 +120,9 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                                 )
                             }
                             ScreenId.S07 -> LiveJournalRoute(target, back)
-                            ScreenId.S08 -> LiveGrowthRoute(target, back)
+                            ScreenId.S08 -> LiveMaternalScreen(target, back, openVaccination = {
+                                navController.navigateToScreen(GlueckScreen.S21VaccinationLog, target.profileId)
+                            })
                             ScreenId.S25 -> LiveChatRoute(target, back)
                             else -> error("Unexpected live G3 screen: ${screen.screenId}")
                         }

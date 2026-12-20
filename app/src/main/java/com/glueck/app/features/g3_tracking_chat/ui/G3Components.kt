@@ -1,5 +1,11 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import com.glueck.app.features.g3_tracking_chat.data.JournalMarker
+import com.glueck.app.features.g3_tracking_chat.data.JournalMarkerKind
+import kotlin.math.abs
+
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -724,16 +730,22 @@ internal fun G3Plot(
     xValues: List<Long>,
     description: String,
     references: List<List<Pair<Long, Double>>> = emptyList(),
+    markers: List<JournalMarker> = emptyList(),
+    range: Pair<Long, Long>? = null,
+    onMarker: (JournalMarker) -> Unit = {},
 ) {
-    if (points.isEmpty()) return
+    if (points.isEmpty() && markers.isEmpty()) return
     val ink = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val latest = MaterialTheme.colorScheme.surface
+    val visitInk = MaterialTheme.colorScheme.tertiary
     val referencePoints = references.flatten()
     val values = points + referencePoints.map { it.second }
-    val min = values.min()
-    val max = values.max()
-    val domain = xValues + referencePoints.map { it.first }
+    val min = values.minOrNull() ?: 0.0
+    val max = values.maxOrNull() ?: 0.0
+    val domain = xValues + referencePoints.map { it.first } + markers.map { it.at }
+    val startTime = range?.first ?: domain.min()
+    val span = (range?.second ?: domain.max()) - startTime
     val pad = 0.15 * (max - min).coerceAtLeast(1.0)
     val low = (min - pad).coerceAtLeast(0.0)
     val high = max + pad
@@ -749,7 +761,7 @@ internal fun G3Plot(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.End,
         ) {
-            for (tick in listOf(high, middle, low)) {
+            for (tick in if (points.isEmpty()) emptyList() else listOf(high, middle, low)) {
                 Text(
                     G3Number(tick),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -757,20 +769,38 @@ internal fun G3Plot(
                 )
             }
         }
-        Canvas(Modifier.weight(1f).height(120.dp)) {
+        val chart = Modifier.weight(1f).height(120.dp)
+        Canvas(if (markers.isEmpty()) chart else chart.pointerInput(markers, startTime, span, onMarker) {
+            detectTapGestures { tap ->
+                val inset = 8.dp.toPx()
+                val width = (size.width - 2 * inset).coerceAtLeast(1f)
+                val closest = markers.minByOrNull {
+                    abs(tap.x - timelineX(it.at, startTime, span, inset, width))
+                }
+                if (closest != null && abs(tap.x - timelineX(closest.at, startTime, span, inset, width)) <= 24.dp.toPx()) {
+                    onMarker(closest)
+                }
+            }
+        }) {
             val inset = 8.dp.toPx()
             val usableHeight = size.height - inset * 2
             for (line in 0..2) {
                 val y = inset + usableHeight * line / 2
                 drawLine(grid, Offset(0f, y), Offset(size.width, y))
             }
-            val firstX = domain.min()
-            val xSpan = domain.max() - firstX
             fun point(xValue: Long, value: Double): Offset {
-                val progress = if (xSpan == 0L) 0.5f else (xValue - firstX).toFloat() / xSpan
-                val x = inset + (size.width - 2 * inset) * progress
+                val x = timelineX(xValue, startTime, span, inset, size.width - 2 * inset)
                 val y = inset + usableHeight * ((high - value) / (high - low)).toFloat()
                 return Offset(x, y)
+            }
+            for (marker in markers) {
+                val visit = marker.kind == JournalMarkerKind.VISIT
+                val color = if (visit) visitInk else ink
+                val x = timelineX(marker.at, startTime, span, inset, size.width - 2 * inset)
+                val end = Offset(x, size.height - inset)
+                drawLine(color.copy(alpha = 0.55f), Offset(x, inset), end, strokeWidth = 1.dp.toPx())
+                if (visit) drawRect(color, Offset(x - 3.dp.toPx(), end.y - 3.dp.toPx()), androidx.compose.ui.geometry.Size(6.dp.toPx(), 6.dp.toPx()))
+                else drawCircle(color, 3.dp.toPx(), end)
             }
             references.forEach { reference ->
                 reference.zipWithNext().forEach { (start, end) ->
@@ -786,8 +816,13 @@ internal fun G3Plot(
                 drawLine(ink, start, end, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
             }
             coordinates.forEach { point -> drawCircle(ink, radius = 3.dp.toPx(), center = point) }
-            drawCircle(ink, radius = 5.dp.toPx(), center = coordinates.last())
-            drawCircle(latest, radius = 2.dp.toPx(), center = coordinates.last())
+            coordinates.lastOrNull()?.let {
+                drawCircle(ink, radius = 5.dp.toPx(), center = it)
+                drawCircle(latest, radius = 2.dp.toPx(), center = it)
+            }
         }
     }
 }
+
+private fun timelineX(time: Long, start: Long, span: Long, inset: Float, width: Float): Float =
+    inset + width * if (span <= 0L) 0.5f else ((time - start).toDouble() / span).toFloat().coerceIn(0f, 1f)

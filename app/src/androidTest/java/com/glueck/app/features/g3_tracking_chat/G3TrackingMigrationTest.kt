@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class G3TrackingMigrationTest {
-    @Test fun migrationPreservesJournalAndGrowthAndCreatesScopedTables() = runBlocking {
+    @Test fun migrationPreservesJournalAndGrowthAndCreatesScopedTables() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "test-g3-${UUID.randomUUID()}.db"
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
@@ -43,19 +43,19 @@ class G3TrackingMigrationTest {
             db.version = 1
         }
 
+        val db = Room.databaseBuilder(context, G3TrackingDatabase::class.java, name)
+            .addMigrations(G3_TRACKING_MIGRATION_1_2)
+            .build()
         try {
-            Room.databaseBuilder(context, G3TrackingDatabase::class.java, name)
-                .addMigrations(G3_TRACKING_MIGRATION_1_2)
-                .build().use { db ->
-                    val dao = db.records()
-                    assertEquals("MANUAL", dao.journal("owner", "profile").single().source)
-                    assertEquals("weight", dao.growth("owner", "profile").single().id)
-                    dao.insertThresholds(listOf(ThresholdRow("owner", "profile", "Steps", 50.0, null, 100, "owner")))
-                    assertEquals("Steps", dao.thresholds("owner", "profile").single().metric)
-                    assertTrue(dao.thresholds("other", "profile").isEmpty())
-                    assertTrue(dao.maternalRecords("owner", "profile").isEmpty())
-                }
+            val dao = db.records()
+            assertEquals("MANUAL", dao.journal("owner", "profile").single().source)
+            assertEquals("weight", dao.growth("owner", "profile").single().id)
+            dao.insertThresholds(listOf(ThresholdRow("owner", "profile", "Steps", 50.0, null, 100, "owner")))
+            assertEquals("Steps", dao.thresholds("owner", "profile").single().metric)
+            assertTrue(dao.thresholds("other", "profile").isEmpty())
+            assertTrue(dao.maternalRecords("owner", "profile").isEmpty())
         } finally {
+            db.close()
             context.deleteDatabase(name)
         }
     }
