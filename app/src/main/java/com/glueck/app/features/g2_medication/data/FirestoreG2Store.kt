@@ -340,6 +340,127 @@ internal class FirestoreG2Store @Inject constructor(
         }
     }
 
+    /**
+     * C05 issue, transfer or stocktake. The lot, its movement and (for an issue) the dispense record of the
+     * recipient profile are written in one transaction, so concurrent commands cannot leave a negative balance.
+     */
+    suspend fun changeStock(householdId: String, requestId: String, change: StockChange) {
+        if (!validDocumentId(requestId) || !validDocumentId(change.lotId)) throw ContractError.Conflict()
+        val recipient = change.recipientProfileId
+        if ((change.type == StockChangeType.ISSUE) != (recipient != null)) throw ContractError.Conflict()
+        authorized(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE) { session, _ ->
+            // C02 is suspend work: resolve the recipient right before the retryable SDK callback.
+            if (recipient != null) access.require(recipient, CareScope.MEDICATION, CareAction.WRITE)
+            val items = inventory(householdId)
+            val lotRef = items.document(change.lotId)
+            val movementId = "stock-$requestId"
+            val movementRef = items.document(movementId)
+            val dispenseRef = recipient?.let { dispenses(it).document(movementId) }
+            val job = currentCoroutineContext()[Job]
+            access.requireCurrentSession(session)
+            db.runTransaction { txn ->
+                val movement = txn.get(movementRef)
+                val lotSnapshot = txn.get(lotRef)
+                val dispense = dispenseRef?.let(txn::get)
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                if (movement.exists()) {
+                    val replay = movement.getString(G2_KIND) == STOCK_MOVEMENT &&
+                        movement.stockMovement().copy(recipientProfileId = recipient).sameRequest(change) &&
+                        (dispense == null || dispense.exists())
+                    if (!replay) throw ContractError.Conflict()
+                    return@runTransaction
+                }
+                if (lotSnapshot.getString(G2_KIND) != LOT) throw ContractError.NotFound()
+                if (dispense?.exists() == true) throw ContractError.Conflict()
+                val lot = lotSnapshot.lotBalance()
+                val now = System.currentTimeMillis()
+                val plan = planStockChange(lot, change, now)
+                val lotChange = mutableMapOf<String, Any?>(
+                    "quantity" to plan.afterMicros.g2Quantity().toPlainString(), "quantityMicros" to plan.afterMicros,
+                    "changedAt" to now, "lastMovementId" to movementId,
+                )
+                if (plan.toLocation != lot.location) lotChange["location"] = plan.toLocation
+                if (plan.minQuantityMicros != lot.minQuantityMicros) lotChange["minQuantityMicros"] = plan.minQuantityMicros
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                txn.update(lotRef, lotChange)
+                txn.set(movementRef, mapOf(
+                    G2_KIND to STOCK_MOVEMENT, "type" to plan.type.name, "lot" to change.lotId, "unit" to lot.unit,
+                    "quantity" to plan.amountMicros.g2Quantity().toPlainString(), "amountMicros" to plan.amountMicros,
+                    "beforeMicros" to plan.beforeMicros, "afterMicros" to plan.afterMicros, "changedAt" to now,
+                    "reason" to change.reason, "fromLocation" to plan.fromLocation, "toLocation" to plan.toLocation,
+                    "minQuantityMicros" to plan.minQuantityMicros,
+                ))
+                // Rules accept an issue only with both records; the posting links them and no client can read it.
+                if (recipient != null) txn.set(
+                    db.collection("households").document(householdId).collection("g2_stock_postings").document(movementId),
+                    mapOf("profileId" to recipient),
+                )
+                if (dispenseRef != null) txn.set(dispenseRef, mapOf(
+                    G2_KIND to DISPENSE, "householdId" to householdId, "movementId" to movementId,
+                    "lot" to change.lotId, "product" to lotSnapshot.product().fields(),
+                    "quantity" to plan.amountMicros.g2Quantity().toPlainString(), "amountMicros" to plan.amountMicros,
+                    "unit" to lot.unit, "issuedAt" to now, "issuedBy" to session.uid,
+                ))
+            }.await()
+        }
+    }
+
+    /** Stock and intake movements of one lot, newest first. */
+    suspend fun stockHistory(householdId: String, lotId: String): List<StockMovementRecord> =
+        authorized(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ) { _, _ ->
+            if (!validDocumentId(lotId)) throw ContractError.Conflict()
+            inventory(householdId).whereEqualTo("lot", lotId).get(Source.SERVER).await().documents
+                .filter { it.getString(G2_KIND) in setOf(MOVEMENT, STOCK_MOVEMENT) }
+                .map(DocumentSnapshot::stockMovement)
+                .sortedWith(compareByDescending<StockMovementRecord> { it.changedAt }.thenBy { it.id })
+        }
+
+    /** C21 DuplicateReview: merge [command] record into its pair, or keep both as separate doses. */
+    suspend fun reviewVaccination(profileId: String, command: G2WriteCommand.VaccinationReview) {
+        authorized(profileId, CareScope.VACCINATION, CareAction.WRITE) { session, _ ->
+            if (!validDocumentId(command.recordId) || !validDocumentId(command.otherId) ||
+                command.recordId == command.otherId || !validG2Version(command.version)
+            ) throw ContractError.Conflict()
+            val ref = vaccinationsFor(profileId).document(command.recordId)
+            val otherRef = vaccinationsFor(profileId).document(command.otherId)
+            val job = currentCoroutineContext()[Job]
+            db.runTransaction { txn ->
+                val snapshot = txn.get(ref)
+                val otherSnapshot = txn.get(otherRef)
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                if (snapshot.getString(G2_KIND) != VACCINATION || otherSnapshot.getString(G2_KIND) != VACCINATION) {
+                    throw ContractError.NotFound()
+                }
+                val saved = snapshot.vaccination()
+                val other = otherSnapshot.vaccination()
+                if (saved.version == command.version + 1 && reviewApplied(saved, command)) return@runTransaction
+                if (saved.version != command.version || !vaccinationsLookDuplicate(saved, other)) {
+                    throw ContractError.Conflict()
+                }
+                val now = System.currentTimeMillis()
+                val history = (snapshot.get("history") as? List<*>)?.toList().orEmpty() + mapOf(
+                    "version" to saved.version, "appointmentAt" to saved.appointmentAt,
+                    "reminderAt" to saved.reminderAt, "changedAt" to now,
+                )
+                val change = if (command.merge) {
+                    mapOf("status" to MERGED, "mergedInto" to command.otherId, "reminderAt" to null)
+                } else {
+                    mapOf("distinctFrom" to (saved.distinctFrom + command.otherId).sorted())
+                }
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                txn.update(ref, change + mapOf("version" to command.version + 1, "history" to history))
+            }.await()
+        }
+    }
+
+    private fun reviewApplied(saved: SavedVaccination, command: G2WriteCommand.VaccinationReview) =
+        if (command.merge) saved.status == MERGED && saved.mergedInto == command.otherId
+        else command.otherId in saved.distinctFrom
+
     suspend fun vaccinations(profileId: String): List<SavedVaccination> =
         authorized(profileId, CareScope.VACCINATION, CareAction.READ) { _, _ ->
             vaccinationsFor(profileId).typed(VACCINATION).map(DocumentSnapshot::vaccination)
@@ -499,6 +620,7 @@ internal class FirestoreG2Store @Inject constructor(
     private fun intakeCollection(id: String) = profile(id).collection("medication_intakes")
     private fun vaccinationsFor(id: String) = profile(id).collection("vaccinations")
     private fun inventory(id: String) = db.collection("households").document(id).collection("inventory")
+    private fun dispenses(id: String) = profile(id).collection("medication_dispenses")
 
     private fun DocumentSnapshot.requiredIntake(): SavedIntake {
         if (getString(G2_KIND) != INTAKE) throw ContractError.NotFound()

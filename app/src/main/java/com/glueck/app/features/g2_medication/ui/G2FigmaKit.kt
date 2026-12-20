@@ -143,7 +143,7 @@ internal fun frameText(size: Int, weight: FontWeight, tracking: Float = 0f): Tex
  * this reports the Figma box (100% line, baseline at 0.975em) so the rows below stay where the frame has
  * them. The marks still draw into the gap above, as they do in Figma.
  */
-private class FrameLine(private val style: TextStyle) : LayoutModifier {
+internal class FrameLine(private val style: TextStyle) : LayoutModifier {
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         // Unbounded height: the natural line is taller than the frame box, and a bounded one would cut the descenders.
         val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
@@ -217,7 +217,7 @@ internal fun Modifier.stockMesh(): Modifier = figmaGradient(
  * Reports the drawn [height] of a small control while its 48dp touch area keeps reaching past it, so a
  * 36dp pill does not push its neighbours away from the frame's positions.
  */
-private fun Modifier.frameHeight(height: Dp): Modifier = layout { measurable, constraints ->
+internal fun Modifier.frameHeight(height: Dp): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
     val reported = if (placeable.height == 48.dp.roundToPx()) height.roundToPx() else placeable.height
     layout(placeable.width, reported) { placeable.place(0, (reported - placeable.height) / 2) }
@@ -430,9 +430,11 @@ internal fun FrameRow(
     badgeWidth: Dp,
     upNext: Boolean,
     highlighted: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
-    Surface(onClick, shape = RoundedCornerShape(22.dp), color = if (highlighted) GlueckTheme.colors.raisedSurface else Color.Transparent) {
+    val shape = RoundedCornerShape(22.dp)
+    val color = if (highlighted) GlueckTheme.colors.raisedSurface else Color.Transparent
+    val content: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(60.dp).clip(RoundedCornerShape(18.dp))
@@ -455,6 +457,7 @@ internal fun FrameRow(
             }
         }
     }
+    if (onClick != null) Surface(onClick, shape = shape, color = color, content = content) else Surface(shape = shape, color = color, content = content)
 }
 
 // ───────────────────────────── header ─────────────────────────────

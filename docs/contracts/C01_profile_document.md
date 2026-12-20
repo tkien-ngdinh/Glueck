@@ -4,7 +4,7 @@
 - **Bên tiêu thụ (Consumers):** `G2 (C03, C21)`, `G3 (C06, C25)`, `G4 (C22)`, `G5 (C12)`, `G1 (C19)`
 - **Issue GitHub:** `#29`
 - **Vị trí Kotlin Interface:** `core/contracts/ProfileDocumentContracts.kt`
-- **Trạng thái:** `[x] Chốt chữ ký (Interface) · [x] Bản Fake · [x] Bản Emulator/Firebase (#55, hồ sơ + tài liệu; timeline chưa)`
+- **Trạng thái:** Hồ sơ và tài liệu trên Emulator/Firebase từ #55. #107 bổ sung bootstrap hồ sơ chính và timeline Firestore cho hồ sơ/gia đình.
 
 ---
 
@@ -131,7 +131,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 | Input trắng, tệp rỗng, scope không hợp với loại, lệch revision | `Conflict` |
 | Được phép nhưng không có hồ sơ / entry / revision đó | `NotFound` |
 | Không đọc được stream đầu vào | `Retryable` |
-| `EMULATOR` / `FIREBASE`: timeline, và tài liệu theo `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` / `CARE_CHAT` (chưa có collection + rules) | `NotFound` |
+| `EMULATOR` / `FIREBASE`: timeline kênh `CARE_CHAT`, và tài liệu theo `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` / `CARE_CHAT` | `NotFound` |
 
 ## 5. Fake
 
@@ -164,7 +164,10 @@ timelineAdapter.publish(
 
 ## 5b. Bản thật (EMULATOR / FIREBASE, #55)
 
-`FirestoreProfileDocumentRepository` (`ProfileRepository` + `DocumentRepository`) bind trong `G1DiModule`. Timeline vẫn `UnavailableProfileDocumentSource`.
+`FirestoreProfileDocumentRepository` (`ProfileRepository` + `DocumentRepository`) và `FirestoreTimelineAdapter` được bind trong `G1DiModule`.
+
+- `ProfileRepository.ensurePrimaryProfile(displayName)` tìm hồ sơ do UID sở hữu. Nếu chưa có, dùng ID ổn định và tạo hồ sơ bằng giao dịch. Grant OWNER C02 được tạo sau khi hồ sơ lưu thành công. Retry tìm cùng hồ sơ và tiếp tục tạo grant nếu lần trước bị gián đoạn.
+- Timeline ghi metadata vào `profiles/{id}/timeline/{itemId}` hoặc `households/{id}/timeline/{itemId}`. ID ổn định theo loại và ID nguồn. Gỡ sự kiện giữ revision và dấu `withdrawn`, xóa timestamp và summary. S01 đọc từ server và truy vấn theo scope đã cấp quyền. Sự kiện kênh chat chờ C25 cung cấp quyền thành viên và lịch sử.
 
 - Firestore: `profiles/{id}`, `profiles/{id}/health_history/{entryId}` (mọi revision trong `revisions`), `profiles/{id}/documents/{documentId}` (metadata + revision), `document_index/{documentId}` (tra `documentId` → hồ sơ + scope). Storage: `profiles/{id}/document_files/{documentId}@{revision}`.
 - Hai lớp kiểm quyền: client (C02 `AccessChecker`, gồm quy tắc `engagementId`) và Rules theo **scope của chính tài liệu**. `PROFILE_CORE` không còn mở mọi tài liệu. Liệt kê chạy từng scope actor được `READ` vì Rules chỉ chứng minh được truy vấn đã ghim scope.

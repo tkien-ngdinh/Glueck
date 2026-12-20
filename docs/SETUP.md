@@ -125,7 +125,7 @@ Dữ liệu `FAKE` chỉ nằm trong bộ nhớ và mất khi đóng hẳn app. 
 3. Vào **Project settings → General → Your apps → `com.glueck.app`** → bấm **Download `google-services.json`**.
 4. Đặt file vào đường dẫn: `app/google-services.json`.
 5. **Bảo mật:** Tuyệt đối KHÔNG commit `app/google-services.json` và `functions/.env` lên Git.
-6. Muốn app chạy với project Firebase thật (`DataSourceMode.FIREBASE`): đặt `USE_FIREBASE_CLOUD=true` trong `local.properties` (và `USE_FIREBASE_EMULATOR=false`). Build tự áp dụng plugin Google Services khi có `app/google-services.json`; thiếu file mà bật cờ này thì build báo lỗi rõ ràng. FAKE và CI không cần file. Đăng nhập dùng thẻ "Đăng nhập tài khoản" ở màn G1 (email + mật khẩu của tài khoản đã tạo trong Firebase Console).
+6. Muốn app chạy với project Firebase thật (`DataSourceMode.FIREBASE`): đặt `USE_FIREBASE_CLOUD=true` trong `local.properties` và `USE_FIREBASE_EMULATOR=false`. Build áp dụng Google Services khi có `app/google-services.json`. FAKE và CI chạy được khi thiếu file. Màn đăng nhập hỗ trợ email/mật khẩu, đăng ký, xác thực email và đặt lại mật khẩu.
    - Lưu ý gói Spark: Cloud Storage chưa bật trên project thật, nên đính/đọc **byte** tài liệu chỉ chạy ở `EMULATOR`; ở `FIREBASE` cần bật Storage (Blaze) trước.
 
 ### 2. Chạy Local Emulator Suite
@@ -143,6 +143,13 @@ curl -i http://127.0.0.1:5001/glueck-app-60a0d/asia-southeast1/healthz
 # Mong đợi: HTTP/1.1 200 OK
 ```
 *(Android Emulator kết nối về máy host qua IP `10.0.2.2` thay vì `127.0.0.1`.)*
+### Google Sign-In trên bản debug
+
+1. Chạy `./gradlew signingReport` và lấy SHA-1 của variant debug. Xác nhận fingerprint đó đã đăng ký cho app Android `com.glueck.app` dưới **Project settings → General → Your apps**.
+2. Trong **Authentication → Sign-in method**, bật **Email/Password** và **Google**. Tải lại `google-services.json` sau khi cấu hình OAuth và đặt tại `app/google-services.json`.
+3. Plugin Google Services tạo resource `default_web_client_id` từ Web OAuth Client ID trong file. Credential Manager dùng Web Client ID để yêu cầu ID token. SHA-1 dùng cho đăng ký OAuth Android.
+4. Chạy APK FIREBASE trên AVD có Google Play hoặc thiết bị thật. Dùng tài khoản thử để kiểm chuỗi Google → phiên → hồ sơ Firestore → S13.
+
 ## 6. Kết nối Backend HTTP chung trên Render Free Tier (Zero-Blaze · #109)
 
 Để gửi Push FCM thật (`POST /dispatchPushEvent`) và dùng chung middleware xác thực `FirebaseAuth.verifyIdToken` (mở khóa cho C11 LiveKit #112 và các route Tuần 5) mà vẫn giữ Firebase gói **Spark ($0)**:

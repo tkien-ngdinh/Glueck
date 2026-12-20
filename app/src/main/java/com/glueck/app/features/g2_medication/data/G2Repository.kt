@@ -38,6 +38,17 @@ internal interface G2Repository {
 
     suspend fun updateVaccinationReminder(profileId: String, id: String, version: Long, dueAt: Long?): Unit =
         unavailable()
+
+    /** C05 issue, transfer or stocktake, idempotent per [requestId]. */
+    suspend fun changeStock(householdId: String, requestId: String, change: StockChange): Unit = unavailable()
+
+    suspend fun stockHistory(householdId: String, lotId: String): List<StockMovementRecord> = unavailable()
+
+    /** C21 DuplicateReview: merge or keep separate. */
+    suspend fun reviewVaccination(profileId: String, command: G2WriteCommand.VaccinationReview): Unit = unavailable()
+
+    /** Saved vaccinations without reconciling reminders, for read-only consumers such as C08. */
+    suspend fun vaccinationRecords(profileId: String): G2Vaccinations = vaccinations(profileId)
 }
 
 internal data class G2Today(
@@ -83,6 +94,20 @@ internal class FakeG2Repository @Inject constructor(
     }
 
     override suspend fun lots(householdId: String) = medications.lots(householdId).getOrThrow()
+
+    override suspend fun changeStock(householdId: String, requestId: String, change: StockChange) {
+        val session = access.session.value
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
+        change.recipientProfileId?.let { access.require(it, CareScope.MEDICATION, CareAction.WRITE) }
+        access.requireCurrentSession(session)
+        medications.changeStock(householdId, requestId, change)
+        access.requireCurrentSession(session)
+    }
+
+    override suspend fun stockHistory(householdId: String, lotId: String): List<StockMovementRecord> {
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        return medications.stockHistory(householdId, lotId).getOrThrow()
+    }
 
     override suspend fun purchaseDrafts(householdId: String): List<PurchaseDraft> {
         access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
@@ -198,6 +223,19 @@ internal class FirestoreG2Repository @Inject constructor(
         store.updateVaccinationReminder(profileId, id, version, dueAt)
         vaccinations(profileId)
     }
+
+    override suspend fun changeStock(householdId: String, requestId: String, change: StockChange) =
+        store.changeStock(householdId, requestId, change)
+
+    override suspend fun stockHistory(householdId: String, lotId: String) = store.stockHistory(householdId, lotId)
+
+    override suspend fun reviewVaccination(profileId: String, command: G2WriteCommand.VaccinationReview) {
+        store.reviewVaccination(profileId, command)
+        // A merged plan drops its reminder: reconcile from the saved state.
+        vaccinations(profileId)
+    }
+
+    override suspend fun vaccinationRecords(profileId: String) = G2Vaccinations(records = store.vaccinations(profileId))
 }
 
 internal class G2Clock(private val read: () -> Long) {
