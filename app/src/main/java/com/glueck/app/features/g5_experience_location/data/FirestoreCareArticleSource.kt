@@ -110,9 +110,17 @@ class FirestoreCareArticleRepository internal constructor(
         ageGroup: String?,
     ): Result<List<TrustedArticle>> {
         val now = clock()
-        val remoteArticles = remote.fetchModeratedArticles().getOrNull().orEmpty()
-        val baseList = if (remoteArticles.isNotEmpty()) {
-            careArticleDao.upsertAll(remoteArticles.map { it.toEntity(now) })
+        val remoteResult = remote.fetchModeratedArticles()
+        if (remoteResult.isFailure) {
+            val err = remoteResult.exceptionOrNull()
+            if (err is ContractError.Unauthenticated || err is ContractError.Forbidden) {
+                return Result.failure(err)
+            }
+        }
+
+        val remoteArticles = remoteResult.getOrNull().orEmpty()
+        val baseList = if (remoteResult.isSuccess && remoteArticles.isNotEmpty()) {
+            careArticleDao.replaceAllArticles(remoteArticles.map { it.toEntity(now) })
             remoteArticles
         } else {
             val cached = careArticleDao.getAll().map { it.toDomain() }
@@ -121,7 +129,7 @@ class FirestoreCareArticleRepository internal constructor(
             } else {
                 val seeded = seedFallback.listArticles(ReadingTopic.ALL).getOrDefault(emptyList())
                 if (seeded.isNotEmpty()) {
-                    careArticleDao.upsertAll(seeded.map { it.toEntity(now) })
+                    careArticleDao.replaceAllArticles(seeded.map { it.toEntity(now) })
                 }
                 seeded
             }

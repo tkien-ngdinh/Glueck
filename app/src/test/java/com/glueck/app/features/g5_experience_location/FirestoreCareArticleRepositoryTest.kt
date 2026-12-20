@@ -102,6 +102,24 @@ class FirestoreCareArticleRepositoryTest {
         assertTrue(articles.all { it.sourceUrl.isNotBlank() })
     }
 
+    @Test
+    fun forbiddenErrorIsPropagatedInsteadOfFallingBackToSeed() = runTest {
+        val remote = object : CareArticleRemoteGateway {
+            override suspend fun fetchModeratedArticles(): Result<List<TrustedArticle>> =
+                Result.failure(ContractError.Forbidden("Permission denied"))
+        }
+
+        val repo = FirestoreCareArticleRepository(
+            careArticleDao = dao,
+            remote = remote,
+            seedFallback = seedFallback,
+            clock = { nowMillis },
+        )
+
+        val result = repo.listArticles(ReadingTopic.ALL)
+        assertTrue(result.exceptionOrNull() is ContractError.Forbidden)
+    }
+
     private class InMemoryCareArticleDao : CareArticleDao {
         private val articles = linkedMapOf<String, CareArticleEntity>()
         private val readIds = linkedSetOf<String>()
@@ -113,6 +131,10 @@ class FirestoreCareArticleRepositoryTest {
 
         override suspend fun upsertAll(entities: List<CareArticleEntity>) {
             entities.forEach { articles[it.articleId] = it }
+        }
+
+        override suspend fun deleteAllArticles() {
+            articles.clear()
         }
 
         override suspend fun getReadArticleIds(): List<String> = readIds.toList()

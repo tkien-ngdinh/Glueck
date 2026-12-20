@@ -938,8 +938,10 @@ service cloud.firestore {
 
     // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.
     match /care_articles/{articleId} {
-      allow read: if isSignedIn()
-        && (resource == null || resource.data.get('isModerated', true) == true);
+      allow get: if isSignedIn()
+        && (resource == null || resource.data.isModerated == true);
+      allow list: if isSignedIn()
+        && resource.data.isModerated == true;
       allow write: if false;
     }
 

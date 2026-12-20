@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 
 /**
  * Room offline cache for C12 Emergency Card (ICE).
@@ -79,6 +80,17 @@ interface CareArticleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<CareArticleEntity>)
+
+    @Query("DELETE FROM care_articles")
+    suspend fun deleteAllArticles()
+
+    @Transaction
+    suspend fun replaceAllArticles(entities: List<CareArticleEntity>) {
+        deleteAllArticles()
+        if (entities.isNotEmpty()) {
+            upsertAll(entities)
+        }
+    }
 
     @Query("SELECT articleId FROM care_article_read_history")
     suspend fun getReadArticleIds(): List<String>

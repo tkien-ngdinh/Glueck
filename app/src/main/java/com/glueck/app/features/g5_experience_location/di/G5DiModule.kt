@@ -5,6 +5,8 @@ import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.core.database.CareArticleDao
+import com.glueck.app.core.database.IceCardDao
 import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
@@ -117,9 +119,16 @@ abstract class G5DiModule {
             mode: DataSourceMode,
             fake: Provider<FakeEmergencyCardRepository>,
             live: Provider<FirestoreIceCardRepository>,
+            iceCardDao: Provider<IceCardDao>,
+            cleanupRegistry: Provider<SessionCleanupRegistry>,
         ): EmergencyCardRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
+                cleanupRegistry.get().register("g5_ice_cards_cache") {
+                    iceCardDao.get().deleteAll()
+                }
+                live.get()
+            }
         }
 
         @Provides
@@ -148,9 +157,16 @@ abstract class G5DiModule {
             mode: DataSourceMode,
             fake: Provider<FakeTrustedReadingRepository>,
             live: Provider<FirestoreCareArticleRepository>,
+            careArticleDao: Provider<CareArticleDao>,
+            cleanupRegistry: Provider<SessionCleanupRegistry>,
         ): TrustedReadingRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
+                cleanupRegistry.get().register("g5_care_article_history") {
+                    careArticleDao.get().clearReadHistory()
+                }
+                live.get()
+            }
         }
     }
 }

@@ -8,13 +8,17 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -545,6 +549,11 @@ describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
         sourceUrl: "https://example.com/",
         isModerated: false,
       });
+      await setDoc(doc(db, "care_articles", "art-missing-flag"), {
+        title: "Bài quên gắn cờ isModerated",
+        sourceOrganization: "Draft",
+        sourceUrl: "https://example.com/",
+      });
     });
 
     const signedInDb = testEnv.authenticatedContext("uid-reader").firestore();
@@ -552,6 +561,10 @@ describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
 
     await assertSucceeds(getDoc(doc(signedInDb, "care_articles", "art-moderated")));
     await assertFails(getDoc(doc(signedInDb, "care_articles", "art-draft")));
+    await assertFails(getDoc(doc(signedInDb, "care_articles", "art-missing-flag")));
+    await assertSucceeds(
+      getDocs(query(collection(signedInDb, "care_articles"), where("isModerated", "==", true)))
+    );
     await assertFails(getDoc(doc(anonDb, "care_articles", "art-moderated")));
     await assertFails(
       setDoc(doc(signedInDb, "care_articles", "art-client"), {

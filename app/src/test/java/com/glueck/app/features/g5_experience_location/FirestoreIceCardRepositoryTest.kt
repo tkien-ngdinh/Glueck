@@ -179,6 +179,39 @@ class FirestoreIceCardRepositoryTest {
         assertTrue(forbidden.exceptionOrNull() is ContractError.Forbidden)
     }
 
+    @Test
+    fun forbiddenRemoteSaveDoesNotOverwriteRoomCache() = runTest {
+        val remote = object : IceCardRemoteGateway {
+            override suspend fun fetchCard(profileId: String) = Result.success<RemoteIceCard?>(null)
+            override suspend fun saveCard(uid: String, profileId: String, card: RemoteIceCard): Result<Long> =
+                Result.failure(ContractError.Forbidden("Denied by rules"))
+        }
+
+        val repo = FirestoreIceCardRepository(
+            accessChecker = accessChecker,
+            iceCardDao = dao,
+            remote = remote,
+            medicationProvider = medsProvider,
+            healthTimelineQuery = timelineQuery,
+            clock = clock,
+        )
+
+        val result = repo.saveEmergencyCard(
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            update = EmergencyCardUpdate(
+                profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+                displayName = "Bị từ chối",
+                bloodType = "O-",
+                allergies = emptyList(),
+                conditions = emptyList(),
+                contacts = emptyList(),
+                lockScreenShareEnabled = true,
+            ),
+        )
+        assertTrue(result.exceptionOrNull() is ContractError.Forbidden)
+        assertEquals(null, dao.getByProfileId(FakeAccessChecker.DEFAULT_PROFILE_ID))
+    }
+
     private class InMemoryIceCardDao : IceCardDao {
         private val map = mutableMapOf<String, IceCardEntity>()
         override suspend fun getByProfileId(profileId: String): IceCardEntity? = map[profileId]

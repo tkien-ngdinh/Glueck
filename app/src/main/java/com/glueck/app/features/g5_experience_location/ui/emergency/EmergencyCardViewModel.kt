@@ -104,15 +104,24 @@ class EmergencyCardViewModel @Inject constructor(
     }
 
     fun setLockScreenShareEnabled(enabled: Boolean) {
+        if (_isSaving.value) return
         val session = auth.currentSession.value
-        if (!session.isSignedIn || session.uid.isBlank()) return
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            _message.value = R.string.g5_error_signed_out
+            return
+        }
         val profileId = resolveProfileId(session.activeProfileId)
+        _isSaving.value = true
         viewModelScope.launch {
-            repository.setLockScreenShareEnabled(session.uid, profileId, enabled)
-                .onSuccess { updated ->
-                    _state.value = UiState.Success(updated)
-                }
-                .onFailure { _message.value = g5ErrorMessageRes(it) }
+            try {
+                repository.setLockScreenShareEnabled(session.uid, profileId, enabled)
+                    .onSuccess { updated ->
+                        _state.value = UiState.Success(updated)
+                    }
+                    .onFailure { _message.value = g5ErrorMessageRes(it) }
+            } finally {
+                _isSaving.value = false
+            }
         }
     }
 
@@ -145,8 +154,8 @@ class EmergencyCardViewModel @Inject constructor(
             if (contactName.isNotBlank() || contactPhone.isNotBlank()) {
                 add(
                     EmergencyContact(
-                        name = contactName.trim().ifEmpty { "Liên hệ khẩn cấp" },
-                        relation = current?.contacts?.firstOrNull()?.relation ?: "Gia đình",
+                        name = contactName.trim(),
+                        relation = current?.contacts?.firstOrNull()?.relation.orEmpty(),
                         phone = contactPhone.trim(),
                     ),
                 )

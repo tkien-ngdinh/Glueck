@@ -1595,11 +1595,11 @@ trước khi chuyển ca.</string>
     <string name="g5_s15_source_url_label">Liên kết nguồn: %1$s</string>
     <string name="g5_s15_open_in_browser">Mở trình duyệt</string>
     <string name="g5_s15_read_badge">Đã đọc</string>
-    <string name="g5_s15_age_all">Mọi lứa tuổi</string>
-    <string name="g5_s15_age_elderly">Người cao tuổi</string>
-    <string name="g5_s15_age_adult">Người trưởng thành</string>
+    <string name="g5_s15_age_all">Tất cả</string>
+    <string name="g5_s15_age_elderly">Cao tuổi</string>
+    <string name="g5_s15_age_adult">Trưởng thành</string>
     <string name="g5_s12_edit_card">Chỉnh sửa thẻ ICE</string>
-    <string name="g5_s12_edit_title">Cập nhật thẻ khẩn cấp ICE</string>
+    <string name="g5_s12_edit_title">Cập nhật thẻ ICE</string>
     <string name="g5_s12_field_name">Họ tên</string>
     <string name="g5_s12_field_blood">Nhóm máu (VD: O+)</string>
     <string name="g5_s12_field_allergies">Dị ứng (cách nhau dấu phẩy)</string>
@@ -1609,7 +1609,7 @@ trước khi chuyển ca.</string>
     <string name="g5_s12_save">Lưu thông tin</string>
     <string name="g5_s12_save_success">Đã lưu thẻ khẩn cấp và đồng bộ bộ nhớ đệm.</string>
     <string name="g5_s12_lockscreen_title">Hiển thị ngoài màn khóa</string>
-    <string name="g5_s12_lockscreen_sub">Cho phép xem nhanh ICE khi chưa mở khóa</string>
+    <string name="g5_s12_lockscreen_sub">Xem nhanh ICE khi khóa máy</string>
 
     <string name="g5_s24_channel_label">KÊNH GIA ĐÌNH</string>
     <string name="g5_s24_map_pill">Vị trí trên bản đồ</string>

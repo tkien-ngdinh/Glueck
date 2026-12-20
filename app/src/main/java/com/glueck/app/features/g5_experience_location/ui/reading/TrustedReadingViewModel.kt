@@ -48,28 +48,63 @@ class TrustedReadingViewModel @Inject constructor(
     private val _speakingArticleId = MutableStateFlow<String?>(null)
     val speakingArticleId: StateFlow<String?> = _speakingArticleId.asStateFlow()
 
+    private val _allArticles = MutableStateFlow<List<TrustedArticle>?>(null)
+    private val _loadError = MutableStateFlow<Int?>(null)
+
     private val _state = MutableStateFlow<UiState<List<TrustedArticle>>>(UiState.Loading)
     val state: StateFlow<UiState<List<TrustedArticle>>> = _state.asStateFlow()
 
     init {
+        // Remote fetch runs only on initial load and explicit retry().
+        viewModelScope.launch {
+            reload.collectLatest {
+                fetchArticles()
+            }
+        }
+
+        // Local filtering never hits Firestore again.
         viewModelScope.launch {
             combine(
+                _allArticles,
+                _loadError,
                 _selectedTopic,
                 _selectedAgeGroup,
                 _searchQuery,
                 _savedArticleIds,
                 _showSavedOnly,
-                reload,
             ) { values ->
-                FilterParams(
-                    topic = values[0] as ReadingTopic,
-                    ageGroup = values[1] as String?,
-                    query = values[2] as String,
-                    savedIds = @Suppress("UNCHECKED_CAST") (values[3] as Set<String>),
-                    savedOnly = values[4] as Boolean,
-                )
-            }.collectLatest { params ->
-                load(params)
+                val loaded = @Suppress("UNCHECKED_CAST") (values[0] as List<TrustedArticle>?)
+                val errorRes = values[1] as Int?
+                val topic = values[2] as ReadingTopic
+                val ageGroup = values[3] as String?
+                val query = values[4] as String
+                val savedIds = @Suppress("UNCHECKED_CAST") (values[5] as Set<String>)
+                val savedOnly = values[6] as Boolean
+                FilterState(loaded, errorRes, topic, ageGroup, query, savedIds, savedOnly)
+            }.collectLatest { f ->
+                if (f.errorRes != null) {
+                    _state.value = UiState.Error(f.errorRes)
+                    return@collectLatest
+                }
+                val loaded = f.loaded ?: run {
+                    _state.value = UiState.Loading
+                    return@collectLatest
+                }
+                val normalizedAge = f.ageGroup?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
+                val query = f.query.trim().lowercase()
+                val filtered = loaded.filter { article ->
+                    val matchesTopic = f.topic == ReadingTopic.ALL || article.topic == f.topic
+                    val matchesAge = normalizedAge == null ||
+                        article.targetAgeGroup.equals("ALL", ignoreCase = true) ||
+                        article.targetAgeGroup.equals(normalizedAge, ignoreCase = true)
+                    val matchesSaved = !f.savedOnly || article.articleId in f.savedIds
+                    val matchesQuery = query.isEmpty() ||
+                        article.title.lowercase().contains(query) ||
+                        article.summary.lowercase().contains(query) ||
+                        article.sourceOrganization.lowercase().contains(query)
+                    matchesTopic && matchesAge && matchesSaved && matchesQuery
+                }
+                _state.value = if (filtered.isEmpty()) UiState.Empty else UiState.Success(filtered)
             }
         }
     }
@@ -94,15 +129,9 @@ class TrustedReadingViewModel @Inject constructor(
         if (expanding) {
             viewModelScope.launch {
                 repository.markArticleRead(articleId)
-                _state.update { current ->
-                    if (current is UiState.Success) {
-                        UiState.Success(
-                            current.data.map { art ->
-                                if (art.articleId == articleId) art.copy(isRead = true) else art
-                            },
-                        )
-                    } else {
-                        current
+                _allArticles.update { list ->
+                    list?.map { art ->
+                        if (art.articleId == articleId) art.copy(isRead = true) else art
                     }
                 }
             }
@@ -139,24 +168,20 @@ class TrustedReadingViewModel @Inject constructor(
         }
     }
 
-    private suspend fun load(params: FilterParams) {
-        repository.listArticles(params.topic, params.ageGroup)
+    private suspend fun fetchArticles() {
+        _loadError.value = null
+        repository.listArticles(ReadingTopic.ALL, ageGroup = null)
             .onSuccess { list ->
-                val query = params.query.trim().lowercase()
-                val filtered = list.filter { article ->
-                    val matchesSaved = !params.savedOnly || article.articleId in params.savedIds
-                    val matchesQuery = query.isEmpty() ||
-                        article.title.lowercase().contains(query) ||
-                        article.summary.lowercase().contains(query) ||
-                        article.sourceOrganization.lowercase().contains(query)
-                    matchesSaved && matchesQuery
-                }
-                _state.value = if (filtered.isEmpty()) UiState.Empty else UiState.Success(filtered)
+                _allArticles.value = list
             }
-            .onFailure { _state.value = UiState.Error(g5ErrorMessageRes(it)) }
+            .onFailure {
+                _loadError.value = g5ErrorMessageRes(it)
+            }
     }
 
-    private data class FilterParams(
+    private data class FilterState(
+        val loaded: List<TrustedArticle>?,
+        val errorRes: Int?,
         val topic: ReadingTopic,
         val ageGroup: String?,
         val query: String,

@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,9 +166,9 @@ fun EmergencyCardScreen(
         modifier = Modifier
             .fillMaxSize()
             .glueckPageBackground(showBottomGlow = true)
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(
                 start = spacing.screenPadding,
                 end = spacing.screenPadding,
@@ -302,9 +303,8 @@ fun EmergencyCardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Contact card -> y=320..468 (148dp, borderless, exact 24dp row spacing)
+            // Contact card -> natural height so 1 contact has no empty gap (2 contacts ~= 148dp)
             GlueckCard(
-                modifier = Modifier.heightIn(min = 148.dp),
                 shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
                 border = null,
@@ -421,12 +421,12 @@ fun EmergencyCardScreen(
             }
 
             if (showEditDialog) {
-                var editName by remember(card) { mutableStateOf(card.displayName) }
-                var editBlood by remember(card) { mutableStateOf(card.bloodType) }
-                var editAllergies by remember(card) { mutableStateOf(card.allergies.joinToString(", ")) }
-                var editConditions by remember(card) { mutableStateOf(card.conditions.joinToString(", ")) }
-                var editContactName by remember(card) { mutableStateOf(card.contacts.firstOrNull()?.name.orEmpty()) }
-                var editContactPhone by remember(card) { mutableStateOf(card.contacts.firstOrNull()?.phone.orEmpty()) }
+                var editName by rememberSaveable(card) { mutableStateOf(card.displayName) }
+                var editBlood by rememberSaveable(card) { mutableStateOf(card.bloodType) }
+                var editAllergies by rememberSaveable(card) { mutableStateOf(card.allergies.joinToString(", ")) }
+                var editConditions by rememberSaveable(card) { mutableStateOf(card.conditions.joinToString(", ")) }
+                var editContactName by rememberSaveable(card) { mutableStateOf(card.contacts.firstOrNull()?.name.orEmpty()) }
+                var editContactPhone by rememberSaveable(card) { mutableStateOf(card.contacts.firstOrNull()?.phone.orEmpty()) }
 
                 AlertDialog(
                     onDismissRequest = onCloseEditDialog,

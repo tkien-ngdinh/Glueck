@@ -18,12 +18,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val ONE_HOUR_MILLIS = 3_600_000L
 private const val TWENTY_FOUR_HOURS_MILLIS = 24L * ONE_HOUR_MILLIS
 private const val SEVEN_DAYS_MILLIS = 7L * TWENTY_FOUR_HOURS_MILLIS
+private const val SAVE_TIMEOUT_MILLIS = 5_000L
 
 data class RemoteIceCard(
     val displayName: String,
@@ -287,28 +289,30 @@ class FirestoreIceCardRepository internal constructor(
             sourceUpdatedAtEpochMs = now,
             cachedAtEpochMs = now,
         )
-        iceCardDao.upsert(entity)
+        val remoteResult = withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
+            remote.saveCard(
+                uid = actorId,
+                profileId = update.profileId,
+                card = RemoteIceCard(
+                    displayName = entity.displayName,
+                    bloodType = entity.bloodType,
+                    allergies = decodeStringList(entity.allergiesJson),
+                    conditions = decodeStringList(entity.conditionsJson),
+                    contacts = decodeContacts(entity.contactsJson),
+                    lockScreenShareEnabled = entity.lockScreenShareEnabled,
+                    updatedAtEpochMillis = now,
+                ),
+            )
+        }
 
-        val remoteResult = remote.saveCard(
-            uid = actorId,
-            profileId = update.profileId,
-            card = RemoteIceCard(
-                displayName = entity.displayName,
-                bloodType = entity.bloodType,
-                allergies = decodeStringList(entity.allergiesJson),
-                conditions = decodeStringList(entity.conditionsJson),
-                contacts = decodeContacts(entity.contactsJson),
-                lockScreenShareEnabled = entity.lockScreenShareEnabled,
-                updatedAtEpochMillis = now,
-            ),
-        )
-
-        val error = remoteResult.exceptionOrNull()
+        val error = remoteResult?.exceptionOrNull()
         if (error is ContractError.Forbidden || error is ContractError.Unauthenticated) {
             return Result.failure(error)
         }
 
-        val synced = remoteResult.isSuccess
+        // Persist to Room only after remote accepts or is offline/timed out (never on Forbidden/Unauthenticated).
+        iceCardDao.upsert(entity)
+        val synced = remoteResult?.isSuccess == true
         return Result.success(entity.toSnapshot(now, simulateStale = !synced))
     }
 
@@ -317,21 +321,66 @@ class FirestoreIceCardRepository internal constructor(
         profileId: String,
         enabled: Boolean,
     ): Result<EmergencyCardSnapshot> {
-        val current = loadEmergencyCard(actorId, profileId, simulateStale = false)
-            .getOrElse { return Result.failure(it) }
-
-        return saveEmergencyCard(
+        val access = accessChecker.checkAccess(
             actorId = actorId,
-            update = EmergencyCardUpdate(
-                profileId = profileId,
-                displayName = current.displayName,
-                bloodType = current.bloodType,
-                allergies = current.allergies,
-                conditions = current.conditions,
-                contacts = current.contacts,
-                lockScreenShareEnabled = enabled,
-            ),
+            profileId = profileId,
+            scope = CareScope.EMERGENCY_CARD,
+            action = CareAction.WRITE,
         )
+        if (access.isFailure) {
+            return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
+        }
+
+        val now = clock()
+        val cached = iceCardDao.getByProfileId(profileId)
+        val entity = if (cached != null) {
+            cached.copy(
+                lockScreenShareEnabled = enabled,
+                sourceUpdatedAtEpochMs = now,
+                cachedAtEpochMs = now,
+            )
+        } else {
+            val loaded = loadEmergencyCard(actorId, profileId, simulateStale = false)
+                .getOrElse { return Result.failure(it) }
+            IceCardEntity(
+                profileId = profileId,
+                displayName = loaded.displayName,
+                bloodType = loaded.bloodType,
+                allergiesJson = encodeStringList(loaded.allergies),
+                conditionsJson = encodeStringList(loaded.conditions),
+                activeMedicationsJson = encodeStringList(loaded.activeMedications),
+                latestVitalsSummary = loaded.latestVitalsSummary,
+                contactsJson = encodeContacts(loaded.contacts),
+                lockScreenShareEnabled = enabled,
+                sourceUpdatedAtEpochMs = now,
+                cachedAtEpochMs = now,
+            )
+        }
+
+        val remoteResult = withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
+            remote.saveCard(
+                uid = actorId,
+                profileId = profileId,
+                card = RemoteIceCard(
+                    displayName = entity.displayName,
+                    bloodType = entity.bloodType,
+                    allergies = decodeStringList(entity.allergiesJson),
+                    conditions = decodeStringList(entity.conditionsJson),
+                    contacts = decodeContacts(entity.contactsJson),
+                    lockScreenShareEnabled = enabled,
+                    updatedAtEpochMillis = now,
+                ),
+            )
+        }
+
+        val error = remoteResult?.exceptionOrNull()
+        if (error is ContractError.Forbidden || error is ContractError.Unauthenticated) {
+            return Result.failure(error)
+        }
+
+        iceCardDao.upsert(entity)
+        val synced = remoteResult?.isSuccess == true
+        return Result.success(entity.toSnapshot(now, simulateStale = !synced))
     }
 
     private suspend fun loadActiveMedications(profileId: String, cached: IceCardEntity?): List<String> {

@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,6 @@ import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
-import com.glueck.app.features.g5_experience_location.ui.common.G5ActionRow
 import com.glueck.app.features.g5_experience_location.ui.common.G5BodyText
 import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
@@ -369,7 +369,12 @@ fun TrustedReadingScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            G5ActionRow {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 G5ChoiceChip(
                     label = stringResource(R.string.g5_s15_age_all),
                     selected = selectedAgeGroup == null,
@@ -489,6 +494,12 @@ fun TrustedReadingScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                if (featured.isRead) {
+                                    GlueckStatusBadge(
+                                        text = stringResource(R.string.g5_s15_read_badge),
+                                        tone = GlueckBadgeTone.Success,
+                                    )
+                                }
                             }
 
                             AnimatedVisibility(visible = featuredExpanded) {
@@ -595,35 +606,13 @@ fun TrustedReadingScreen(
 
                     val listArticles = filtered.drop(1)
                     if (listArticles.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-            G5ActionRow {
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_all),
-                    selected = selectedAgeGroup == null,
-                    onClick = { onSelectAgeGroup(null) },
-                )
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_elderly),
-                    selected = selectedAgeGroup == "ELDERLY",
-                    onClick = { onSelectAgeGroup("ELDERLY") },
-                )
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_adult),
-                    selected = selectedAgeGroup == "ADULT",
-                    onClick = { onSelectAgeGroup("ADULT") },
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-                        // Single List Card (minHeight = 284.dp, r = 26.dp)
+                        // Single List Card (natural height so 1–2 live articles have no empty gap; 4 items ~= 284dp)
                         Surface(
                             shape = RoundedCornerShape(26.dp),
                             color = cardBg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 284.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -767,27 +756,7 @@ fun TrustedReadingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            G5ActionRow {
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_all),
-                    selected = selectedAgeGroup == null,
-                    onClick = { onSelectAgeGroup(null) },
-                )
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_elderly),
-                    selected = selectedAgeGroup == "ELDERLY",
-                    onClick = { onSelectAgeGroup("ELDERLY") },
-                )
-                G5ChoiceChip(
-                    label = stringResource(R.string.g5_s15_age_adult),
-                    selected = selectedAgeGroup == "ADULT",
-                    onClick = { onSelectAgeGroup("ADULT") },
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // Bottom CTA Pill (h=54.dp, r=27.dp)
@@ -876,12 +845,15 @@ fun TrustedReadingScreen(
             },
             confirmButton = {
                 if (selectedSourceArticle.sourceUrl.isNotBlank()) {
+                    val uri = runCatching { Uri.parse(selectedSourceArticle.sourceUrl.trim()) }.getOrNull()
+                    val isSafeWebUrl = uri?.scheme?.lowercase() in setOf("http", "https")
                     TextButton(
+                        enabled = isSafeWebUrl && uri != null,
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(selectedSourceArticle.sourceUrl)),
-                                )
+                            if (isSafeWebUrl && uri != null) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                }
                             }
                             onCloseSource()
                         },
