@@ -34,7 +34,7 @@ import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 
-// Colors shared by the S07 and S08 frames in the December 20 handoff.
+// Palette and line heights from the approved S07 and S08 V2 frames.
 internal object JournalColors {
     val dark: Boolean @Composable get() = MaterialTheme.colorScheme.background.luminance() < .5f
     val canvas: Color @Composable get() = if (dark) Color(0xFF111112) else Color(0xFFF4F4F5)
@@ -154,10 +154,11 @@ internal fun JournalText(
     line: Int = size + if (size >= 28) 6 else if (size >= 17) 5 else 4,
     textAlign: TextAlign = TextAlign.Start,
 ) {
-    Text(text, modifier, color, textAlign = textAlign, style = MaterialTheme.typography.bodyMedium.copy(
+    Text(text, modifier.heightIn(min = line.dp).wrapContentHeight(), color,
+        textAlign = textAlign, style = MaterialTheme.typography.bodyMedium.copy(
         fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
         letterSpacing = 0.sp,
-        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
     ).scaledForEasyMode())
 }
 

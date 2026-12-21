@@ -104,8 +104,8 @@ class TrackingRoutesEmulatorTest {
             waitFor(ctx.getString(R.string.g3_step_begin))
             tap(R.string.g3_manual)
             waitFor(ctx.getString(R.string.g3_step_manual_title))
-            capture("S07-buoc-chan-nhap-tay-sang")
             input(R.string.g3_step_number, "240")
+            capture("S07-buoc-chan-nhap-tay-sang")
             tap(R.string.g3_save)
             waitFor(ctx.getString(R.string.g3_history_title))
             waitFor("240")
@@ -203,6 +203,9 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_steps)
             waitFor(ctx.getString(R.string.g3_step_begin))
             capture("S07-buoc-chan-toi")
+            tap(R.string.g3_manual)
+            input(R.string.g3_step_number, "240")
+            capture("S07-buoc-chan-nhap-tay-toi")
         } finally {
             compose.runOnUiThread {
                 compose.activity.easyModeManager.setEasyMode(false)
@@ -283,14 +286,17 @@ class TrackingRoutesEmulatorTest {
         val day = 86_400_000L
         val profile = clients.firestore.collection("profiles").document(profileId)
         val batch = clients.firestore.batch()
-        listOf(118, 121, 125).forEachIndexed { index, value ->
+        val systolic = listOf(120, 124, 117, 128, 122, 116, 125)
+        val diastolic = listOf(79, 83, 80, 87, 81, 84, 80)
+        systolic.forEachIndexed { index, value ->
+            val recorded = now - day * (systolic.lastIndex - index)
             batch.set(profile.collection("health_logs").document("issue111-diastolic-$index"), mapOf(
-                "metric" to "BloodPressureDiastolic", "value" to 78 + index, "source" to "MANUAL",
-                "occurredAtEpochMillis" to now - day * (3 - index), "recordedAt" to FieldValue.serverTimestamp(),
+                "metric" to "BloodPressureDiastolic", "value" to diastolic[index], "source" to "MANUAL",
+                "occurredAtEpochMillis" to recorded, "recordedAt" to FieldValue.serverTimestamp(),
             ))
             batch.set(profile.collection("health_logs").document("issue111-$index"), mapOf(
                 "metric" to "BloodPressureSystolic", "value" to value, "source" to "MANUAL",
-                "occurredAtEpochMillis" to now - day * (3 - index), "recordedAt" to FieldValue.serverTimestamp(),
+                "occurredAtEpochMillis" to recorded, "recordedAt" to FieldValue.serverTimestamp(),
             ))
         }
         batch.set(profile.collection("visits").document("issue111-visit"), mapOf(

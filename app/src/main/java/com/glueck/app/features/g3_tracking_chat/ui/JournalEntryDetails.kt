@@ -253,8 +253,8 @@ internal fun JournalThreshold(
                             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                                 Surface({ menu = true }, enabled = !working,
                                     modifier = Modifier.heightIn(min = 40.dp), shape = androidx.compose.foundation.shape.CircleShape,
-                                    color = JournalColors.card,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, JournalColors.line),
+                                    color = JournalColors.tealSoft,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, JournalColors.tealSoft),
                                 ) {
                                     Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                                         val label = when (metric) {
@@ -262,7 +262,7 @@ internal fun JournalThreshold(
                                             HealthMetric.BloodPressureDiastolic -> R.string.g3_threshold_diastolic_full
                                             else -> metric.label
                                         }
-                                        JournalText(stringResource(label), 15, FontWeight.SemiBold, line = 20)
+                                        JournalText(stringResource(label), 15, FontWeight.SemiBold, JournalColors.teal, line = 20)
                                     }
                                 }
                             }
