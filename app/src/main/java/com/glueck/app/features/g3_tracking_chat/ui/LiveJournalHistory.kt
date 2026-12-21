@@ -44,7 +44,7 @@ private const val MMHG_TO_KPA = 0.133322387415
 @Composable
 internal fun LiveJournalHistory(
     target: G3Target,
-    readings: UiState<List<HealthReading>>,
+    readings: UiState<TrackingSnapshot<HealthReading>>,
     back: () -> Unit,
     retryReadings: () -> Unit,
     profileName: String?,
@@ -73,7 +73,8 @@ internal fun LiveJournalHistory(
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val visits by remember(target, range, reload) { vm.sources.visitMarkers(target, range.first, range.second) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val matching = readings.items().filter { it.at >= range.first && it.at < range.second }.sortedBy { it.at }
+    val snapshot = (readings as? UiState.Success)?.data
+    val matching = snapshot?.records.orEmpty().filter { it.at >= range.first && it.at < range.second }.sortedBy { it.at }
     val visible = matching.filter { it.metric == selected }
     val diastolic = if (metric == null) matching.filter { it.metric == HealthMetric.BloodPressureDiastolic } else emptyList()
     val markers = (medicine.items() + visits.items()).sortedBy { it.at }
@@ -92,7 +93,7 @@ internal fun LiveJournalHistory(
     val context = LocalContext.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val journal = stringResource(R.string.g3_journal)
-    val detail = profileName?.let { "$journal · $it" } ?: journal
+    val detail = profileName?.let { "$journal - $it" } ?: journal
     val metricLabel = metric?.let { stringResource(it.label) } ?: stringResource(R.string.showcase_s07_metric_bp)
     val pillMetricLabel = if (metric == null) stringResource(R.string.g3_history_bp_filter) else metricLabel
     val chooseDates = {
@@ -150,11 +151,17 @@ internal fun LiveJournalHistory(
 
         if (missingVisitAccess) {
             HistoryStatus(R.string.g3_history_visit_denied, R.string.g3_history_visit_denied_detail,
-                minHeight = 100, color = JournalColors.violetSoft, ink = JournalColors.violet)
+                minHeight = 100, color = JournalColors.infoSoft, ink = JournalColors.info)
         }
-        val isEmpty = readings is UiState.Success && visible.isEmpty() && diastolic.isEmpty() &&
+        val fromCache = snapshot?.fromCache == true
+        if (fromCache) JournalNotice(
+            stringResource(R.string.g3_tracking_cache_title),
+            stringResource(R.string.g3_tracking_cache_detail),
+        )
+        val isEmpty = !fromCache && readings is UiState.Success && visible.isEmpty() && diastolic.isEmpty() &&
             medicine is UiState.Success && (visits is UiState.Success || missingVisitAccess) && markers.isEmpty()
         when {
+            fromCache && visible.isEmpty() && diastolic.isEmpty() && markers.isEmpty() -> Unit
             isEmpty -> HistoryStatus(
                 R.string.g3_history_empty, R.string.g3_history_empty_detail,
                 color = JournalColors.muted, action = R.string.g3_history_custom_range,

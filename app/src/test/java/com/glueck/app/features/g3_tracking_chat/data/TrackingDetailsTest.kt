@@ -34,6 +34,13 @@ class TrackingDetailsTest {
         assertTrue(threshold.exceededBy(HealthReading(HealthMetric.Steps, 49.0, 1000)))
     }
 
+    @Test fun thresholdCacheSkipsUnknownMetricsAndInvalidBounds() {
+        val row = ThresholdRow("owner", "profile", "Steps", 50.0, 100.0, 1000, "owner")
+        assertEquals(UserThreshold(HealthMetric.Steps, 50.0, 100.0, 1000, "owner"), row.toThreshold())
+        assertNull(row.copy(metric = "LegacySteps").toThreshold())
+        assertNull(row.copy(lower = 101.0).toThreshold())
+    }
+
     @Test fun maternalProjectionRoundTripsAndRetainsLegacyChildMeasurements() {
         val pregnancy = Pregnancy(1000, 16, 2000, 58.5)
         val feeding = BabyCareEvent(2000, BabyCareKind.FEEDING, 20)

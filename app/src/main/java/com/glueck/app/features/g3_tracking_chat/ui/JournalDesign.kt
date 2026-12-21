@@ -35,28 +35,28 @@ import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 
-// Palette and line heights from the approved S07 and S08 V2 frames.
+// Shared color roles used by the journal components.
 internal object JournalColors {
     val dark: Boolean @Composable get() = MaterialTheme.colorScheme.background.luminance() < .5f
-    val canvas: Color @Composable get() = if (dark) Color(0xFF111112) else Color(0xFFF4F4F5)
-    val card: Color @Composable get() = if (dark) Color(0xFF1C1C1E) else Color.White
-    val muted: Color @Composable get() = if (dark) Color(0xFF28282B) else Color(0xFFF2F4F7)
-    val ink: Color @Composable get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF101828)
-    val secondary: Color @Composable get() = if (dark) Color(0xFFD4D4D8) else Color(0xFF344054)
-    val line: Color @Composable get() = if (dark) Color(0xFF39393D) else Color(0xFFE4E7EC)
-    val inverse: Color @Composable get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF101828)
-    val onInverse: Color @Composable get() = if (dark) Color(0xFF101828) else Color.White
-    val brand = Color(0xFF006B6D)
-    val teal: Color @Composable get() = if (dark) Color(0xFF49C8C3) else brand
-    val tealSoft: Color @Composable get() = if (dark) Color(0xFF173837) else Color(0xFFEAF8F5)
-    val green: Color @Composable get() = if (dark) Color(0xFF75E0A7) else Color(0xFF067647)
-    val greenSoft: Color @Composable get() = if (dark) Color(0xFF17372A) else Color(0xFFECFDF3)
-    val danger: Color @Composable get() = if (dark) Color(0xFFFDA29B) else Color(0xFFB42318)
-    val dangerSoft: Color @Composable get() = if (dark) Color(0xFF3C2223) else Color(0xFFFEF3F2)
-    val violet: Color @Composable get() = if (dark) Color(0xFFC4B5FD) else Color(0xFF4934A0)
-    val violetSoft: Color @Composable get() = if (dark) Color(0xFF272238) else Color(0xFFF2EDFF)
-    val warning: Color @Composable get() = if (dark) Color(0xFFFEC84B) else Color(0xFF933B08)
-    val warningSoft: Color @Composable get() = if (dark) Color(0xFF402F17) else Color(0xFFFFFAEB)
+    val canvas: Color @Composable get() = MaterialTheme.colorScheme.background
+    val card: Color @Composable get() = MaterialTheme.colorScheme.surface
+    val muted: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+    val ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+    val secondary: Color @Composable get() = GlueckTheme.colors.textSecondary
+    val line: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    val inverse: Color @Composable get() = GlueckTheme.colors.inverseCta
+    val onInverse: Color @Composable get() = GlueckTheme.colors.onInverseCta
+    val brand: Color @Composable get() = GlueckTheme.colors.brandAction
+    val teal: Color @Composable get() = MaterialTheme.colorScheme.primary
+    val tealSoft: Color @Composable get() = GlueckTheme.colors.brandSoft
+    val green: Color @Composable get() = GlueckTheme.colors.success
+    val greenSoft: Color @Composable get() = GlueckTheme.colors.successContainer
+    val danger: Color @Composable get() = GlueckTheme.colors.onDangerContainer
+    val dangerSoft: Color @Composable get() = GlueckTheme.colors.dangerContainer
+    val info: Color @Composable get() = GlueckTheme.colors.onInfoContainer
+    val infoSoft: Color @Composable get() = GlueckTheme.colors.infoContainer
+    val warning: Color @Composable get() = GlueckTheme.colors.onWarningContainer
+    val warningSoft: Color @Composable get() = GlueckTheme.colors.warningContainer
 }
 
 @Composable
@@ -94,9 +94,10 @@ internal fun JournalPage(
 private fun Modifier.journalBackdrop(darkGlow: Boolean): Modifier {
     val canvas = JournalColors.canvas
     if (!darkGlow || !JournalColors.dark) return background(canvas)
+    val highlight = GlueckTheme.colors.heroGlowBottomLeft.copy(alpha = .15f)
     return background(canvas).drawWithCache {
         val glow = Brush.radialGradient(
-            listOf(Color(0x263C7270), Color.Transparent),
+            listOf(highlight, Color.Transparent),
             center = Offset(size.width * .32f, size.height),
             radius = size.width * 1.1f,
         )
@@ -192,7 +193,7 @@ internal fun JournalCard(
 ) {
     val overlay = if (JournalColors.dark) .20f else .09f
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(radius.dp), color = color) {
-        val fill = if (tinted) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF078A89).copy(alpha = overlay), JournalColors.brand.copy(alpha = overlay)))) else Modifier
+        val fill = if (tinted) Modifier.background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.secondary.copy(alpha = overlay), JournalColors.brand.copy(alpha = overlay)))) else Modifier
         Column(fill.padding(padding.dp), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content)
     }
 }
@@ -211,7 +212,7 @@ internal fun JournalAction(
 ) {
     val shape = if (pill) CircleShape else RoundedCornerShape(14.dp)
     val color = if (secondary) JournalColors.card else if (destructive) JournalColors.dangerSoft else JournalColors.brand
-    val ink = if (secondary) JournalColors.ink else if (destructive) JournalColors.danger else Color.White
+    val ink = if (secondary) JournalColors.ink else if (destructive) JournalColors.danger else GlueckTheme.colors.onBrandAction
     val height = maxOf(if (pill) 54.dp else 50.dp, GlueckTheme.spacing.minTouchTarget)
     Button(onClick, modifier.heightIn(min = height),
         enabled = enabled, shape = shape,

@@ -45,7 +45,9 @@ internal data class ThresholdRow(
     val effectiveAt: Long,
     val setBy: String,
 ) {
-    fun toThreshold() = UserThreshold(HealthMetric.valueOf(metric), lower, upper, effectiveAt, setBy)
+    fun toThreshold(): UserThreshold? = HealthMetric.entries.firstOrNull { it.name == metric }
+        ?.let { UserThreshold(it, lower, upper, effectiveAt, setBy) }
+        ?.takeIf(UserThreshold::isValid)
 }
 
 @Entity(tableName = "maternal_records", primaryKeys = ["accountId", "profileId", "id"])

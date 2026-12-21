@@ -190,8 +190,8 @@ internal fun JournalManualReading(
                 options = KeyboardOptions(keyboardType = if (steps) KeyboardType.Number else KeyboardType.Decimal))
         }
         if (steps) {
-            JournalCard(Modifier.heightIn(min = 108.dp), color = JournalColors.violetSoft, padding = 20) {
-                JournalText(stringResource(R.string.g3_step_fallback_title), 15, FontWeight.SemiBold, JournalColors.violet)
+            JournalCard(Modifier.heightIn(min = 108.dp), color = JournalColors.infoSoft, padding = 20) {
+                JournalText(stringResource(R.string.g3_step_fallback_title), 15, FontWeight.SemiBold, JournalColors.info)
                 JournalText(stringResource(R.string.g3_step_fallback_body), color = JournalColors.secondary)
             }
         }

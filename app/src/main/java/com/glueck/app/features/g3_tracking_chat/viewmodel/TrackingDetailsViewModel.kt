@@ -2,6 +2,8 @@ package com.glueck.app.features.g3_tracking_chat.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.features.g3_tracking_chat.data.AndroidStepSensor
 import com.glueck.app.features.g3_tracking_chat.data.G3Target
@@ -29,6 +31,7 @@ internal class TrackingDetailsViewModel @Inject constructor(
     val tracking: LiveTrackingRepository,
     val sources: TrackingSources,
     private val stepSensor: AndroidStepSensor,
+    private val auth: AuthRepository,
 ) : ViewModel() {
     private data class StepSave(val target: G3Target, val id: UUID, val count: Int, val endedAt: Long)
 
@@ -39,7 +42,24 @@ internal class TrackingDetailsViewModel @Inject constructor(
     private var pending: StepSave? = null
     private var savingJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            auth.currentSession.collect { session ->
+                val target = recordingTarget ?: pending?.target
+                if (target != null && !session.matches(target)) {
+                    savingJob?.cancel()
+                    savingJob = null
+                    clearSteps()
+                }
+            }
+        }
+    }
+
+    private fun UserSession.matches(target: G3Target): Boolean =
+        isSignedIn && uid == target.accountId && activeProfileId == target.profileId
+
     fun startSteps(target: G3Target) {
+        if (!auth.currentSession.value.matches(target)) return
         if (collector?.isActive == true || pending != null || savingJob?.isActive == true) return
         if (!stepSensor.available) {
             mutableRecording.value = StepRecording.Unavailable
@@ -95,6 +115,10 @@ internal class TrackingDetailsViewModel @Inject constructor(
 
     fun discardSteps() {
         if (savingJob?.isActive == true) return
+        clearSteps()
+    }
+
+    private fun clearSteps() {
         collector?.cancel()
         collector = null
         recordingTarget = null

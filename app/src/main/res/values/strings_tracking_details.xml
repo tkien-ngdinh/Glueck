@@ -9,7 +9,7 @@
     <string name="g3_threshold_min_value">Từ %1$s %2$s</string>
     <string name="g3_threshold_max_value">Đến %1$s %2$s</string>
     <string name="g3_threshold_effective">Hiệu lực từ %1$s</string>
-    <string name="g3_threshold_exceeded">Vượt ngưỡng bạn đã đặt · %1$s %2$s · %3$s</string>
+    <string name="g3_threshold_exceeded">Vượt ngưỡng bạn đã đặt - %1$s %2$s - %3$s</string>
     <string name="g3_threshold_invalid">Nhập ít nhất một cận hợp lệ. Cận dưới phải nhỏ hơn hoặc bằng cận trên.</string>
     <string name="g3_step_session">Phiên bước chân</string>
     <string name="g3_step_sensor">Cảm biến bước chân</string>
@@ -20,8 +20,8 @@
     <string name="g3_step_permission">Cấp quyền vận động để đếm bước. Bạn cũng có thể ghi số bước bằng tay.</string>
     <string name="g3_journal_markers">Mốc thuốc và khám</string>
     <string name="g3_journal_partial">Một số mốc hiện chưa xem được.</string>
-    <string name="g3_marker_row">%1$s · %2$s · %3$s</string>
-    <string name="g3_marker_details">%1$s · %2$s · %3$s</string>
+    <string name="g3_marker_row">%1$s - %2$s - %3$s</string>
+    <string name="g3_marker_details">%1$s - %2$s - %3$s</string>
     <string name="g3_marker_med_due">Thuốc đến hạn</string>
     <string name="g3_marker_med_recorded">Đã ghi dùng thuốc</string>
     <string name="g3_marker_med_posted">Đã ghi dùng thuốc và trừ tồn</string>
@@ -35,7 +35,7 @@
     <string name="g3_record_delete">Xóa mục</string>
     <string name="g3_pregnancy_week">Tuần thai</string>
     <string name="g3_pregnancy_week_value">Tuần thai %1$d</string>
-    <string name="g3_pregnancy_visit_value">Khám thai · %1$s · %2$s</string>
+    <string name="g3_pregnancy_visit_value">Khám thai - %1$s - %2$s</string>
     <string name="g3_record_time_input">Thời điểm ghi nhận</string>
     <string name="g3_pregnancy_visit_input">Lịch khám thai (tùy chọn)</string>
     <string name="g3_select_date">Chọn ngày và giờ</string>
@@ -46,13 +46,13 @@
     <string name="g3_baby_sleep">Ngủ</string>
     <string name="g3_baby_duration">Thời lượng (phút)</string>
     <string name="g3_minutes">%1$d phút</string>
-    <string name="g3_date_time">%1$s · %2$s</string>
+    <string name="g3_date_time">%1$s - %2$s</string>
     <string name="g3_dose_planned">Dự kiến</string>
     <string name="g3_dose_completed">Đã tiêm</string>
     <string name="g3_dose_canceled">Đã hủy</string>
     <string name="g3_dose_undated">Chưa chốt ngày</string>
-    <string name="g3_dose_summary">%1$s · %2$s</string>
-    <string name="g3_dose_duplicate">Nghi trùng · chờ đối soát tại sổ tiêm</string>
+    <string name="g3_dose_summary">%1$s - %2$s</string>
+    <string name="g3_dose_duplicate">Nghi trùng - chờ đối soát tại sổ tiêm</string>
     <string name="g3_dose_no_certificate">Thiếu chứng từ</string>
     <string name="g3_dose_open">Mở sổ tiêm chủng</string>
     <string name="g3_profile_current">Hồ sơ đang theo dõi</string>
@@ -214,4 +214,6 @@
     <string name="g3_marker_med_posted_details">Lần dùng thuốc đã được ghi nhận và trừ tồn.</string>
     <string name="g3_marker_visit_details">Mốc từ lịch khám của hồ sơ đang xem.</string>
     <string name="g3_history_bp_filter">@string/showcase_s07_metric_bp</string>
+    <string name="g3_tracking_cache_title">Đang xem dữ liệu đã lưu</string>
+    <string name="g3_tracking_cache_detail">Dữ liệu sẽ cập nhật khi đồng bộ với máy chủ.</string>
 </resources>

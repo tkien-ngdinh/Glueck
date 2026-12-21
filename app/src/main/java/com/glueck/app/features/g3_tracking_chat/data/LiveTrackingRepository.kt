@@ -51,12 +51,15 @@ internal class LiveTrackingRepository @Inject constructor(
         target, CareScope.HEALTH_TRACKING,
         onReadDenied = { withContext(NonCancellable) { dao.clearJournal(target.accountId, target.profileId) } },
     ) {
-        collection(target, "health_logs").serverSnapshots().map { snapshot ->
+        val snapshots = collection(target, "health_logs").serverSnapshots()
+        snapshots.map { snapshot ->
             val rows = if (snapshot == null) dao.journal(target.accountId, target.profileId)
             else cacheJournal(target, snapshot.documents)
-            UiState.Success(rows.map { row ->
-                HealthReading(HealthMetric.valueOf(row.metric), row.value, row.occurredAt, row.source != "SENSOR")
-            })
+            UiState.Success(TrackingSnapshot(rows.mapNotNull { row ->
+                HealthMetric.entries.firstOrNull { it.name == row.metric }?.let { metric ->
+                    HealthReading(metric, row.value, row.occurredAt, row.source != "SENSOR")
+                }
+            }, fromCache = snapshot == null))
         }
     }
 
@@ -65,17 +68,17 @@ internal class LiveTrackingRepository @Inject constructor(
         onReadDenied = { withContext(NonCancellable) { dao.clearGrowth(target.accountId, target.profileId) } },
     ) {
         collection(target, "maternal_child").serverSnapshots().map { snapshot ->
-            if (snapshot == null) UiState.Success(dao.growth(target.accountId, target.profileId).map { it.measurement() })
+            val records = if (snapshot == null) dao.growth(target.accountId, target.profileId)
             else {
                 val rows = snapshot.documents.mapNotNull { it.growthRow(target) }
-                val records = database.withTransaction {
+                database.withTransaction {
                     access.assertCurrent(target)
                     dao.clearGrowth(target.accountId, target.profileId)
                     dao.insertGrowth(rows)
                     dao.growth(target.accountId, target.profileId)
                 }
-                UiState.Success(records.map { it.measurement() })
             }
+            UiState.Success(TrackingSnapshot(records.map { it.measurement() }, fromCache = snapshot == null))
         }
     }
 
@@ -92,7 +95,7 @@ internal class LiveTrackingRepository @Inject constructor(
                 dao.insertThresholds(confirmed)
                 confirmed
             }
-            UiState.Success(rows.map(ThresholdRow::toThreshold))
+            UiState.Success(rows.mapNotNull(ThresholdRow::toThreshold))
         }
     }
 

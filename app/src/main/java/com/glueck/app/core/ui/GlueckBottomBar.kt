@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.GlueckNavSurface
 
 @Immutable
 data class GlueckNavItem(
@@ -69,55 +70,33 @@ fun GlueckBottomBar(
     onSelect: (GlueckNavItem) -> Unit,
     modifier: Modifier = Modifier,
     showLabels: Boolean = false,
-    expanded: Boolean = false,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    val trackingDark = isDark && expanded
-    val capsuleShape = RoundedCornerShape(if (trackingDark) 36.dp else 30.dp)
+    val capsuleShape = RoundedCornerShape(30.dp)
 
     val containerBgModifier = if (isDark) {
         val navSurfaceBrush = Brush.verticalGradient(
-            colors = listOf(
-                if (trackingDark) Color(0xFF243247) else Color(0xFF191B21),
-                if (trackingDark) Color(0xFF172336) else Color(0xFF121418),
-                if (trackingDark) Color(0xFF101828) else Color(0xFF0C0D10),
-            ),
+            colors = GlueckNavSurface.darkFill,
         )
         val navBorderBrush = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFF54CBC6),
-                Color(0xFF213233),
-                Color(0xFF46BCB7),
-            ),
+            colors = GlueckNavSurface.darkRim,
         )
         Modifier
             .background(navSurfaceBrush, capsuleShape)
             .border(1.dp, navBorderBrush, capsuleShape)
     } else {
         val glassVerticalBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xD6FFFFFF),
-                Color(0xBAEAF8F5),
-                Color(0xC2D7F4F2),
-            ),
+            colors = GlueckNavSurface.lightFill,
         )
         val glassCyanSheen = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0x2849C8C3),
-                Color(0x148BE2E3),
-                Color(0x28006B6D),
-            ),
+            colors = GlueckNavSurface.lightSheen,
         )
         val glassTopSpecular = Brush.verticalGradient(
-            0.0f to Color(0x66FFFFFF),
+            0.0f to GlueckNavSurface.lightSpecular,
             0.35f to Color.Transparent,
         )
         val glassBorderBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xF2FFFFFF),
-                Color(0x6649C8C3),
-                Color(0xAAFFFFFF),
-            ),
+            colors = GlueckNavSurface.lightRim,
         )
         Modifier
             .background(glassVerticalBrush, capsuleShape)
@@ -129,7 +108,7 @@ fun GlueckBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = if (trackingDark) 24.dp else 16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -139,14 +118,14 @@ fun GlueckBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 372.dp)
-                .heightIn(min = if (trackingDark) 72.dp else 60.dp),
+                .heightIn(min = 60.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(capsuleShape)
                     .then(containerBgModifier)
-                    .padding(horizontal = 6.dp, vertical = if (trackingDark) 8.dp else 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -157,11 +136,10 @@ fun GlueckBottomBar(
                         isSelected = isSelected,
                         isDark = isDark,
                         showLabels = showLabels,
-                        expanded = trackingDark,
-                        minHeight = if (trackingDark) 56.dp else 48.dp,
+                        minHeight = 48.dp,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
-                            Modifier.width(if (trackingDark) 100.dp else 82.dp)
+                            Modifier.width(82.dp)
                         } else {
                             Modifier.weight(1f)
                         },
@@ -179,7 +157,6 @@ private fun GlueckNavBarItem(
     isDark: Boolean,
     showLabels: Boolean,
     minHeight: androidx.compose.ui.unit.Dp,
-    expanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -187,9 +164,7 @@ private fun GlueckNavBarItem(
     val spacing = GlueckTheme.spacing
     val interactionSource = remember { MutableInteractionSource() }
 
-    val targetTint = if (expanded) {
-        if (isSelected) Color(0xFF78D9CB) else Color(0xFFE2E9F0)
-    } else if (isDark) {
+    val targetTint = if (isDark) {
         if (isSelected) Color.White else extended.navIconUnselected
     } else {
         if (isSelected) extended.onNavGlow else extended.navIconUnselected
@@ -207,10 +182,7 @@ private fun GlueckNavBarItem(
     val pillModifier = if (isSelected) {
         if (isDark) {
             val darkPillBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF3E4046),
-                    Color(0xFF1D1F24),
-                ),
+                colors = GlueckNavSurface.darkSelection,
             )
             val darkPillBorder = Brush.verticalGradient(
                 colors = listOf(
@@ -223,16 +195,10 @@ private fun GlueckNavBarItem(
                 .border(1.dp, darkPillBorder, pillShape)
         } else {
             val lightPillBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xF2FFFFFF),
-                    Color(0xB8C5EFEF),
-                ),
+                colors = GlueckNavSurface.lightSelection,
             )
             val lightPillBorder = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White,
-                    Color(0x8849C8C3),
-                ),
+                colors = GlueckNavSurface.lightSelectionRim,
             )
             Modifier
                 .background(lightPillBrush, pillShape)

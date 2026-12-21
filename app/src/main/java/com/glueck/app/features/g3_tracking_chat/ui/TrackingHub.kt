@@ -46,12 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckWordmarkStyle
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.ui.GlueckAvatar
 import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckTealIconBox
 
-/** TAB04 · Theo dõi & chăm sóc, Glueck Figma nodes 2873:628 and 2873:636. */
+/** TAB04 - Theo dõi & chăm sóc, Glueck Figma nodes 2873:628 and 2873:636. */
 @Composable
 internal fun TrackingHubHeader(onOpenChat: () -> Unit, onOpenAccount: () -> Unit) {
     val context = LocalContext.current
@@ -138,7 +139,7 @@ internal fun TrackingHub(demo: Boolean, open: (ScreenId) -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(48.dp).background(if (JournalColors.dark) Color(0xFF173835) else Color(0xFFDDF5EF),
+                            Box(Modifier.size(48.dp).background(GlueckTheme.colors.brandSoft,
                                 RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
                                 Icon(entry.icon, null, Modifier.size(24.dp), tint = JournalColors.teal)
                             }
@@ -158,13 +159,15 @@ internal fun TrackingHub(demo: Boolean, open: (ScreenId) -> Unit) {
 @Composable
 private fun TrackingVisitCard(open: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
-    val gradient = Brush.linearGradient(listOf(Color(0xFF0B4445), Color(0xFF0D6D6A)))
+    val colors = GlueckTheme.colors
+    val gradient = Brush.linearGradient(listOf(colors.brandGradientStart, colors.brandGradientEnd))
+    val glowColor = colors.navGlowCenter.copy(alpha = .26f)
     Surface(open, Modifier.fillMaxWidth(), shape = shape, color = Color.Transparent) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 108.dp).background(gradient)
                 .drawWithCache {
                     val glow = Brush.radialGradient(
-                        listOf(Color(0x4449C8C3), Color.Transparent),
+                        listOf(glowColor, Color.Transparent),
                         center = Offset(size.width, 0f), radius = 108.dp.toPx(),
                     )
                     onDrawBehind { drawRect(glow) }
@@ -172,17 +175,17 @@ private fun TrackingVisitCard(open: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(48.dp).background(Color(0xFFDDF8EF), RoundedCornerShape(15.dp)),
+            Box(Modifier.size(48.dp).background(colors.heroBadgeSurface, RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Event, null, Modifier.size(24.dp), tint = Color(0xFF006B6D))
+                Icon(Icons.Outlined.Event, null, Modifier.size(24.dp), tint = colors.heroBadgeText)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                JournalText(stringResource(R.string.g3_visit), 20, FontWeight.Bold, Color.White, line = 26)
-                JournalText(stringResource(R.string.g3_hub_visit_detail), 14, color = Color(0xFFD8F8F0), line = 20)
+                JournalText(stringResource(R.string.g3_visit), 20, FontWeight.Bold, colors.onBrandAction, line = 26)
+                JournalText(stringResource(R.string.g3_hub_visit_detail), 14, color = colors.onBrandAction.copy(alpha = .90f), line = 20)
             }
-            Box(Modifier.size(34.dp).background(Color.White.copy(alpha = .17f), CircleShape),
+            Box(Modifier.size(34.dp).background(colors.onBrandAction.copy(alpha = .17f), CircleShape),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.onBrandAction)
             }
         }
     }

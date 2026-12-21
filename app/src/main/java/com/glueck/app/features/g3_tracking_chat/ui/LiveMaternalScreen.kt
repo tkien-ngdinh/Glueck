@@ -33,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.contracts.VaccinationDose
 import com.glueck.app.core.contracts.VaccinationDoseStatus
 import com.glueck.app.core.ui.UiState
@@ -302,7 +303,7 @@ private fun ColumnScope.PregnancyList(
                     }
                     val weight = pregnancy.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
                     val visit = pregnancy.visitAt?.let { stringResource(R.string.g3_pregnancy_visit_value, G3DateNumeric(it), G3Time(it)) }
-                    JournalText(listOfNotNull(weight, visit).joinToString(" · ").ifEmpty { stringResource(R.string.g3_record_not_set) },
+                    JournalText(listOfNotNull(weight, visit).joinToString(" - ").ifEmpty { stringResource(R.string.g3_record_not_set) },
                         14, color = JournalColors.secondary, line = 18)
                     if (!cached) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -352,7 +353,7 @@ private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: ()
         event.durationMinutes?.let { stringResource(R.string.g3_minutes, it) },
         event.diaperCondition?.let { stringResource(it.label) },
         event.measurement?.let { reading -> stringResource(R.string.g3_value_unit, G3Number(reading.weightKg), stringResource(R.string.g3_unit_kg))
-            .plus(" · ").plus(stringResource(R.string.g3_value_unit, G3Number(reading.lengthOrHeightCm), stringResource(R.string.g3_unit_cm))) },
+            .plus(" - ").plus(stringResource(R.string.g3_value_unit, G3Number(reading.lengthOrHeightCm), stringResource(R.string.g3_unit_cm))) },
         event.note,
     )
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -362,7 +363,7 @@ private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: ()
         }
         Column(Modifier.weight(1f)) {
             JournalText(recordLabel(event), 16, FontWeight.SemiBold)
-            if (detail.isNotEmpty()) JournalText(detail.joinToString(" · "), 13, color = JournalColors.secondary)
+            if (detail.isNotEmpty()) JournalText(detail.joinToString(" - "), 13, color = JournalColors.secondary)
         }
         val time = event.measurementTime ?: event.occurredAt.takeIf { event.measurement == null }
         time?.let { JournalText(G3Time(it), 13, FontWeight.SemiBold, JournalColors.secondary) }
@@ -388,7 +389,7 @@ private fun RecordActions(edit: () -> Unit, delete: () -> Unit) {
 internal fun RowScope.MaternalShortcut(label: Int, icon: ImageVector, highlighted: Boolean = false,
     enabled: Boolean = true, onClick: () -> Unit) {
     Surface(onClick, Modifier.weight(1f), enabled = enabled,
-        color = if (JournalColors.dark && highlighted) Color(0xFF194441) else JournalColors.tealSoft, shape = RoundedCornerShape(12.dp)) {
+        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else JournalColors.tealSoft, shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.heightIn(min = 58.dp).padding(top = 9.dp, bottom = 9.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(icon, null, Modifier.size(19.dp), tint = JournalColors.teal)
@@ -412,16 +413,11 @@ internal fun SmallMaternalAction(icon: ImageVector, label: String, size: Int = 4
 
 @Composable
 internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = null) {
-    val ivory = Color(0xFFF5F5F7)
-    val white = Color.White
-    val dark = JournalColors.dark
-    val gradient = if (pregnancy == null) {
-        Brush.linearGradient(if (dark) listOf(Color(0xFF004749), Color(0xFF00686A))
-            else listOf(Color(0xFF005152), Color(0xFF007375)))
-    } else {
-        Brush.linearGradient(if (dark) listOf(Color(0xFF084C4F), Color(0xFF02383B))
-            else listOf(Color(0xFF056867), Color(0xFF02595A)))
-    }
+    val colors = GlueckTheme.colors
+    val white = colors.onBrandAction
+    val ivory = white.copy(alpha = .90f)
+    val stops = listOf(colors.brandGradientStart, colors.brandGradientEnd)
+    val gradient = Brush.linearGradient(if (pregnancy == null) stops else stops.asReversed())
     Column(
         Modifier.fillMaxWidth().heightIn(min = if (pregnancy == null) 80.dp else 202.dp)
             .clip(RoundedCornerShape(if (pregnancy == null) 20.dp else 26.dp))
@@ -431,7 +427,7 @@ internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = 
     ) {
         if (pregnancy == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(Color(0xFF006B6D), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).background(colors.brandAction, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(24.dp), tint = white)
                 }
                 Column(Modifier.weight(1f)) {
@@ -558,7 +554,7 @@ private fun VaccinationTimeline(
                 is UiState.Error -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (denied) {
                         VaccinationState(Icons.Outlined.Lock, stringResource(R.string.g3_vaccine_forbidden),
-                            stringResource(R.string.g3_vaccine_forbidden_detail), JournalColors.violetSoft, JournalColors.violet)
+                            stringResource(R.string.g3_vaccine_forbidden_detail), JournalColors.infoSoft, JournalColors.info)
                     } else {
                         VaccinationState(Icons.Outlined.ErrorOutline, stringResource(R.string.g3_vaccine_error),
                             stringResource(R.string.g3_vaccine_error_detail), JournalColors.dangerSoft, JournalColors.danger)

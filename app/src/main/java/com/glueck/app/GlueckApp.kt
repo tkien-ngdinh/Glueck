@@ -309,7 +309,6 @@ private fun GlueckScaffold(
                     GlueckBottomBar(
                         items = navItems,
                         selectedId = selectedRoute?.route ?: AppRoute.FamilyHome.route,
-                        expanded = isTrackingHub,
                         onSelect = { navItem ->
                             AppRoute.topLevelRoutes.firstOrNull { it.route == navItem.id }?.let(onSelectRoute)
                         },

@@ -38,6 +38,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object G2DiModule {
     @Provides
+    @Singleton
     fun provideMedicationJournalQuery(
         mode: DataSourceMode,
         fake: Provider<FakeG2MedicationReadApi>,

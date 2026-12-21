@@ -946,7 +946,7 @@ service cloud.firestore {
             && (threshold.lower != null || threshold.upper != null)
             && (threshold.lower == null || threshold.upper == null || threshold.lower <= threshold.upper)
             && threshold.effectiveAtEpochMillis is int && threshold.effectiveAtEpochMillis >= 0
-            && threshold.setByAccountId == request.auth.uid && threshold.recordedAt == request.time;
+            && threshold.setByAccountId == currentUid() && threshold.recordedAt == request.time;
         }
 
         allow read: if isProfileOwner(profileId)

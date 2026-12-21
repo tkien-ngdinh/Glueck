@@ -128,7 +128,8 @@ internal fun LiveGrowthOverview(
     var metric by rememberSaveable { mutableStateOf(GrowthMetric.WEIGHT) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
-    val readings = data.items().sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
+    val growthSnapshot = (data as? UiState.Success)?.data
+    val readings = growthSnapshot?.records.orEmpty().sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
     val latest = readings.lastOrNull()
     val title = stringResource(R.string.g3_growth_dashboard_title)
     if (history || openDetails) {
@@ -136,8 +137,9 @@ internal fun LiveGrowthOverview(
         BackHandler(onBack = close)
         JournalPage(header = { JournalBack(close, title) }) {
             JournalHeading(stringResource(if (history) R.string.g3_growth_history_action else R.string.g3_growth_details))
+            if (growthSnapshot?.fromCache == true) GrowthCacheNotice()
             if (latest == null) {
-                JournalNotice(stringResource(R.string.g3_no_record))
+                if (growthSnapshot?.fromCache != true) JournalNotice(stringResource(R.string.g3_no_record))
             } else if (history) {
                 for (reading in readings.asReversed()) {
                     JournalCard {
@@ -159,6 +161,7 @@ internal fun LiveGrowthOverview(
             SmallMaternalAction(Icons.Outlined.Settings, stringResource(R.string.g3_settings)) { settings = true }
         })
     }, gap = 12, darkGlow = true) {
+        if (growthSnapshot?.fromCache == true) GrowthCacheNotice()
         if (latest != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
@@ -199,7 +202,7 @@ internal fun LiveGrowthOverview(
                     months.map { stringResource(R.string.g3_chart_month, it % 12 + 1) },
                     months.lastIndex, stringResource(R.string.g3_growth_who_chart_note),
                 )
-            } else {
+            } else if (!state.data.fromCache) {
                 JournalCard {
                     JournalText(stringResource(R.string.g3_recent_growth), 16, androidx.compose.ui.text.font.FontWeight.SemiBold)
                     JournalText(stringResource(R.string.g3_no_record), color = JournalColors.secondary)
@@ -220,6 +223,14 @@ internal fun LiveGrowthOverview(
             }
         },
         confirmButton = { TextButton({ settings = false }) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+@Composable
+private fun GrowthCacheNotice() {
+    JournalNotice(
+        stringResource(R.string.g3_tracking_cache_title),
+        stringResource(R.string.g3_tracking_cache_detail),
     )
 }
 

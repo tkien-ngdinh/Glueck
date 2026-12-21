@@ -53,6 +53,8 @@ internal data class MaternalChildRecord(
     val payload: MaternalChildPayload,
 )
 
+internal data class TrackingSnapshot<T>(val records: List<T>, val fromCache: Boolean)
+
 internal data class MaternalRecordSnapshot(val records: List<MaternalChildRecord>, val fromCache: Boolean)
 
 internal fun MaternalChildPayload.isValid(): Boolean =

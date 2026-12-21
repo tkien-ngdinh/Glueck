@@ -156,7 +156,7 @@ internal fun MaternalEntryForm(
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(Modifier.heightIn(min = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(22.dp), tint = JournalColors.secondary)
-                JournalText(if (age == null) profileName else "$profileName · $age", 14, FontWeight.SemiBold, JournalColors.secondary)
+                JournalText(if (age == null) profileName else "$profileName - $age", 14, FontWeight.SemiBold, JournalColors.secondary)
             }
             val heading = when (kind) {
                 BabyCareKind.FEEDING -> R.string.g3_baby_feeding_title
