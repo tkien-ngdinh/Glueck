@@ -1011,22 +1011,25 @@ service cloud.firestore {
         }
       }
 
-      // G4 C10 (#109): Support engagements with optimistic revisioning & C02 engagement isolation
+      // G4 C10 (#109): Support engagements with two-party confirmation, optimistic revisioning & C02 isolation
       match /engagements/{engagementId} {
         allow read: if hasSupportAccess(profileId, engagementId, 'READ');
 
+        // Always starts as PROPOSED; counterparty must confirm before becoming ACTIVE.
         allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
           && request.resource.data.engagementId == engagementId
           && request.resource.data.profileId == profileId
           && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
           && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.lastProposedByAccountId == currentUid()
+          && (!('acceptedByAccountId' in request.resource.data) || request.resource.data.acceptedByAccountId == null)
           && request.resource.data.helperName is string
           && request.resource.data.helperName.size() > 0
           && request.resource.data.scopeSummary is string
           && request.resource.data.scopeSummary.size() > 0
           && request.resource.data.periodLabel is string
           && request.resource.data.periodLabel.size() > 0
-          && request.resource.data.status in ['PROPOSED', 'ACTIVE']
+          && request.resource.data.status == 'PROPOSED'
           && request.resource.data.proposalRevision == 1
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time
@@ -1045,11 +1048,35 @@ service cloud.firestore {
           && request.resource.data.scopeSummary.size() > 0
           && request.resource.data.periodLabel is string
           && request.resource.data.periodLabel.size() > 0
-          && request.resource.data.status in ['PROPOSED', 'AGREED', 'ACTIVE', 'CLOSED']
           && request.resource.data.proposalRevision == resource.data.proposalRevision + 1
           && request.resource.data.updatedAt == request.time
-          && (request.resource.data.status != 'CLOSED'
-              || request.resource.data.closedAt == request.time);
+          && (
+            (
+              // Counter-proposal: proposer becomes currentUid(), clears acceptance
+              request.resource.data.status == 'PROPOSED'
+              && request.resource.data.lastProposedByAccountId == currentUid()
+              && (!('acceptedByAccountId' in request.resource.data) || request.resource.data.acceptedByAccountId == null)
+              && (!('closedAt' in request.resource.data) || request.resource.data.closedAt == null)
+            ) || (
+              // Two-party acceptance: ONLY counterparty (!= lastProposedByAccountId) may accept without altering terms
+              resource.data.status in ['PROPOSED', 'AGREED']
+              && request.resource.data.status in ['AGREED', 'ACTIVE']
+              && resource.data.lastProposedByAccountId is string
+              && currentUid() != resource.data.lastProposedByAccountId
+              && request.resource.data.lastProposedByAccountId == resource.data.lastProposedByAccountId
+              && request.resource.data.acceptedByAccountId == currentUid()
+              && request.resource.data.helperName == resource.data.helperName
+              && request.resource.data.scopeSummary == resource.data.scopeSummary
+              && request.resource.data.periodLabel == resource.data.periodLabel
+              && (!('closedAt' in request.resource.data) || request.resource.data.closedAt == null)
+            ) || (
+              // Close engagement: stamps closedAt and freezes future changes
+              request.resource.data.status == 'CLOSED'
+              && request.resource.data.closedAt == request.time
+              && request.resource.data.lastProposedByAccountId == resource.data.lastProposedByAccountId
+              && request.resource.data.get('acceptedByAccountId', null) == resource.data.get('acceptedByAccountId', null)
+            )
+          );
 
         allow delete: if false;
 
@@ -1116,16 +1143,20 @@ service cloud.firestore {
         }
       }
 
-      // G4 C10 (#109): Append-only community & care-coordination event board scoped by C02
+      // G4 C10 (#109): Append-only community & care-coordination event board scoped by C02.
+      // Direct field reference `resource.data.engagementId` (not .get()) ensures unfiltered list
+      // queries by engagement-scoped EXTERNAL_HELPER accounts are strictly rejected.
       match /support_events/{eventId} {
         allow read: if isProfileOwner(profileId)
-          || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.get('engagementId', null))
-          || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'READ', resource.data.get('engagementId', null));
+          || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId)
+          || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'READ', resource.data.engagementId);
 
-        allow create: if (
+        allow create: if 'engagementId' in request.resource.data
+          && (request.resource.data.engagementId == null || request.resource.data.engagementId is string)
+          && (
             isProfileOwner(profileId)
-            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.get('engagementId', null))
-            || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'WRITE', request.resource.data.get('engagementId', null))
+            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.engagementId)
+            || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'WRITE', request.resource.data.engagementId)
           )
           && request.resource.data.eventId == eventId
           && request.resource.data.profileId == profileId
@@ -1304,6 +1335,42 @@ service cloud.firestore {
     match /users/{uid}/push_inbox/{eventId} {
       allow read: if isSignedIn() && currentUid() == uid;
       allow write: if false;
+    }
+
+    // C10 (#109): Personal shift claim index enabling cross-engagement & cross-family overlap checks
+    // without exposing a helper's schedule in one family to another family.
+    match /users/{uid}/shift_claims/{claimId} {
+      allow read: if isSignedIn() && currentUid() == uid;
+
+      allow create: if isSignedIn()
+        && currentUid() == uid
+        && request.resource.data.keys().hasOnly([
+             'claimId', 'profileId', 'engagementId', 'shiftId', 'dayLabel',
+             'startHour', 'endHour', 'startEpochHour', 'endEpochHour',
+             'status', 'updatedAt'
+           ])
+        && request.resource.data.claimId == claimId
+        && claimId == request.resource.data.profileId + '__' + request.resource.data.engagementId + '__' + request.resource.data.shiftId
+        && request.resource.data.profileId is string
+        && request.resource.data.engagementId is string
+        && request.resource.data.shiftId is string
+        && request.resource.data.dayLabel is string && request.resource.data.dayLabel.size() > 0
+        && c10ValidShiftHours(request.resource.data.startHour, request.resource.data.endHour)
+        && request.resource.data.startEpochHour is int
+        && request.resource.data.endEpochHour is int
+        && request.resource.data.endEpochHour > request.resource.data.startEpochHour
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.profileId)/engagements/$(request.resource.data.engagementId)/shifts/$(request.resource.data.shiftId)).data.status == 'CLAIMED'
+        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.profileId)/engagements/$(request.resource.data.engagementId)/shifts/$(request.resource.data.shiftId)).data.assignedHelperUid == currentUid();
+
+      allow update: if isSignedIn()
+        && currentUid() == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status == 'CANCELED'
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
     }
 
     // C11 calls (G1 #82). Written only by Cloud Functions (Admin SDK); the two participants read

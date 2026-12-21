@@ -173,6 +173,7 @@ export function createStandalonePushServer(
 
   return createServer(async (req, res) => {
     const wrapped = wrapResponse(res);
+    try {
     const urlPath = (req.url ?? "/").split("?")[0];
 
     if (applyCorsHeaders({ method: req.method, headers: req.headers }, wrapped, options?.cors)) {
@@ -268,6 +269,16 @@ export function createStandalonePushServer(
     }
 
     sendJsonError(wrapped, 404, "NOT_FOUND", `Route not found: ${urlPath}`);
+    } catch (err) {
+      // Zero-PHI/PII: log only error class name; never crash the Node process on route errors.
+      const errorClass = err instanceof Error ? err.name : typeof err;
+      console.error(`[GlueckBackend] Unhandled route error (${errorClass})`);
+      if (!res.headersSent) {
+        sendJsonError(wrapped, 500, "INTERNAL_ERROR", "Internal server error.");
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
   });
 }
 

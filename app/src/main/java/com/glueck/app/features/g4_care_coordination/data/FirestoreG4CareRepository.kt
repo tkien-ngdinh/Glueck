@@ -27,18 +27,8 @@ import javax.inject.Singleton
 
 /**
  * Cloud Firestore implementation of [G4CareRepository] for C09 (S09 Care Tasks & Append-Only
- * Handoffs) and C10 (S10 Support Engagements, Atomic Transaction Shift Lock, and C02-scoped
- * Community/Coordination Event Board — #109).
- *
- * Security & concurrency invariants:
- * - Every read/write enforces backend Firestore Security Rules (`CARE_TASKS_HANDOFF` / `SUPPORT_SHIFTS`
- *   with C02 engagement isolation).
- * - Shift claiming executes inside a Firestore Transaction verifying `status == OPEN`,
- *   `assignedHelperUid == null`, no same-day overlap, and increments `lockVersion` atomically.
- * - Engagement updates enforce optimistic `proposalRevision + 1`; closing an engagement atomically
- *   cancels all OPEN/CLAIMED shifts in the same transaction.
- * - Handoffs and `support_events` are strictly append-only.
- * - Out-of-scope S22/S23 methods fail closed until #114.
+ * Handoffs) and C10 (S10 Support Engagements with Two-Party Confirmation, Atomic Transaction
+ * Shift Lock with Cross-Day & Cross-Family Overlap Prevention, and C02-Scoped Community Events).
  */
 @Singleton
 class FirestoreG4CareRepository @Inject constructor(
@@ -380,6 +370,58 @@ class FirestoreG4CareRepository @Inject constructor(
     // S10 / C10: Support Engagements, Atomic Shift Lock & Community Events (#109)
     // ========================================================================
 
+    override fun observeEngagements(
+        profileId: String,
+        scopedEngagementId: String?,
+    ): Flow<List<SupportEngagementItem>> = callbackFlow {
+        if (profileId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read support engagements"))
+            return@callbackFlow
+        }
+
+        // Engagement-scoped helpers observe only their single permitted engagement document.
+        if (!scopedEngagementId.isNullOrBlank()) {
+            val reg = engagementRef(profileId, scopedEngagementId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        close(mapFirestoreError(error))
+                        return@addSnapshotListener
+                    }
+                    val item = snapshot?.takeIf { it.exists() }?.toSupportEngagementItem(profileId)
+                    trySend(listOfNotNull(item))
+                }
+            awaitClose { reg.remove() }
+            return@callbackFlow
+        }
+
+        val registration = firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection(COLLECTION_ENGAGEMENTS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
+                val list = snapshot?.documents
+                    ?.mapNotNull { doc ->
+                        val item = doc.toSupportEngagementItem(profileId) ?: return@mapNotNull null
+                        val ts = doc.readEpochMillis("updatedAt") ?: doc.readEpochMillis("createdAt") ?: 0L
+                        ts to item
+                    }
+                    ?.sortedWith(compareByDescending<Pair<Long, SupportEngagementItem>> { it.first }.thenBy { it.second.engagementId })
+                    ?.map { it.second }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { registration.remove() }
+    }
+
     override fun observeEngagement(
         engagementId: String,
         profileId: String,
@@ -433,7 +475,7 @@ class FirestoreG4CareRepository @Inject constructor(
                     return@addSnapshotListener
                 }
                 val shifts = snapshot?.documents
-                    ?.mapNotNull { it.toSupportShiftItem(engagementId) }
+                    ?.mapNotNull { it.toSupportShiftItem(engagementId, profileId) }
                     ?.sortedWith(compareBy<SupportShiftItem>({ it.dayLabel }, { it.startHour }, { it.shiftId }))
                     .orEmpty()
                 trySend(shifts)
@@ -473,11 +515,13 @@ class FirestoreG4CareRepository @Inject constructor(
 
             tx.set(
                 engRef,
-                mapOf(
+                linkedMapOf<String, Any?>(
                     "engagementId" to engagementId,
                     "profileId" to profileId,
                     "ownerAccountId" to ownerAccountId,
                     "createdByAccountId" to uid,
+                    "lastProposedByAccountId" to uid,
+                    "acceptedByAccountId" to null,
                     "helperName" to trimmedHelper,
                     "scopeSummary" to trimmedScope,
                     "periodLabel" to trimmedPeriod,
@@ -507,6 +551,8 @@ class FirestoreG4CareRepository @Inject constructor(
                 proposalRevision = 1L,
                 status = EngagementStatus.PROPOSED,
                 profileId = profileId,
+                lastProposedByAccountId = uid,
+                acceptedByAccountId = null,
             )
         }.await()
     }
@@ -515,6 +561,7 @@ class FirestoreG4CareRepository @Inject constructor(
         engagementId: String,
         expectedRevision: Long,
         profileId: String,
+        actorUid: String?,
     ): Result<SupportEngagementItem> = runFirestoreOp {
         val uid = requireSignedInUid()
         val actorName = currentActorDisplayName(uid)
@@ -534,12 +581,16 @@ class FirestoreG4CareRepository @Inject constructor(
                     message = "Stale proposal revision",
                 )
             }
+            if (existing.lastProposedByAccountId.isNotBlank() && existing.lastProposedByAccountId == uid) {
+                throw ContractError.Forbidden("Proposer cannot self-approve their own proposal")
+            }
 
             val nextRevision = existing.proposalRevision + 1L
             tx.update(
                 engRef,
                 mapOf(
                     "status" to EngagementStatus.ACTIVE.name,
+                    "acceptedByAccountId" to uid,
                     "proposalRevision" to nextRevision,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
@@ -555,7 +606,11 @@ class FirestoreG4CareRepository @Inject constructor(
                 actorName = actorName,
             )
 
-            existing.copy(status = EngagementStatus.ACTIVE, proposalRevision = nextRevision)
+            existing.copy(
+                status = EngagementStatus.ACTIVE,
+                proposalRevision = nextRevision,
+                acceptedByAccountId = uid,
+            )
         }.await()
     }
 
@@ -563,6 +618,8 @@ class FirestoreG4CareRepository @Inject constructor(
         engagementId: String,
         updatedScopeSummary: String,
         profileId: String,
+        expectedRevision: Long?,
+        actorUid: String?,
     ): Result<SupportEngagementItem> = runFirestoreOp {
         val uid = requireSignedInUid()
         val actorName = currentActorDisplayName(uid)
@@ -580,13 +637,21 @@ class FirestoreG4CareRepository @Inject constructor(
             if (existing.status == EngagementStatus.CLOSED) {
                 throw ContractError.Forbidden("Cannot propose on closed engagement")
             }
+            if (expectedRevision != null && existing.proposalRevision != expectedRevision) {
+                throw ContractError.Conflict(
+                    serverRevision = existing.proposalRevision,
+                    message = "Stale proposal revision",
+                )
+            }
 
             val nextRevision = existing.proposalRevision + 1L
             tx.update(
                 engRef,
-                mapOf(
+                linkedMapOf<String, Any?>(
                     "scopeSummary" to trimmed,
                     "status" to EngagementStatus.PROPOSED.name,
+                    "lastProposedByAccountId" to uid,
+                    "acceptedByAccountId" to null,
                     "proposalRevision" to nextRevision,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
@@ -606,6 +671,8 @@ class FirestoreG4CareRepository @Inject constructor(
                 scopeSummary = trimmed,
                 status = EngagementStatus.PROPOSED,
                 proposalRevision = nextRevision,
+                lastProposedByAccountId = uid,
+                acceptedByAccountId = null,
             )
         }.await()
     }
@@ -632,8 +699,18 @@ class FirestoreG4CareRepository @Inject constructor(
                 return@runTransaction existing
             }
 
-            // Read all shift snapshots before performing any writes in the transaction.
+            // Read all shift snapshots and any caller-owned personal shift_claims before writing
             val shiftSnapshots = shiftRefs.map { tx.get(it) }
+            val ownClaimRefsToCancel = shiftSnapshots.mapNotNull { snap ->
+                val shift = snap.toSupportShiftItem(engagementId, profileId) ?: return@mapNotNull null
+                if (shift.assignedHelperUid == uid && shift.status == ShiftStatus.CLAIMED) {
+                    val claimId = C10ShiftLockLogic.buildPersonalClaimId(profileId, engagementId, shift.shiftId)
+                    val claimRef = userShiftClaimsCol(uid).document(claimId)
+                    if (tx.get(claimRef).exists()) claimRef else null
+                } else {
+                    null
+                }
+            }
 
             val nextRevision = existing.proposalRevision + 1L
             tx.update(
@@ -647,7 +724,7 @@ class FirestoreG4CareRepository @Inject constructor(
             )
 
             for (shiftSnap in shiftSnapshots) {
-                val shift = shiftSnap.toSupportShiftItem(engagementId) ?: continue
+                val shift = shiftSnap.toSupportShiftItem(engagementId, profileId) ?: continue
                 if (shift.status == ShiftStatus.OPEN || shift.status == ShiftStatus.CLAIMED) {
                     tx.update(
                         shiftSnap.reference,
@@ -658,6 +735,15 @@ class FirestoreG4CareRepository @Inject constructor(
                         ),
                     )
                 }
+            }
+            for (claimRef in ownClaimRefsToCancel) {
+                tx.update(
+                    claimRef,
+                    mapOf(
+                        "status" to "CANCELED",
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
             }
 
             appendEventInTransaction(
@@ -730,6 +816,7 @@ class FirestoreG4CareRepository @Inject constructor(
                 status = ShiftStatus.OPEN,
                 assignedHelperUid = null,
                 lockVersion = 1L,
+                profileId = profileId,
             )
             appendEventInTransaction(
                 tx = tx,
@@ -746,8 +833,8 @@ class FirestoreG4CareRepository @Inject constructor(
     }
 
     /**
-     * Atomically locks and claims an OPEN shift inside a Firestore Transaction to prevent two
-     * helpers from claiming the same shift or double-booking overlapping shifts on the same day.
+     * Atomically locks and claims an OPEN shift inside a Firestore Transaction while checking
+     * cross-day overnight boundaries and cross-engagement/cross-family overlaps via `users/{uid}/shift_claims`.
      */
     override suspend fun claimShift(
         shiftId: String,
@@ -761,10 +848,16 @@ class FirestoreG4CareRepository @Inject constructor(
         val shiftsCol = engRef.collection(COLLECTION_SHIFTS)
         val targetRef = shiftsCol.document(shiftId)
 
-        // Pre-fetch candidate shift refs in this engagement so we re-read them inside the transaction.
         val siblingRefs = shiftsCol.get(Source.SERVER).await().documents
             .map { it.reference }
             .filter { it.id != shiftId }
+
+        val activePersonalClaimRefs = userShiftClaimsCol(uid)
+            .whereEqualTo("status", "ACTIVE")
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .map { it.reference }
 
         firestore.runTransaction { tx ->
             val engSnap = tx.get(engRef)
@@ -774,11 +867,24 @@ class FirestoreG4CareRepository @Inject constructor(
 
             val targetSnap = tx.get(targetRef)
             if (!targetSnap.exists()) throw ContractError.NotFound("Shift not found: $shiftId")
-            val target = targetSnap.toSupportShiftItem(engagementId)
+            val target = targetSnap.toSupportShiftItem(engagementId, profileId)
                 ?: throw ContractError.NotFound("Invalid shift document: $shiftId")
 
             val siblings = siblingRefs.mapNotNull { ref ->
-                tx.get(ref).toSupportShiftItem(engagementId)
+                tx.get(ref).toSupportShiftItem(engagementId, profileId)
+            }
+            val siblingsById = siblings.associateBy { it.shiftId }
+
+            val personalClaims = activePersonalClaimRefs.mapNotNull { ref ->
+                val claim = tx.get(ref).toPersonalShiftClaim() ?: return@mapNotNull null
+                // Ignore stale local claim if the corresponding shift in this engagement was canceled
+                if (claim.profileId == profileId && claim.engagementId == engagementId) {
+                    val liveShift = siblingsById[claim.shiftId]
+                    if (liveShift != null && liveShift.status != ShiftStatus.CLAIMED) {
+                        return@mapNotNull null
+                    }
+                }
+                claim
             }
 
             C10ShiftLockLogic.validateShiftClaim(
@@ -787,7 +893,11 @@ class FirestoreG4CareRepository @Inject constructor(
                 existingShifts = siblings,
                 actorUid = uid,
                 helperName = resolvedHelper,
+                personalActiveClaims = personalClaims,
             )
+
+            val interval = C10ShiftLockLogic.toEpochHourInterval(target.dayLabel, target.startHour, target.endHour)
+                ?: throw ContractError.Forbidden("Invalid shift schedule window")
 
             val nextLockVersion = target.lockVersion + 1L
             tx.update(
@@ -798,6 +908,24 @@ class FirestoreG4CareRepository @Inject constructor(
                     "assignedHelperName" to resolvedHelper,
                     "claimedAt" to FieldValue.serverTimestamp(),
                     "lockVersion" to nextLockVersion,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+
+            val claimId = C10ShiftLockLogic.buildPersonalClaimId(profileId, engagementId, shiftId)
+            tx.set(
+                userShiftClaimsCol(uid).document(claimId),
+                mapOf(
+                    "claimId" to claimId,
+                    "profileId" to profileId,
+                    "engagementId" to engagementId,
+                    "shiftId" to shiftId,
+                    "dayLabel" to target.dayLabel,
+                    "startHour" to target.startHour,
+                    "endHour" to target.endHour,
+                    "startEpochHour" to interval.first,
+                    "endEpochHour" to interval.second,
+                    "status" to "ACTIVE",
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )
@@ -814,7 +942,7 @@ class FirestoreG4CareRepository @Inject constructor(
                 engagementId = engagementId,
                 eventType = SupportEventType.SHIFT_CLAIMED,
                 title = "$resolvedHelper đã nhận ca ${claimed.timeWindowLabel()}",
-                detail = "Ngày ${claimed.dayLabel} · Khóa ca #$nextLockVersion",
+                detail = "Ngày ${claimed.dayLabel}",
                 actorUid = uid,
                 actorName = resolvedHelper,
             )
@@ -840,7 +968,6 @@ class FirestoreG4CareRepository @Inject constructor(
         val colRef = firestore.collection(COLLECTION_PROFILES)
             .document(profileId)
             .collection(COLLECTION_SUPPORT_EVENTS)
-        // Filter by engagementId at query level so EXTERNAL_HELPER satisfies C02 Firestore Rules.
         val query = if (!engagementId.isNullOrBlank()) {
             colRef.whereEqualTo("engagementId", engagementId)
         } else {
@@ -884,7 +1011,7 @@ class FirestoreG4CareRepository @Inject constructor(
             .collection(COLLECTION_SUPPORT_EVENTS)
             .document(eventId)
             .set(
-                mapOf(
+                linkedMapOf<String, Any?>(
                     "eventId" to eventId,
                     "profileId" to profileId,
                     "engagementId" to engagementId,
@@ -930,6 +1057,11 @@ class FirestoreG4CareRepository @Inject constructor(
             .collection(COLLECTION_ENGAGEMENTS)
             .document(engagementId)
 
+    private fun userShiftClaimsCol(uid: String) =
+        firestore.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(COLLECTION_SHIFT_CLAIMS)
+
     private fun appendEventInTransaction(
         tx: Transaction,
         profileId: String,
@@ -947,7 +1079,7 @@ class FirestoreG4CareRepository @Inject constructor(
             .document(eventId)
         tx.set(
             eventRef,
-            mapOf(
+            linkedMapOf<String, Any?>(
                 "eventId" to eventId,
                 "profileId" to profileId,
                 "engagementId" to engagementId,
@@ -1063,10 +1195,16 @@ class FirestoreG4CareRepository @Inject constructor(
             proposalRevision = revision,
             status = status,
             profileId = getString("profileId") ?: profileId,
+            lastProposedByAccountId = getString("lastProposedByAccountId")
+                ?: getString("createdByAccountId").orEmpty(),
+            acceptedByAccountId = getString("acceptedByAccountId"),
         )
     }
 
-    private fun DocumentSnapshot.toSupportShiftItem(engagementId: String): SupportShiftItem? {
+    private fun DocumentSnapshot.toSupportShiftItem(
+        engagementId: String,
+        profileId: String,
+    ): SupportShiftItem? {
         val dayLabel = getString("dayLabel") ?: return null
         val startHour = getLong("startHour")?.toInt() ?: return null
         val endHour = getLong("endHour")?.toInt() ?: return null
@@ -1082,6 +1220,30 @@ class FirestoreG4CareRepository @Inject constructor(
             status = status,
             assignedHelperUid = getString("assignedHelperUid"),
             lockVersion = getLong("lockVersion") ?: 1L,
+            profileId = getString("profileId") ?: profileId,
+        )
+    }
+
+    private fun DocumentSnapshot.toPersonalShiftClaim(): PersonalShiftClaim? {
+        if (!exists() || getString("status") != "ACTIVE") return null
+        val profileId = getString("profileId") ?: return null
+        val engagementId = getString("engagementId") ?: return null
+        val shiftId = getString("shiftId") ?: return null
+        val dayLabel = getString("dayLabel") ?: return null
+        val startHour = getLong("startHour")?.toInt() ?: return null
+        val endHour = getLong("endHour")?.toInt() ?: return null
+        val startEpochHour = getLong("startEpochHour") ?: return null
+        val endEpochHour = getLong("endEpochHour") ?: return null
+        return PersonalShiftClaim(
+            claimId = getString("claimId") ?: id,
+            profileId = profileId,
+            engagementId = engagementId,
+            shiftId = shiftId,
+            dayLabel = dayLabel,
+            startHour = startHour,
+            endHour = endHour,
+            startEpochHour = startEpochHour,
+            endEpochHour = endEpochHour,
         )
     }
 
@@ -1118,11 +1280,13 @@ class FirestoreG4CareRepository @Inject constructor(
 
     private companion object {
         const val COLLECTION_PROFILES = "profiles"
+        const val COLLECTION_USERS = "users"
         const val COLLECTION_CARE_TASKS = "care_tasks"
         const val COLLECTION_HANDOFFS = "handoffs"
         const val COLLECTION_ADDENDUMS = "addendums"
         const val COLLECTION_ENGAGEMENTS = "engagements"
         const val COLLECTION_SHIFTS = "shifts"
         const val COLLECTION_SUPPORT_EVENTS = "support_events"
+        const val COLLECTION_SHIFT_CLAIMS = "shift_claims"
     }
 }

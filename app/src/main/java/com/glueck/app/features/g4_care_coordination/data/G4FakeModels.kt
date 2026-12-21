@@ -54,6 +54,8 @@ data class SupportEngagementItem(
     val proposalRevision: Long,
     val status: EngagementStatus,
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val lastProposedByAccountId: String = "",
+    val acceptedByAccountId: String? = null,
 )
 
 data class SupportShiftItem(
@@ -66,11 +68,28 @@ data class SupportShiftItem(
     val status: ShiftStatus,
     val assignedHelperUid: String? = null,
     val lockVersion: Long = 1L,
+    val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
 ) {
     /** Formats the time window including overnight indicator when endHour <= startHour. */
     fun timeWindowLabel(): String =
         "%02d:00 - %02d:00".format(startHour, endHour)
 }
+
+/**
+ * Helper-private active shift claim stored under `users/{uid}/shift_claims` to detect
+ * cross-engagement and cross-family time overlaps without leaking schedules across families.
+ */
+data class PersonalShiftClaim(
+    val claimId: String,
+    val profileId: String,
+    val engagementId: String,
+    val shiftId: String,
+    val dayLabel: String,
+    val startHour: Int,
+    val endHour: Int,
+    val startEpochHour: Long,
+    val endEpochHour: Long,
+)
 
 enum class SupportEventType {
     ENGAGEMENT_CREATED,

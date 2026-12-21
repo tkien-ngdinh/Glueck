@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.SocketTimeoutException
 
 /**
  * Offline unit tests for [GlueckBackendConfig] and [GlueckBackendPushDispatcher] (#109):
@@ -175,5 +176,39 @@ class GlueckBackendPushDispatcherTest {
 
         dispatcher.dispatchPushEvent(listOf("uid-caregiver-01"), validChatPayload()).getOrThrow()
         assertEquals("POST http://10.0.2.2:8081/dispatchPushEvent", transport.requests.single().first)
+    }
+
+    @Test
+    fun `retries once on Render cold-start 502 or SocketTimeoutException and succeeds on second attempt`() = runTest {
+        var attempts = 0
+        val flakyTransport = FakeHttpTransport(
+            onGet = { _, _ ->
+                attempts += 1
+                if (attempts == 1) BackendHttpResponse(502, "cold start")
+                else BackendHttpResponse(200, """{"ok":true,"service":"glueck-backend"}""")
+            },
+            onPost = { _, _, _ ->
+                attempts += 1
+                if (attempts == 3) throw SocketTimeoutException("Render waking up")
+                BackendHttpResponse(200, """{"ok":true,"fcmSentCount":1,"deniedCount":0,"deduplicatedCount":0}""")
+            },
+        )
+        val dispatcher = GlueckBackendPushDispatcher(
+            mode = DataSourceMode.FIREBASE,
+            tokenProvider = { "valid-token" },
+            httpTransport = flakyTransport,
+            configuredBaseUrlProvider = { "https://glueck.onrender.com" },
+            emulatorHostProvider = { "10.0.2.2" },
+            maxRetryAttempts = 1,
+            retryDelayMs = 0L,
+        )
+
+        val health = dispatcher.checkHealth().getOrThrow()
+        assertTrue(health.ok)
+        assertEquals(2, attempts)
+
+        val push = dispatcher.dispatchPushEvent(listOf("uid-cg-1"), validChatPayload()).getOrThrow()
+        assertEquals(1, push.fcmSentCount)
+        assertEquals(4, attempts)
     }
 }

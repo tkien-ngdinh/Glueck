@@ -1708,17 +1708,24 @@ before shift transfer.</string>
     <string name="g2_vax_review_merge">Merge into the kept entry</string>
     <string name="g2_vax_review_keep">These are separate doses</string>
 
-    <!-- G4 #109: C10 Support Engagement Creation, Shift Lock & Community Events -->
-    <string name="g4_s10_create_eng_title">Create Support Engagement (C10)</string>
+    <!-- G4 #109: Support Engagement Creation, Shift Lock & Community Events -->
+    <string name="g4_s10_create_eng_title">Create support engagement</string>
     <string name="g4_s10_helper_name_label">Helper name</string>
     <string name="g4_s10_scope_label">Support scope summary</string>
-    <string name="g4_s10_period_label">Period (e.g. 20/12 - 27/12/2026)</string>
-    <string name="g4_s10_btn_create_eng">Create Engagement</string>
+    <string name="g4_s10_period_label">Support period</string>
+    <string name="g4_s10_default_scope">Shift support and care handoff</string>
+    <string name="g4_s10_btn_create_eng">Create engagement</string>
+    <string name="g4_s10_btn_new_engagement">New engagement</string>
+    <string name="g4_s10_btn_cancel_create">Cancel</string>
+    <string name="g4_s10_select_engagement_title">Support engagements (%1$d)</string>
+    <string name="g4_s10_waiting_counterparty">Waiting for the other party to confirm this proposal.</string>
     <string name="g4_s10_btn_add_shift">Add open shift (%1$s · %2$s)</string>
-    <string name="g4_s10_msg_eng_created">Support engagement created in Firestore.</string>
+    <string name="g4_s10_msg_eng_created">Support engagement created and proposal sent.</string>
     <string name="g4_s10_msg_shift_created">Open shift added to engagement.</string>
     <string name="g4_s10_err_missing_eng_fields">Please enter helper name, scope, and period.</string>
-    <string name="g4_s10_err_shift_already_claimed">Shift was already claimed by another helper or overlaps.</string>
+    <string name="g4_s10_err_shift_already_claimed">This shift was already claimed or is no longer open.</string>
+    <string name="g4_s10_err_self_approve">The proposer cannot self-approve; the other party must confirm.</string>
+    <string name="g4_s10_err_load_failed">Unable to load support engagements due to permission or network error.</string>
     <string name="g4_c10_events_section">Community &amp; Coordination Events (%1$d)</string>
     <string name="g4_c10_events_empty">No support or community events recorded yet.</string>
     <string name="g4_c10_event_title_label">Event or community notice title</string>

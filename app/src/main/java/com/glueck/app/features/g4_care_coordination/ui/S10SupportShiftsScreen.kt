@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +108,8 @@ fun S10SupportShiftsScreen(
         onNewEventTitleChanged = viewModel::onNewEventTitleChanged,
         onNewEventDetailChanged = viewModel::onNewEventDetailChanged,
         onPostCommunityEvent = viewModel::postCommunityEvent,
+        onSelectEngagement = viewModel::selectEngagement,
+        onSetShowCreateEngagementForm = viewModel::setShowCreateEngagementForm,
         modifier = modifier,
     )
 }
@@ -134,6 +137,8 @@ fun S10SupportShiftsContent(
     onNewEventTitleChanged: (String) -> Unit = {},
     onNewEventDetailChanged: (String) -> Unit = {},
     onPostCommunityEvent: () -> Unit = {},
+    onSelectEngagement: (String) -> Unit = {},
+    onSetShowCreateEngagementForm: (Boolean) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -523,14 +528,80 @@ fun S10SupportShiftsContent(
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
 
-            Text(
-                text = stringResource(R.string.g4_figma_s10_details_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.g4_figma_s10_details_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.loadError == null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = extended.statTintPrimary,
+                        onClick = { onSetShowCreateEngagementForm(!state.showCreateEngagementForm) },
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (state.showCreateEngagementForm) R.string.g4_s10_btn_cancel_create
+                                    else R.string.g4_s10_btn_new_engagement,
+                                ),
+                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.engagements.size > 1) {
+                Text(
+                    text = stringResource(R.string.g4_s10_select_engagement_title, state.engagements.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extended.textMuted,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    state.engagements.forEach { item ->
+                        val isCurrent = item.engagementId == state.engagementId
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else extended.raisedSurface,
+                            onClick = { onSelectEngagement(item.engagementId) },
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "${item.helperName} · ${engagementStatusLabel(item.status)}",
+                                    style = GlueckTextStyles.label12Medium.scaledForEasyMode(),
+                                    color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             val eng = state.engagement
-            if (eng == null) {
+            if (state.loadError != null && eng == null) {
+                G4FeedbackBanner(state.loadError)
+            } else if (state.showCreateEngagementForm || eng == null) {
                 GlueckCard(border = null) {
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         Text(
@@ -593,12 +664,22 @@ fun S10SupportShiftsContent(
                             color = extended.textMuted,
                         )
                         if (eng.status != EngagementStatus.CLOSED) {
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s10_btn_accept_proposal),
-                                onClick = { onAcceptProposal(eng.proposalRevision) },
-                                leadingIcon = Icons.Rounded.Check,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            if (eng.status == EngagementStatus.PROPOSED) {
+                                if (state.canCurrentActorAcceptProposal) {
+                                    GlueckButton(
+                                        text = stringResource(R.string.g4_s10_btn_accept_proposal),
+                                        onClick = { onAcceptProposal(eng.proposalRevision) },
+                                        leadingIcon = Icons.Rounded.Check,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.g4_s10_waiting_counterparty),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.textMuted,
+                                    )
+                                }
+                            }
                             GlueckTextField(
                                 value = state.counterProposalInput,
                                 onValueChange = onCounterChanged,

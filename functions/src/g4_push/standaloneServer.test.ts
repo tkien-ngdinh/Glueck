@@ -288,4 +288,35 @@ describe("Shared Firebase Auth Middleware & Standalone Render Server (#109)", ()
     assert.equal(res.deduplicatedCount, 1);
     assert.deepEqual(res.deliveredAccountIds, []);
   });
+
+  it("catches thrown errors from extraRoutes, returns 500 JSON, and keeps the server alive", async () => {
+    const { deps } = createMinimalPushDeps();
+    const server = createStandalonePushServer(deps, {
+      extraRoutes: [
+        {
+          method: "POST",
+          path: "/v1/boom",
+          requireAuth: true,
+          handler: async () => {
+            throw new TypeError("Simulated handler failure");
+          },
+        },
+      ],
+    });
+
+    await withServer(server, async (baseUrl) => {
+      const boomRes = await fetch(`${baseUrl}/v1/boom`, {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-firebase-id-token" },
+      });
+      assert.equal(boomRes.status, 500);
+      const boomBody = (await boomRes.json()) as { ok: boolean; error: string };
+      assert.equal(boomBody.ok, false);
+      assert.equal(boomBody.error, "INTERNAL_ERROR");
+
+      // Server process must stay healthy for subsequent requests
+      const healthRes = await fetch(`${baseUrl}/healthz`);
+      assert.equal(healthRes.status, 200);
+    });
+  });
 });

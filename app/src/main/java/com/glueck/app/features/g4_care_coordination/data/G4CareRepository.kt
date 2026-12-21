@@ -12,18 +12,30 @@ import javax.inject.Singleton
 
 /**
  * Pure domain invariant checker for C10 support engagements and atomic shift locking (#109).
- * Decoupled from Firestore I/O so business rules can be unit-tested offline deterministically.
+ *
+ * Converts `(dayLabel, startHour, endHour)` to absolute epoch-hour intervals `[startEpochHour, endEpochHour)`
+ * so overnight shifts spanning two calendar days (e.g. `22:00-06:00` on Dec 20 vs `02:00-06:00` on Dec 21)
+ * and cross-engagement/cross-family claims are detected deterministically without API-26+ `java.time` dependencies.
  */
 object C10ShiftLockLogic {
 
+    const val CONFLICT_ALREADY_CLAIMED = "SHIFT_ALREADY_CLAIMED"
+    const val CONFLICT_OVERLAP = "SHIFT_TIME_OVERLAP"
+
     /**
-     * Normalizes an overnight shift end hour (e.g. `22:00 - 06:00` -> `22..30`).
+     * Normalizes an overnight shift end hour within a local 24h window (e.g. `22..06` -> `22..30`).
      */
     fun normalizeEndHour(startHour: Int, endHour: Int): Int =
         if (endHour <= startHour) endHour + 24 else endHour
 
     /**
      * Returns true when half-open intervals `[startA, endA)` and `[startB, endB)` overlap.
+     */
+    fun intervalsOverlap(startA: Long, endA: Long, startB: Long, endB: Long): Boolean =
+        startA < endB && startB < endA
+
+    /**
+     * Overload for integer hour windows (used by S22 reservation slots).
      */
     fun intervalsOverlap(startA: Int, endA: Int, startB: Int, endB: Int): Boolean =
         startA < endB && startB < endA
@@ -35,11 +47,59 @@ object C10ShiftLockLogic {
         startHour in 0..23 && endHour in 0..24 && startHour != endHour
 
     /**
-     * Evaluates whether [actorUid]/[helperName] can atomically claim [target] given [engagement]
-     * and [existingShifts] read inside a Firestore transaction.
+     * Parses an ISO-8601 date (`yyyy-MM-dd`) into civil epoch days since `1970-01-01`
+     * using Howard Hinnant's Gregorian algorithm (compatible with minSdk 24).
+     *
+     * @param dayLabel Date string formatted as `yyyy-MM-dd`.
+     * @return Epoch day number, or null if malformed.
+     */
+    fun parseIsoDateToEpochDay(dayLabel: String): Long? {
+        val parts = dayLabel.trim().split("-")
+        if (parts.size != 3) return null
+        val y0 = parts[0].toLongOrNull() ?: return null
+        val m0 = parts[1].toLongOrNull() ?: return null
+        val d = parts[2].toLongOrNull() ?: return null
+        if (m0 !in 1L..12L || d !in 1L..31L) return null
+        val y = if (m0 <= 2L) y0 - 1L else y0
+        val era = if (y >= 0L) y / 400L else (y - 399L) / 400L
+        val yoe = y - era * 400L
+        val doy = (153L * (m0 + if (m0 > 2L) -3L else 9L) + 2L) / 5L + d - 1L
+        val doe = yoe * 365L + yoe / 4L - yoe / 100L + doy
+        return era * 146097L + doe - 719468L
+    }
+
+    /**
+     * Computes absolute epoch-hour interval `[startEpochHour, endEpochHour)` for a shift.
+     * Overnight shifts (`endHour <= startHour`) extend seamlessly into the next calendar day.
+     *
+     * @param dayLabel ISO-8601 shift start date (`yyyy-MM-dd`).
+     * @param startHour Shift start hour (`0..23`).
+     * @param endHour Shift end hour (`0..24`, `!= startHour`).
+     * @return Pair `(startEpochHour, endEpochHour)`, or null when inputs are invalid.
+     */
+    fun toEpochHourInterval(dayLabel: String, startHour: Int, endHour: Int): Pair<Long, Long>? {
+        if (!isValidShiftWindow(startHour, endHour)) return null
+        val epochDay = parseIsoDateToEpochDay(dayLabel) ?: return null
+        val start = epochDay * 24L + startHour.toLong()
+        val duration = (normalizeEndHour(startHour, endHour) - startHour).toLong()
+        return start to (start + duration)
+    }
+
+    /**
+     * Deterministic document ID for `users/{uid}/shift_claims/{claimId}` matching `firestore.rules`.
+     */
+    fun buildPersonalClaimId(profileId: String, engagementId: String, shiftId: String): String =
+        "${profileId}__${engagementId}__${shiftId}"
+
+    /**
+     * Evaluates whether [actorUid]/[helperName] can atomically claim [target] given [engagement],
+     * [existingShifts] (within the engagement or repository), and [personalActiveClaims]
+     * (helper's claimed shifts across ALL engagements and ALL families).
      *
      * @throws ContractError.Forbidden when the parent engagement is already CLOSED.
-     * @throws ContractError.Conflict when [target] is no longer OPEN or overlaps another claimed shift.
+     * @throws ContractError.Conflict with [CONFLICT_ALREADY_CLAIMED] if shift is not OPEN.
+     * @throws ContractError.Conflict with [CONFLICT_OVERLAP] if shift overlaps any claimed shift
+     * across same day, adjacent overnight boundary, other engagements, or other families.
      */
     fun validateShiftClaim(
         engagement: SupportEngagementItem,
@@ -47,19 +107,37 @@ object C10ShiftLockLogic {
         existingShifts: List<SupportShiftItem>,
         actorUid: String?,
         helperName: String,
+        personalActiveClaims: List<PersonalShiftClaim> = emptyList(),
     ) {
         if (engagement.status == EngagementStatus.CLOSED) {
             throw ContractError.Forbidden("Cannot claim a shift on a closed engagement")
         }
         if (target.status != ShiftStatus.OPEN || !target.assignedHelperUid.isNullOrBlank()) {
-            throw ContractError.Conflict(message = "Shift is already claimed or unavailable")
+            throw ContractError.Conflict(message = CONFLICT_ALREADY_CLAIMED)
         }
-        val targetEnd = normalizeEndHour(target.startHour, target.endHour)
+
+        val targetInterval = toEpochHourInterval(target.dayLabel, target.startHour, target.endHour)
+        val targetClaimId = buildPersonalClaimId(engagement.profileId, target.engagementId, target.shiftId)
+
+        // 1. Check against personal shift claims across all engagements and families
+        if (targetInterval != null) {
+            val crossOverlap = personalActiveClaims.any { claim ->
+                claim.claimId != targetClaimId &&
+                    intervalsOverlap(
+                        claim.startEpochHour,
+                        claim.endEpochHour,
+                        targetInterval.first,
+                        targetInterval.second,
+                    )
+            }
+            if (crossOverlap) {
+                throw ContractError.Conflict(message = CONFLICT_OVERLAP)
+            }
+        }
+
+        // 2. Check against claimed shifts in existingShifts (including cross-day overnight boundaries)
         val hasOverlap = existingShifts.any { other ->
             if (other.shiftId == target.shiftId || other.status != ShiftStatus.CLAIMED) {
-                return@any false
-            }
-            if (other.dayLabel != target.dayLabel) {
                 return@any false
             }
             val sameHelper = when {
@@ -67,15 +145,27 @@ object C10ShiftLockLogic {
                     other.assignedHelperUid == actorUid
                 else -> other.assignedHelperName.equals(helperName, ignoreCase = true)
             }
-            sameHelper && intervalsOverlap(
-                other.startHour,
-                normalizeEndHour(other.startHour, other.endHour),
-                target.startHour,
-                targetEnd,
-            )
+            if (!sameHelper) return@any false
+
+            val otherInterval = toEpochHourInterval(other.dayLabel, other.startHour, other.endHour)
+            if (targetInterval != null && otherInterval != null) {
+                intervalsOverlap(
+                    otherInterval.first,
+                    otherInterval.second,
+                    targetInterval.first,
+                    targetInterval.second,
+                )
+            } else {
+                other.dayLabel == target.dayLabel && intervalsOverlap(
+                    other.startHour,
+                    normalizeEndHour(other.startHour, other.endHour),
+                    target.startHour,
+                    normalizeEndHour(target.startHour, target.endHour),
+                )
+            }
         }
         if (hasOverlap) {
-            throw ContractError.Conflict(message = "Shift overlaps with an existing claimed shift")
+            throw ContractError.Conflict(message = CONFLICT_OVERLAP)
         }
     }
 }
@@ -120,6 +210,10 @@ interface G4CareRepository {
     ): Result<CareHandoffItem>
 
     // S10 & C10 Support Engagements, Atomic Shift Lock & Community Events
+    fun observeEngagements(
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        scopedEngagementId: String? = null,
+    ): Flow<List<SupportEngagementItem>>
     fun observeEngagement(
         engagementId: String,
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
@@ -139,11 +233,14 @@ interface G4CareRepository {
         engagementId: String,
         expectedRevision: Long,
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        actorUid: String? = null,
     ): Result<SupportEngagementItem>
     suspend fun counterProposeEngagement(
         engagementId: String,
         updatedScopeSummary: String,
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        expectedRevision: Long? = null,
+        actorUid: String? = null,
     ): Result<SupportEngagementItem>
     suspend fun closeEngagement(
         engagementId: String,
@@ -344,6 +441,16 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         Result.success(updated)
     }
 
+    override fun observeEngagements(
+        profileId: String,
+        scopedEngagementId: String?,
+    ): Flow<List<SupportEngagementItem>> = engagementsFlow.map { list ->
+        list.filter { item ->
+            item.profileId == profileId &&
+                (scopedEngagementId.isNullOrBlank() || item.engagementId == scopedEngagementId)
+        }
+    }
+
     override fun observeEngagement(
         engagementId: String,
         profileId: String,
@@ -380,6 +487,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = 1L,
             status = EngagementStatus.PROPOSED,
             profileId = profileId,
+            lastProposedByAccountId = FakeAccessChecker.ACTOR_OWNER,
+            acceptedByAccountId = null,
         )
         engagementsFlow.value = listOf(item) + engagementsFlow.value
         recordFakeEventLocked(
@@ -397,6 +506,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         engagementId: String,
         expectedRevision: Long,
         profileId: String,
+        actorUid: String?,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val current = engagementsFlow.value
         val existing = current.firstOrNull { it.engagementId == engagementId }
@@ -412,9 +522,16 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
                 ),
             )
         }
+        val effectiveActor = actorUid?.takeIf { it.isNotBlank() } ?: FakeAccessChecker.ACTOR_OWNER
+        if (existing.lastProposedByAccountId.isNotBlank() && existing.lastProposedByAccountId == effectiveActor) {
+            return@withLock Result.failure(
+                ContractError.Forbidden("Proposer cannot self-approve their own proposal"),
+            )
+        }
         val updated = existing.copy(
             status = EngagementStatus.ACTIVE,
             proposalRevision = existing.proposalRevision + 1L,
+            acceptedByAccountId = effectiveActor,
         )
         engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
         recordFakeEventLocked(
@@ -432,6 +549,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         engagementId: String,
         updatedScopeSummary: String,
         profileId: String,
+        expectedRevision: Long?,
+        actorUid: String?,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val trimmed = updatedScopeSummary.trim()
         if (trimmed.isEmpty()) {
@@ -443,10 +562,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         if (existing.status == EngagementStatus.CLOSED) {
             return@withLock Result.failure(ContractError.Forbidden("Cannot propose on closed engagement"))
         }
+        if (expectedRevision != null && existing.proposalRevision != expectedRevision) {
+            return@withLock Result.failure(
+                ContractError.Conflict(
+                    serverRevision = existing.proposalRevision,
+                    message = "Stale proposal revision",
+                ),
+            )
+        }
+        val effectiveActor = actorUid?.takeIf { it.isNotBlank() } ?: FakeAccessChecker.ACTOR_OWNER
         val updated = existing.copy(
             scopeSummary = trimmed,
             status = EngagementStatus.PROPOSED,
             proposalRevision = existing.proposalRevision + 1L,
+            lastProposedByAccountId = effectiveActor,
+            acceptedByAccountId = null,
         )
         engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
         recordFakeEventLocked(
@@ -515,6 +645,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             status = ShiftStatus.OPEN,
             assignedHelperUid = null,
             lockVersion = 1L,
+            profileId = eng.profileId,
         )
         shiftsFlow.value = shiftsFlow.value + item
         recordFakeEventLocked(
@@ -540,6 +671,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         val eng = engagementsFlow.value.firstOrNull { it.engagementId == target.engagementId }
             ?: return@withLock Result.failure(ContractError.NotFound("Engagement not found: ${target.engagementId}"))
         try {
+            // Passes ALL shifts across all engagements/profiles to enforce cross-engagement & cross-day overlap
             C10ShiftLockLogic.validateShiftClaim(
                 engagement = eng,
                 target = target,
@@ -561,7 +693,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             engagementId = eng.engagementId,
             eventType = SupportEventType.SHIFT_CLAIMED,
             title = "$helperName đã nhận ca ${updated.timeWindowLabel()}",
-            detail = "Ngày ${updated.dayLabel} (Khóa ca #${updated.lockVersion})",
+            detail = "Ngày ${updated.dayLabel}",
             actorName = helperName,
         )
         Result.success(updated)
@@ -573,7 +705,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     ): Flow<List<SupportEventItem>> = supportEventsFlow.map { list ->
         list.filter { event ->
             event.profileId == profileId &&
-                (engagementId == null || event.engagementId == null || event.engagementId == engagementId)
+                (engagementId == null || event.engagementId == engagementId)
         }
     }
 
@@ -889,6 +1021,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = 2L,
             status = EngagementStatus.PROPOSED,
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            lastProposedByAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
+            acceptedByAccountId = null,
         ),
     )
 
@@ -932,7 +1066,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
             eventType = SupportEventType.SHIFT_CLAIMED,
             title = "Cô Mai đã nhận ca chiều 14:00 - 18:00",
-            detail = "Khóa ca nguyên tử thành công, sẵn sàng bàn giao đầu ca.",
+            detail = "Đã khóa ca và sẵn sàng bàn giao đầu ca.",
             actorAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
             actorName = "Cô Mai",
             createdAtLabel = "13:45",

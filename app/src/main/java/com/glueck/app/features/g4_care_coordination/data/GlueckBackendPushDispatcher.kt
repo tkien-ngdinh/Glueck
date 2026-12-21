@@ -1,5 +1,6 @@
 package com.glueck.app.features.g4_care_coordination.data
 
+import android.util.Log
 import com.glueck.app.BuildConfig
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.PushEventPayload
@@ -7,10 +8,12 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.notification.PushPayloadSanitizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -164,9 +167,10 @@ class UrlConnectionBackendHttpTransport @Inject constructor() : BackendHttpTrans
         }
     }
 
-    private companion object {
-        const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 15_000
+    internal companion object {
+        // Sized to tolerate Render Free Tier cold-start wakeups (14-35s) cleanly.
+        const val CONNECT_TIMEOUT_MS = 20_000
+        const val READ_TIMEOUT_MS = 45_000
     }
 }
 
@@ -194,7 +198,8 @@ data class RemotePushDispatchResult(
  * Authenticated Android HTTP client calling Glueck's zero-Blaze Render backend (`GET /healthz`
  * and `POST /dispatchPushEvent` with `Authorization: Bearer <Firebase ID Token>`).
  *
- * Enforces Zero-PHI/PII sanitization via [PushPayloadSanitizer] before transmitting any payload.
+ * Includes cold-start tolerant timeouts (20s connect / 45s read) and a bounded retry on transient
+ * 502/503/504 or socket timeout errors. Enforces Zero-PHI/PII sanitization via [PushPayloadSanitizer].
  */
 @Singleton
 class GlueckBackendPushDispatcher internal constructor(
@@ -203,6 +208,8 @@ class GlueckBackendPushDispatcher internal constructor(
     private val httpTransport: BackendHttpTransport,
     private val configuredBaseUrlProvider: () -> String,
     private val emulatorHostProvider: () -> String,
+    private val maxRetryAttempts: Int = DEFAULT_MAX_RETRY_ATTEMPTS,
+    private val retryDelayMs: Long = DEFAULT_RETRY_DELAY_MS,
 ) {
 
     @Inject
@@ -228,13 +235,18 @@ class GlueckBackendPushDispatcher internal constructor(
             mode = mode,
             configuredBaseUrl = configuredBaseUrlProvider(),
             emulatorHost = emulatorHostProvider(),
-        ) ?: return@runBackendOp BackendHealthResult(ok = true, statusCode = 200, rawBody = "{\"ok\":true,\"mode\":\"fake\"}")
+        ) ?: return@runBackendOp BackendHealthResult(
+            ok = true,
+            statusCode = 200,
+            rawBody = "{\"ok\":true,\"mode\":\"fake\"}",
+        )
 
-        val response = httpTransport.get("$baseUrl/healthz")
+        val response = executeWithColdStartRetry { httpTransport.get("$baseUrl/healthz") }
         if (response.statusCode != 200) {
             throw mapHttpFailure(response.statusCode, response.body)
         }
         val ok = response.body.contains("\"ok\":true") || response.body.contains("\"ok\": true")
+        safeLogInfo("healthz status=${response.statusCode} ok=$ok")
         BackendHealthResult(ok = ok, statusCode = response.statusCode, rawBody = response.body)
     }
 
@@ -274,21 +286,55 @@ class GlueckBackendPushDispatcher internal constructor(
             ?: throw ContractError.Unauthenticated("Firebase Auth ID token is required to call Render backend")
 
         val jsonBody = buildDispatchRequestJson(recipientAccountIds, payload)
-        val response = httpTransport.postJson(
-            url = "$baseUrl/dispatchPushEvent",
-            jsonBody = jsonBody,
-            headers = mapOf("Authorization" to "Bearer $idToken"),
-        )
+        val response = executeWithColdStartRetry {
+            httpTransport.postJson(
+                url = "$baseUrl/dispatchPushEvent",
+                jsonBody = jsonBody,
+                headers = mapOf("Authorization" to "Bearer $idToken"),
+            )
+        }
         if (response.statusCode !in 200..299) {
+            safeLogWarn("dispatchPushEvent failed eventType=${payload.type.name} status=${response.statusCode}")
             throw mapHttpFailure(response.statusCode, response.body)
         }
+        val sentCount = extractJsonInt(response.body, "fcmSentCount")
+        val deniedCount = extractJsonInt(response.body, "deniedCount")
+        val dedupCount = extractJsonInt(response.body, "deduplicatedCount")
+        safeLogInfo(
+            "dispatchPushEvent ok mode=${mode.name} eventType=${payload.type.name} " +
+                "eventId=${payload.eventId} status=${response.statusCode} sent=$sentCount denied=$deniedCount",
+        )
         RemotePushDispatchResult(
             eventId = payload.eventId,
-            fcmSentCount = extractJsonInt(response.body, "fcmSentCount"),
-            deniedCount = extractJsonInt(response.body, "deniedCount"),
-            deduplicatedCount = extractJsonInt(response.body, "deduplicatedCount"),
+            fcmSentCount = sentCount,
+            deniedCount = deniedCount,
+            deduplicatedCount = dedupCount,
             rawBody = response.body,
         )
+    }
+
+    private suspend fun executeWithColdStartRetry(
+        request: suspend () -> BackendHttpResponse,
+    ): BackendHttpResponse {
+        var attempt = 0
+        while (true) {
+            try {
+                val res = request()
+                if (res.statusCode in TRANSIENT_RETRY_CODES && attempt < maxRetryAttempts) {
+                    attempt += 1
+                    if (retryDelayMs > 0L) delay(retryDelayMs)
+                    continue
+                }
+                return res
+            } catch (timeout: SocketTimeoutException) {
+                if (attempt < maxRetryAttempts) {
+                    attempt += 1
+                    if (retryDelayMs > 0L) delay(retryDelayMs)
+                    continue
+                }
+                throw timeout
+            }
+        }
     }
 
     internal fun buildDispatchRequestJson(
@@ -362,7 +408,19 @@ class GlueckBackendPushDispatcher internal constructor(
         return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
+    private fun safeLogInfo(msg: String) {
+        runCatching { Log.i(LOG_TAG, msg) }
+    }
+
+    private fun safeLogWarn(msg: String) {
+        runCatching { Log.w(LOG_TAG, msg) }
+    }
+
     private companion object {
+        const val LOG_TAG = "GlueckPushClient"
+        const val DEFAULT_MAX_RETRY_ATTEMPTS = 1
+        const val DEFAULT_RETRY_DELAY_MS = 1_500L
+        val TRANSIENT_RETRY_CODES = setOf(502, 503, 504)
         val OPAQUE_ID_REGEX = Regex("^[A-Za-z0-9._:-]{1,128}$")
     }
 }

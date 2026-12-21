@@ -1709,17 +1709,24 @@ trước khi chuyển ca.</string>
     <string name="g2_vax_review_merge">Gộp vào mục được giữ</string>
     <string name="g2_vax_review_keep">Đây là hai mũi riêng</string>
 
-    <!-- G4 #109: C10 Support Engagement Creation, Shift Lock & Community Events -->
-    <string name="g4_s10_create_eng_title">Tạo đợt hỗ trợ mới (C10)</string>
+    <!-- G4 #109: Support Engagement Creation, Shift Lock & Community Events -->
+    <string name="g4_s10_create_eng_title">Tạo đợt hỗ trợ mới</string>
     <string name="g4_s10_helper_name_label">Tên người hỗ trợ</string>
     <string name="g4_s10_scope_label">Phạm vi hỗ trợ</string>
-    <string name="g4_s10_period_label">Thời gian đợt (vd: 20/12 - 27/12/2026)</string>
+    <string name="g4_s10_period_label">Thời gian đợt hỗ trợ</string>
+    <string name="g4_s10_default_scope">Hỗ trợ theo ca và bàn giao chăm sóc</string>
     <string name="g4_s10_btn_create_eng">Tạo đợt hỗ trợ</string>
+    <string name="g4_s10_btn_new_engagement">Tạo đợt mới</string>
+    <string name="g4_s10_btn_cancel_create">Hủy</string>
+    <string name="g4_s10_select_engagement_title">Các đợt hỗ trợ (%1$d)</string>
+    <string name="g4_s10_waiting_counterparty">Đang chờ bên còn lại xác nhận đề xuất này.</string>
     <string name="g4_s10_btn_add_shift">Thêm ca trống (%1$s · %2$s)</string>
-    <string name="g4_s10_msg_eng_created">Đã tạo đợt hỗ trợ mới trên Firestore.</string>
+    <string name="g4_s10_msg_eng_created">Đã tạo đợt hỗ trợ mới và gửi đề xuất.</string>
     <string name="g4_s10_msg_shift_created">Đã thêm ca trống mới vào đợt hỗ trợ.</string>
     <string name="g4_s10_err_missing_eng_fields">Vui lòng nhập đầy đủ tên người hỗ trợ, phạm vi và thời gian.</string>
-    <string name="g4_s10_err_shift_already_claimed">Ca này đã có người khác nhận hoặc trùng khung giờ.</string>
+    <string name="g4_s10_err_shift_already_claimed">Ca này đã có người khác nhận hoặc không còn trống.</string>
+    <string name="g4_s10_err_self_approve">Người gửi đề xuất không thể tự chấp nhận; cần bên còn lại xác nhận.</string>
+    <string name="g4_s10_err_load_failed">Không thể tải dữ liệu đợt hỗ trợ do thiếu quyền hoặc lỗi kết nối.</string>
     <string name="g4_c10_events_section">Bảng sự kiện cộng đồng &amp; điều phối (%1$d)</string>
     <string name="g4_c10_events_empty">Chưa có sự kiện hỗ trợ hoặc ghi chú cộng đồng nào.</string>
     <string name="g4_c10_event_title_label">Tiêu đề sự kiện / thông báo nhóm</string>

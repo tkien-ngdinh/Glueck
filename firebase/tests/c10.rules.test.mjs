@@ -2,12 +2,15 @@
  * C10 Firestore Rules & Atomic Shift Claim/Lock Transaction tests (#109).
  *
  * Verifies:
- * 1. Support engagement creation, optimistic proposalRevision (+1), C02 engagement isolation,
- *    and immutable CLOSED state.
+ * 1. Two-party engagement confirmation (PROPOSED only on create, proposer cannot self-approve,
+ *    counterparty accepts without altering terms), optimistic proposalRevision (+1),
+ *    C02 engagement isolation, and immutable CLOSED state.
  * 2. Atomic shift claim/lock via concurrent Firestore transactions (only one winner; loser
- *    rejected; direct overwrite of CLAIMED shift denied by rules).
+ *    rejected; direct overwrite denied) + private users/{uid}/shift_claims pairing.
  * 3. Shift cancellation guard (owner / claimant / atomic engagement close only).
- * 4. Append-only community & coordination support_events board enforcing C02 permissions.
+ * 4. Append-only C10 support_events enforcing strict C02 isolation on BOTH `get` and `list`
+ *    (unfiltered list and cross-engagement list are denied for EXTERNAL_HELPER; filtered own
+ *    engagement list succeeds).
  */
 
 import * as assert from "node:assert/strict";
@@ -21,14 +24,18 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from "firebase/firestore";
 
@@ -95,7 +102,7 @@ async function seedC10Fixtures() {
       revision: 1,
       updatedAt: Timestamp.now(),
     });
-    // View-only user: READ only on SUPPORT_SHIFTS
+    // View-only user: unscoped READ on SUPPORT_SHIFTS & CARE_TASKS_HANDOFF
     await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-viewonly"), {
       targetType: "PROFILE",
       profileId: "profile-1",
@@ -114,15 +121,16 @@ async function seedC10Fixtures() {
 }
 
 describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)", () => {
-  it("enforces C02 engagement isolation, optimistic proposalRevision, and immutable CLOSED state", async () => {
+  it("enforces two-party confirmation (blocks create-ACTIVE & self-approve), C02 isolation, revisioning, and immutable CLOSED state", async () => {
     await seedC10Fixtures();
     const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
     const helperADb = testEnv.authenticatedContext("uid-helper-a").firestore();
     const viewOnlyDb = testEnv.authenticatedContext("uid-viewonly").firestore();
     const outsiderDb = testEnv.authenticatedContext("uid-outsider").firestore();
 
-    const eng1Ref = doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01");
-    const eng2Ref = doc(ownerDb, "profiles", "profile-1", "engagements", "eng-02");
+    const eng1OwnerRef = doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01");
+    const eng1HelperRef = doc(helperADb, "profiles", "profile-1", "engagements", "eng-01");
+    const eng2OwnerRef = doc(ownerDb, "profiles", "profile-1", "engagements", "eng-02");
 
     // VIEW_ONLY cannot create engagement
     await assertFails(
@@ -131,75 +139,166 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
         profileId: "profile-1",
         ownerAccountId: "uid-owner",
         createdByAccountId: "uid-viewonly",
+        lastProposedByAccountId: "uid-viewonly",
+        acceptedByAccountId: null,
         helperName: "Cô Mai",
-        scopeSummary: "SUPPORT_SHIFTS",
+        scopeSummary: "Hỗ trợ theo ca",
         periodLabel: "20/12 - 27/12/2026",
         status: "PROPOSED",
         proposalRevision: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+        closedAt: null,
       }),
     );
 
-    // Owner creates eng-01 and eng-02
-    for (const [id, ref] of [
-      ["eng-01", eng1Ref],
-      ["eng-02", eng2Ref],
-    ]) {
-      await assertSucceeds(
-        setDoc(ref, {
-          engagementId: id,
-          profileId: "profile-1",
-          ownerAccountId: "uid-owner",
-          createdByAccountId: "uid-owner",
-          helperName: "Cô Mai",
-          scopeSummary: "MEDICATION · CARE_TASKS_HANDOFF",
-          periodLabel: "20/12 - 27/12/2026",
-          status: "PROPOSED",
-          proposalRevision: 1,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          closedAt: null,
-        }),
-      );
-    }
-
-    // C02 isolation: Helper A reads eng-01, denied on eng-02; outsider denied on both
-    await assertSucceeds(getDoc(doc(helperADb, "profiles", "profile-1", "engagements", "eng-01")));
-    await assertFails(getDoc(doc(helperADb, "profiles", "profile-1", "engagements", "eng-02")));
-    await assertFails(getDoc(doc(outsiderDb, "profiles", "profile-1", "engagements", "eng-01")));
-    await assertSucceeds(getDoc(doc(viewOnlyDb, "profiles", "profile-1", "engagements", "eng-01")));
-
-    // Skipping proposalRevision (1 -> 3) must fail
+    // Helper A CANNOT create engagement directly in ACTIVE state
     await assertFails(
-      updateDoc(eng1Ref, {
+      setDoc(eng1HelperRef, {
+        engagementId: "eng-01",
+        profileId: "profile-1",
+        ownerAccountId: "uid-owner",
+        createdByAccountId: "uid-helper-a",
+        lastProposedByAccountId: "uid-helper-a",
+        acceptedByAccountId: "uid-helper-a",
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ theo ca",
+        periodLabel: "20/12 - 27/12/2026",
         status: "ACTIVE",
-        proposalRevision: 3,
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+        closedAt: null,
       }),
     );
 
-    // Valid optimistic update (1 -> 2) succeeds
+    // Helper A creates eng-01 in PROPOSED state -> succeeds
     await assertSucceeds(
-      updateDoc(eng1Ref, {
+      setDoc(eng1HelperRef, {
+        engagementId: "eng-01",
+        profileId: "profile-1",
+        ownerAccountId: "uid-owner",
+        createdByAccountId: "uid-helper-a",
+        lastProposedByAccountId: "uid-helper-a",
+        acceptedByAccountId: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ theo ca chiều",
+        periodLabel: "20/12 - 27/12/2026",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      }),
+    );
+
+    // Helper A CANNOT self-approve their own PROPOSED engagement
+    await assertFails(
+      updateDoc(eng1HelperRef, {
         status: "ACTIVE",
+        acceptedByAccountId: "uid-helper-a",
         proposalRevision: 2,
         updatedAt: serverTimestamp(),
       }),
     );
 
-    // Closing without closedAt == request.time fails; valid close (2 -> 3) succeeds
+    // Owner creates eng-02 (PROPOSED) for isolation check
+    await assertSucceeds(
+      setDoc(eng2OwnerRef, {
+        engagementId: "eng-02",
+        profileId: "profile-1",
+        ownerAccountId: "uid-owner",
+        createdByAccountId: "uid-owner",
+        lastProposedByAccountId: "uid-owner",
+        acceptedByAccountId: null,
+        helperName: "Chị Lan",
+        scopeSummary: "Hỗ trợ sáng",
+        periodLabel: "20/12 - 27/12/2026",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      }),
+    );
+
+    // C02 isolation: Helper A reads eng-01, denied on eng-02; outsider denied on both
+    await assertSucceeds(getDoc(eng1HelperRef));
+    await assertFails(getDoc(doc(helperADb, "profiles", "profile-1", "engagements", "eng-02")));
+    await assertFails(getDoc(doc(outsiderDb, "profiles", "profile-1", "engagements", "eng-01")));
+    await assertSucceeds(getDoc(doc(viewOnlyDb, "profiles", "profile-1", "engagements", "eng-01")));
+
+    // Owner cannot silently change scopeSummary while accepting Helper A's proposal
     await assertFails(
-      updateDoc(eng1Ref, {
-        status: "CLOSED",
+      updateDoc(eng1OwnerRef, {
+        status: "ACTIVE",
+        scopeSummary: "Tampered scope during accept",
+        acceptedByAccountId: "uid-owner",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    // Skipping proposalRevision (1 -> 3) must fail
+    await assertFails(
+      updateDoc(eng1OwnerRef, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-owner",
         proposalRevision: 3,
         updatedAt: serverTimestamp(),
       }),
     );
+
+    // Counterparty (Owner) accepts Helper A's proposal (rev 1 -> 2) -> succeeds
     await assertSucceeds(
-      updateDoc(eng1Ref, {
-        status: "CLOSED",
+      updateDoc(eng1OwnerRef, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-owner",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    // Owner counter-proposes (rev 2 -> 3) -> Owner cannot self-approve -> Helper A accepts (rev 3 -> 4)
+    await assertSucceeds(
+      updateDoc(eng1OwnerRef, {
+        status: "PROPOSED",
+        scopeSummary: "Hỗ trợ theo ca chiều và bàn giao",
+        lastProposedByAccountId: "uid-owner",
+        acceptedByAccountId: null,
         proposalRevision: 3,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(eng1OwnerRef, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-owner",
+        proposalRevision: 4,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(eng1HelperRef, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-helper-a",
+        proposalRevision: 4,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    // Closing without closedAt == request.time fails; valid close (rev 4 -> 5) succeeds
+    await assertFails(
+      updateDoc(eng1OwnerRef, {
+        status: "CLOSED",
+        proposalRevision: 5,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(eng1OwnerRef, {
+        status: "CLOSED",
+        proposalRevision: 5,
         updatedAt: serverTimestamp(),
         closedAt: serverTimestamp(),
       }),
@@ -207,13 +306,15 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
 
     // Once CLOSED, engagement cannot be reopened or deleted, and new shifts cannot be created
     await assertFails(
-      updateDoc(eng1Ref, {
-        status: "ACTIVE",
-        proposalRevision: 4,
+      updateDoc(eng1OwnerRef, {
+        status: "PROPOSED",
+        lastProposedByAccountId: "uid-owner",
+        acceptedByAccountId: null,
+        proposalRevision: 6,
         updatedAt: serverTimestamp(),
       }),
     );
-    await assertFails(deleteDoc(eng1Ref));
+    await assertFails(deleteDoc(eng1OwnerRef));
     await assertFails(
       setDoc(doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01", "shifts", "shift-late"), {
         shiftId: "shift-late",
@@ -234,7 +335,7 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
     );
   });
 
-  it("enforces atomic shift claim/lock: concurrent transactions allow only one winner and block hijacking", async () => {
+  it("enforces atomic shift claim/lock with paired personal shift_claims index and blocks hijacking", async () => {
     await seedC10Fixtures();
     const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
     const helperADb = testEnv.authenticatedContext("uid-helper-a").firestore();
@@ -246,14 +347,24 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
         profileId: "profile-1",
         ownerAccountId: "uid-owner",
         createdByAccountId: "uid-owner",
+        lastProposedByAccountId: "uid-owner",
+        acceptedByAccountId: null,
         helperName: "Nhóm hỗ trợ",
-        scopeSummary: "SUPPORT_SHIFTS",
+        scopeSummary: "Hỗ trợ theo ca",
         periodLabel: "20/12 - 27/12/2026",
-        status: "ACTIVE",
+        status: "PROPOSED",
         proposalRevision: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         closedAt: null,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(helperADb, "profiles", "profile-1", "engagements", "eng-01"), {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-helper-a",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
       }),
     );
 
@@ -277,19 +388,25 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
       }),
     );
 
-    // Spoofing another UID during claim must fail
+    // Creating a fake users/{uid}/shift_claims without claiming the shift in the same commit must fail
     await assertFails(
-      updateDoc(doc(helperADb, ...shiftPath), {
-        status: "CLAIMED",
-        assignedHelperUid: "uid-helper-b",
-        assignedHelperName: "Spoofed",
-        claimedAt: serverTimestamp(),
-        lockVersion: 2,
+      setDoc(doc(helperADb, "users", "uid-helper-a", "shift_claims", "profile-1__eng-01__shift-01"), {
+        claimId: "profile-1__eng-01__shift-01",
+        profileId: "profile-1",
+        engagementId: "eng-01",
+        shiftId: "shift-01",
+        dayLabel: "2026-12-20",
+        startHour: 14,
+        endHour: 18,
+        startEpochHour: 499382,
+        endEpochHour: 499386,
+        status: "ACTIVE",
         updatedAt: serverTimestamp(),
       }),
     );
 
     // Two helpers race to claim the exact same shift simultaneously via Firestore transactions
+    // writing BOTH the shift lock AND their private users/{uid}/shift_claims index atomically.
     const attemptClaim = async (db, uid, name) => {
       try {
         await runTransaction(db, async (tx) => {
@@ -304,6 +421,20 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
             assignedHelperName: name,
             claimedAt: serverTimestamp(),
             lockVersion: snap.data().lockVersion + 1,
+            updatedAt: serverTimestamp(),
+          });
+          const claimId = "profile-1__eng-01__shift-01";
+          tx.set(doc(db, "users", uid, "shift_claims", claimId), {
+            claimId,
+            profileId: "profile-1",
+            engagementId: "eng-01",
+            shiftId: "shift-01",
+            dayLabel: "2026-12-20",
+            startHour: 14,
+            endHour: 18,
+            startEpochHour: 499382,
+            endEpochHour: 499386,
+            status: "ACTIVE",
             updatedAt: serverTimestamp(),
           });
         });
@@ -328,8 +459,15 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
     assert.equal(finalSnap.data().assignedHelperUid, winners[0].uid);
     assert.equal(finalSnap.data().lockVersion, 2);
 
-    // Loser cannot hijack or cancel the winner's claimed shift directly
+    // Winner's shift_claims is strictly private (owner & loser cannot read it)
+    const winnerClaimPath = ["users", winners[0].uid, "shift_claims", "profile-1__eng-01__shift-01"];
+    const winnerDb = winners[0].uid === "uid-helper-a" ? helperADb : helperBDb;
     const loserDb = losers[0].uid === "uid-helper-a" ? helperADb : helperBDb;
+    await assertSucceeds(getDoc(doc(winnerDb, ...winnerClaimPath)));
+    await assertFails(getDoc(doc(ownerDb, ...winnerClaimPath)));
+    await assertFails(getDoc(doc(loserDb, ...winnerClaimPath)));
+
+    // Loser cannot hijack or cancel the winner's claimed shift directly
     await assertFails(
       updateDoc(doc(loserDb, ...shiftPath), {
         status: "CLAIMED",
@@ -352,7 +490,7 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
     const batch = writeBatch(ownerDb);
     batch.update(doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01"), {
       status: "CLOSED",
-      proposalRevision: 2,
+      proposalRevision: 3,
       updatedAt: serverTimestamp(),
       closedAt: serverTimestamp(),
     });
@@ -364,28 +502,55 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
     await assertSucceeds(batch.commit());
   });
 
-  it("enforces append-only C10 support_events with C02 scope and engagement isolation", async () => {
+  it("enforces append-only C10 support_events on BOTH get and list (blocks unfiltered & cross-engagement list for helper)", async () => {
     await seedC10Fixtures();
     const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
     const helperADb = testEnv.authenticatedContext("uid-helper-a").firestore();
     const viewOnlyDb = testEnv.authenticatedContext("uid-viewonly").firestore();
     const outsiderDb = testEnv.authenticatedContext("uid-outsider").firestore();
 
-    // Helper A can post an event for eng-01, NOT for eng-02 and NOT unscoped (engagementId: null)
-    const ev1Ref = doc(helperADb, "profiles", "profile-1", "support_events", "ev-01");
+    // Seed events in eng-01, eng-02, and shared (engagementId: null)
     await assertSucceeds(
-      setDoc(ev1Ref, {
-        eventId: "ev-01",
+      setDoc(doc(helperADb, "profiles", "profile-1", "support_events", "ev-e1"), {
+        eventId: "ev-e1",
         profileId: "profile-1",
         engagementId: "eng-01",
         eventType: "SHIFT_CLAIMED",
         title: "Cô Mai đã nhận ca chiều 14:00 - 18:00",
-        detail: "Khóa ca thành công trên lịch ngày 2026-12-20.",
+        detail: "Khóa ca thành công.",
         actorAccountId: "uid-helper-a",
         actorName: "Cô Mai",
         createdAt: serverTimestamp(),
       }),
     );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-e2"), {
+        eventId: "ev-e2",
+        profileId: "profile-1",
+        engagementId: "eng-02",
+        eventType: "COMMUNITY_NOTE",
+        title: "Sự kiện riêng đợt 2",
+        detail: "Không được lộ sang helper đợt 1.",
+        actorAccountId: "uid-owner",
+        actorName: "Chủ hồ sơ",
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-shared"), {
+        eventId: "ev-shared",
+        profileId: "profile-1",
+        engagementId: null,
+        eventType: "COMMUNITY_NOTE",
+        title: "Thông báo chung gia đình",
+        detail: "Ghi chú không gắn đợt cụ thể.",
+        actorAccountId: "uid-owner",
+        actorName: "Chủ hồ sơ",
+        createdAt: serverTimestamp(),
+      }),
+    );
+
+    // Helper A cannot create events in eng-02, unscoped (null), or missing engagementId key
     await assertFails(
       setDoc(doc(helperADb, "profiles", "profile-1", "support_events", "ev-wrong-eng"), {
         eventId: "ev-wrong-eng",
@@ -393,7 +558,7 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
         engagementId: "eng-02",
         eventType: "COMMUNITY_NOTE",
         title: "Cross-engagement write",
-        detail: "Should be blocked",
+        detail: "Blocked",
         actorAccountId: "uid-helper-a",
         actorName: "Cô Mai",
         createdAt: serverTimestamp(),
@@ -406,24 +571,48 @@ describe("C10 Support Engagements, Atomic Shift Lock & Community Events (#109)",
         engagementId: null,
         eventType: "COMMUNITY_NOTE",
         title: "Helper unscoped write",
-        detail: "Should be blocked",
+        detail: "Blocked",
         actorAccountId: "uid-helper-a",
         actorName: "Cô Mai",
         createdAt: serverTimestamp(),
       }),
     );
 
-    // Owner, Helper A, and VIEW_ONLY can read ev-01; outsider denied
-    await assertSucceeds(getDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-01")));
-    await assertSucceeds(getDoc(doc(viewOnlyDb, "profiles", "profile-1", "support_events", "ev-01")));
-    await assertFails(getDoc(doc(outsiderDb, "profiles", "profile-1", "support_events", "ev-01")));
+    // Direct get checks
+    await assertSucceeds(getDoc(doc(helperADb, "profiles", "profile-1", "support_events", "ev-e1")));
+    await assertFails(getDoc(doc(helperADb, "profiles", "profile-1", "support_events", "ev-e2")));
+    await assertFails(getDoc(doc(outsiderDb, "profiles", "profile-1", "support_events", "ev-e1")));
 
-    // Append-only: nobody (not even owner) can mutate or delete an event
+    // CRITICAL LIST CHECKS (Review #1):
+    const helperCol = collection(helperADb, "profiles", "profile-1", "support_events");
+    // 1. Unfiltered list by Helper A MUST FAIL (cannot read eng-02)
+    await assertFails(getDocs(helperCol));
+    // 2. Filtered list for eng-02 by Helper A MUST FAIL
+    await assertFails(getDocs(query(helperCol, where("engagementId", "==", "eng-02"))));
+    // 3. Filtered list for own eng-01 by Helper A SUCCEEDS and returns ONLY eng-01
+    const e1Snap = await assertSucceeds(getDocs(query(helperCol, where("engagementId", "==", "eng-01"))));
+    assert.deepEqual(
+      e1Snap.docs.map((d) => d.id),
+      ["ev-e1"],
+    );
+    // 4. Owner and unscoped VIEW_ONLY can list all events
+    const ownerAll = await assertSucceeds(
+      getDocs(collection(ownerDb, "profiles", "profile-1", "support_events")),
+    );
+    assert.equal(ownerAll.docs.length, 3);
+    const viewOnlyAll = await assertSucceeds(
+      getDocs(collection(viewOnlyDb, "profiles", "profile-1", "support_events")),
+    );
+    assert.equal(viewOnlyAll.docs.length, 3);
+    // 5. Outsider list fails
+    await assertFails(getDocs(collection(outsiderDb, "profiles", "profile-1", "support_events")));
+
+    // Append-only: nobody can mutate or delete an event
     await assertFails(
-      updateDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-01"), {
+      updateDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-e1"), {
         title: "Tampered event",
       }),
     );
-    await assertFails(deleteDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-01")));
+    await assertFails(deleteDoc(doc(ownerDb, "profiles", "profile-1", "support_events", "ev-e1")));
   });
 });

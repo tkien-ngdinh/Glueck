@@ -622,20 +622,32 @@ describe("C02 Firestore Security Rules (#54)", () => {
     );
 
     const engRef = doc(ownerDb, "profiles", "profile-B", "engagements", "eng-01");
+    const engRefHelper = doc(helperDb, "profiles", "profile-B", "engagements", "eng-01");
     await assertSucceeds(
       setDoc(engRef, {
         engagementId: "eng-01",
         profileId: "profile-B",
         ownerAccountId: "uid-B",
         createdByAccountId: "uid-B",
+        lastProposedByAccountId: "uid-B",
+        acceptedByAccountId: null,
         helperName: "Cô Mai",
-        scopeSummary: "SUPPORT_SHIFTS",
+        scopeSummary: "Hỗ trợ theo ca",
         periodLabel: "20/12 - 27/12/2026",
-        status: "ACTIVE",
+        status: "PROPOSED",
         proposalRevision: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         closedAt: null,
+      })
+    );
+    // Two-party acceptance: helper accepts owner's proposal
+    await assertSucceeds(
+      updateDoc(engRefHelper, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-helper",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
       })
     );
 

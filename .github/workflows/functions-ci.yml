@@ -80,5 +80,6 @@ jobs:
             set -e
             FIREBASE_TEST_PROJECT_ID=glueck-app-60a0d node tests/push.rules.test.mjs
             FIREBASE_TEST_PROJECT_ID=glueck-app-60a0d node tests/firestore.rules.test.mjs
+            FIREBASE_TEST_PROJECT_ID=glueck-app-60a0d node tests/c10.rules.test.mjs
             (cd ../functions && FIREBASE_TEST_PROJECT_ID=glueck-app-60a0d npm run test:emulator)
           '
