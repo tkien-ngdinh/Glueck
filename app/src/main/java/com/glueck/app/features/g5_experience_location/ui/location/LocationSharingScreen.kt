@@ -115,6 +115,7 @@ fun LocationSharingRoute(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val navLabel = stringResource(R.string.g5_s24_ha_name)
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
@@ -238,7 +239,7 @@ fun LocationSharingRoute(
                 context = context,
                 latitude = target.latitude,
                 longitude = target.longitude,
-                label = context.getString(R.string.g5_s24_ha_name),
+                label = navLabel,
             )
             if (!opened) {
                 viewModel.showNavigationUnavailable()
