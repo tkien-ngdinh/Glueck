@@ -210,7 +210,7 @@ class C10SupportLockTest {
         val familyApproveErr = repo.acceptEngagementProposal(
             engagementId = engForFamilyCheck.engagementId,
             expectedRevision = engForFamilyCheck.proposalRevision,
-            actorUid = FakeAccessChecker.ACTOR_CAREGIVER,
+            actorUid = "uid-family-caregiver",
             actorSide = C10ShiftLockLogic.SIDE_OWNER,
         ).exceptionOrNull()
         assertTrue(familyApproveErr is ContractError.Forbidden)
