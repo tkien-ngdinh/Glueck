@@ -91,7 +91,7 @@ internal fun MaternalEntryForm(
                 else -> R.string.g3_baby_add
             }), centered = true, enabled = !working)
         },
-        gap = if (pregnancy) 16 else 18,
+        gap = if (pregnancy) 10 else 12,
         footerBottom = if (pregnancy) 32 else 30,
         darkGlow = true,
         footer = {
@@ -127,7 +127,6 @@ internal fun MaternalEntryForm(
                 }
             }, enabled = !working)
         },
-        gap = 10,
     ) {
         if (pregnancy) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
