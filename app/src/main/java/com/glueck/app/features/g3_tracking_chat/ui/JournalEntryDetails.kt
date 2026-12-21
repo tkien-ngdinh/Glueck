@@ -243,92 +243,93 @@ internal fun JournalThreshold(
         }, enabled = !working && error != R.string.g3_threshold_invalid)
     }, gap = 12, darkGlow = true) {
         Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        JournalHeading(stringResource(R.string.g3_user_threshold), stringResource(R.string.g3_threshold_detail),
-            gap = 12, descriptionLine = 20)
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                JournalText(stringResource(R.string.g3_threshold_metric), 15, FontWeight.SemiBold, JournalColors.secondary, line = 20)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                            Surface({ menu = true }, enabled = !working,
-                                modifier = Modifier.heightIn(min = 40.dp), shape = androidx.compose.foundation.shape.CircleShape,
-                                color = JournalColors.card,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, JournalColors.line),
-                            ) {
-                                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    val label = when (metric) {
-                                        HealthMetric.BloodPressureSystolic -> R.string.g3_threshold_systolic_full
-                                        HealthMetric.BloodPressureDiastolic -> R.string.g3_threshold_diastolic_full
-                                        else -> metric.label
+            JournalHeading(stringResource(R.string.g3_user_threshold), stringResource(R.string.g3_threshold_detail),
+                gap = 12, descriptionLine = 20)
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JournalText(stringResource(R.string.g3_threshold_metric), 15, FontWeight.SemiBold, JournalColors.secondary, line = 20)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                                Surface({ menu = true }, enabled = !working,
+                                    modifier = Modifier.heightIn(min = 40.dp), shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = JournalColors.card,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, JournalColors.line),
+                                ) {
+                                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        val label = when (metric) {
+                                            HealthMetric.BloodPressureSystolic -> R.string.g3_threshold_systolic_full
+                                            HealthMetric.BloodPressureDiastolic -> R.string.g3_threshold_diastolic_full
+                                            else -> metric.label
+                                        }
+                                        JournalText(stringResource(label), 15, FontWeight.SemiBold, line = 20)
                                     }
-                                    JournalText(stringResource(label), 15, FontWeight.SemiBold, line = 20)
+                                }
+                            }
+                            DropdownMenu(menu, { menu = false }) {
+                                HealthMetric.entries.forEach { choice ->
+                                    DropdownMenuItem({ Text(stringResource(choice.label)) }, {
+                                        metric = choice
+                                        error = null
+                                        submitted = false
+                                        menu = false
+                                    })
                                 }
                             }
                         }
-                        DropdownMenu(menu, { menu = false }) {
-                            HealthMetric.entries.forEach { choice ->
-                                DropdownMenuItem({ Text(stringResource(choice.label)) }, {
-                                    metric = choice
-                                    error = null
-                                    submitted = false
-                                    menu = false
-                                })
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = JournalColors.muted,
+                            modifier = Modifier.defaultMinSize(minWidth = 81.dp, minHeight = 40.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                JournalText(unit, 14, FontWeight.SemiBold, JournalColors.secondary, line = 20)
                             }
                         }
                     }
-                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = JournalColors.muted,
-                        modifier = Modifier.defaultMinSize(minWidth = 81.dp, minHeight = 40.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            JournalText(unit, 14, FontWeight.SemiBold, JournalColors.secondary, line = 20)
-                        }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JournalText(stringResource(R.string.g3_threshold_bounds), 13, color = JournalColors.secondary, line = 18)
+                    val invalid = error == R.string.g3_threshold_invalid
+                    val placeholder = stringResource(R.string.g3_threshold_blank)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val options = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        JournalField(stringResource(R.string.g3_threshold_lower), lower, { lower = it; error = null; submitted = false },
+                            Modifier.weight(1f), suffix = unit.takeIf { lower.isNotBlank() }, isError = invalid, enabled = !working, options = options, pill = true, placeholder = placeholder)
+                        JournalField(stringResource(R.string.g3_threshold_upper), upper, { upper = it; error = null; submitted = false },
+                            Modifier.weight(1f), suffix = unit.takeIf { upper.isNotBlank() }, isError = invalid, enabled = !working, options = options, pill = true, placeholder = placeholder)
                     }
+                    if (invalid) JournalText(stringResource(R.string.g3_threshold_invalid), 13, color = JournalColors.danger, line = 18)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                JournalText(stringResource(R.string.g3_threshold_bounds), 13, color = JournalColors.secondary, line = 18)
-                val invalid = error == R.string.g3_threshold_invalid
-                val placeholder = stringResource(R.string.g3_threshold_blank)
+            JournalCard(Modifier.heightIn(min = 187.dp), padding = 17, gap = 12, tinted = true) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    JournalText(stringResource(R.string.g3_threshold_stored), 15, FontWeight.SemiBold)
+                    if (saved != null || submitted) JournalTag(stringResource(R.string.g3_threshold_applied), JournalColors.tealSoft, JournalColors.teal)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val options = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    JournalField(stringResource(R.string.g3_threshold_lower), lower, { lower = it; error = null; submitted = false },
-                        Modifier.weight(1f), suffix = unit.takeIf { lower.isNotBlank() }, isError = invalid, enabled = !working, options = options, pill = true, placeholder = placeholder)
-                    JournalField(stringResource(R.string.g3_threshold_upper), upper, { upper = it; error = null; submitted = false },
-                        Modifier.weight(1f), suffix = unit.takeIf { upper.isNotBlank() }, isError = invalid, enabled = !working, options = options, pill = true, placeholder = placeholder)
-                }
-                if (invalid) JournalText(stringResource(R.string.g3_threshold_invalid), 13, color = JournalColors.danger, line = 18)
-            }
-        }
-        JournalCard(Modifier.heightIn(min = 187.dp), padding = 17, gap = 12, tinted = true) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                JournalText(stringResource(R.string.g3_threshold_stored), 15, FontWeight.SemiBold)
-                if (saved != null || submitted) JournalTag(stringResource(R.string.g3_threshold_applied), JournalColors.tealSoft, JournalColors.teal)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(R.string.g3_threshold_lower to saved?.lower, R.string.g3_threshold_upper to saved?.upper).forEach { (label, value) ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        JournalText(stringResource(label), 12, color = JournalColors.secondary, line = 16)
-                        JournalText(value?.let { stringResource(R.string.g3_value_unit, G3Number(it), unit) }
-                            ?: stringResource(R.string.g3_threshold_unset), if (value == null) 18 else 26, FontWeight.Bold, line = if (value == null) 22 else 30)
-                    }
-                }
-            }
-            if (saved != null) {
-                androidx.compose.material3.HorizontalDivider(color = JournalColors.line)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    profileName?.takeIf { saved.setBy == accountId }?.let {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            JournalText(stringResource(R.string.g3_threshold_author), 13, color = JournalColors.secondary)
-                            JournalText(it, 13, FontWeight.SemiBold)
+                    listOf(R.string.g3_threshold_lower to saved?.lower, R.string.g3_threshold_upper to saved?.upper).forEach { (label, value) ->
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            JournalText(stringResource(label), 12, color = JournalColors.secondary, line = 16)
+                            JournalText(value?.let { stringResource(R.string.g3_value_unit, G3Number(it), unit) }
+                                ?: stringResource(R.string.g3_threshold_unset), if (value == null) 18 else 26, FontWeight.Bold, line = if (value == null) 22 else 30)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        JournalText(stringResource(R.string.g3_threshold_since), 13, color = JournalColors.secondary)
-                        JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(saved.effectiveAt), G3Time(saved.effectiveAt)), 13, FontWeight.SemiBold)
+                }
+                if (saved != null) {
+                    androidx.compose.material3.HorizontalDivider(color = JournalColors.line)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        profileName?.takeIf { saved.setBy == accountId }?.let {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                JournalText(stringResource(R.string.g3_threshold_author), 13, color = JournalColors.secondary)
+                                JournalText(it, 13, FontWeight.SemiBold)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            JournalText(stringResource(R.string.g3_threshold_since), 13, color = JournalColors.secondary)
+                            JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(saved.effectiveAt), G3Time(saved.effectiveAt)), 13, FontWeight.SemiBold)
+                        }
                     }
                 }
             }
+            error?.takeUnless { it == R.string.g3_threshold_invalid }?.let { JournalNotice(stringResource(it), error = true) }
         }
-        error?.takeUnless { it == R.string.g3_threshold_invalid }?.let { JournalNotice(stringResource(it), error = true) }
     }
 }
