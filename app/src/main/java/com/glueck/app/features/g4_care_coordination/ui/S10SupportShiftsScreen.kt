@@ -664,7 +664,16 @@ fun S10SupportShiftsContent(
                             color = extended.textMuted,
                         )
                         if (eng.status != EngagementStatus.CLOSED) {
-                            if (eng.status == EngagementStatus.PROPOSED) {
+                            if (!eng.pendingScopeSummary.isNullOrBlank()) {
+                                Text(
+                                    text = stringResource(R.string.g4_s10_pending_proposal, eng.pendingScopeSummary),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            val hasPendingProposal = eng.status == EngagementStatus.PROPOSED ||
+                                !eng.pendingScopeSummary.isNullOrBlank()
+                            if (hasPendingProposal) {
                                 if (state.canCurrentActorAcceptProposal) {
                                     GlueckButton(
                                         text = stringResource(R.string.g4_s10_btn_accept_proposal),

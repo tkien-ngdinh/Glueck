@@ -1724,7 +1724,8 @@ before shift transfer.</string>
     <string name="g4_s10_msg_shift_created">Open shift added to engagement.</string>
     <string name="g4_s10_err_missing_eng_fields">Please enter helper name, scope, and period.</string>
     <string name="g4_s10_err_shift_already_claimed">This shift was already claimed or is no longer open.</string>
-    <string name="g4_s10_err_self_approve">The proposer cannot self-approve; the other party must confirm.</string>
+    <string name="g4_s10_err_self_approve">Only the other party (family or external helper) can confirm this proposal.</string>
+    <string name="g4_s10_pending_proposal">Pending amendment awaiting confirmation: %1$s</string>
     <string name="g4_s10_err_load_failed">Unable to load support engagements due to permission or network error.</string>
     <string name="g4_c10_events_section">Community &amp; Coordination Events (%1$d)</string>
     <string name="g4_c10_events_empty">No support or community events recorded yet.</string>

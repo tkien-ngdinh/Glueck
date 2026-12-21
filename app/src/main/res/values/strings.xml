@@ -1725,7 +1725,8 @@ trước khi chuyển ca.</string>
     <string name="g4_s10_msg_shift_created">Đã thêm ca trống mới vào đợt hỗ trợ.</string>
     <string name="g4_s10_err_missing_eng_fields">Vui lòng nhập đầy đủ tên người hỗ trợ, phạm vi và thời gian.</string>
     <string name="g4_s10_err_shift_already_claimed">Ca này đã có người khác nhận hoặc không còn trống.</string>
-    <string name="g4_s10_err_self_approve">Người gửi đề xuất không thể tự chấp nhận; cần bên còn lại xác nhận.</string>
+    <string name="g4_s10_err_self_approve">Chỉ bên còn lại (gia đình hoặc người hỗ trợ) mới được xác nhận đề xuất này.</string>
+    <string name="g4_s10_pending_proposal">Đề xuất sửa đổi đang chờ xác nhận: %1$s</string>
     <string name="g4_s10_err_load_failed">Không thể tải dữ liệu đợt hỗ trợ do thiếu quyền hoặc lỗi kết nối.</string>
     <string name="g4_c10_events_section">Bảng sự kiện cộng đồng &amp; điều phối (%1$d)</string>
     <string name="g4_c10_events_empty">Chưa có sự kiện hỗ trợ hoặc ghi chú cộng đồng nào.</string>

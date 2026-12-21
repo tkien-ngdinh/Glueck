@@ -21,6 +21,38 @@ object C10ShiftLockLogic {
 
     const val CONFLICT_ALREADY_CLAIMED = "SHIFT_ALREADY_CLAIMED"
     const val CONFLICT_OVERLAP = "SHIFT_TIME_OVERLAP"
+    const val SIDE_OWNER = "OWNER_SIDE"
+    const val SIDE_HELPER = "HELPER_SIDE"
+
+    /** Maps a user's [com.glueck.app.core.auth.CareRole] to its C10 two-party negotiation side. */
+    fun sideForRole(role: com.glueck.app.core.auth.CareRole?): String =
+        if (role == com.glueck.app.core.auth.CareRole.EXTERNAL_HELPER) SIDE_HELPER else SIDE_OWNER
+
+    /** Collision-free lock token stored in `users/{uid}/shift_day_locks/{epochDay}` hour slots. */
+    fun buildShiftLockToken(profileId: String, engagementId: String, shiftId: String): String =
+        "$profileId/$engagementId/$shiftId"
+
+    /**
+     * Splits a shift into 1 (same-day) or 2 (overnight) per-UTC-day hour-key slices
+     * matching `c10ExpectedKeysForShiftDay` in `firebase/firestore.rules`.
+     */
+    fun dayHourKeysForShift(
+        dayLabel: String,
+        startHour: Int,
+        endHour: Int,
+    ): List<Pair<Long, List<String>>>? {
+        if (!isValidShiftWindow(startHour, endHour)) return null
+        val epochDay = parseIsoDateToEpochDay(dayLabel) ?: return null
+        val overnight = endHour <= startHour
+        val day0End = if (overnight) 24 else endHour
+        val day0Keys = (startHour until day0End).map { "h$it" }
+        val result = mutableListOf(epochDay to day0Keys)
+        if (overnight && endHour > 0) {
+            val day1Keys = (0 until endHour).map { "h$it" }
+            result += (epochDay + 1L) to day1Keys
+        }
+        return result
+    }
 
     /**
      * Normalizes an overnight shift end hour within a local 24h window (e.g. `22..06` -> `22..30`).
@@ -234,6 +266,7 @@ interface G4CareRepository {
         expectedRevision: Long,
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
         actorUid: String? = null,
+        actorSide: String? = null,
     ): Result<SupportEngagementItem>
     suspend fun counterProposeEngagement(
         engagementId: String,
@@ -241,6 +274,7 @@ interface G4CareRepository {
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
         expectedRevision: Long? = null,
         actorUid: String? = null,
+        actorSide: String? = null,
     ): Result<SupportEngagementItem>
     suspend fun closeEngagement(
         engagementId: String,
@@ -487,8 +521,11 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = 1L,
             status = EngagementStatus.PROPOSED,
             profileId = profileId,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
             lastProposedByAccountId = FakeAccessChecker.ACTOR_OWNER,
+            lastProposedSide = C10ShiftLockLogic.SIDE_OWNER,
             acceptedByAccountId = null,
+            pendingScopeSummary = null,
         )
         engagementsFlow.value = listOf(item) + engagementsFlow.value
         recordFakeEventLocked(
@@ -507,6 +544,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         expectedRevision: Long,
         profileId: String,
         actorUid: String?,
+        actorSide: String?,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val current = engagementsFlow.value
         val existing = current.firstOrNull { it.engagementId == engagementId }
@@ -523,12 +561,26 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             )
         }
         val effectiveActor = actorUid?.takeIf { it.isNotBlank() } ?: FakeAccessChecker.ACTOR_OWNER
+        val effectiveSide = actorSide?.takeIf { it.isNotBlank() }
+            ?: if (effectiveActor == FakeAccessChecker.ACTOR_EXTERNAL_HELPER) {
+                C10ShiftLockLogic.SIDE_HELPER
+            } else {
+                C10ShiftLockLogic.SIDE_OWNER
+            }
         if (existing.lastProposedByAccountId.isNotBlank() && existing.lastProposedByAccountId == effectiveActor) {
             return@withLock Result.failure(
                 ContractError.Forbidden("Proposer cannot self-approve their own proposal"),
             )
         }
+        if (existing.lastProposedSide.isNotBlank() && existing.lastProposedSide == effectiveSide) {
+            return@withLock Result.failure(
+                ContractError.Forbidden("Same side cannot self-approve; opposite party must confirm"),
+            )
+        }
+        val promotedScope = existing.pendingScopeSummary?.takeIf { it.isNotBlank() } ?: existing.scopeSummary
         val updated = existing.copy(
+            scopeSummary = promotedScope,
+            pendingScopeSummary = null,
             status = EngagementStatus.ACTIVE,
             proposalRevision = existing.proposalRevision + 1L,
             acceptedByAccountId = effectiveActor,
@@ -551,6 +603,7 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         profileId: String,
         expectedRevision: Long?,
         actorUid: String?,
+        actorSide: String?,
     ): Result<SupportEngagementItem> = mutex.withLock {
         val trimmed = updatedScopeSummary.trim()
         if (trimmed.isEmpty()) {
@@ -571,13 +624,31 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             )
         }
         val effectiveActor = actorUid?.takeIf { it.isNotBlank() } ?: FakeAccessChecker.ACTOR_OWNER
-        val updated = existing.copy(
-            scopeSummary = trimmed,
-            status = EngagementStatus.PROPOSED,
-            proposalRevision = existing.proposalRevision + 1L,
-            lastProposedByAccountId = effectiveActor,
-            acceptedByAccountId = null,
-        )
+        val effectiveSide = actorSide?.takeIf { it.isNotBlank() }
+            ?: if (effectiveActor == FakeAccessChecker.ACTOR_EXTERNAL_HELPER) {
+                C10ShiftLockLogic.SIDE_HELPER
+            } else {
+                C10ShiftLockLogic.SIDE_OWNER
+            }
+        // Spec step 6: on ACTIVE engagement, preserve active scopeSummary until counterparty confirms
+        val updated = if (existing.status == EngagementStatus.ACTIVE) {
+            existing.copy(
+                pendingScopeSummary = trimmed,
+                proposalRevision = existing.proposalRevision + 1L,
+                lastProposedByAccountId = effectiveActor,
+                lastProposedSide = effectiveSide,
+            )
+        } else {
+            existing.copy(
+                scopeSummary = trimmed,
+                pendingScopeSummary = null,
+                status = EngagementStatus.PROPOSED,
+                proposalRevision = existing.proposalRevision + 1L,
+                lastProposedByAccountId = effectiveActor,
+                lastProposedSide = effectiveSide,
+                acceptedByAccountId = null,
+            )
+        }
         engagementsFlow.value = current.map { if (it.engagementId == existing.engagementId) updated else it }
         recordFakeEventLocked(
             profileId = existing.profileId,
@@ -1021,8 +1092,11 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             proposalRevision = 2L,
             status = EngagementStatus.PROPOSED,
             profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
             lastProposedByAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
+            lastProposedSide = C10ShiftLockLogic.SIDE_HELPER,
             acceptedByAccountId = null,
+            pendingScopeSummary = null,
         ),
     )
 

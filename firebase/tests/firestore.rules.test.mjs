@@ -20,6 +20,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
   where,
 } from "firebase/firestore";
 
@@ -630,7 +631,9 @@ describe("C02 Firestore Security Rules (#54)", () => {
         ownerAccountId: "uid-B",
         createdByAccountId: "uid-B",
         lastProposedByAccountId: "uid-B",
+        lastProposedSide: "OWNER_SIDE",
         acceptedByAccountId: null,
+        pendingScopeSummary: null,
         helperName: "Cô Mai",
         scopeSummary: "Hỗ trợ theo ca",
         periodLabel: "20/12 - 27/12/2026",
@@ -641,7 +644,7 @@ describe("C02 Firestore Security Rules (#54)", () => {
         closedAt: null,
       })
     );
-    // Two-party acceptance: helper accepts owner's proposal
+    // Two-party acceptance: helper (HELPER_SIDE) accepts owner's (OWNER_SIDE) proposal
     await assertSucceeds(
       updateDoc(engRefHelper, {
         status: "ACTIVE",
@@ -672,8 +675,8 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
 
-    // Helper claims OPEN shift -> succeeds
-    await assertSucceeds(
+    // Direct claim without writing users/{uid}/shift_day_locks -> denied by rules
+    await assertFails(
       updateDoc(shiftRefHelper, {
         status: "CLAIMED",
         assignedHelperUid: "uid-helper",
@@ -683,6 +686,30 @@ describe("C02 Firestore Security Rules (#54)", () => {
         updatedAt: serverTimestamp(),
       })
     );
+
+    // Helper claims OPEN shift paired atomically with per-day lock -> succeeds
+    const epochDay = Math.floor(Date.UTC(2026, 11, 20) / 86_400_000);
+    const tok = "profile-B/eng-01/shift-01";
+    const claimBatch = writeBatch(helperDb);
+    claimBatch.update(shiftRefHelper, {
+      status: "CLAIMED",
+      assignedHelperUid: "uid-helper",
+      assignedHelperName: "Cô Mai",
+      claimedAt: serverTimestamp(),
+      lockVersion: 2,
+      updatedAt: serverTimestamp(),
+    });
+    claimBatch.set(doc(helperDb, "users", "uid-helper", "shift_day_locks", String(epochDay)), {
+      uid: "uid-helper",
+      epochDay,
+      lastClaimToken: tok,
+      updatedAt: serverTimestamp(),
+      h14: tok,
+      h15: tok,
+      h16: tok,
+      h17: tok,
+    });
+    await assertSucceeds(claimBatch.commit());
 
     // Second claim attempt by owner on already-CLAIMED shift -> denied by rules
     await assertFails(

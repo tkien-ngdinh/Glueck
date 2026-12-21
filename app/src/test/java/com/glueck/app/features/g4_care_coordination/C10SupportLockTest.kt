@@ -15,7 +15,11 @@ import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g4_care_coordination.data.BackendHttpResponse
+import com.glueck.app.features.g4_care_coordination.data.BackendHttpTransport
 import com.glueck.app.features.g4_care_coordination.data.G4CareRepository
+import com.glueck.app.features.g4_care_coordination.data.GlueckBackendPushDispatcher
 import com.glueck.app.features.g4_care_coordination.data.PersonalShiftClaim
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
@@ -195,15 +199,46 @@ class C10SupportLockTest {
         ).exceptionOrNull()
         assertTrue(staleCounterErr is ContractError.Conflict)
 
-        // Fresh counter-proposal (expectedRevision = 2) -> PROPOSED (rev 3)
+        // FAMILY_CAREGIVER (same OWNER_SIDE) cannot accept OWNER's proposal -> Forbidden
+        val engForFamilyCheck = repo.createEngagement(
+            engagementId = "eng-2p-fam",
+            helperName = "Cô Mai",
+            scopeSummary = "Hỗ trợ theo ca",
+            periodLabel = "21/12 - 28/12/2026",
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        ).getOrThrow()
+        val familyApproveErr = repo.acceptEngagementProposal(
+            engagementId = engForFamilyCheck.engagementId,
+            expectedRevision = engForFamilyCheck.proposalRevision,
+            actorUid = FakeAccessChecker.ACTOR_CAREGIVER,
+            actorSide = C10ShiftLockLogic.SIDE_OWNER,
+        ).exceptionOrNull()
+        assertTrue(familyApproveErr is ContractError.Forbidden)
+
+        // Fresh counter-proposal on ACTIVE (expectedRevision = 2) keeps status=ACTIVE & effective scope intact (Spec step 6)
         val counter = repo.counterProposeEngagement(
             engagementId = created.engagementId,
             updatedScopeSummary = "Đổi sang ca tối",
             expectedRevision = 2L,
             actorUid = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
+            actorSide = C10ShiftLockLogic.SIDE_HELPER,
         ).getOrThrow()
-        assertEquals(EngagementStatus.PROPOSED, counter.status)
+        assertEquals(EngagementStatus.ACTIVE, counter.status)
+        assertEquals("Hỗ trợ theo ca", counter.scopeSummary)
+        assertEquals("Đổi sang ca tối", counter.pendingScopeSummary)
         assertEquals(3L, counter.proposalRevision)
+
+        // Counterparty (OWNER_SIDE) confirms pending amendment -> scopeSummary swaps & pending cleared
+        val promoted = repo.acceptEngagementProposal(
+            engagementId = created.engagementId,
+            expectedRevision = 3L,
+            actorUid = FakeAccessChecker.ACTOR_OWNER,
+            actorSide = C10ShiftLockLogic.SIDE_OWNER,
+        ).getOrThrow()
+        assertEquals(EngagementStatus.ACTIVE, promoted.status)
+        assertEquals("Đổi sang ca tối", promoted.scopeSummary)
+        assertEquals(null, promoted.pendingScopeSummary)
+        assertEquals(4L, promoted.proposalRevision)
     }
 
     @Test
@@ -335,5 +370,84 @@ class C10SupportLockTest {
         val events = repo.observeSupportEvents(FakeAccessChecker.DEFAULT_PROFILE_ID, engId).first()
         assertTrue(events.any { it.eventType == SupportEventType.ENGAGEMENT_CREATED })
         assertTrue(events.any { it.eventType == SupportEventType.SHIFT_CLAIMED })
+    }
+
+    @Test
+    fun `dayHourKeysForShift splits overnight shifts across two UTC epoch days and handles midnight endHour`() {
+        val day20 = C10ShiftLockLogic.parseIsoDateToEpochDay("2026-12-20")!!
+        val sameDay = C10ShiftLockLogic.dayHourKeysForShift("2026-12-20", 14, 18)!!
+        assertEquals(1, sameDay.size)
+        assertEquals(day20, sameDay[0].first)
+        assertEquals(listOf("h14", "h15", "h16", "h17"), sameDay[0].second)
+
+        val overnight = C10ShiftLockLogic.dayHourKeysForShift("2026-12-20", 22, 6)!!
+        assertEquals(2, overnight.size)
+        assertEquals(day20, overnight[0].first)
+        assertEquals(listOf("h22", "h23"), overnight[0].second)
+        assertEquals(day20 + 1L, overnight[1].first)
+        assertEquals(listOf("h0", "h1", "h2", "h3", "h4", "h5"), overnight[1].second)
+
+        val toMidnight = C10ShiftLockLogic.dayHourKeysForShift("2026-12-20", 20, 0)!!
+        assertEquals(1, toMidnight.size)
+        assertEquals(listOf("h20", "h21", "h22", "h23"), toMidnight[0].second)
+    }
+
+    @Test
+    fun `s10 notifies counterparty UIDs via GlueckBackendPushDispatcher and never pushes to self`() = runTest {
+        val now = 1_797_843_600_000L
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        val ownerSession = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val checker = FakeAccessChecker(clock = { now }, seedDefaults = false)
+        checker.upsertGrant(
+            ProfileGrant(
+                grantId = "PROFILE__${FakeAccessChecker.DEFAULT_PROFILE_ID}__uid-helper-remote",
+                profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+                ownerAccountId = ownerSession.uid,
+                granteeAccountId = "uid-helper-remote",
+                role = CareRole.EXTERNAL_HELPER,
+                purpose = "Ca chiều",
+                scopes = mapOf(CareScope.SUPPORT_SHIFTS to setOf(CareAction.READ, CareAction.WRITE)),
+                callPolicy = null,
+                engagementId = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = now - 60_000L,
+                expiresAtEpochMillis = now + 86_400_000L,
+                revision = 1L,
+                updatedAtEpochMillis = now,
+            ),
+        )
+        val postedBodies = mutableListOf<String>()
+        val transport = object : BackendHttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) =
+                BackendHttpResponse(200, """{"ok":true}""")
+            override suspend fun postJson(url: String, jsonBody: String, headers: Map<String, String>): BackendHttpResponse {
+                postedBodies += jsonBody
+                return BackendHttpResponse(200, """{"ok":true,"fcmSentCount":1,"deniedCount":0,"deduplicatedCount":0}""")
+            }
+        }
+        val dispatcher = GlueckBackendPushDispatcher(
+            mode = DataSourceMode.FIREBASE,
+            tokenProvider = { "valid-firebase-token" },
+            httpTransport = transport,
+            configuredBaseUrlProvider = { "https://glueck.onrender.com" },
+            emulatorHostProvider = { "10.0.2.2" },
+            maxRetryAttempts = 0,
+            retryDelayMs = 0L,
+        )
+        val vm = S10SupportShiftsViewModel(
+            repository = FakeG4CareRepository(),
+            authRepository = auth,
+            accessRepository = FakeG4AccessManagementRepository(checker),
+            savedStateHandle = SavedStateHandle(),
+            backendPushDispatcher = dispatcher,
+            clock = { now },
+        )
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.uiState.collect {} }
+
+        val rev = vm.uiState.value.engagement!!.proposalRevision
+        vm.acceptProposal(rev)
+        assertEquals(1, postedBodies.size)
+        assertTrue(postedBodies.single().contains("uid-helper-remote"))
+        assertFalse(postedBodies.single().contains(ownerSession.uid))
     }
 }

@@ -54,8 +54,11 @@ data class SupportEngagementItem(
     val proposalRevision: Long,
     val status: EngagementStatus,
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val ownerAccountId: String = FakeAccessChecker.ACTOR_OWNER,
     val lastProposedByAccountId: String = "",
+    val lastProposedSide: String = "",
     val acceptedByAccountId: String? = null,
+    val pendingScopeSummary: String? = null,
 )
 
 data class SupportShiftItem(

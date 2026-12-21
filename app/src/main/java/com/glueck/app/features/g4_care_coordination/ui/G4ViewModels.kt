@@ -793,6 +793,7 @@ data class S10UiState(
     val shifts: List<SupportShiftItem> = emptyList(),
     val supportEvents: List<SupportEventItem> = emptyList(),
     val currentActorUid: String = "",
+    val currentActorSide: String = "",
     val loadError: G4FeedbackMessage? = null,
     val showCreateEngagementForm: Boolean = false,
     val dayOptions: List<S10DayOption> = S10ScheduleDefaults.buildDayOptions(),
@@ -817,12 +818,15 @@ data class S10UiState(
             S10ScheduleDefaults.timeSlots[1]
         }
 
-    /** True when the signed-in user is the counterparty allowed to accept the current proposal. */
+    /** True when the signed-in user is on the opposite party allowed to accept the pending proposal. */
     val canCurrentActorAcceptProposal: Boolean
         get() {
             val eng = engagement ?: return false
-            if (eng.status != com.glueck.app.features.g4_care_coordination.data.EngagementStatus.PROPOSED) {
-                return false
+            val hasPending = eng.status == com.glueck.app.features.g4_care_coordination.data.EngagementStatus.PROPOSED ||
+                !eng.pendingScopeSummary.isNullOrBlank()
+            if (!hasPending) return false
+            if (eng.lastProposedSide.isNotBlank() && currentActorSide.isNotBlank()) {
+                return eng.lastProposedSide != currentActorSide
             }
             if (eng.lastProposedByAccountId.isBlank() || currentActorUid.isBlank()) return true
             return eng.lastProposedByAccountId != currentActorUid
@@ -998,6 +1002,7 @@ class S10SupportShiftsViewModel internal constructor(
             shifts = shifts,
             supportEvents = supportEvents,
             currentActorUid = if (session.isSignedIn) session.uid else "",
+            currentActorSide = if (session.isSignedIn) C10ShiftLockLogic.sideForRole(session.defaultRole) else "",
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1154,9 +1159,11 @@ class S10SupportShiftsViewModel internal constructor(
 
     fun acceptProposal(expectedRevision: Long) {
         val engId = uiState.value.engagement?.engagementId ?: selectedEngagementId.value
-        val actorUid = authRepository.currentSession.value.takeIf { it.isSignedIn }?.uid
+        val session = authRepository.currentSession.value.takeIf { it.isSignedIn }
+        val actorUid = session?.uid
+        val actorSide = session?.let { C10ShiftLockLogic.sideForRole(it.defaultRole) }
         viewModelScope.launch {
-            repository.acceptEngagementProposal(engId, expectedRevision, profileId, actorUid).fold(
+            repository.acceptEngagementProposal(engId, expectedRevision, profileId, actorUid, actorSide).fold(
                 onSuccess = {
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_proposal_accepted)) }
                     notifySyncHintPush(engId)
@@ -1186,7 +1193,9 @@ class S10SupportShiftsViewModel internal constructor(
         val eng = snapshot.engagement
         val engId = eng?.engagementId ?: selectedEngagementId.value
         val payload = snapshot.buildScheduledProposalSummary()
-        val actorUid = authRepository.currentSession.value.takeIf { it.isSignedIn }?.uid
+        val session = authRepository.currentSession.value.takeIf { it.isSignedIn }
+        val actorUid = session?.uid
+        val actorSide = session?.let { C10ShiftLockLogic.sideForRole(it.defaultRole) }
         viewModelScope.launch {
             repository.counterProposeEngagement(
                 engagementId = engId,
@@ -1194,6 +1203,7 @@ class S10SupportShiftsViewModel internal constructor(
                 profileId = profileId,
                 expectedRevision = eng?.proposalRevision,
                 actorUid = actorUid,
+                actorSide = actorSide,
             ).fold(
                 onSuccess = {
                     localState.update {
@@ -1313,9 +1323,27 @@ class S10SupportShiftsViewModel internal constructor(
         val dispatcher = backendPushDispatcher ?: return
         val session = authRepository.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) return
+        val currentEng = uiState.value.engagement
         viewModelScope.launch {
+            val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+            val recipients = buildSet {
+                val ownerUid = currentEng?.ownerAccountId?.takeIf { it.isNotBlank() }
+                    ?: grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                if (!ownerUid.isNullOrBlank()) add(ownerUid)
+                grants.forEach { grant ->
+                    val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                    val sameEng = grant.engagementId == null || grant.engagementId == engagementId
+                    val hasScope = CareScope.SUPPORT_SHIFTS in grant.scopes ||
+                        CareScope.CARE_TASKS_HANDOFF in grant.scopes
+                    if (active && sameEng && hasScope && grant.granteeAccountId.isNotBlank()) {
+                        add(grant.granteeAccountId)
+                    }
+                }
+                remove(session.uid)
+            }.take(20)
+            if (recipients.isEmpty()) return@launch
             dispatcher.dispatchPushEvent(
-                recipientAccountIds = listOf(session.uid),
+                recipientAccountIds = recipients,
                 payload = PushEventPayload(
                     eventId = "evt-c10-${UUID.randomUUID()}",
                     type = PushEventType.SYNC_HINT,
