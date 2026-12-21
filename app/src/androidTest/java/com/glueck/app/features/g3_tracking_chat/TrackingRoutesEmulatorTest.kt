@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -103,6 +106,26 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_steps)
             capture("S07-buoc-chan-sang")
             waitFor(ctx.getString(R.string.g3_step_begin))
+            if (InstrumentationRegistry.getArguments().getString("physicalSteps") == "true") {
+                tap(R.string.g3_step_begin)
+                waitFor(ctx.getString(R.string.g3_step_active))
+                val recordedCount = SemanticsMatcher("at least five steps") { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any {
+                        (it.text.toIntOrNull() ?: 0) >= 5
+                    }
+                }
+                compose.waitUntil(180_000) { compose.onAllNodes(recordedCount).fetchSemanticsNodes().isNotEmpty() }
+                tap(R.string.g3_step_stop)
+                waitFor(ctx.getString(R.string.g3_step_pending))
+                val countText = compose.onNode(recordedCount).fetchSemanticsNode()
+                    .config[SemanticsProperties.Text].first().text
+                capture("S07-buoc-chan-cam-bien-sang")
+                tap(R.string.g3_save)
+                waitFor(ctx.getString(R.string.g3_history_title))
+                waitFor(countText)
+                capture("S07-buoc-chan-cam-bien-da-luu-sang")
+                return
+            }
             tap(R.string.g3_manual)
             waitFor(ctx.getString(R.string.g3_step_manual_title))
             input(R.string.g3_step_number, "240")

@@ -213,4 +213,5 @@
     <string name="g3_marker_med_recorded_details">This dose was recorded in the medication log.</string>
     <string name="g3_marker_med_posted_details">This dose was recorded and stock was updated.</string>
     <string name="g3_marker_visit_details">Appointment for the current profile.</string>
+    <string name="g3_history_bp_filter">BP</string>
 </resources>

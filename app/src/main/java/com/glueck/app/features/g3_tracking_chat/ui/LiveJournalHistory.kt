@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -91,6 +94,7 @@ internal fun LiveJournalHistory(
     val journal = stringResource(R.string.g3_journal)
     val detail = profileName?.let { "$journal · $it" } ?: journal
     val metricLabel = metric?.let { stringResource(it.label) } ?: stringResource(R.string.showcase_s07_metric_bp)
+    val pillMetricLabel = if (metric == null) stringResource(R.string.g3_history_bp_filter) else metricLabel
     val chooseDates = {
         fun pick(initial: Long, minimum: Long?, select: (Long) -> Unit) {
             val calendar = Calendar.getInstance().apply { timeInMillis = initial }
@@ -117,7 +121,8 @@ internal fun LiveJournalHistory(
         topAt = if (missingVisitAccess) 48 else 40,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalFilter(metricLabel, stringResource(R.string.g3_threshold_metric), R.string.g3_history_metric_hint, Modifier.weight(120f), primary = true) { dismiss ->
+            JournalFilter(pillMetricLabel, stringResource(R.string.g3_threshold_metric), R.string.g3_history_metric_hint,
+                Modifier.weight(120f), primary = true, accessibleLabel = metricLabel) { dismiss ->
                 HistoryChoice(stringResource(R.string.showcase_s07_metric_bp), metric == null) { metric = null; dismiss() }
                 HealthMetric.entries.forEach { choice ->
                     HistoryChoice(stringResource(choice.label), metric == choice) { metric = choice; dismiss() }
@@ -287,6 +292,7 @@ private fun JournalFilter(
     enabled: Boolean = true,
     open: Boolean? = null,
     onOpenChange: ((Boolean) -> Unit)? = null,
+    accessibleLabel: String = label,
     menu: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
     var localOpen by remember { mutableStateOf(false) }
@@ -312,7 +318,10 @@ private fun JournalFilter(
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    JournalText(label, 13, FontWeight.SemiBold, ink, Modifier.weight(1f, fill = false), line = 18)
+                    val labelModifier = if (accessibleLabel == label) Modifier
+                        else Modifier.clearAndSetSemantics { contentDescription = accessibleLabel }
+                    JournalText(label, 13, FontWeight.SemiBold, ink, labelModifier.weight(1f, fill = false),
+                        line = 18, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (enabled) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_chevron_down), null,
                         Modifier.size(12.dp), tint = ink)
                 }

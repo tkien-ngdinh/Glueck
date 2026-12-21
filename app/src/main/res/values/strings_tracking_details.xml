@@ -213,4 +213,5 @@
     <string name="g3_marker_med_recorded_details">Lần dùng thuốc đã được ghi nhận.</string>
     <string name="g3_marker_med_posted_details">Lần dùng thuốc đã được ghi nhận và trừ tồn.</string>
     <string name="g3_marker_visit_details">Mốc từ lịch khám của hồ sơ đang xem.</string>
+    <string name="g3_history_bp_filter">@string/showcase_s07_metric_bp</string>
 </resources>

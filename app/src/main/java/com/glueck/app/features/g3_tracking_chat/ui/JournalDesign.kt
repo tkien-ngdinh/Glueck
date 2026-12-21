@@ -27,6 +27,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,9 +154,12 @@ internal fun JournalText(
     modifier: Modifier = Modifier,
     line: Int = size + if (size >= 28) 6 else if (size >= 17) 5 else 4,
     textAlign: TextAlign = TextAlign.Start,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     Text(text, modifier.heightIn(min = line.dp).wrapContentHeight(), color,
-        textAlign = textAlign, style = MaterialTheme.typography.bodyMedium.copy(
+        textAlign = textAlign, maxLines = maxLines, overflow = overflow,
+        style = MaterialTheme.typography.bodyMedium.copy(
         fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
         letterSpacing = 0.sp,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
