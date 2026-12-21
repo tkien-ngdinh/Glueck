@@ -25,6 +25,23 @@ interface CabinetStockQuery {
     suspend fun stock(householdId: String): Result<CabinetStockSnapshot>
 }
 
+/** Profile-scoped C04 intake history for the C07 chart, including confirmed C05 postings. */
+interface MedicationJournalQuery {
+    suspend fun journalIntakes(
+        profileId: String,
+        fromInclusiveEpochMillis: Long,
+        untilExclusiveEpochMillis: Long,
+    ): Result<List<MedicationJournalIntake>>
+}
+
+data class MedicationJournalIntake(
+    val occurrenceId: String,
+    val name: String,
+    val atEpochMillis: Long,
+    val recorded: Boolean,
+    val stockPosted: Boolean,
+)
+
 data class MedicationSnapshot<T>(
     val profileId: String,
     val items: List<T>,

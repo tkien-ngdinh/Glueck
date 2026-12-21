@@ -1,16 +1,26 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,33 +36,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3Target
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
-import com.glueck.app.features.g3_tracking_chat.data.HealthReading
 import com.glueck.app.features.g3_tracking_chat.data.GrowthMeasurement
 import com.glueck.app.features.g3_tracking_chat.data.GrowthMetric
-import com.glueck.app.features.g3_tracking_chat.data.GrowthSex
 import com.glueck.app.features.g3_tracking_chat.data.LiveFamilyChat
 import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
-import com.glueck.app.features.g3_tracking_chat.data.MeasurementPosition
 import com.glueck.app.features.g3_tracking_chat.data.WhoGrowth
 import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
-import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingState
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import java.util.Calendar
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -61,90 +66,175 @@ import kotlinx.coroutines.launch
 internal class G3LiveViewModel @Inject constructor(
     val tracking: LiveTrackingRepository,
     val chat: LiveFamilyChat,
+    val profiles: ProfileRepository,
 ) : ViewModel()
 
 @Composable
-internal fun LiveJournalRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+internal fun LiveJournalRoute(
+    target: G3Target,
+    back: () -> Unit,
+    profileName: String?,
+    vm: G3LiveViewModel = hiltViewModel(),
+) {
     var reload by remember { mutableIntStateOf(0) }
     var showingHistory by rememberSaveable { mutableStateOf(false) }
-    var metric by rememberSaveable { mutableStateOf(HealthMetric.BloodPressureSystolic) }
-    var period by rememberSaveable { mutableIntStateOf(7) }
-    val source = remember(target, reload) { vm.tracking.journal(target) }
-    val readings by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val current = readings
-    if (current is UiState.Success) {
-        if (showingHistory) {
-            val today = System.currentTimeMillis() / DAY_MILLIS
-            val from = (today - period + 1) * DAY_MILLIS
-            val state = remember(current.data, metric, period, today) {
-                TrackingState(metric, period, current.data.filter { it.metric == metric && it.at >= from }.sortedBy { it.at })
-            }
-            HealthJournalContent(
-                state = state,
-                back = { showingHistory = false },
-                select = { metric = it },
-                setPeriod = { period = it },
-            ) { selected, value -> vm.tracking.addJournal(target, selected, value) }
-        } else {
-            HealthJournalEntryForm(
-                back = back,
-                onHistory = {
-                    metric = HealthMetric.BloodPressureSystolic
-                    showingHistory = true
-                },
-            ) { systolic, diastolic, at ->
-                vm.tracking.addBloodPressure(target, systolic, diastolic, at).onSuccess { reload++ }
+    var showingSteps by rememberSaveable { mutableStateOf(false) }
+    var historyMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
+    var manualMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
+
+    when {
+        showingSteps -> JournalSteps(target, { showingSteps = false }, {
+            showingSteps = false
+            historyMetric = HealthMetric.Steps
+            showingHistory = true
+        })
+        showingHistory -> {
+            val source = remember(target, reload) { vm.tracking.journal(target) }
+            val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+            LiveJournalHistory(target, state, { showingHistory = false }, { reload++ }, profileName, historyMetric)
+        }
+        manualMetric != null -> {
+            val selected = requireNotNull(manualMetric)
+            JournalManualReading(selected, { manualMetric = null }, { manualMetric = null; historyMetric = selected; showingHistory = true }) {
+                vm.tracking.addJournal(target, selected, it)
             }
         }
-    } else {
-        G3Page(stringResource(R.string.g3_journal), back) { LiveStatus(current) { reload++ } }
+        else -> HealthJournalEntryForm(
+            back = back,
+            onHistory = { historyMetric = null; showingHistory = true },
+            onSteps = { showingSteps = true },
+            profileName = profileName,
+            onMeasure = { manualMetric = it },
+        ) { systolic, diastolic, at ->
+            vm.tracking.addBloodPressure(target, systolic, diastolic, at)
+        }
     }
 }
 
 @Composable
-internal fun LiveGrowthRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
+internal fun LiveGrowthOverview(
+    target: G3Target,
+    back: () -> Unit,
+    profileName: String,
+    openMeasurements: () -> Unit,
+    openDetails: Boolean,
+    setDetails: (Boolean) -> Unit,
+    vm: G3LiveViewModel = hiltViewModel(),
+    careActions: @Composable () -> Unit,
+) {
     var reload by remember { mutableIntStateOf(0) }
-    val source = remember(target, reload) { vm.tracking.growth(target) }
-    val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+    val data by remember(target, reload) { vm.tracking.growth(target) }
+        .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var metric by rememberSaveable { mutableStateOf(GrowthMetric.WEIGHT) }
-    var editing by rememberSaveable { mutableStateOf(false) }
-
-    G3Page(stringResource(R.string.g3_growth), back) {
-        val current = state
-        if (current is UiState.Success) {
-            G3Section(stringResource(R.string.g3_growth_measurements)) {
-                G3Choices(GrowthMetric.entries, { it == metric }, { stringResource(it.label) }, { metric = it })
-                val readings = current.data.sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
-                val latest = readings.lastOrNull()
-                if (latest != null) {
-                    GrowthChart(readings, latest, metric)
-                    G3Section(stringResource(R.string.g3_entries)) {
-                        val unit = stringResource(metric.unit)
-                        for (reading in readings.asReversed()) {
-                            G3Note(stringResource(
-                                R.string.g3_growth_history_entry,
-                                formatDay(reading.measuredDay), G3Number(reading.value(metric)), unit,
-                            ))
-                        }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
+    val growthSnapshot = (data as? UiState.Success)?.data
+    val readings = growthSnapshot?.records.orEmpty().sortedWith(compareBy({ it.measuredDay }, { it.ageDays }))
+    val latest = readings.lastOrNull()
+    val title = stringResource(R.string.g3_growth_dashboard_title)
+    if (history || openDetails) {
+        val close = { history = false; setDetails(false) }
+        BackHandler(onBack = close)
+        JournalPage(header = { JournalBack(close, title) }) {
+            JournalHeading(stringResource(if (history) R.string.g3_growth_history_action else R.string.g3_growth_details))
+            if (growthSnapshot?.fromCache == true) GrowthCacheNotice()
+            if (latest == null) {
+                if (growthSnapshot?.fromCache != true) JournalNotice(stringResource(R.string.g3_no_record))
+            } else if (history) {
+                for (reading in readings.asReversed()) {
+                    JournalCard {
+                        JournalText(G3DateNumeric(reading.measuredDay * DAY_MILLIS, utc = true), 15, androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        JournalText(stringResource(R.string.g3_value_unit, G3Number(reading.value(metric)), stringResource(metric.unit)))
                     }
-                } else {
-                    G3Empty(stringResource(R.string.g3_no_record))
                 }
-                GlueckButton(stringResource(R.string.g3_add_reading), { editing = true })
+            } else {
+                JournalCard {
+                    if (data is UiState.Success) GrowthChart(readings, latest, metric)
+                }
+            }
+        }
+        return
+    }
+
+    JournalPage(header = {
+        JournalBack(back, title, centered = true, trailing = {
+            SmallMaternalAction(Icons.Outlined.Settings, stringResource(R.string.g3_settings)) { settings = true }
+        })
+    }, gap = 12, darkGlow = true) {
+        if (growthSnapshot?.fromCache == true) GrowthCacheNotice()
+        if (latest != null) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    JournalText(stringResource(if (metric == GrowthMetric.WEIGHT) R.string.g3_latest_growth else R.string.g3_height),
+                        13, color = JournalColors.secondary, line = 16)
+                    JournalText(stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
+                        36, androidx.compose.ui.text.font.FontWeight.Bold, line = 45)
+                }
+                JournalTag(stringResource(R.string.g3_recorded), JournalColors.tealSoft, JournalColors.teal)
+            }
+            G3BrandCard(
+                middleIconRes = R.drawable.ic_nav_tracking,
+                primaryValue = latest.ageDays?.let { stringResource(R.string.g3_child_age, (it / 30.4375).toInt()) } ?: title,
+                badge = stringResource(R.string.g3_who_label),
+                firstLabel = stringResource(R.string.g3_growth_profile_label),
+                firstValue = profileName,
+                secondLabel = stringResource(R.string.g3_growth_date),
+                secondValue = G3DateNumeric(latest.measuredDay * DAY_MILLIS, utc = true),
+            )
+        }
+        G3QuickActionsCard {
+            G3QuickAction(stringResource(R.string.g3_growth_record_action), Icons.Outlined.Add, primary = true, onClick = openMeasurements)
+            G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Outlined.Info) { setDetails(true) }
+            G3QuickAction(stringResource(R.string.g3_growth_history_action), Icons.Outlined.History) { history = true }
+            G3QuickAction(stringResource(R.string.g3_growth_reference), Icons.AutoMirrored.Outlined.ShowChart) { setDetails(true) }
+        }
+        val state = data
+        if (state is UiState.Success) {
+            if (latest != null) {
+                val currentMonth = journalDayCalendar(latest.measuredDay).monthKey()
+                val months = (currentMonth - 6..currentMonth).toList()
+                val byMonth = readings.associateBy { journalDayCalendar(it.measuredDay).monthKey() }
+                G3BarsCard(
+                    stringResource(R.string.g3_recent_growth),
+                    stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
+                    months.map { byMonth[it]?.value(metric) ?: 0.0 },
+                    months.map { stringResource(R.string.g3_chart_month, it % 12 + 1) },
+                    months.lastIndex, stringResource(R.string.g3_growth_who_chart_note),
+                )
+            } else if (!state.data.fromCache) {
+                JournalCard {
+                    JournalText(stringResource(R.string.g3_recent_growth), 16, androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    JournalText(stringResource(R.string.g3_no_record), color = JournalColors.secondary)
+                }
             }
         } else {
-            LiveStatus(current) { reload++ }
+            LiveStatus(state) { reload++ }
         }
+        careActions()
     }
-
-    val dialogState = state
-    if (editing && dialogState is UiState.Success) {
-        val last = dialogState.data.lastOrNull()
-        GrowthEntryDialog(last, { editing = false }) { reading ->
-            vm.tracking.addGrowth(target, reading)
-        }
-    }
+    if (settings) AlertDialog(
+        onDismissRequest = { settings = false },
+        title = { Text(stringResource(R.string.g3_growth_reference)) },
+        text = {
+            Column {
+                G3Choices(GrowthMetric.entries, { it == metric }, { stringResource(it.label) }, { metric = it; settings = false })
+                JournalText(stringResource(R.string.g3_growth_who_chart_note), color = JournalColors.secondary)
+            }
+        },
+        confirmButton = { TextButton({ settings = false }) { Text(stringResource(R.string.action_close)) } },
+    )
 }
+
+@Composable
+private fun GrowthCacheNotice() {
+    JournalNotice(
+        stringResource(R.string.g3_tracking_cache_title),
+        stringResource(R.string.g3_tracking_cache_detail),
+    )
+}
+
+private fun Calendar.monthKey(): Int = get(Calendar.YEAR) * 12 + get(Calendar.MONTH)
 
 private val GrowthMetric.label: Int
     get() = if (this == GrowthMetric.WEIGHT) R.string.g3_weight else R.string.g3_height
@@ -153,7 +243,7 @@ private val GrowthMetric.unit: Int
     get() = if (this == GrowthMetric.WEIGHT) R.string.g3_unit_kg else R.string.g3_unit_cm
 
 @Composable
-private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasurement, metric: GrowthMetric) {
+internal fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasurement, metric: GrowthMetric, compact: Boolean = false) {
     val unit = stringResource(metric.unit)
     val value = stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), unit)
     val percentile = WhoGrowth.percentile(latest, metric)
@@ -174,13 +264,13 @@ private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasure
             dates.mapNotNull { day -> WhoGrowth.reference(sex, metric, day, z)?.let { day to it } }
         }
     }
-    Text(value, style = MaterialTheme.typography.headlineMedium)
+    if (!compact) Text(value, style = MaterialTheme.typography.headlineMedium)
     G3Plot(
         series.map { it.second }, series.map { it.first },
         stringResource(R.string.g3_plot_description, stringResource(metric.label), value), references,
     )
-    latest.ageDays?.let { G3Note(stringResource(R.string.g3_child_age, (it / 30.4375).toInt())) }
-    if (references.any { it.isNotEmpty() }) {
+    if (!compact) latest.ageDays?.let { G3Note(stringResource(R.string.g3_child_age, (it / 30.4375).toInt())) }
+    if (!compact && references.any { it.isNotEmpty() }) {
         G3Note(stringResource(R.string.g3_who_legend, WhoGrowth.VERSION))
     }
     val rank = when {
@@ -189,96 +279,8 @@ private fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasure
         percentile > 99.9 -> stringResource(R.string.g3_who_percentile_above, G3Number(99.9))
         else -> stringResource(R.string.g3_who_percentile, G3Number(percentile))
     }
-    G3Note(rank)
+    if (!compact || percentile != null) G3Note(rank)
 }
-
-@Composable
-private fun GrowthEntryDialog(
-    last: GrowthMeasurement?,
-    dismiss: () -> Unit,
-    save: suspend (GrowthMeasurement) -> Result<Unit>,
-) {
-    var birth by rememberSaveable { mutableStateOf(last?.birthDay?.let(::formatDay).orEmpty()) }
-    var measured by rememberSaveable { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())) }
-    var sex by rememberSaveable { mutableStateOf(last?.sex) }
-    var position by rememberSaveable { mutableStateOf<MeasurementPosition?>(null) }
-    var weight by rememberSaveable { mutableStateOf("") }
-    var height by rememberSaveable { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Int?>(null) }
-    val today = parseDay(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()))!!
-    val measurement = growthInput(birth, measured, sex, position, weight, height)?.takeIf { it.measuredDay <= today }
-    val scope = rememberCoroutineScope()
-    val spacing = GlueckTheme.spacing
-    AlertDialog(
-        onDismissRequest = { if (!saving) dismiss() },
-        title = { Text(stringResource(R.string.g3_add_reading)) },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                item { GlueckTextField(birth, { birth = it.take(10) }, stringResource(R.string.g3_growth_birth_date)) }
-                item { GlueckTextField(measured, { measured = it.take(10) }, stringResource(R.string.g3_growth_measurement_date)) }
-                item {
-                    G3Choices(GrowthSex.entries, { it == sex }, {
-                        stringResource(if (it == GrowthSex.BOYS) R.string.g3_growth_boy else R.string.g3_growth_girl)
-                    }, { sex = if (it == sex) null else it })
-                }
-                item {
-                    GlueckTextField(weight, { weight = it }, stringResource(R.string.g3_weight),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                }
-                item {
-                    GlueckTextField(height, { height = it }, stringResource(R.string.g3_growth_length_or_height),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                }
-                item {
-                    G3Choices(MeasurementPosition.entries, { it == position }, {
-                        stringResource(if (it == MeasurementPosition.LYING) R.string.g3_growth_lying else R.string.g3_growth_standing)
-                    }, { position = if (it == position) null else it })
-                }
-                error?.let { id -> item { G3Note(stringResource(id)) } }
-            }
-        },
-        confirmButton = {
-            GlueckButton(stringResource(R.string.g3_save), {
-                if (measurement == null) {
-                    error = R.string.g3_invalid_reading
-                } else if (!saving) {
-                    saving = true
-                    scope.launch {
-                        save(measurement).onSuccess { dismiss() }.onFailure { error = g3LiveError(it) }
-                        saving = false
-                    }
-                }
-            }, enabled = !saving)
-        },
-        dismissButton = { TextButton(dismiss, enabled = !saving) { Text(stringResource(R.string.action_close)) } },
-    )
-}
-
-private fun growthInput(
-    birth: String, measured: String, sex: GrowthSex?, position: MeasurementPosition?, kg: String, cm: String,
-): GrowthMeasurement? {
-    val birthDay = if (birth.isBlank()) null else parseDay(birth) ?: return null
-    return GrowthMeasurement(
-        birthDay,
-        parseDay(measured) ?: return null,
-        sex,
-        kg.replace(',', '.').toDoubleOrNull() ?: return null,
-        cm.replace(',', '.').toDoubleOrNull() ?: return null,
-        position,
-    ).takeIf { it.isValid }
-}
-
-private fun isoDay() = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
-    isLenient = false
-    timeZone = TimeZone.getTimeZone("UTC")
-}
-
-private fun parseDay(value: String): Long? =
-    if (!value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))) null
-    else runCatching { Math.floorDiv(isoDay().parse(value)!!.time, DAY_MILLIS) }.getOrNull()
-
-private fun formatDay(epoch: Long) = isoDay().format(Date(epoch * DAY_MILLIS))
 
 @Composable
 internal fun LiveChatRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
@@ -339,7 +341,7 @@ internal fun LiveChatRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewMod
 }
 
 @Composable
-private fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
+internal fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
     when (state) {
         UiState.Loading -> G3Note(stringResource(R.string.state_loading))
         is UiState.Error -> G3Empty(stringResource(state.messageResId ?: R.string.state_error_generic), retry)

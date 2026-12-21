@@ -86,6 +86,45 @@ async function seedHousehold(householdId, ownerUid) {
   });
 }
 
+describe("C07 user thresholds", () => {
+  it("keeps profile scope and rejects invalid bounds and spoofed authors", async () => {
+    await seedProfile("threshold-profile", "threshold-owner");
+    const owner = testEnv.authenticatedContext("threshold-owner").firestore();
+    const other = testEnv.authenticatedContext("threshold-other").firestore();
+    const threshold = (db) => doc(db, "profiles", "threshold-profile", "health_thresholds", "Steps");
+    const fields = {
+      lower: 50, upper: 100, effectiveAtEpochMillis: 1000,
+      setByAccountId: "threshold-owner", recordedAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(threshold(owner), fields));
+    await assertSucceeds(getDoc(threshold(owner)));
+    await assertFails(getDoc(threshold(other)));
+    await assertFails(setDoc(threshold(other), fields));
+    await assertFails(setDoc(threshold(owner), { ...fields, lower: 101 }));
+    await assertFails(setDoc(threshold(owner), { ...fields, setByAccountId: "threshold-other" }));
+  });
+});
+
+describe("C08 maternal records", () => {
+  it("allows a profile owner to create, edit and tombstone records within that profile", async () => {
+    await seedProfile("maternal-profile", "maternal-owner");
+    const owner = testEnv.authenticatedContext("maternal-owner").firestore();
+    const other = testEnv.authenticatedContext("maternal-other").firestore();
+    const record = (db, id) => doc(db, "profiles", "maternal-profile", "maternal_child", id);
+    const pregnancy = { type: "PREGNANCY", revision: 1, occurredAtEpochMillis: 1000, gestationalWeek: 16 };
+    const feeding = { type: "FEEDING", revision: 1, occurredAtEpochMillis: 1500, durationMinutes: 20 };
+    await assertSucceeds(setDoc(record(owner, "pregnancy"), pregnancy));
+    await assertSucceeds(setDoc(record(owner, "feeding"), feeding));
+    await assertFails(getDoc(record(other, "pregnancy")));
+    await assertFails(updateDoc(record(other, "feeding"), { durationMinutes: 30, revision: 2 }));
+    await assertSucceeds(updateDoc(record(owner, "feeding"), { durationMinutes: 25, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "feeding"))).data().durationMinutes, 25);
+    await assertSucceeds(updateDoc(record(owner, "pregnancy"), { deleted: true, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "pregnancy"))).data().deleted, true);
+    await assertFails(deleteDoc(record(owner, "pregnancy")));
+  });
+});
+
 describe("C01 Firestore timeline (#107)", () => {
   it("checks source scope, preserves revisions and blocks a revoked timeline reader", async () => {
     await seedProfile("p107", "owner107");

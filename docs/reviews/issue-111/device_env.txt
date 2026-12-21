@@ -1,0 +1,16 @@
+Android source commit: f74080da8880a14fef7a931957ef11e2c283bc11
+Variant: debug
+Data source: Firebase Auth and Firestore Emulator with synthetic profile
+Android SDK: 37
+Model: sdk_gphone16k_x86_64
+Device: emu64xa16k
+Android build: google/sdk_gphone16k_x86_64/emu64xa16k:17/CP41.260828.004.A7/16296984:user/dev-keys
+Display: Physical size: 1080x2400
+Density: Physical density: 420
+Font scale: 1.0
+Locale: vi-VN
+Captured: Light and Dark, with one Dark EasyMode capture
+Figma export: 2026-12-21T00:21:48.479Z, 412 x 915 at 1x
+Instrumentation: TrackingRoutesEmulatorTest, G3TrackingMigrationTest
+Result: OK (2 tests)
+Images: 28 Android captures, 25 Figma comparisons

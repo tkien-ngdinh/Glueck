@@ -936,6 +936,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /health_thresholds/{metric} {
+        function validThreshold() {
+          let threshold = request.resource.data;
+          return metric in ['Weight', 'Steps', 'Sleep', 'BloodPressureSystolic', 'BloodPressureDiastolic']
+            && threshold.keys().hasOnly(['lower', 'upper', 'effectiveAtEpochMillis', 'setByAccountId', 'recordedAt'])
+            && (threshold.lower == null || threshold.lower is number)
+            && (threshold.upper == null || threshold.upper is number)
+            && (threshold.lower != null || threshold.upper != null)
+            && (threshold.lower == null || threshold.upper == null || threshold.lower <= threshold.upper)
+            && threshold.effectiveAtEpochMillis is int && threshold.effectiveAtEpochMillis >= 0
+            && threshold.setByAccountId == currentUid() && threshold.recordedAt == request.time;
+        }
+
+        allow read: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
+        allow create, update: if (isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE')) && validThreshold();
+        allow delete: if false;
+      }
+
       match /maternal_child/{recordId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'READ');
