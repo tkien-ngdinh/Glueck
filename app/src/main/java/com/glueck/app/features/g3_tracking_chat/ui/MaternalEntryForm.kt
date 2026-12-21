@@ -91,6 +91,9 @@ internal fun MaternalEntryForm(
                 else -> R.string.g3_baby_add
             }), centered = true, enabled = !working)
         },
+        gap = if (pregnancy) 16 else 18,
+        footerBottom = if (pregnancy) 32 else 30,
+        darkGlow = true,
         footer = {
             JournalAction(stringResource(saveLabel), {
                 val kg = weight.trim().replace(',', '.').toDoubleOrNull()
@@ -122,12 +125,21 @@ internal fun MaternalEntryForm(
                         working = false
                     }
                 }
-            }, enabled = !working, accent = true)
+            }, enabled = !working)
         },
     ) {
         if (pregnancy) {
-            JournalHeading(stringResource(if (editing) R.string.g3_pregnancy_edit_title else R.string.g3_pregnancy_add_title), profileName, 28)
-            JournalNotice(stringResource(R.string.g3_pregnancy_required))
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            JournalHeading(stringResource(if (editing) R.string.g3_pregnancy_edit_title else R.string.g3_pregnancy_add_title),
+                profileName, 28, gap = 4, descriptionLine = 20)
+            JournalCard(
+                color = if (JournalColors.dark) JournalColors.card else JournalColors.tealSoft,
+                radius = 12,
+                padding = 12,
+            ) {
+                JournalText(stringResource(R.string.g3_pregnancy_required), 13, color = JournalColors.teal, line = 18)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             JournalField(stringResource(R.string.g3_pregnancy_week), week, { week = it; error = null },
                 suffix = stringResource(R.string.g3_pregnancy_weeks_unit), hint = stringResource(R.string.g3_pregnancy_weeks_help),
                 isError = invalid && week.toIntOrNull() !in 1..42, enabled = !working, options = numbers,
@@ -138,8 +150,11 @@ internal fun MaternalEntryForm(
             JournalField(stringResource(R.string.g3_pregnancy_weight), weight, { weight = it; error = null },
                 suffix = stringResource(R.string.g3_unit_kg), hint = stringResource(R.string.g3_pregnancy_weight_help),
                 enabled = !working, options = decimals, pill = true, placeholder = stringResource(R.string.g3_weight_example))
+            }
+            }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(Modifier.heightIn(min = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(22.dp), tint = JournalColors.secondary)
                 JournalText(if (age == null) profileName else "$profileName · $age", 14, FontWeight.SemiBold, JournalColors.secondary)
             }
@@ -149,7 +164,8 @@ internal fun MaternalEntryForm(
                 BabyCareKind.SLEEP -> R.string.g3_baby_sleep_title
                 BabyCareKind.CHILD_MEASUREMENT -> R.string.g3_baby_measurement_title
             }
-            JournalHeading(stringResource(heading), stringResource(R.string.g3_baby_form_detail, profileName), 28)
+            JournalHeading(stringResource(heading), stringResource(R.string.g3_baby_form_detail, profileName),
+                28, gap = 4, descriptionLine = 20)
             MaternalOptions(
                 stringResource(R.string.g3_baby_kind), BabyCareKind.entries, kind, !working && !editing,
                 { option -> stringResource(if (option == BabyCareKind.DIAPER) R.string.g3_baby_diaper_short else option.label) },
@@ -160,14 +176,14 @@ internal fun MaternalEntryForm(
                         enteredAt = journalTimeOnDay(selected, enteredAt)
                         error = null
                     }
-                }, Modifier.weight(1f), enabled = !working, pill = true)
+                }, Modifier.weight(1f), enabled = !working, pill = true, showArrow = false, labelGap = 6)
                 JournalSelect(stringResource(if (kind == BabyCareKind.SLEEP) R.string.g3_baby_sleep_time else R.string.g3_baby_time),
                     G3Time(enteredAt), {
                         pickJournalTime(context, enteredAt) { picked ->
                             enteredAt = picked
                             error = null
                         }
-                    }, Modifier.weight(1f), enabled = !working, pill = true)
+                    }, Modifier.weight(1f), enabled = !working, pill = true, showArrow = false, labelGap = 6)
             }
             when (kind) {
                 BabyCareKind.FEEDING, BabyCareKind.SLEEP -> JournalField(stringResource(R.string.g3_baby_duration), duration,
@@ -204,6 +220,7 @@ internal fun MaternalEntryForm(
                         MeasurementPosition.entries, { stringResource(it.maternalLabel) }, working, { position = it })
                 }
             }
+            }
         }
         error?.let { JournalNotice(stringResource(it), error = true) }
     }
@@ -230,8 +247,8 @@ private fun <T> MaternalOptions(
     label: @Composable (T) -> String,
     choose: (T) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        JournalText(title, 14, FontWeight.SemiBold, JournalColors.secondary)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        JournalText(title, 14, FontWeight.SemiBold, JournalColors.secondary, line = 20)
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { choice ->
                 val active = choice == selected
@@ -242,13 +259,13 @@ private fun <T> MaternalOptions(
                 ) {
                     Surface(
                         Modifier.fillMaxWidth(), shape = CircleShape,
-                        color = if (active) JournalColors.inverse else JournalColors.card,
+                        color = if (active) JournalColors.brand else JournalColors.card,
                         border = if (active) null else BorderStroke(1.dp, JournalColors.line),
                     ) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 7.dp),
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 11.dp),
                             contentAlignment = Alignment.Center) {
                             JournalText(label(choice), 14, FontWeight.SemiBold,
-                                if (active) JournalColors.onInverse else JournalColors.secondary)
+                                if (active) androidx.compose.ui.graphics.Color.White else JournalColors.secondary)
                         }
                     }
                 }
@@ -288,7 +305,7 @@ private fun MaternalDateTime(label: String, initial: Long?, enabled: Boolean, cl
             pickJournalDay(context, journalLocalDay(now)) { day ->
                 pickJournalTime(context, journalTimeOnDay(day, now), change)
             }
-        }, enabled = enabled, pill = true)
+        }, enabled = enabled, pill = true, showArrow = false)
         if (clear != null && initial != null) TextButton(clear, enabled = enabled) {
             Text(stringResource(R.string.g3_clear_date))
         }

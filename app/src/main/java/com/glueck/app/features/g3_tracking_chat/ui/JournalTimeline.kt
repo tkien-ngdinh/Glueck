@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -16,6 +15,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+import java.util.Calendar
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
 import com.glueck.app.features.g3_tracking_chat.data.JournalMarker
 import com.glueck.app.features.g3_tracking_chat.data.JournalMarkerKind
@@ -34,12 +35,12 @@ internal fun JournalTimeline(
     onMarker: (JournalMarker) -> Unit,
 ) {
     val teal = JournalColors.teal
-    val secondaryInk = if (JournalColors.dark) Color(0xFFA6B7F5) else Color(0xFF5269A4)
+    val secondaryInk = JournalColors.secondary
     val grid = JournalColors.line
     val markerColors = JournalMarkerKind.entries.associateWith { journalMarkerColors(it).second }
     val values = (main + secondary).map { it.value * scale }
     val hasReadings = values.isNotEmpty()
-    val plotHeight = if (hasReadings) 116.dp else 8.dp
+    val plotHeight = if (hasReadings) 124.dp else 8.dp
     val min = values.minOrNull() ?: 0.0
     val max = values.maxOrNull() ?: 1.0
     val spread = (max - min).coerceAtLeast(1.0)
@@ -54,10 +55,19 @@ internal fun JournalTimeline(
     val high = (ceil((max + spread * .1) / step) * step).coerceAtLeast(low + step)
     val span = (range.second - range.first).coerceAtLeast(1)
     val labels = listOf(high, low + (high - low) * 2 / 3, low + (high - low) / 3, low)
+    val day = Calendar.getInstance().apply { timeInMillis = range.first }
+    val days = buildList {
+        while (day.timeInMillis < range.second && size < 8) {
+            add(day.timeInMillis)
+            day.add(Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+    val dailyTicks = days.size in 2..7 && !GlueckTheme.isEasyMode
+    val ticks = if (dailyTicks) days else listOf(range.first, range.first + span / 3, range.first + span * 2 / 3, range.second - 1)
     fun progress(at: Long): Float = ((at - range.first).toDouble() / span).toFloat().coerceIn(0f, 1f)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = description }) {
-        Column(Modifier.width(64.dp)) {
+        Column(Modifier.width(90.dp)) {
             Column(Modifier.height(plotHeight), verticalArrangement = Arrangement.SpaceBetween) {
                 if (hasReadings) labels.forEach { JournalText(G3Number(kotlin.math.round(it * 10) / 10), 11, color = JournalColors.secondary) }
             }
@@ -85,6 +95,12 @@ internal fun JournalTimeline(
                     val y = chartTop + (chartBottom - chartTop) * line / 3
                     drawLine(grid, Offset(0f, y), Offset(this.size.width, y))
                 }
+                if (hasReadings) {
+                    ticks.forEach { at ->
+                        val x = progress(at) * this.size.width
+                        drawLine(grid, Offset(x, chartTop), Offset(x, this.size.height))
+                    }
+                }
                 val midMedicine = (plotHeight + 13.dp).toPx()
                 val midVisit = (plotHeight + 39.dp).toPx()
                 drawLine(grid, Offset(0f, midMedicine), Offset(this.size.width, midMedicine))
@@ -111,9 +127,13 @@ internal fun JournalTimeline(
                     points.forEach { drawCircle(ink, 3.dp.toPx(), it) }
                 }
             }
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                listOf(range.first, range.first + span / 3, range.first + span * 2 / 3, range.second - 1).forEach {
-                    JournalText(G3DateNumeric(it, compact = true), 10, color = JournalColors.secondary)
+                ticks.forEachIndexed { index, at ->
+                    val label = if (dailyTicks && index != ticks.lastIndex) {
+                        Calendar.getInstance().apply { timeInMillis = at }.get(Calendar.DAY_OF_MONTH).toString()
+                    } else G3DateNumeric(at, compact = true)
+                    JournalText(label, 10, color = JournalColors.secondary, line = 16)
                 }
             }
         }

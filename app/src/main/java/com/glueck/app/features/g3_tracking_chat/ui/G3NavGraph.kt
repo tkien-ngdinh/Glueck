@@ -1,25 +1,12 @@
 package com.glueck.app.features.g3_tracking_chat.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +15,6 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.glueck.app.R
 import com.glueck.app.core.auth.UserSession
-import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.AppRoute
 import com.glueck.app.core.navigation.GlueckPackage
 import com.glueck.app.core.navigation.GlueckScreen
@@ -58,38 +44,11 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
     val back: () -> Unit = { navController.popBackStackSafe() }
     composable(AppRoute.HealthTracking.route) {
         G3SessionGate(stringResource(R.string.g3_home), requiresOwner = false, supportsLive = true) { session, demo ->
-            G3Page(stringResource(R.string.g3_home)) {
-                if (demo) G3Note(stringResource(R.string.g3_demo_data))
-                // Keep every G3 screen discoverable. Screens without a live data source route to
-                // an explicit unavailable state rather than disappearing from navigation.
-                val available = destinations
-                Column {
-                    available.forEachIndexed { index, destination ->
-                        if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Surface(
-                            onClick = {
-                                // S06 and S25 are keyed by visit / channel, not by profile.
-                                val arg = if (demo || destination.screen == ScreenId.S25 || destination.screen == ScreenId.S06) destination.arg
-                                else requireNotNull(session.activeProfileId)
-                                navController.navigateToScreen(GlueckScreen.byScreenId(destination.screen), arg)
-                            },
-                            color = MaterialTheme.colorScheme.background,
-                        ) {
-                            val spacing = GlueckTheme.spacing
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = spacing.minTouchTarget * 1.4f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                                    Text(stringResource(destination.title), style = MaterialTheme.typography.titleMedium)
-                                    G3Note(stringResource(destination.detail))
-                                }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
+            TrackingHub(demo) { screen ->
+                val destination = destinations.first { it.screen == screen }
+                val arg = if (demo || screen == ScreenId.S25 || screen == ScreenId.S06) destination.arg
+                    else requireNotNull(session.activeProfileId)
+                navController.navigateToScreen(GlueckScreen.byScreenId(screen), arg)
             }
         }
     }

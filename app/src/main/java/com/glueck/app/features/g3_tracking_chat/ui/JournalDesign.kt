@@ -13,7 +13,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -22,6 +26,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glueck.app.R
@@ -39,12 +45,15 @@ internal object JournalColors {
     val line: Color @Composable get() = if (dark) Color(0xFF39393D) else Color(0xFFE4E7EC)
     val inverse: Color @Composable get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF101828)
     val onInverse: Color @Composable get() = if (dark) Color(0xFF101828) else Color.White
-    val teal: Color @Composable get() = if (dark) Color(0xFF49C8C3) else Color(0xFF006B6D)
+    val brand = Color(0xFF006B6D)
+    val teal: Color @Composable get() = if (dark) Color(0xFF49C8C3) else brand
     val tealSoft: Color @Composable get() = if (dark) Color(0xFF173837) else Color(0xFFEAF8F5)
     val green: Color @Composable get() = if (dark) Color(0xFF75E0A7) else Color(0xFF067647)
     val greenSoft: Color @Composable get() = if (dark) Color(0xFF17372A) else Color(0xFFECFDF3)
     val danger: Color @Composable get() = if (dark) Color(0xFFFDA29B) else Color(0xFFB42318)
     val dangerSoft: Color @Composable get() = if (dark) Color(0xFF3C2223) else Color(0xFFFEF3F2)
+    val violet: Color @Composable get() = if (dark) Color(0xFFC4B5FD) else Color(0xFF4934A0)
+    val violetSoft: Color @Composable get() = if (dark) Color(0xFF272238) else Color(0xFFF2EDFF)
     val warning: Color @Composable get() = if (dark) Color(0xFFFEC84B) else Color(0xFF933B08)
     val warningSoft: Color @Composable get() = if (dark) Color(0xFF402F17) else Color(0xFFFFFAEB)
 }
@@ -54,11 +63,15 @@ internal fun JournalPage(
     header: @Composable () -> Unit,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     gap: Int = 16,
+    topAt: Int = 52,
+    footerBottom: Int = 30,
+    darkGlow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val top = (52.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp)
+    val top = (topAt.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp)
+    val bottom = (footerBottom.dp - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()).coerceAtLeast(0.dp)
     Column(
-        Modifier.fillMaxSize().background(JournalColors.canvas)
+        Modifier.fillMaxSize().journalBackdrop(darkGlow)
             .statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp),
     ) {
         Column(
@@ -70,9 +83,23 @@ internal fun JournalPage(
             content()
         }
         if (footer != null) {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = bottom),
                 verticalArrangement = Arrangement.spacedBy(12.dp), content = footer)
         }
+    }
+}
+
+@Composable
+private fun Modifier.journalBackdrop(darkGlow: Boolean): Modifier {
+    val canvas = JournalColors.canvas
+    if (!darkGlow || !JournalColors.dark) return background(canvas)
+    return background(canvas).drawWithCache {
+        val glow = Brush.radialGradient(
+            listOf(Color(0x263C7270), Color.Transparent),
+            center = Offset(size.width * .32f, size.height),
+            radius = size.width * 1.1f,
+        )
+        onDrawBehind { drawRect(glow) }
     }
 }
 
@@ -83,21 +110,30 @@ internal fun JournalBack(
     centered: Boolean = false,
     enabled: Boolean = true,
     detail: String? = null,
+    buttonSize: Int = if (detail == null) 48 else 44,
+    backGap: Int = if (buttonSize == 44) 12 else 8,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(onClick = back, enabled = enabled, shape = CircleShape, color = JournalColors.card,
-                contentColor = JournalColors.ink, modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.nav_back), Modifier.size(20.dp))
+    Box(Modifier.fillMaxWidth().heightIn(min = if (detail == null) buttonSize.dp else 56.dp)) {
+        Row(
+            modifier = Modifier.align(Alignment.CenterStart),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(backGap.dp),
+        ) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                Surface(onClick = back, enabled = enabled, shape = CircleShape, color = JournalColors.card,
+                    contentColor = JournalColors.ink, modifier = Modifier.size(buttonSize.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.nav_back), Modifier.size(20.dp))
+                    }
                 }
             }
             if (label != null && !centered) {
-                Column {
+                Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     JournalText(label, if (detail == null) 15 else 28, FontWeight.SemiBold,
-                        if (detail == null) JournalColors.secondary else JournalColors.ink)
-                    detail?.let { JournalText(it, 13, color = JournalColors.secondary) }
+                        if (detail == null) JournalColors.secondary else JournalColors.ink,
+                        line = if (detail == null) 20 else 34)
+                    detail?.let { JournalText(it, 13, color = JournalColors.secondary, line = 18) }
                 }
             }
         }
@@ -115,18 +151,27 @@ internal fun JournalText(
     weight: FontWeight = FontWeight.Normal,
     color: Color = JournalColors.ink,
     modifier: Modifier = Modifier,
+    line: Int = size + if (size >= 28) 6 else if (size >= 17) 5 else 4,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
-    Text(text, modifier, color, style = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = size.sp, lineHeight = (size + if (size >= 28) 6 else 5).sp, fontWeight = weight,
+    Text(text, modifier, color, textAlign = textAlign, style = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
         letterSpacing = 0.sp,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     ).scaledForEasyMode())
 }
 
 @Composable
-internal fun JournalHeading(title: String, description: String? = null, size: Int = 32) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun JournalHeading(
+    title: String,
+    description: String? = null,
+    size: Int = 32,
+    gap: Int = 8,
+    descriptionLine: Int = 24,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(gap.dp)) {
         JournalText(title, size, FontWeight.Bold)
-        description?.let { JournalText(it, 15, color = JournalColors.secondary) }
+        description?.let { JournalText(it, 16, color = JournalColors.secondary, line = descriptionLine) }
     }
 }
 
@@ -137,10 +182,13 @@ internal fun JournalCard(
     radius: Int = 20,
     padding: Int = 16,
     gap: Int = 8,
+    tinted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val overlay = if (JournalColors.dark) .20f else .09f
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(radius.dp), color = color) {
-        Column(Modifier.padding(padding.dp), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content)
+        val fill = if (tinted) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF078A89).copy(alpha = overlay), JournalColors.brand.copy(alpha = overlay)))) else Modifier
+        Column(fill.padding(padding.dp), verticalArrangement = Arrangement.spacedBy(gap.dp), content = content)
     }
 }
 
@@ -151,26 +199,25 @@ internal fun JournalAction(
     modifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
     secondary: Boolean = false,
-    accent: Boolean = false,
     destructive: Boolean = false,
     pill: Boolean = true,
     trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    leading: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    val color = when {
-        secondary -> JournalColors.card
-        accent -> JournalColors.teal
-        destructive -> JournalColors.danger
-        else -> JournalColors.inverse
-    }
-    val ink = if (secondary) JournalColors.ink else if (accent || destructive) {
-        if (JournalColors.dark) Color(0xFF101828) else Color.White
-    } else JournalColors.onInverse
-    Button(onClick, modifier.heightIn(min = maxOf(if (pill) 54.dp else 50.dp, GlueckTheme.spacing.minTouchTarget)),
-        enabled = enabled, shape = if (pill) CircleShape else RoundedCornerShape(14.dp),
+    val shape = if (pill) CircleShape else RoundedCornerShape(14.dp)
+    val color = if (secondary) JournalColors.card else if (destructive) JournalColors.dangerSoft else JournalColors.brand
+    val ink = if (secondary) JournalColors.ink else if (destructive) JournalColors.danger else Color.White
+    val height = maxOf(if (pill) 54.dp else 50.dp, GlueckTheme.spacing.minTouchTarget)
+    Button(onClick, modifier.heightIn(min = height),
+        enabled = enabled, shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = ink,
-            disabledContainerColor = color.copy(alpha = .35f), disabledContentColor = ink),
+            disabledContainerColor = JournalColors.muted, disabledContentColor = JournalColors.secondary),
     ) {
-        JournalText(label, 15, FontWeight.SemiBold, LocalContentColor.current)
+        if (leading != null) {
+            Icon(leading, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        JournalText(label, 14, FontWeight.SemiBold, LocalContentColor.current, line = 20)
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             Icon(trailing, null, Modifier.size(18.dp))
@@ -181,7 +228,7 @@ internal fun JournalAction(
 @Composable
 internal fun JournalTag(label: String, color: Color = JournalColors.muted, ink: Color = JournalColors.secondary) {
     Surface(shape = CircleShape, color = color) {
-        JournalText(label, 12, FontWeight.SemiBold, ink, Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+        JournalText(label, 12, FontWeight.Medium, ink, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), line = 16)
     }
 }
 
@@ -198,10 +245,13 @@ internal fun JournalField(
     options: KeyboardOptions = KeyboardOptions.Default,
     pill: Boolean = false,
     placeholder: String? = null,
+    labelGap: Int = 4,
+    hintGap: Int = 4,
 ) {
     var focused by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        JournalText(label, 14, FontWeight.SemiBold)
+    Column(modifier) {
+        JournalText(label, 14, FontWeight.SemiBold, line = 20)
+        Spacer(Modifier.height(labelGap.dp))
         BasicTextField(
             value, change, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
             enabled = enabled, singleLine = true, keyboardOptions = options,
@@ -220,7 +270,7 @@ internal fun JournalField(
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f)) {
-                            if (value.isEmpty() && placeholder != null) JournalText(placeholder, 16, color = JournalColors.secondary)
+                            if (value.isEmpty() && placeholder != null) JournalText(placeholder, 16, color = JournalColors.secondary, line = 22)
                             inner()
                         }
                         suffix?.let { JournalText(it, 13, color = JournalColors.secondary) }
@@ -228,21 +278,25 @@ internal fun JournalField(
                 }
             },
         )
-        hint?.let { JournalText(it, 13, color = if (isError) JournalColors.danger else JournalColors.secondary) }
+        hint?.let {
+            Spacer(Modifier.height(hintGap.dp))
+            JournalText(it, 13, color = if (isError) JournalColors.danger else JournalColors.secondary, line = 18)
+        }
     }
 }
 
 @Composable
 internal fun JournalSelect(label: String, value: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true, pill: Boolean = false) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (label.isNotEmpty()) JournalText(label, 14, FontWeight.SemiBold)
+    modifier: Modifier = Modifier, enabled: Boolean = true, pill: Boolean = false, showArrow: Boolean = true,
+    labelGap: Int = 4) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(labelGap.dp)) {
+        if (label.isNotEmpty()) JournalText(label, 14, FontWeight.SemiBold, line = 20)
         Surface(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled,
             shape = if (pill) CircleShape else RoundedCornerShape(12.dp), color = JournalColors.card, border = BorderStroke(1.dp, JournalColors.line)) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                JournalText(value, 14, modifier = Modifier.weight(1f))
-                Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = JournalColors.secondary)
+                JournalText(value, 15, modifier = Modifier.weight(1f), line = 22)
+                if (showArrow) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = JournalColors.secondary)
             }
         }
     }

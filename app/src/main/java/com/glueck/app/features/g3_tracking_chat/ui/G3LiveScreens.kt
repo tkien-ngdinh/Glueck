@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -157,15 +158,15 @@ internal fun LiveGrowthOverview(
         JournalBack(back, title, centered = true, trailing = {
             SmallMaternalAction(Icons.Outlined.Settings, stringResource(R.string.g3_settings)) { settings = true }
         })
-    }) {
+    }, darkGlow = true) {
         if (latest != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     JournalText(stringResource(if (metric == GrowthMetric.WEIGHT) R.string.g3_latest_growth else R.string.g3_height),
-                        13, color = JournalColors.secondary)
+                        13, color = JournalColors.secondary, line = 16)
                     JournalText(stringResource(R.string.g3_value_unit, G3Number(latest.value(metric)), stringResource(metric.unit)),
-                        34, androidx.compose.ui.text.font.FontWeight.Bold)
+                        36, androidx.compose.ui.text.font.FontWeight.Bold, line = 45)
                 }
                 JournalTag(stringResource(R.string.g3_recorded), JournalColors.tealSoft, JournalColors.teal)
             }

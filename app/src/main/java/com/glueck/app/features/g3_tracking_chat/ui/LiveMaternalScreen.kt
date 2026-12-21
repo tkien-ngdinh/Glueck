@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
@@ -65,8 +66,8 @@ internal fun LiveMaternalScreen(
             openDetails = details, setDetails = { details = it },
         ) {
             JournalCard(padding = 16, gap = 12) {
-                JournalText(stringResource(R.string.g3_maternal_care), 15, FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                JournalText(stringResource(R.string.g3_maternal_care), 15, FontWeight.SemiBold, line = 20)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MaternalShortcut(R.string.g3_pregnancy, Icons.Outlined.FavoriteBorder) { section = MaternalSection.PREGNANCY }
                     MaternalShortcut(R.string.g3_baby_journal, Icons.AutoMirrored.Outlined.MenuBook) { section = MaternalSection.BABY }
                     MaternalShortcut(R.string.g3_vaccines, Icons.Outlined.Vaccines, highlighted = true) { section = MaternalSection.VACCINES }
@@ -130,8 +131,9 @@ private fun MaternalRecords(
     val title = stringResource(if (pregnancy) R.string.g3_pregnancy else R.string.g3_baby_journal)
     JournalPage(
         header = { JournalBack(back, title, centered = true) },
+        darkGlow = pregnancy,
         footer = if (!pregnancy && snapshot != null && !snapshot.fromCache) {
-            { JournalAction(stringResource(R.string.g3_baby_add), { start(BabyCareKind.FEEDING) }, accent = true) }
+            { JournalAction(stringResource(R.string.g3_baby_add), { start(BabyCareKind.FEEDING) }, leading = Icons.Outlined.Add) }
         } else null,
     ) {
         val state = records
@@ -149,79 +151,89 @@ private fun MaternalRecords(
                 edit = openEdit, delete = openDelete,
             )
             else -> {
-                MaternalHero(profileName, latestAge ?: stringResource(R.string.g3_baby_journal))
-                val entries = visible.filter { recordDay(it.payload) == day }
-                    .sortedByDescending { (it.payload as? BabyCareEvent)?.measurementTime ?: it.payload.occurredAt }
-                val formatted = G3DateNumeric(day * DAY_MILLIS, compact = true, utc = true)
-                val label = when (day) {
-                    today -> stringResource(R.string.g3_baby_today, formatted)
-                    today - 1 -> stringResource(R.string.g3_baby_yesterday, formatted)
-                    else -> formatted
-                }
-                val context = LocalContext.current
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallMaternalAction(Icons.Outlined.Event, stringResource(R.string.g3_baby_date)) {
-                        pickJournalDay(context, day) { day = it }
+                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    MaternalHero(profileName, latestAge ?: stringResource(R.string.g3_baby_journal))
+                    val entries = visible.filter { recordDay(it.payload) == day }
+                        .sortedByDescending { (it.payload as? BabyCareEvent)?.measurementTime ?: it.payload.occurredAt }
+                    val formatted = G3DateNumeric(day * DAY_MILLIS, compact = true, utc = true)
+                    val label = when (day) {
+                        today -> stringResource(R.string.g3_baby_today, formatted)
+                        today - 1 -> stringResource(R.string.g3_baby_yesterday, formatted)
+                        else -> formatted
                     }
-                    Column(Modifier.weight(1f)) {
-                        JournalText(label, 17, FontWeight.SemiBold)
-                        JournalText(stringResource(R.string.g3_baby_event_count, entries.size), 13, color = JournalColors.secondary)
-                    }
-                    SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.g3_baby_previous_day)) { day-- }
-                    SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.g3_baby_next_day)) { day++ }
-                }
-                if (snapshot.fromCache) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
-                if (entries.isEmpty()) {
-                    MaternalEmpty(Icons.Outlined.ChildCare, stringResource(R.string.g3_baby_empty), stringResource(R.string.g3_baby_empty_detail))
-                }
-                if (entries.isNotEmpty()) {
-                    JournalCard(padding = 0, gap = 0) {
-                        entries.forEachIndexed { index, record ->
-                            if (index > 0) HorizontalDivider(color = JournalColors.line)
-                            BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                    val context = LocalContext.current
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallMaternalAction(Icons.Outlined.Event, stringResource(R.string.g3_baby_date), size = 44, corner = 16) {
+                            pickJournalDay(context, day) { day = it }
                         }
-                    }
-                    val earlier = visible.filter { recordDay(it.payload) < day }.groupBy { recordDay(it.payload) }
-                        .toSortedMap(compareByDescending { it })
-                    earlier.entries.take(1).forEach { (date, older) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            JournalText(G3DateNumeric(date * DAY_MILLIS, compact = true, utc = true), 16, FontWeight.SemiBold)
-                            JournalText(stringResource(R.string.g3_baby_event_count, older.size), 13, color = JournalColors.secondary)
+                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            JournalText(label, 17, FontWeight.SemiBold, line = 22)
+                            JournalText(stringResource(R.string.g3_baby_event_count, entries.size), 13, color = JournalColors.secondary, line = 18)
                         }
+                        SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.g3_baby_previous_day), size = 40, corner = 16) { day-- }
+                        SmallMaternalAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.g3_baby_next_day), size = 40, corner = 16) { day++ }
+                    }
+                    if (snapshot.fromCache) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
+                    if (entries.isEmpty()) {
+                        MaternalEmpty(Icons.Outlined.ChildCare, stringResource(R.string.g3_baby_empty), stringResource(R.string.g3_baby_empty_detail))
+                    }
+                    if (entries.isNotEmpty()) {
                         JournalCard(padding = 0, gap = 0) {
-                            older.forEachIndexed { index, record ->
+                            entries.forEachIndexed { index, record ->
                                 if (index > 0) HorizontalDivider(color = JournalColors.line)
                                 BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
                             }
                         }
+                        val earlier = visible.filter { recordDay(it.payload) < day }.groupBy { recordDay(it.payload) }
+                            .toSortedMap(compareByDescending { it })
+                        earlier.entries.take(1).forEach { (date, older) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                JournalText(G3DateNumeric(date * DAY_MILLIS, compact = true, utc = true), 16, FontWeight.SemiBold)
+                                JournalText(stringResource(R.string.g3_baby_event_count, older.size), 13, color = JournalColors.secondary)
+                            }
+                            JournalCard(padding = 0, gap = 0) {
+                                older.forEachIndexed { index, record ->
+                                    if (index > 0) HorizontalDivider(color = JournalColors.line)
+                                    BabyRecordRow(record, snapshot.fromCache, { openEdit(record) }, { openDelete(record) })
+                                }
+                            }
+                            }
+                        }
                     }
+                    openGrowth?.let { WhoLink(it) }
                 }
-                openGrowth?.let { WhoLink(it) }
             }
         }
     }
     visible.firstOrNull { it.id == deletingId }?.let { record ->
-        Dialog(onDismissRequest = { if (!deleting) deletingId = null }) {
-            JournalCard(radius = 26, padding = 20, gap = 16) {
-                val milestone = record.payload as? Pregnancy
-                val title = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_week, milestone.gestationalWeek)
-                    else stringResource(R.string.g3_baby_delete_title)
-                val hint = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_hint,
-                    G3DateNumeric(milestone.occurredAt), profileName) else stringResource(R.string.g3_record_delete_hint)
-                JournalHeading(title, hint, 20)
-                deleteError?.let { JournalNotice(stringResource(it), error = true) }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    JournalAction(stringResource(android.R.string.cancel), { deletingId = null }, Modifier.weight(1f),
-                        enabled = !deleting, secondary = true)
-                    JournalAction(stringResource(R.string.g3_record_delete_confirm), {
-                        deleting = true
-                        scope.launch {
-                            vm.tracking.deleteMaternalRecord(target, record.id, record.revision)
-                                .onSuccess { deletingId = null }.onFailure { deleteError = g3LiveError(it) }
-                            deleting = false
-                        }
-                    }, Modifier.weight(1f), enabled = !deleting, destructive = true)
+        Dialog(
+            onDismissRequest = { if (!deleting) deletingId = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+                JournalCard(Modifier.widthIn(max = 356.dp), radius = 26, padding = 24, gap = 12) {
+                    val milestone = record.payload as? Pregnancy
+                    val title = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_week, milestone.gestationalWeek)
+                        else stringResource(R.string.g3_baby_delete_title)
+                    val hint = if (milestone != null) stringResource(R.string.g3_pregnancy_delete_hint,
+                        G3DateNumeric(milestone.occurredAt), profileName) else stringResource(R.string.g3_record_delete_hint)
+                    JournalText(title, 20, FontWeight.Bold, line = 26)
+                    JournalText(hint, 14, color = JournalColors.secondary, line = 20)
+                    deleteError?.let { JournalNotice(stringResource(it), error = true) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        CompactMaternalButton(stringResource(android.R.string.cancel), enabled = !deleting) { deletingId = null }
+                        JournalAction(stringResource(if (milestone != null) R.string.g3_pregnancy_confirm_delete else R.string.g3_record_delete_confirm), {
+                            deleting = true
+                            scope.launch {
+                                vm.tracking.deleteMaternalRecord(target, record.id, record.revision)
+                                    .onSuccess { deletingId = null }.onFailure { deleteError = g3LiveError(it) }
+                                deleting = false
+                            }
+                        }, modifier = Modifier.widthIn(min = 104.dp), enabled = !deleting, destructive = true)
+                    }
                 }
             }
         }
@@ -242,61 +254,95 @@ private fun ColumnScope.PregnancyList(
     val milestones = remember { BringIntoViewRequester() }
     val appointments = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    MaternalHero(name, stringResource(R.string.g3_pregnancy_profile), last)
-    G3QuickActionsCard {
-        G3QuickAction(stringResource(R.string.g3_pregnancy_shortcut), Icons.Outlined.FavoriteBorder, primary = true) {
-            scope.launch { milestones.bringIntoView() }
-        }
-        G3QuickAction(stringResource(R.string.g3_marker_visit), Icons.Outlined.Event) {
-            scope.launch { if (last != null) appointments.bringIntoView() else milestones.bringIntoView() }
-        }
-        if (!cached) {
-            G3QuickAction(stringResource(R.string.g3_pregnancy_add), Icons.Outlined.Add, onClick = add)
-        }
-    }
-    if (cached) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
-    if (last != null) {
-        Row(Modifier.bringIntoViewRequester(appointments), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            JournalCard(Modifier.weight(1f), padding = 12) {
-                JournalText(stringResource(R.string.g3_pregnancy_next_visit), 12, color = JournalColors.secondary)
-                JournalText(nextVisit?.let { stringResource(R.string.g3_date_time, G3DateNumeric(it, compact = true), G3Time(it)) }
-                    ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold)
-            }
-            JournalCard(Modifier.weight(1f), padding = 12) {
-                JournalText(stringResource(R.string.g3_mother_weight), 12, color = JournalColors.secondary)
-                JournalText(last.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
-                    ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MaternalHero(name, stringResource(R.string.g3_pregnancy_profile), last)
+        JournalCard(padding = 12, radius = 22) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PregnancyShortcut(R.string.g3_pregnancy_shortcut, Icons.Outlined.FavoriteBorder, primary = true) {
+                    scope.launch { milestones.bringIntoView() }
+                }
+                PregnancyShortcut(R.string.g3_marker_visit, Icons.Outlined.Event) {
+                    scope.launch { if (last != null) appointments.bringIntoView() else milestones.bringIntoView() }
+                }
+                if (!cached) PregnancyShortcut(R.string.g3_pregnancy_add, Icons.Outlined.Add, onClick = add)
             }
         }
-    }
-    Row(Modifier.fillMaxWidth().bringIntoViewRequester(milestones), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        JournalText(stringResource(R.string.g3_pregnancy_timeline), 20, FontWeight.Bold)
-        if (!cached) TextButton(add) { Text(stringResource(R.string.g3_pregnancy_add)) }
-    }
-    if (records.isEmpty()) MaternalEmpty(Icons.Outlined.FavoriteBorder, stringResource(R.string.g3_pregnancy_empty),
-        stringResource(R.string.g3_pregnancy_empty_detail))
-    records.forEach { record ->
-        val pregnancy = record.payload as Pregnancy
-        JournalCard(padding = 12, radius = 16) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                JournalText(recordLabel(pregnancy), 17, FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(pregnancy.occurredAt, compact = true), G3Time(pregnancy.occurredAt)),
-                    12, color = JournalColors.secondary)
+        if (cached) JournalNotice(stringResource(R.string.g3_baby_offline), stringResource(R.string.g3_baby_offline_detail))
+        if (last != null) {
+            Row(Modifier.bringIntoViewRequester(appointments), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JournalCard(Modifier.weight(1f).heightIn(min = 88.dp), padding = 12, gap = 4, radius = 14) {
+                    JournalText(stringResource(R.string.g3_pregnancy_next_visit), 12, color = JournalColors.secondary, line = 16)
+                    JournalText(nextVisit?.let { stringResource(R.string.g3_date_time, G3DateNumeric(it, compact = true), G3Time(it)) }
+                        ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold, line = 22)
+                    if (nextVisit != null) JournalText(stringResource(R.string.g3_pregnancy_scheduled_visit),
+                        13, color = JournalColors.secondary, line = 18)
+                }
+                JournalCard(Modifier.weight(1f).heightIn(min = 88.dp), padding = 12, gap = 4, radius = 14) {
+                    JournalText(stringResource(R.string.g3_mother_weight), 12, color = JournalColors.secondary, line = 16)
+                    JournalText(last.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
+                        ?: stringResource(R.string.g3_record_not_set), 17, FontWeight.SemiBold, line = 22)
+                    if (last.weightKg != null) JournalText(stringResource(R.string.g3_pregnancy_recorded_date,
+                        G3DateNumeric(last.occurredAt, compact = true)), 13, color = JournalColors.secondary, line = 18)
+                }
             }
-            val weight = pregnancy.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
-            val visit = pregnancy.visitAt?.let { stringResource(R.string.g3_pregnancy_visit_value, G3DateNumeric(it, compact = true), G3Time(it)) }
-            JournalText(listOfNotNull(weight, visit).joinToString(" · ").ifEmpty { stringResource(R.string.g3_record_not_set) },
-                14, color = JournalColors.secondary)
-            if (!cached) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    OutlinedButton({ edit(record) }, Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, JournalColors.line)) {
-                        JournalText(stringResource(R.string.g3_record_edit_short), 14, FontWeight.SemiBold)
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).bringIntoViewRequester(milestones),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            JournalText(stringResource(R.string.g3_pregnancy_timeline), 20, FontWeight.Bold, line = 26)
+            if (!cached) CompactMaternalButton(stringResource(R.string.g3_pregnancy_add_short), primary = true, onClick = add)
+        }
+        if (records.isEmpty()) MaternalEmpty(Icons.Outlined.FavoriteBorder, stringResource(R.string.g3_pregnancy_empty),
+            stringResource(R.string.g3_pregnancy_empty_detail))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            records.forEach { record ->
+                val pregnancy = record.payload as Pregnancy
+                JournalCard(padding = 12, radius = 16, gap = 4) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        JournalText(recordLabel(pregnancy), 17, FontWeight.SemiBold, modifier = Modifier.weight(1f), line = 22)
+                        JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(pregnancy.occurredAt), G3Time(pregnancy.occurredAt)),
+                            12, color = JournalColors.secondary, line = 16)
                     }
-                    OutlinedButton({ delete(record) }, Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, JournalColors.line)) {
-                        JournalText(stringResource(R.string.g3_record_delete_confirm), 14, FontWeight.SemiBold, JournalColors.danger)
+                    val weight = pregnancy.weightKg?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_kg)) }
+                    val visit = pregnancy.visitAt?.let { stringResource(R.string.g3_pregnancy_visit_value, G3DateNumeric(it), G3Time(it)) }
+                    JournalText(listOfNotNull(weight, visit).joinToString(" · ").ifEmpty { stringResource(R.string.g3_record_not_set) },
+                        14, color = JournalColors.secondary, line = 18)
+                    if (!cached) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                            CompactMaternalButton(stringResource(R.string.g3_record_edit_short)) { edit(record) }
+                            CompactMaternalButton(stringResource(R.string.g3_record_delete_confirm), destructive = true) { delete(record) }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactMaternalButton(label: String, enabled: Boolean = true, primary: Boolean = false,
+    destructive: Boolean = false, onClick: () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Surface(onClick, Modifier.defaultMinSize(minWidth = if (primary) 96.dp else 60.dp, minHeight = 40.dp),
+            enabled = enabled, shape = CircleShape, color = if (primary) JournalColors.brand else JournalColors.card,
+            border = if (primary) null else BorderStroke(1.dp, JournalColors.line)) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                JournalText(label, 14, FontWeight.SemiBold,
+                    if (destructive) JournalColors.danger else if (primary) Color.White else JournalColors.ink, line = 20)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.PregnancyShortcut(label: Int, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
+    Surface(onClick, modifier = Modifier.weight(1f), color = Color.Transparent, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.heightIn(min = 70.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(48.dp).background(if (primary) JournalColors.brand else JournalColors.tealSoft,
+                RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(20.dp), tint = if (primary) Color.White else JournalColors.teal)
+            }
+            JournalText(stringResource(label), 12, FontWeight.Medium, line = 16)
         }
     }
 }
@@ -311,9 +357,9 @@ private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: ()
             .plus(" · ").plus(stringResource(R.string.g3_value_unit, G3Number(reading.lengthOrHeightCm), stringResource(R.string.g3_unit_cm))) },
         event.note,
     )
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).background(JournalColors.tealSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Icon(event.kind.icon, null, Modifier.size(22.dp), tint = JournalColors.teal)
         }
         Column(Modifier.weight(1f)) {
@@ -330,7 +376,7 @@ private fun BabyRecordRow(record: MaternalChildRecord, cached: Boolean, edit: ()
 private fun RecordActions(edit: () -> Unit, delete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        IconButton({ menu = true }, modifier = Modifier.size(48.dp)) {
+        IconButton({ menu = true }, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.g3_record_options), tint = JournalColors.secondary)
         }
         DropdownMenu(menu, { menu = false }) {
@@ -344,21 +390,24 @@ private fun RecordActions(edit: () -> Unit, delete: () -> Unit) {
 internal fun RowScope.MaternalShortcut(label: Int, icon: ImageVector, highlighted: Boolean = false,
     enabled: Boolean = true, onClick: () -> Unit) {
     Surface(onClick, Modifier.weight(1f), enabled = enabled,
-        color = if (highlighted) JournalColors.tealSoft else JournalColors.muted, shape = RoundedCornerShape(12.dp)) {
-        Column(Modifier.heightIn(min = 58.dp).padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, null, Modifier.size(20.dp), tint = if (highlighted) JournalColors.teal else JournalColors.ink)
-            Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
-                color = if (highlighted) JournalColors.teal else JournalColors.ink, textAlign = TextAlign.Center)
+        color = if (JournalColors.dark && highlighted) Color(0xFF194441) else JournalColors.tealSoft, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.heightIn(min = 58.dp).padding(top = 9.dp, bottom = 9.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null, Modifier.size(19.dp), tint = JournalColors.teal)
+            JournalText(stringResource(label), 12, FontWeight.Medium,
+                if (highlighted) JournalColors.teal else JournalColors.ink, line = 16)
         }
     }
 }
 
 @Composable
-internal fun SmallMaternalAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick, Modifier.size(48.dp), color = JournalColors.card, shape = CircleShape) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(22.dp), tint = JournalColors.secondary)
+internal fun SmallMaternalAction(icon: ImageVector, label: String, size: Int = 48, corner: Int? = null, onClick: () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Surface(onClick, Modifier.size(size.dp), color = JournalColors.card,
+            shape = corner?.let { RoundedCornerShape(it.dp) } ?: CircleShape) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, label, Modifier.size(22.dp), tint = JournalColors.secondary)
+            }
         }
     }
 }
@@ -368,8 +417,10 @@ internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = 
     val ivory = Color(0xFFF5F5F7)
     val white = Color.White
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).drawWithCache {
-            val base = Brush.verticalGradient(listOf(Color(0xFF0B1020), Color(0xFF162B38)))
+        Modifier.fillMaxWidth().heightIn(min = if (pregnancy == null) 80.dp else 202.dp)
+            .clip(RoundedCornerShape(if (pregnancy == null) 20.dp else 26.dp)).drawWithCache {
+            val base = if (pregnancy == null) Brush.horizontalGradient(listOf(Color(0xFF0B1624), Color(0xFF006B6D)))
+                else Brush.verticalGradient(listOf(Color(0xFF0B1020), Color(0xFF162B38)))
             val light = Brush.radialGradient(listOf(Color(0xA5008C8B), Color.Transparent),
                 center = Offset(size.width * .92f, size.height * .12f), radius = size.width * .68f)
             val warm = Brush.radialGradient(listOf(Color(0x46FDDCAB), Color.Transparent),
@@ -388,8 +439,8 @@ internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = 
                     drawPath(line, Color.White.copy(alpha = .095f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
                 }
             }
-        }.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        }.padding(horizontal = if (pregnancy == null) 16.dp else 20.dp, vertical = if (pregnancy == null) 16.dp else 20.dp),
+        verticalArrangement = if (pregnancy == null) Arrangement.Top else Arrangement.SpaceBetween,
     ) {
         if (pregnancy == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -465,49 +516,86 @@ private fun VaccinationTimeline(
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val state = doses
     val allowed = state is UiState.Success
+    val denied = (state as? UiState.Error)?.messageResId == R.string.g3_permission
     JournalPage(
-        header = { JournalBack(back, stringResource(R.string.g3_growth_dashboard_title)) },
-        footer = if (allowed) { { JournalAction(stringResource(R.string.g3_dose_open), openVaccination, accent = true,
-            pill = false, trailing = Icons.AutoMirrored.Rounded.KeyboardArrowRight) } } else null,
+        header = { JournalBack(back, stringResource(R.string.g3_growth_dashboard_title), buttonSize = 44) },
+        footer = if (allowed) {
+            { JournalAction(stringResource(R.string.g3_dose_open), openVaccination,
+                pill = false, trailing = Icons.AutoMirrored.Rounded.KeyboardArrowRight) }
+        } else null,
+        footerBottom = 38,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalHeading(stringResource(R.string.g3_vaccines))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                JournalText(name, 16, color = JournalColors.secondary)
-                JournalTag(stringResource(R.string.g3_vaccine_read_only), JournalColors.tealSoft, JournalColors.teal)
+        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    JournalText(stringResource(R.string.g3_vaccines), 32, FontWeight.Bold, modifier = Modifier.weight(1f), line = 38)
+                    JournalTag(stringResource(R.string.g3_vaccine_read_only), JournalColors.tealSoft, JournalColors.teal)
+                }
+                JournalText(if (denied) stringResource(R.string.g3_vaccine_profile) else name,
+                    16, color = JournalColors.secondary, line = 24)
             }
-        }
-        when (state) {
-            UiState.Loading -> JournalCard(padding = 20, gap = 16) {
-                JournalText(stringResource(R.string.g3_vaccine_loading), 17, FontWeight.SemiBold)
-                repeat(3) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(Modifier.size(150.dp, 12.dp).background(JournalColors.muted, CircleShape))
-                            Box(Modifier.size(105.dp, 10.dp).background(JournalColors.muted, CircleShape))
+            when (state) {
+                UiState.Loading -> JournalCard(Modifier.heightIn(min = 259.dp), padding = 16, gap = 12, radius = 24) {
+                    JournalText(stringResource(R.string.g3_vaccine_loading), 17, FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp), line = 22)
+                    JournalText(stringResource(R.string.g3_vaccine_loading_person, name), color = JournalColors.secondary, line = 20)
+                    repeat(3) {
+                        HorizontalDivider(color = JournalColors.line)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Box(Modifier.size(150.dp, 12.dp).background(JournalColors.muted, CircleShape))
+                                Box(Modifier.size(105.dp, 10.dp).background(JournalColors.muted, CircleShape))
+                            }
+                            Box(Modifier.size(60.dp, 24.dp).background(JournalColors.tealSoft, CircleShape))
                         }
-                        Box(Modifier.size(60.dp, 24.dp).background(JournalColors.muted, CircleShape))
                     }
                 }
+                is UiState.Success -> {
+                    val entries = state.data
+                    if (entries.isEmpty()) VaccinationState(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
+                        stringResource(R.string.g3_vaccine_empty_detail), JournalColors.tealSoft, JournalColors.teal)
+                    val grouped = entries.partition { it.status == VaccinationDoseStatus.PLANNED }
+                    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        if (grouped.first.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_plans), grouped.first)
+                        if (grouped.second.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_records),
+                            grouped.second.sortedByDescending { it.atEpochMillis ?: Long.MIN_VALUE })
+                    }
+                }
+                is UiState.Error -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (denied) {
+                        VaccinationState(Icons.Outlined.Lock, stringResource(R.string.g3_vaccine_forbidden),
+                            stringResource(R.string.g3_vaccine_forbidden_detail), JournalColors.violetSoft, JournalColors.violet)
+                    } else {
+                        VaccinationState(Icons.Outlined.ErrorOutline, stringResource(R.string.g3_vaccine_error),
+                            stringResource(R.string.g3_vaccine_error_detail), JournalColors.dangerSoft, JournalColors.danger)
+                        Surface({ reload++ }, Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                            color = JournalColors.tealSoft, shape = RoundedCornerShape(14.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp), tint = JournalColors.teal)
+                                JournalText(stringResource(R.string.action_retry), 14, FontWeight.SemiBold, JournalColors.teal, line = 20)
+                            }
+                        }
+                    }
+                }
+                UiState.Empty -> VaccinationState(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
+                    stringResource(R.string.g3_vaccine_empty_detail), JournalColors.tealSoft, JournalColors.teal)
             }
-            is UiState.Success -> {
-                val entries = state.data
-                if (entries.isEmpty()) MaternalEmpty(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
-                    stringResource(R.string.g3_vaccine_empty_detail))
-                val grouped = entries.partition { it.status == VaccinationDoseStatus.PLANNED }
-                if (grouped.first.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_plans), grouped.first)
-                if (grouped.second.isNotEmpty()) VaccinationGroup(stringResource(R.string.g3_vaccine_records),
-                    grouped.second.sortedByDescending { it.atEpochMillis ?: Long.MIN_VALUE })
-            }
-            is UiState.Error -> {
-                val denied = state.messageResId == R.string.g3_permission
-                MaternalEmpty(Icons.Outlined.Vaccines, stringResource(if (denied) R.string.g3_vaccine_forbidden else R.string.g3_vaccine_error),
-                    stringResource(state.messageResId ?: R.string.g3_vaccine_error))
-                if (!denied) JournalAction(stringResource(R.string.action_retry), { reload++ }, secondary = true)
-            }
-            UiState.Empty -> MaternalEmpty(Icons.Outlined.Vaccines, stringResource(R.string.g3_vaccine_empty),
-                stringResource(R.string.g3_vaccine_empty_detail))
         }
+    }
+}
+
+@Composable
+private fun VaccinationState(icon: ImageVector, title: String, message: String, fill: Color, ink: Color) {
+    JournalCard(Modifier.heightIn(min = 174.dp), padding = 16, gap = 12, radius = 24) {
+        Box(Modifier.padding(top = 4.dp).size(44.dp).background(fill, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = ink)
+        }
+        JournalText(title, 20, FontWeight.Bold, line = 26)
+        JournalText(message, 14, color = JournalColors.secondary, line = 20)
     }
 }
 
@@ -516,19 +604,19 @@ private fun VaccinationGroup(title: String, doses: List<VaccinationDose>) {
     JournalCard(padding = 16, gap = 12) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(4.dp, 16.dp).background(JournalColors.teal, CircleShape))
-            JournalText(title, 17, FontWeight.SemiBold)
+            JournalText(title, 17, FontWeight.SemiBold, JournalColors.teal, line = 22)
         }
         doses.forEachIndexed { index, dose ->
             if (index > 0) HorizontalDivider(color = JournalColors.line)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    JournalText(dose.name, 15, FontWeight.SemiBold)
+                    JournalText(dose.name, 15, FontWeight.SemiBold, line = 20)
                     val date = dose.atEpochMillis?.let {
                         stringResource(if (dose.status == VaccinationDoseStatus.COMPLETED) R.string.g3_vaccine_actual_date
                             else R.string.g3_vaccine_planned_date, G3DateNumeric(it, compact = true))
                     }
                     JournalText(date ?: stringResource(R.string.g3_dose_undated), 13,
-                        color = if (date == null) JournalColors.warning else JournalColors.secondary)
+                        color = if (date == null) JournalColors.warning else JournalColors.secondary, line = 18)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when (dose.status) {

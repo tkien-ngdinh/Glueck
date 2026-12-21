@@ -68,6 +68,10 @@ class TrackingRoutesEmulatorTest {
             val profileId = checkNotNull(auth.currentSession.value.activeProfileId)
             runBlocking { seed(clients, profileId) }
             compose.onAllNodes(trackingTab).onFirst().performClick()
+            listOf(R.string.g3_visit, R.string.g3_journal, R.string.g3_growth, R.string.g3_goals, R.string.g3_chat).forEach { label ->
+                compose.onNode(hasText(ctx.getString(label)) and hasClickAction()).bringIntoView().assertIsDisplayed()
+            }
+            capture("TAB04-sang")
             tap(R.string.g3_journal)
             capture("S07-ghi-chi-so-sang")
             tap(R.string.showcase_s07_history)
@@ -131,7 +135,7 @@ class TrackingRoutesEmulatorTest {
             capture("S08-thai-ky-sang")
             tap(R.string.g3_record_delete_confirm)
             capture("S08-thai-ky-xac-nhan-xoa-sang")
-            compose.onNode(hasText(ctx.getString(R.string.g3_record_delete_confirm)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+            compose.onNode(hasText(ctx.getString(R.string.g3_pregnancy_confirm_delete)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
             waitFor(ctx.getString(R.string.g3_pregnancy_empty))
             capture("S08-thai-ky-rong-sang")
 
@@ -184,6 +188,7 @@ class TrackingRoutesEmulatorTest {
             capture("S08-nhat-ky-be-toi")
             back()
             back()
+            capture("TAB04-toi")
             tap(R.string.g3_journal)
             tap(R.string.showcase_s07_history)
             waitFor("Khám định kỳ")
@@ -239,7 +244,7 @@ class TrackingRoutesEmulatorTest {
         if (runCatching { assertIsDisplayed() }.isSuccess) this else performScrollTo()
 
     private fun capture(name: String) {
-        val dir = File(compose.activity.filesDir, "issue111-approved-frames").apply { mkdirs() }
+        val dir = File(compose.activity.filesDir, "issue111-v2-ui").apply { mkdirs() }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
         compose.waitForIdle()

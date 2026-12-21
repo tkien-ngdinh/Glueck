@@ -560,26 +560,8 @@ internal fun G3BarsCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.38).sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.27).sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                JournalText(title, 15, FontWeight.SemiBold, modifier = Modifier.weight(1f), line = 19)
+                JournalText(value, 14, FontWeight.Bold, line = 18)
             }
             Spacer(Modifier.height(14.dp))
             Canvas(Modifier.fillMaxWidth().height(70.dp)) {
@@ -614,27 +596,14 @@ internal fun G3BarsCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 labels.forEachIndexed { index, label ->
                     Text(
-                        text = label,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
+                        text = label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                         color = if (index == selectedIndex) MaterialTheme.colorScheme.onSurface else labelMuted,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.sp,
-                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     )
                 }
             }
             Spacer(Modifier.height(17.dp))
-            Text(
-                text = footnote,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 13.sp,
-                    letterSpacing = (-0.44).sp,
-                ),
-            )
+            JournalText(footnote, 13, color = MaterialTheme.colorScheme.onSurfaceVariant, line = 16)
         }
     }
 }

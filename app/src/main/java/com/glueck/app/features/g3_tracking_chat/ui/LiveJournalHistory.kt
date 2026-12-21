@@ -2,8 +2,12 @@ package com.glueck.app.features.g3_tracking_chat.ui
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Event
@@ -20,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
@@ -104,50 +109,74 @@ internal fun LiveJournalHistory(
             }
         }
     }
-    JournalPage(header = { JournalBack(back, title, detail = detail) }) {
+    var openRange by remember { mutableStateOf(false) }
+    val missingVisitAccess = (visits as? UiState.Error)?.messageResId == R.string.g3_permission
+    JournalPage(
+        header = { JournalBack(back, title, detail = detail) },
+        gap = if (missingVisitAccess) 12 else 16,
+        topAt = 48,
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalFilter(metricLabel, Modifier.weight(1f), primary = true) { dismiss ->
-                DropdownMenuItem({ Text(stringResource(R.string.showcase_s07_metric_bp)) }, { metric = null; dismiss() })
+            JournalFilter(metricLabel, stringResource(R.string.g3_threshold_metric), R.string.g3_history_metric_hint, Modifier.weight(120f), primary = true) { dismiss ->
+                HistoryChoice(stringResource(R.string.showcase_s07_metric_bp), metric == null) { metric = null; dismiss() }
                 HealthMetric.entries.forEach { choice ->
-                    DropdownMenuItem({ Text(stringResource(choice.label)) }, { metric = choice; dismiss() })
+                    HistoryChoice(stringResource(choice.label), metric == choice) { metric = choice; dismiss() }
                 }
             }
             val rangeLabel = dateRangeLabel(range, locale)
-            JournalFilter(rangeLabel, Modifier.weight(1f)) { dismiss ->
+            JournalFilter(rangeLabel, stringResource(R.string.g3_history_custom_range), R.string.g3_history_range_hint,
+                Modifier.weight(122f), changed = start != null || days != 7, open = openRange, onOpenChange = { openRange = it }) { dismiss ->
                 listOf(7, 14, 30).forEach { period ->
-                    DropdownMenuItem({ Text(stringResource(R.string.g3_n_days, period)) }, {
+                    HistoryChoice(stringResource(R.string.g3_n_days, period), days == period && start == null) {
                         days = period
                         start = null
                         end = null
                         dismiss()
-                    })
+                    }
                 }
-                DropdownMenuItem({ Text(stringResource(R.string.g3_history_custom_range)) }, { dismiss(); chooseDates() })
+                HistoryChoice(stringResource(R.string.g3_history_custom_range), start != null) { dismiss(); chooseDates() }
             }
-            JournalFilter(unit, Modifier.weight(1f), enabled = bloodPressure) { dismiss ->
+            JournalFilter(unit, stringResource(R.string.g3_history_unit), R.string.g3_history_unit_hint, Modifier.weight(122f), changed = kpa && bloodPressure, enabled = bloodPressure) { dismiss ->
                 listOf(stringResource(selected.unit), "kPa").forEachIndexed { index, option ->
-                    DropdownMenuItem({ Text(option) }, { kpa = index == 1; dismiss() })
+                    HistoryChoice(option, option == unit) { kpa = index == 1; dismiss() }
                 }
             }
         }
 
-        when (val state = readings) {
-            is UiState.Success -> {
-                JournalCard(gap = 12) {
+        if (missingVisitAccess) {
+            HistoryStatus(R.string.g3_history_visit_denied, R.string.g3_history_visit_denied_detail,
+                minHeight = 100, color = JournalColors.violetSoft, ink = JournalColors.violet)
+        }
+        val isEmpty = readings is UiState.Success && visible.isEmpty() && diastolic.isEmpty() &&
+            medicine is UiState.Success && (visits is UiState.Success || missingVisitAccess) && markers.isEmpty()
+        when {
+            isEmpty -> HistoryStatus(
+                R.string.g3_history_empty, R.string.g3_history_empty_detail,
+                color = JournalColors.muted, action = R.string.g3_history_custom_range,
+            ) { openRange = true }
+            readings is UiState.Success -> {
+                JournalCard(gap = 12, tinted = true) {
                     val latest = visible.lastOrNull()
                     if (latest != null) {
                         val bottom = diastolic.lastOrNull { it.at == latest.at }
                         val value = listOfNotNull(latest, bottom).map { G3Number(it.value * scale) }.joinToString("/")
-                        JournalText(stringResource(R.string.g3_date_time, stringResource(R.string.g3_tracking_latest),
-                            G3DateNumeric(latest.at, compact = true)), 12, color = JournalColors.secondary)
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            JournalText(value, 26, FontWeight.Bold)
-                            JournalText(unit, 13, color = JournalColors.secondary)
-                            Spacer(Modifier.weight(1f))
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                JournalText(stringResource(R.string.g3_date_time, stringResource(R.string.g3_history_recent),
+                                    G3DateNumeric(latest.at, compact = true)), 12, color = JournalColors.secondary, line = 16)
+                                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    JournalText(value, 26, FontWeight.Bold, JournalColors.teal, line = 30)
+                                    JournalText(unit, 13, color = JournalColors.secondary, line = 16)
+                                }
+                            }
                             if (metric == null) {
-                                Column {
-                                    JournalText(stringResource(HealthMetric.BloodPressureSystolic.label), 11, color = JournalColors.teal)
-                                    JournalText(stringResource(HealthMetric.BloodPressureDiastolic.label), 11, color = JournalColors.secondary)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    JournalSeriesLabel(stringResource(HealthMetric.BloodPressureSystolic.label), JournalColors.teal)
+                                    JournalSeriesLabel(stringResource(HealthMetric.BloodPressureDiastolic.label), JournalColors.secondary)
                                 }
                             }
                         }
@@ -171,43 +200,51 @@ internal fun LiveJournalHistory(
                     }
                 }
             }
-            UiState.Loading -> JournalNotice(stringResource(R.string.state_loading))
-            is UiState.Error -> {
-                JournalNotice(stringResource(state.messageResId ?: R.string.g3_journal_partial), error = true)
-                JournalAction(stringResource(R.string.action_retry), retryReadings, secondary = true)
+            readings == UiState.Loading -> JournalNotice(stringResource(R.string.state_loading))
+            readings is UiState.Error -> HistoryStatus(
+                R.string.g3_history_load_error, R.string.g3_history_load_error_detail,
+                color = JournalColors.dangerSoft, ink = JournalColors.danger, action = R.string.action_retry,
+            ) {
+                retryReadings()
+                reload++
             }
             else -> JournalNotice(stringResource(R.string.g3_no_readings))
         }
 
-        if (visits is UiState.Error || medicine is UiState.Error) {
-            val error = ((visits as? UiState.Error) ?: (medicine as? UiState.Error))?.messageResId
+        val markerError = (medicine as? UiState.Error) ?: (visits as? UiState.Error)?.takeUnless { missingVisitAccess }
+        if (markerError != null && readings !is UiState.Error) {
+            val error = markerError.messageResId
             JournalNotice(stringResource(R.string.g3_journal_partial), error?.let { stringResource(it) }, error = true)
             if (error != R.string.g3_permission) JournalAction(stringResource(R.string.action_retry), { reload++ }, secondary = true)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            JournalText(stringResource(R.string.g3_history_markers), 16, FontWeight.SemiBold)
-            JournalText(stringResource(R.string.g3_marker_count, markers.size), 12, color = JournalColors.secondary)
-        }
-        if (medicine == UiState.Loading || visits == UiState.Loading) {
-            JournalText(stringResource(R.string.state_loading), color = JournalColors.secondary)
-        } else if (markers.isEmpty()) {
-            JournalCard { JournalText(stringResource(R.string.g3_no_record), color = JournalColors.secondary) }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            markers.asReversed().forEach { marker ->
-                val (fill, ink) = journalMarkerColors(marker.kind)
-                Surface({ pendingMarker = marker.id }, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    color = JournalColors.card, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(marker.kind.icon, null, Modifier.size(18.dp), tint = ink)
-                        Column(Modifier.weight(1f)) {
-                            JournalText(marker.title, 14, FontWeight.SemiBold)
-                            JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(marker.at, compact = true), G3Time(marker.at)),
-                                12, color = JournalColors.secondary)
+        if (!isEmpty && readings is UiState.Success) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    JournalText(stringResource(R.string.g3_history_markers), 16, FontWeight.SemiBold, line = 20)
+                    JournalText(stringResource(R.string.g3_marker_count, markers.size), 12, color = JournalColors.teal, line = 16)
+                }
+                if (medicine == UiState.Loading || visits == UiState.Loading) {
+                    JournalText(stringResource(R.string.state_loading), color = JournalColors.secondary)
+                } else if (markers.isEmpty()) {
+                    JournalCard { JournalText(stringResource(R.string.g3_no_record), color = JournalColors.secondary) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    markers.asReversed().forEach { marker ->
+                        val (fill, ink) = journalMarkerColors(marker.kind)
+                        Surface({ pendingMarker = marker.id }, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            color = JournalColors.card, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(marker.kind.icon, null, Modifier.size(18.dp), tint = ink)
+                                Column(Modifier.weight(1f)) {
+                                    JournalText(marker.title, 14, FontWeight.SemiBold)
+                                    JournalText(stringResource(R.string.g3_date_time, G3DateNumeric(marker.at, compact = true), G3Time(marker.at)),
+                                        12, color = JournalColors.secondary)
+                                }
+                                JournalTag(stringResource(marker.visitStatus?.labelRes ?: marker.kind.label), fill, ink)
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = JournalColors.secondary)
+                            }
                         }
-                        JournalTag(stringResource(marker.visitStatus?.labelRes ?: marker.kind.label), fill, ink)
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = JournalColors.secondary)
                     }
                 }
             }
@@ -227,33 +264,142 @@ internal fun LiveJournalHistory(
         } else LiveStatus(thresholds) { reload++ }
     }
     markers.firstOrNull { it.id == pendingMarker }?.let { marker ->
-        AlertDialog(
-            onDismissRequest = { pendingMarker = null }, title = { Text(marker.title) },
-            text = { Text(stringResource(R.string.g3_marker_details, stringResource(marker.kind.label), G3DateNumeric(marker.at), G3Time(marker.at))) },
-            confirmButton = { TextButton({ pendingMarker = null }) { Text(stringResource(R.string.action_close)) } },
-        )
+        JournalMarkerDialog(marker) { pendingMarker = null }
+    }
+}
+
+@Composable
+private fun JournalSeriesLabel(label: String, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(12.dp, 3.dp).background(color, CircleShape))
+        JournalText(label, 11, color = JournalColors.secondary, line = 14)
     }
 }
 
 @Composable
 private fun JournalFilter(
     label: String,
+    title: String,
+    description: Int,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
+    changed: Boolean = false,
     enabled: Boolean = true,
+    open: Boolean? = null,
+    onOpenChange: ((Boolean) -> Unit)? = null,
     menu: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    val color = if (primary && JournalColors.dark) Color(0xFF17B26A) else if (primary) JournalColors.inverse else JournalColors.card
-    val ink = if (!primary) JournalColors.ink else if (JournalColors.dark) Color(0xFF101828) else JournalColors.onInverse
+    var localOpen by remember { mutableStateOf(false) }
+    fun setOpen(value: Boolean) {
+        onOpenChange?.invoke(value) ?: run { localOpen = value }
+    }
+    val color = when {
+        primary -> JournalColors.brand
+        changed -> JournalColors.tealSoft
+        else -> JournalColors.card
+    }
+    val ink = when {
+        primary -> Color.White
+        changed -> JournalColors.teal
+        else -> JournalColors.ink
+    }
     Box(modifier) {
-        Surface({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = CircleShape, color = color) {
-            Row(Modifier.padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                JournalText(label, 13, FontWeight.SemiBold, ink, Modifier.weight(1f))
-                if (enabled) JournalText("⌄", 12, color = ink)
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+            Surface({ setOpen(true) }, Modifier.fillMaxWidth().heightIn(min = 40.dp), enabled = enabled,
+                shape = CircleShape, color = color, border = if (primary) null else BorderStroke(1.dp, JournalColors.line)) {
+                Row(
+                    Modifier.padding(horizontal = 7.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    JournalText(label, 13, FontWeight.SemiBold, ink, Modifier.weight(1f, fill = false), line = 18)
+                    if (enabled) Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_chevron_down), null,
+                        Modifier.size(12.dp), tint = ink)
+                }
             }
         }
-        DropdownMenu(open, { open = false }, content = { menu { open = false } })
+        if (open ?: localOpen) {
+            HistoryDialog({ setOpen(false) }) {
+                JournalText(title, 18, FontWeight.SemiBold)
+                JournalText(stringResource(description), color = JournalColors.secondary)
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    menu { setOpen(false) }
+                }
+                HistoryChoice(stringResource(R.string.g1_cancel), false) { setOpen(false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Surface(onClick, Modifier.fillMaxWidth().heightIn(min = 40.dp), shape = CircleShape,
+            color = if (selected) JournalColors.tealSoft else JournalColors.card,
+            border = BorderStroke(1.dp, if (selected) JournalColors.teal else JournalColors.line)) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.CenterStart) {
+                JournalText(label, 14, FontWeight.Medium, if (selected) JournalColors.teal else JournalColors.ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDialog(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(dismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 26.dp), contentAlignment = Alignment.Center) {
+            JournalCard(Modifier.widthIn(max = 360.dp), radius = 24, gap = 10, tinted = true, content = content)
+        }
+    }
+}
+
+@Composable
+private fun HistoryStatus(
+    title: Int,
+    description: Int,
+    minHeight: Int = 148,
+    color: Color,
+    ink: Color = JournalColors.ink,
+    action: Int? = null,
+    onClick: () -> Unit = {},
+) {
+    JournalCard(color = color, radius = 16, tinted = action == R.string.g3_history_custom_range) {
+        Column(Modifier.heightIn(min = (minHeight - 32).dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            JournalText(stringResource(title), 15, FontWeight.SemiBold, ink, line = 20)
+            JournalText(stringResource(description), 14, color = JournalColors.secondary, line = 20)
+            if (action != null) {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                    Button(onClick, Modifier.heightIn(min = 40.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (action == R.string.action_retry) JournalColors.brand else JournalColors.card,
+                            contentColor = if (action == R.string.action_retry) Color.White else JournalColors.ink,
+                        )) {
+                        JournalText(stringResource(action), 13, FontWeight.SemiBold, LocalContentColor.current)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalMarkerDialog(marker: JournalMarker, dismiss: () -> Unit) {
+    val (source, description) = when (marker.kind) {
+        JournalMarkerKind.MEDICATION_DUE -> "C04" to R.string.g3_marker_med_due_details
+        JournalMarkerKind.MEDICATION_RECORDED -> "C04" to R.string.g3_marker_med_recorded_details
+        JournalMarkerKind.MEDICATION_STOCK_POSTED -> "C04/C05" to R.string.g3_marker_med_posted_details
+        JournalMarkerKind.VISIT -> "C06" to R.string.g3_marker_visit_details
+    }
+    val (fill, ink) = journalMarkerColors(marker.kind)
+    HistoryDialog(dismiss) {
+        JournalText(marker.title, 18, FontWeight.SemiBold, line = 24)
+        JournalText(stringResource(R.string.g3_marker_details, source, G3DateNumeric(marker.at), G3Time(marker.at)),
+            13, color = JournalColors.secondary)
+        JournalTag(stringResource(marker.visitStatus?.labelRes ?: marker.kind.label), fill, ink)
+        HorizontalDivider(color = JournalColors.line)
+        JournalText(stringResource(description), color = JournalColors.secondary)
+        HistoryChoice(stringResource(R.string.action_close), false, dismiss)
     }
 }
 
@@ -283,8 +429,8 @@ internal val JournalMarkerKind.label: Int get() = when (this) {
 @Composable
 internal fun journalMarkerColors(kind: JournalMarkerKind): Pair<Color, Color> = when (kind) {
     JournalMarkerKind.MEDICATION_DUE -> JournalColors.warningSoft to JournalColors.warning
-    JournalMarkerKind.MEDICATION_RECORDED -> JournalColors.tealSoft to JournalColors.teal
-    JournalMarkerKind.MEDICATION_STOCK_POSTED -> JournalColors.greenSoft to JournalColors.green
+    JournalMarkerKind.MEDICATION_RECORDED -> JournalColors.greenSoft to JournalColors.green
+    JournalMarkerKind.MEDICATION_STOCK_POSTED -> JournalColors.tealSoft to JournalColors.teal
     JournalMarkerKind.VISIT -> JournalColors.muted to JournalColors.ink
 }
 

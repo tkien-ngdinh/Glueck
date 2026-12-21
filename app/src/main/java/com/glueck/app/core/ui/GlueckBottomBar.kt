@@ -69,16 +69,17 @@ fun GlueckBottomBar(
     onSelect: (GlueckNavItem) -> Unit,
     modifier: Modifier = Modifier,
     showLabels: Boolean = false,
+    expanded: Boolean = false,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    val capsuleShape = RoundedCornerShape(30.dp)
+    val isDark = expanded || MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val capsuleShape = RoundedCornerShape(if (expanded) 36.dp else 30.dp)
 
     val containerBgModifier = if (isDark) {
         val navSurfaceBrush = Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF191B21),
-                Color(0xFF121418),
-                Color(0xFF0C0D10),
+                if (expanded) Color(0xFF243247) else Color(0xFF191B21),
+                if (expanded) Color(0xFF172336) else Color(0xFF121418),
+                if (expanded) Color(0xFF101828) else Color(0xFF0C0D10),
             ),
         )
         val navBorderBrush = Brush.horizontalGradient(
@@ -127,7 +128,7 @@ fun GlueckBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = if (expanded) 24.dp else 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -137,14 +138,14 @@ fun GlueckBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 372.dp)
-                .heightIn(min = 60.dp),
+                .heightIn(min = if (expanded) 72.dp else 60.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(capsuleShape)
                     .then(containerBgModifier)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = if (expanded) 8.dp else 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -155,9 +156,11 @@ fun GlueckBottomBar(
                         isSelected = isSelected,
                         isDark = isDark,
                         showLabels = showLabels,
+                        expanded = expanded,
+                        minHeight = if (expanded) 56.dp else 48.dp,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
-                            Modifier.width(82.dp)
+                            Modifier.width(if (expanded) 100.dp else 82.dp)
                         } else {
                             Modifier.weight(1f)
                         },
@@ -174,6 +177,8 @@ private fun GlueckNavBarItem(
     isSelected: Boolean,
     isDark: Boolean,
     showLabels: Boolean,
+    minHeight: androidx.compose.ui.unit.Dp,
+    expanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -181,7 +186,9 @@ private fun GlueckNavBarItem(
     val spacing = GlueckTheme.spacing
     val interactionSource = remember { MutableInteractionSource() }
 
-    val targetTint = if (isDark) {
+    val targetTint = if (expanded) {
+        if (isSelected) Color(0xFF78D9CB) else Color(0xFFE2E9F0)
+    } else if (isDark) {
         if (isSelected) Color.White else extended.navIconUnselected
     } else {
         if (isSelected) extended.onNavGlow else extended.navIconUnselected
@@ -237,7 +244,7 @@ private fun GlueckNavBarItem(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = spacing.minTouchTarget)
+            .heightIn(min = maxOf(minHeight, spacing.minTouchTarget))
             .clip(pillShape)
             .then(pillModifier)
             .clickable(
