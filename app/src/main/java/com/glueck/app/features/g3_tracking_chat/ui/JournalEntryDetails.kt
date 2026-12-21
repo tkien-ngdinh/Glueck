@@ -110,11 +110,11 @@ internal fun JournalSteps(
                 }
             }
         },
-        gap = 12,
+        gap = 6,
         darkGlow = true,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        JournalHeading(title, subtitle)
+        JournalHeading(title, subtitle, gap = 4)
         JournalCard(radius = 24, padding = 24, tinted = true) {
             Column(Modifier.fillMaxWidth().heightIn(min = 128.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
@@ -178,10 +178,10 @@ internal fun JournalManualReading(
                 }
             }
         }, enabled = !working)
-    }, gap = 12, darkGlow = steps) {
+    }, gap = if (steps) 6 else 12, darkGlow = steps) {
         Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         JournalHeading(stringResource(if (steps) R.string.g3_step_manual_title else R.string.g3_add_reading),
-            if (steps) stringResource(R.string.g3_step_manual_detail) else null)
+            if (steps) stringResource(R.string.g3_step_manual_detail) else null, gap = 4)
         JournalCard(modifier = Modifier.heightIn(min = if (steps) 158.dp else 0.dp), padding = 20, tinted = steps) {
             JournalField(label, value, { value = it; error = null }, suffix = if (steps) null else stringResource(metric.unit),
                 hint = error?.let { stringResource(it) } ?: if (steps) stringResource(R.string.g3_step_input_hint) else null,
@@ -241,8 +241,8 @@ internal fun JournalThreshold(
                 }
             }
         }, enabled = !working && error != R.string.g3_threshold_invalid)
-    }, gap = 12, darkGlow = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    }, gap = 6, darkGlow = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             JournalHeading(stringResource(R.string.g3_user_threshold), stringResource(R.string.g3_threshold_detail),
                 gap = 12, descriptionLine = 20)
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {

@@ -127,9 +127,10 @@ internal fun MaternalEntryForm(
                 }
             }, enabled = !working)
         },
+        gap = 10,
     ) {
         if (pregnancy) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             JournalHeading(stringResource(if (editing) R.string.g3_pregnancy_edit_title else R.string.g3_pregnancy_add_title),
                 profileName, 28, gap = 4, descriptionLine = 20)
             JournalCard(
@@ -153,7 +154,7 @@ internal fun MaternalEntryForm(
             }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(Modifier.heightIn(min = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(22.dp), tint = JournalColors.secondary)
                 JournalText(if (age == null) profileName else "$profileName · $age", 14, FontWeight.SemiBold, JournalColors.secondary)

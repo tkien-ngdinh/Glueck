@@ -158,7 +158,7 @@ internal fun LiveGrowthOverview(
         JournalBack(back, title, centered = true, trailing = {
             SmallMaternalAction(Icons.Outlined.Settings, stringResource(R.string.g3_settings)) { settings = true }
         })
-    }, darkGlow = true) {
+    }, gap = 12, darkGlow = true) {
         if (latest != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.Bottom) {

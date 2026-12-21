@@ -111,7 +111,7 @@ private val careEntries get() = listOf(
 internal fun TrackingHub(demo: Boolean, open: (ScreenId) -> Unit) {
     Column(
         Modifier.fillMaxSize().background(JournalColors.canvas).verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 20.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Column(

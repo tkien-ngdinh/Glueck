@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glueck.app.BuildConfig
@@ -105,6 +106,7 @@ class TrackingRoutesEmulatorTest {
             tap(R.string.g3_manual)
             waitFor(ctx.getString(R.string.g3_step_manual_title))
             input(R.string.g3_step_number, "240")
+            closeSoftKeyboard()
             capture("S07-buoc-chan-nhap-tay-sang")
             tap(R.string.g3_save)
             waitFor(ctx.getString(R.string.g3_history_title))
@@ -205,6 +207,7 @@ class TrackingRoutesEmulatorTest {
             capture("S07-buoc-chan-toi")
             tap(R.string.g3_manual)
             input(R.string.g3_step_number, "240")
+            closeSoftKeyboard()
             capture("S07-buoc-chan-nhap-tay-toi")
         } finally {
             compose.runOnUiThread {
@@ -303,13 +306,29 @@ class TrackingRoutesEmulatorTest {
             "title" to "Khám định kỳ", "scheduledAtEpochMillis" to now - day * 2, "revision" to 1L, "status" to "COMPLETED",
         ))
         batch.set(profile.collection("maternal_child").document("issue111-growth"), mapOf(
-            "type" to "CHILD_MEASUREMENT", "measuredEpochDay" to now / day, "birthEpochDay" to now / day - 530,
+            "type" to "CHILD_MEASUREMENT", "measuredEpochDay" to now / day - 1, "birthEpochDay" to now / day - 730,
             "sex" to "GIRLS", "position" to "LYING", "weightKg" to 11.8, "lengthOrHeightCm" to 83.5,
         ))
         batch.set(profile.collection("vaccinations").document("issue111-dose"), mapOf(
             "g2Kind" to "vaccination", "name" to "Mũi tiêm mẫu", "date" to now + day, "planned" to true,
             "version" to 1L, "savedAt" to FieldValue.serverTimestamp(),
         ))
+        batch.set(profile.collection("vaccinations").document("issue111-dose-two"), mapOf(
+            "g2Kind" to "vaccination", "name" to "Mũi hẹn mẫu", "date" to now + day * 4, "planned" to true,
+            "version" to 1L, "savedAt" to FieldValue.serverTimestamp(),
+        ))
+        listOf("Mũi đã ghi mẫu 01", "Mũi đã ghi mẫu 02").forEachIndexed { index, label ->
+            batch.set(profile.collection("vaccinations").document("issue111-dose-past-$index"), mapOf(
+                "g2Kind" to "vaccination", "name" to label, "date" to now - day * (14 + index * 30), "planned" to false,
+                "version" to 1L, "savedAt" to FieldValue.serverTimestamp(),
+            ))
+        }
+        listOf("FEEDING" to 15, "SLEEP" to 45).forEachIndexed { index, (kind, duration) ->
+            batch.set(profile.collection("maternal_child").document("issue111-event-$index"), mapOf(
+                "type" to kind, "occurredAtEpochMillis" to now - (index + 1) * 900_000L,
+                "durationMinutes" to duration,
+            ))
+        }
         batch.commit().await()
     }
 

@@ -114,7 +114,7 @@ internal fun LiveJournalHistory(
     JournalPage(
         header = { JournalBack(back, title, detail = detail) },
         gap = if (missingVisitAccess) 12 else 16,
-        topAt = 48,
+        topAt = if (missingVisitAccess) 48 else 40,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             JournalFilter(metricLabel, stringResource(R.string.g3_threshold_metric), R.string.g3_history_metric_hint, Modifier.weight(120f), primary = true) { dismiss ->

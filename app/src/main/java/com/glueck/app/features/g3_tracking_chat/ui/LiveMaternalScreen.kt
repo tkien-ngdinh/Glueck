@@ -20,8 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -416,30 +414,19 @@ internal fun SmallMaternalAction(icon: ImageVector, label: String, size: Int = 4
 internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = null) {
     val ivory = Color(0xFFF5F5F7)
     val white = Color.White
+    val dark = JournalColors.dark
+    val gradient = if (pregnancy == null) {
+        Brush.linearGradient(if (dark) listOf(Color(0xFF004749), Color(0xFF00686A))
+            else listOf(Color(0xFF005152), Color(0xFF007375)))
+    } else {
+        Brush.linearGradient(if (dark) listOf(Color(0xFF084C4F), Color(0xFF02383B))
+            else listOf(Color(0xFF056867), Color(0xFF02595A)))
+    }
     Column(
         Modifier.fillMaxWidth().heightIn(min = if (pregnancy == null) 80.dp else 202.dp)
-            .clip(RoundedCornerShape(if (pregnancy == null) 20.dp else 26.dp)).drawWithCache {
-            val base = if (pregnancy == null) Brush.horizontalGradient(listOf(Color(0xFF0B1624), Color(0xFF006B6D)))
-                else Brush.verticalGradient(listOf(Color(0xFF0B1020), Color(0xFF162B38)))
-            val light = Brush.radialGradient(listOf(Color(0xA5008C8B), Color.Transparent),
-                center = Offset(size.width * .92f, size.height * .12f), radius = size.width * .68f)
-            val warm = Brush.radialGradient(listOf(Color(0x46FDDCAB), Color.Transparent),
-                center = Offset(size.width * .64f, size.height), radius = size.width * .55f)
-            onDrawBehind {
-                drawRect(base)
-                drawRect(light)
-                drawRect(warm)
-                repeat(13) { index ->
-                    val y = size.height * index / 12f
-                    val line = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, y)
-                        cubicTo(size.width * .35f, y - 36.dp.toPx(), size.width * .48f, y + 36.dp.toPx(), size.width * .72f, y)
-                        cubicTo(size.width * .84f, y - 18.dp.toPx(), size.width * .93f, y - 22.dp.toPx(), size.width, y - 11.dp.toPx())
-                    }
-                    drawPath(line, Color.White.copy(alpha = .095f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                }
-            }
-        }.padding(horizontal = if (pregnancy == null) 16.dp else 20.dp, vertical = if (pregnancy == null) 16.dp else 20.dp),
+            .clip(RoundedCornerShape(if (pregnancy == null) 20.dp else 26.dp))
+            .background(gradient)
+            .padding(horizontal = if (pregnancy == null) 16.dp else 20.dp, vertical = if (pregnancy == null) 16.dp else 20.dp),
         verticalArrangement = if (pregnancy == null) Arrangement.Top else Arrangement.SpaceBetween,
     ) {
         if (pregnancy == null) {
@@ -451,11 +438,14 @@ internal fun MaternalHero(name: String, detail: String, pregnancy: Pregnancy? = 
                     JournalText(name, 20, FontWeight.Bold, white)
                     JournalText(detail, 13, color = ivory)
                 }
-                JournalText("Glueck", 17, FontWeight.SemiBold, white)
+                JournalText(stringResource(R.string.app_name), 17, FontWeight.SemiBold, white)
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                JournalText("Glueck", 17, FontWeight.SemiBold, white)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(20.dp), tint = white)
+                    JournalText(stringResource(R.string.app_name), 17, FontWeight.SemiBold, white)
+                }
                 JournalTag(stringResource(R.string.g3_pregnancy_period, when (pregnancy.gestationalWeek) {
                     in 0..13 -> 1
                     in 14..27 -> 2
@@ -523,9 +513,10 @@ private fun VaccinationTimeline(
             { JournalAction(stringResource(R.string.g3_dose_open), openVaccination,
                 pill = false, trailing = Icons.AutoMirrored.Rounded.KeyboardArrowRight) }
         } else null,
+        gap = 10,
         footerBottom = 38,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
