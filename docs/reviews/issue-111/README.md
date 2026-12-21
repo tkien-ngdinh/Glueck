@@ -20,6 +20,8 @@ TAB04 dùng bố cục của Loopra 61 – Help Center từ node 51:101704 và 5
 
 ## Đối chiếu Android
 
+Giải nén [bộ ảnh đối chiếu sau review](visual-review.zip) rồi mở index.html. Bộ ảnh gồm 28 ảnh Android và 25 cặp Figma, Android, overlay và diff. [Cấu hình thiết bị và commit dùng để chụp](device_env.txt)
+
 TAB04 dùng thanh điều hướng chung của Glueck ở cả hai theme. Chế độ Sáng dùng thanh kính sáng theo yêu cầu của Kiên. Chế độ Tối dùng cùng kích thước, nền kim loại tối và pill đang chọn với các tab khác để thanh đáy giữ nguyên vị trí khi chuyển tab. Các sai khác với thanh đáy trong Figma V2 là chủ đích.
 
 TrackingRoutesEmulatorTest dùng tài khoản và dữ liệu tổng hợp trên Auth và Firestore Emulator. Tên hồ sơ, ngày, số đo và số mốc thay đổi theo dữ liệu. Android dùng bộ chọn ngày giờ của hệ điều hành và mở rộng bố cục khi người dùng tăng cỡ chữ. Chuyển đơn vị ở Lịch sử chỉ đổi cách trình bày. Huyết áp lưu theo mmHg. Lịch sử chỉ số, Tăng trưởng và Nhật ký bé hiển thị thông báo khi đang dùng dữ liệu đệm.
