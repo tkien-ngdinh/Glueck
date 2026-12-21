@@ -20,6 +20,8 @@ TAB04 dùng bố cục của Loopra 61 – Help Center từ node 51:101704 và 5
 
 ## Đối chiếu Android
 
+Theo yêu cầu của Kiên, TAB04 ở chế độ Sáng dùng thanh điều hướng kính sáng của Glueck cùng các tab khác. TAB04 ở chế độ Tối dùng thanh đậm của frame V2. Khác biệt ở thanh đáy trong ảnh đối chiếu Sáng là chủ đích.
+
 TrackingRoutesEmulatorTest dùng tài khoản và dữ liệu tổng hợp trên Auth và Firestore Emulator. Tên hồ sơ, ngày, số đo và số mốc thay đổi theo dữ liệu. Android dùng bộ chọn ngày giờ của hệ điều hành và mở rộng bố cục khi người dùng tăng cỡ chữ. Chuyển đơn vị ở Lịch sử chỉ đổi cách trình bày. Huyết áp lưu theo mmHg. Nhật ký bé hiện trạng thái ngoại tuyến khi Firestore trả về dữ liệu từ bộ nhớ đệm.
 
 ### Kiểm tra bước chân trên thiết bị thật

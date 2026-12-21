@@ -273,7 +273,9 @@ class TrackingRoutesEmulatorTest {
             // The first Firestore frame can reach Compose before SurfaceFlinger has drawn the hero card.
             val hero = bitmap.getPixel(bitmap.width * 85 / 100, bitmap.height * 29 / 100)
             val heroReady = !name.startsWith("S08-tang-truong") || Color.green(hero) - Color.red(hero) > 12
-            if ((Color.red(background) < 85) == dark && heroReady) {
+            val navGlass = bitmap.getPixel((bitmap.width * .09).toInt(), (bitmap.height * .937).toInt())
+            val navReady = !name.startsWith("TAB04-") || (Color.red(navGlass) < 110) == dark
+            if ((Color.red(background) < 85) == dark && heroReady && navReady) {
                 File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 bitmap.recycle()
                 return
