@@ -72,4 +72,36 @@ class LocationSharingViewModelTest : G5ViewModelFixture() {
         assertEquals(initialSeq + 1L, updated.lastSequence)
         assertNotNull(updated.latestPoint)
     }
+
+    @Test
+    fun emergencySosForcesLiveModeAndPersistsSosFlag() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = locationViewModel()
+        vm.selectMode(LocationShareMode.SNAPSHOT)
+        vm.setEmergencySos(true)
+
+        assertEquals(LocationShareMode.LIVE, vm.selectedMode.value)
+        vm.startSharing(deviceId = "pixel-test")
+
+        val active = vm.state.value.data<List<LocationShareSession>>().first()
+        assertEquals(true, active.isEmergencySos)
+        assertEquals(LocationShareMode.LIVE, active.mode)
+        assertEquals("pixel-test", active.deviceId)
+    }
+
+    @Test
+    fun tracksPermissionGpsAndNavigationErrorStates() = runTest(dispatcher) {
+        val vm = locationViewModel()
+        vm.updateLocationPermission(false)
+        assertEquals(false, vm.hasLocationPermission.value)
+
+        vm.updateLocationPermission(true)
+        vm.updateGpsEnabled(false)
+        assertEquals(true, vm.hasLocationPermission.value)
+        assertEquals(false, vm.isGpsEnabled.value)
+
+        vm.showNavigationUnavailable()
+        assertEquals(R.string.g5_s24_nav_error, vm.message.value)
+        assertEquals(true, vm.isErrorMessage.value)
+    }
 }

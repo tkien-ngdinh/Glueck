@@ -1,0 +1,6 @@
+﻿device=Pixel_7(AVD)
+api=37
+size=Physical size: 1080x2400
+density=Physical density: 420
+locale=vi-VN
+branch=feat/g5/110-c24-maplibre-osm-location-ttl

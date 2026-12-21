@@ -1023,8 +1023,25 @@ service cloud.firestore {
       match /location_sessions/{sessionId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE');
+        allow create: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE'))
+          && request.resource.data.shareId == sessionId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.ownerAccountId == currentUid()
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.isEmergencySos is bool
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time;
+        allow update: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE'))
+          && resource.data.ownerAccountId == currentUid()
+          && request.resource.data.shareId == resource.data.shareId
+          && request.resource.data.profileId == resource.data.profileId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+          && request.resource.data.status in ['ACTIVE', 'STOPPED', 'EXPIRED', 'REVOKED']
+          && (request.resource.data.status == 'ACTIVE'
+              || !('latestPoint' in request.resource.data)
+              || request.resource.data.latestPoint == null);
         allow delete: if false;
       }
     }
