@@ -720,4 +720,182 @@ describe("C10 Support Engagements, Per-Day Shift Locks (C10-T07) & Community Eve
     assert.equal(viewOnlyAll.docs.length, 2);
     await assertFails(getDocs(collection(outsiderDb, "profiles", "profile-1", "support_events")));
   });
+
+  it("allows standalone overnight shifts (22-6, 23-1, 20-4, 22-2, 0-24), enforces both overlap orders, and cleans 2-day locks on close", async () => {
+    await seedC10Fixtures();
+    const owner1Db = testEnv.authenticatedContext("uid-owner").firestore();
+    const owner2Db = testEnv.authenticatedContext("uid-owner-2").firestore();
+    const helperADb = testEnv.authenticatedContext("uid-helper-a").firestore();
+    const helperBDb = testEnv.authenticatedContext("uid-helper-b").firestore();
+
+    for (const [oDb, oUid, pId, eId] of [
+      [owner1Db, "uid-owner", "profile-1", "eng-01"],
+      [owner2Db, "uid-owner-2", "profile-2", "eng-B1"],
+    ]) {
+      await assertSucceeds(
+        setDoc(doc(oDb, "profiles", pId, "engagements", eId), {
+          engagementId: eId,
+          profileId: pId,
+          ownerAccountId: oUid,
+          createdByAccountId: oUid,
+          lastProposedByAccountId: oUid,
+          lastProposedSide: "OWNER_SIDE",
+          acceptedByAccountId: null,
+          pendingScopeSummary: null,
+          helperName: "Cô Mai",
+          scopeSummary: "Hỗ trợ ca đêm",
+          periodLabel: "20/12 - 27/12/2026",
+          status: "PROPOSED",
+          proposalRevision: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          closedAt: null,
+        }),
+      );
+      await assertSucceeds(
+        updateDoc(doc(helperADb, "profiles", pId, "engagements", eId), {
+          status: "ACTIVE",
+          acceptedByAccountId: "uid-helper-a",
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+
+    const seedShift = async (oDb, oUid, pId, eId, shiftId, dayLabel, startHour, endHour) => {
+      await assertSucceeds(
+        setDoc(doc(oDb, "profiles", pId, "engagements", eId, "shifts", shiftId), {
+          shiftId,
+          engagementId: eId,
+          profileId: pId,
+          dayLabel,
+          startHour,
+          endHour,
+          status: "OPEN",
+          assignedHelperUid: null,
+          assignedHelperName: null,
+          claimedAt: null,
+          lockVersion: 1,
+          createdByAccountId: oUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    };
+
+    // 1. Standalone overnight shifts on separate non-overlapping days MUST ALL SUCCEED
+    const standaloneCases = [
+      ["s-22-6", "2026-12-10", 22, 6],
+      ["s-23-1", "2026-12-12", 23, 1],
+      ["s-20-4", "2026-12-14", 20, 4],
+      ["s-22-2", "2026-12-16", 22, 2],
+      ["s-0-24", "2026-12-18", 0, 24],
+    ];
+    for (const [id, day, startH, endH] of standaloneCases) {
+      await seedShift(owner1Db, "uid-owner", "profile-1", "eng-01", id, day, startH, endH);
+      await assertSucceeds(
+        atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-1", "eng-01", id),
+      );
+    }
+
+    // Skipping day1 lock on an overnight shift MUST still fail
+    await seedShift(owner1Db, "uid-owner", "profile-1", "eng-01", "s-skip-day1", "2026-12-25", 22, 6);
+    const badSkipDay1 = writeBatch(helperBDb);
+    const skipTok = "profile-1/eng-01/s-skip-day1";
+    const day25 = epochDayUtc("2026-12-25");
+    badSkipDay1.update(doc(helperBDb, "profiles", "profile-1", "engagements", "eng-01", "shifts", "s-skip-day1"), {
+      status: "CLAIMED",
+      assignedHelperUid: "uid-helper-b",
+      assignedHelperName: "Chị Hoa",
+      claimedAt: serverTimestamp(),
+      lockVersion: 2,
+      updatedAt: serverTimestamp(),
+    });
+    badSkipDay1.set(doc(helperBDb, "users", "uid-helper-b", "shift_day_locks", String(day25)), {
+      uid: "uid-helper-b",
+      epochDay: day25,
+      lastClaimToken: skipTok,
+      updatedAt: serverTimestamp(),
+      h22: skipTok,
+      h23: skipTok,
+    });
+    await assertFails(badSkipDay1.commit());
+
+    // 2. Order A: Night shift (22-06 Dec 20, Family A) wins FIRST -> Early shift (02-06 Dec 21, Family B) fails, adjacent (06-10 Dec 21) succeeds
+    await seedShift(owner1Db, "uid-owner", "profile-1", "eng-01", "s-night-a", "2026-12-20", 22, 6);
+    await seedShift(owner2Db, "uid-owner-2", "profile-2", "eng-B1", "s-early-b", "2026-12-21", 2, 6);
+    await seedShift(owner2Db, "uid-owner-2", "profile-2", "eng-B1", "s-adj-morning-b", "2026-12-21", 6, 10);
+
+    await assertSucceeds(
+      atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-1", "eng-01", "s-night-a"),
+    );
+    await assert.rejects(
+      () => atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-2", "eng-B1", "s-early-b"),
+      /SHIFT_TIME_OVERLAP/,
+    );
+    await assertSucceeds(
+      atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-2", "eng-B1", "s-adj-morning-b"),
+    );
+
+    // 3. Order B: Early shift (02-06 Dec 23, Family B) wins FIRST -> Night shift (22-06 Dec 22, Family A) fails, adjacent (18-22 Dec 22) succeeds
+    await seedShift(owner2Db, "uid-owner-2", "profile-2", "eng-B1", "s-early-first", "2026-12-23", 2, 6);
+    await seedShift(owner1Db, "uid-owner", "profile-1", "eng-01", "s-night-second", "2026-12-22", 22, 6);
+    await seedShift(owner1Db, "uid-owner", "profile-1", "eng-01", "s-adj-eve-a", "2026-12-22", 18, 22);
+
+    await assertSucceeds(
+      atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-2", "eng-B1", "s-early-first"),
+    );
+    await assert.rejects(
+      () => atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-1", "eng-01", "s-night-second"),
+      /SHIFT_TIME_OVERLAP/,
+    );
+    await assertSucceeds(
+      atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-1", "eng-01", "s-adj-eve-a"),
+    );
+
+    // 4. Owner A closes eng-01 -> releases BOTH Dec 20 (h22,h23) & Dec 21 (h0..h5) locks for s-night-a;
+    //    Family B's Dec 21 06-10 stays intact AND Helper A can NOW claim s-early-b (02-06 Dec 21)!
+    const day20 = String(epochDayUtc("2026-12-20"));
+    const day21 = String(epochDayUtc("2026-12-21"));
+    const closeBatch = writeBatch(owner1Db);
+    closeBatch.update(doc(owner1Db, "profiles", "profile-1", "engagements", "eng-01"), {
+      status: "CLOSED",
+      proposalRevision: 3,
+      updatedAt: serverTimestamp(),
+      closedAt: serverTimestamp(),
+    });
+    closeBatch.update(doc(owner1Db, "profiles", "profile-1", "engagements", "eng-01", "shifts", "s-night-a"), {
+      status: "CANCELED",
+      lockVersion: 3,
+      updatedAt: serverTimestamp(),
+    });
+    closeBatch.update(doc(owner1Db, "users", "uid-helper-a", "shift_day_locks", day20), {
+      h22: deleteField(),
+      h23: deleteField(),
+      releaseProfileId: "profile-1",
+      releaseEngagementId: "eng-01",
+      releaseShiftId: null,
+      updatedAt: serverTimestamp(),
+    });
+    closeBatch.update(doc(owner1Db, "users", "uid-helper-a", "shift_day_locks", day21), {
+      h0: deleteField(),
+      h1: deleteField(),
+      h2: deleteField(),
+      h3: deleteField(),
+      h4: deleteField(),
+      h5: deleteField(),
+      releaseProfileId: "profile-1",
+      releaseEngagementId: "eng-01",
+      releaseShiftId: null,
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(closeBatch.commit());
+
+    const day21After = await getDoc(doc(helperADb, "users", "uid-helper-a", "shift_day_locks", day21));
+    assert.equal(day21After.data().h6, "profile-2/eng-B1/s-adj-morning-b");
+    assert.equal(day21After.data().h2, undefined);
+    await assertSucceeds(
+      atomicClaimShift(helperADb, "uid-helper-a", "Cô Mai", "profile-2", "eng-B1", "s-early-b"),
+    );
+  });
 });

@@ -276,69 +276,58 @@ service cloud.firestore {
     }
 
     function c10HasHours(d, s, e, tok) {
-      return (0 < s || 0 >= e || d.get('h0', '') == tok)
-        && (1 < s || 1 >= e || d.get('h1', '') == tok)
-        && (2 < s || 2 >= e || d.get('h2', '') == tok)
-        && (3 < s || 3 >= e || d.get('h3', '') == tok)
-        && (4 < s || 4 >= e || d.get('h4', '') == tok)
-        && (5 < s || 5 >= e || d.get('h5', '') == tok)
-        && (6 < s || 6 >= e || d.get('h6', '') == tok)
-        && (7 < s || 7 >= e || d.get('h7', '') == tok)
-        && (8 < s || 8 >= e || d.get('h8', '') == tok)
-        && (9 < s || 9 >= e || d.get('h9', '') == tok)
-        && (10 < s || 10 >= e || d.get('h10', '') == tok)
-        && (11 < s || 11 >= e || d.get('h11', '') == tok)
-        && (12 < s || 12 >= e || d.get('h12', '') == tok)
-        && (13 < s || 13 >= e || d.get('h13', '') == tok)
-        && (14 < s || 14 >= e || d.get('h14', '') == tok)
-        && (15 < s || 15 >= e || d.get('h15', '') == tok)
-        && (16 < s || 16 >= e || d.get('h16', '') == tok)
-        && (17 < s || 17 >= e || d.get('h17', '') == tok)
-        && (18 < s || 18 >= e || d.get('h18', '') == tok)
-        && (19 < s || 19 >= e || d.get('h19', '') == tok)
-        && (20 < s || 20 >= e || d.get('h20', '') == tok)
-        && (21 < s || 21 >= e || d.get('h21', '') == tok)
-        && (22 < s || 22 >= e || d.get('h22', '') == tok)
-        && (23 < s || 23 >= e || d.get('h23', '') == tok);
+      return (0 < s || 0 >= e || d.h0 == tok)
+        && (1 < s || 1 >= e || d.h1 == tok)
+        && (2 < s || 2 >= e || d.h2 == tok)
+        && (3 < s || 3 >= e || d.h3 == tok)
+        && (4 < s || 4 >= e || d.h4 == tok)
+        && (5 < s || 5 >= e || d.h5 == tok)
+        && (6 < s || 6 >= e || d.h6 == tok)
+        && (7 < s || 7 >= e || d.h7 == tok)
+        && (8 < s || 8 >= e || d.h8 == tok)
+        && (9 < s || 9 >= e || d.h9 == tok)
+        && (10 < s || 10 >= e || d.h10 == tok)
+        && (11 < s || 11 >= e || d.h11 == tok)
+        && (12 < s || 12 >= e || d.h12 == tok)
+        && (13 < s || 13 >= e || d.h13 == tok)
+        && (14 < s || 14 >= e || d.h14 == tok)
+        && (15 < s || 15 >= e || d.h15 == tok)
+        && (16 < s || 16 >= e || d.h16 == tok)
+        && (17 < s || 17 >= e || d.h17 == tok)
+        && (18 < s || 18 >= e || d.h18 == tok)
+        && (19 < s || 19 >= e || d.h19 == tok)
+        && (20 < s || 20 >= e || d.h20 == tok)
+        && (21 < s || 21 >= e || d.h21 == tok)
+        && (22 < s || 22 >= e || d.h22 == tok)
+        && (23 < s || 23 >= e || d.h23 == tok);
+    }
+
+    // Lightweight stamp check on shifts/{shiftId} to stay well under the 1000-expression cap
+    // for 2-day overnight claims; per-hour slot integrity runs once inside shift_day_locks/{dayKey}.
+    function c10DayLockStamped(uid, epochDay, tok) {
+      let lock = getAfter(shiftDayLockPath(uid, epochDay)).data;
+      return lock.lastClaimToken == tok && lock.updatedAt == request.time;
     }
 
     function c10ShiftClaimLocksWritten(uid, profileId, engagementId, shiftId, dayLabel, startHour, endHour) {
       let d0 = c10DayEpoch(dayLabel);
       let tok = profileId + '/' + engagementId + '/' + shiftId;
-      return c10HasHours(
-          getAfter(shiftDayLockPath(uid, d0)).data,
-          startHour,
-          c10Day0EndHour(startHour, endHour),
-          tok
-        )
-        && (!c10NeedsDay1Lock(startHour, endHour)
-          || c10HasHours(getAfter(shiftDayLockPath(uid, d0 + 1)).data, 0, endHour, tok));
-    }
-
-    function c10ExpectedKeysForShiftDay(shiftData, epochDay) {
-      let d0 = c10DayEpoch(shiftData.dayLabel);
-      let s = shiftData.startHour;
-      let e = shiftData.endHour;
-      return epochDay == d0
-        ? c10AllHourKeys()[s:c10Day0EndHour(s, e)]
-        : (c10NeedsDay1Lock(s, e) && epochDay == d0 + 1
-            ? c10AllHourKeys()[0:e]
-            : []);
-    }
-
-    function c10HasExpectedShiftDayHours(d, shiftData, epochDay, tok) {
-      let d0 = c10DayEpoch(shiftData.dayLabel);
-      let s = shiftData.startHour;
-      let e = shiftData.endHour;
-      return (epochDay == d0 && c10HasHours(d, s, c10Day0EndHour(s, e), tok))
-        || (c10NeedsDay1Lock(s, e) && epochDay == d0 + 1 && c10HasHours(d, 0, e, tok));
+      return c10DayLockStamped(uid, d0, tok)
+        && (!c10NeedsDay1Lock(startHour, endHour) || c10DayLockStamped(uid, d0 + 1, tok));
     }
 
     function c10ValidDayLockClaimWrite(uid, epochDay, newData, addedHourKeys) {
       let tok = newData.lastClaimToken;
       let parts = tok.split('/');
       let shiftAfter = getAfter(shiftPath(parts[0], parts[1], parts[2])).data;
-      let expected = c10ExpectedKeysForShiftDay(shiftAfter, epochDay);
+      let d0 = c10DayEpoch(shiftAfter.dayLabel);
+      let s = shiftAfter.startHour;
+      let e = shiftAfter.endHour;
+      let isDay0 = epochDay == d0;
+      let isDay1 = c10NeedsDay1Lock(s, e) && epochDay == d0 + 1;
+      let rangeStart = isDay0 ? s : 0;
+      let rangeEnd = isDay0 ? c10Day0EndHour(s, e) : e;
+      let expected = (isDay0 || isDay1) ? c10AllHourKeys()[rangeStart:rangeEnd] : [];
       return tok is string
         && parts.size() == 3
         && shiftAfter.status == 'CLAIMED'
@@ -346,41 +335,40 @@ service cloud.firestore {
         && expected.size() > 0
         && addedHourKeys.size() == expected.size()
         && addedHourKeys.hasOnly(expected)
-        && c10HasExpectedShiftDayHours(newData, shiftAfter, epochDay, tok);
+        && c10HasHours(newData, rangeStart, rangeEnd, tok);
     }
 
-    function c10TokMatchesEng(tok, pId, eId) {
-      return tok is string
-        && tok.split('/').size() == 3
-        && tok.split('/')[0] == pId
-        && tok.split('/')[1] == eId;
+    function c10TokMatchesPrefix(tok, prefix, prefixLen) {
+      return tok is string && tok.size() > prefixLen && tok[0:prefixLen] == prefix;
     }
 
     function c10RemovedBelongToEngagement(oldData, removed, pId, eId) {
-      return (!('h0' in removed) || c10TokMatchesEng(oldData.h0, pId, eId))
-        && (!('h1' in removed) || c10TokMatchesEng(oldData.h1, pId, eId))
-        && (!('h2' in removed) || c10TokMatchesEng(oldData.h2, pId, eId))
-        && (!('h3' in removed) || c10TokMatchesEng(oldData.h3, pId, eId))
-        && (!('h4' in removed) || c10TokMatchesEng(oldData.h4, pId, eId))
-        && (!('h5' in removed) || c10TokMatchesEng(oldData.h5, pId, eId))
-        && (!('h6' in removed) || c10TokMatchesEng(oldData.h6, pId, eId))
-        && (!('h7' in removed) || c10TokMatchesEng(oldData.h7, pId, eId))
-        && (!('h8' in removed) || c10TokMatchesEng(oldData.h8, pId, eId))
-        && (!('h9' in removed) || c10TokMatchesEng(oldData.h9, pId, eId))
-        && (!('h10' in removed) || c10TokMatchesEng(oldData.h10, pId, eId))
-        && (!('h11' in removed) || c10TokMatchesEng(oldData.h11, pId, eId))
-        && (!('h12' in removed) || c10TokMatchesEng(oldData.h12, pId, eId))
-        && (!('h13' in removed) || c10TokMatchesEng(oldData.h13, pId, eId))
-        && (!('h14' in removed) || c10TokMatchesEng(oldData.h14, pId, eId))
-        && (!('h15' in removed) || c10TokMatchesEng(oldData.h15, pId, eId))
-        && (!('h16' in removed) || c10TokMatchesEng(oldData.h16, pId, eId))
-        && (!('h17' in removed) || c10TokMatchesEng(oldData.h17, pId, eId))
-        && (!('h18' in removed) || c10TokMatchesEng(oldData.h18, pId, eId))
-        && (!('h19' in removed) || c10TokMatchesEng(oldData.h19, pId, eId))
-        && (!('h20' in removed) || c10TokMatchesEng(oldData.h20, pId, eId))
-        && (!('h21' in removed) || c10TokMatchesEng(oldData.h21, pId, eId))
-        && (!('h22' in removed) || c10TokMatchesEng(oldData.h22, pId, eId))
-        && (!('h23' in removed) || c10TokMatchesEng(oldData.h23, pId, eId));
+      let prefix = pId + '/' + eId + '/';
+      let len = prefix.size();
+      return (!('h0' in removed) || c10TokMatchesPrefix(oldData.h0, prefix, len))
+        && (!('h1' in removed) || c10TokMatchesPrefix(oldData.h1, prefix, len))
+        && (!('h2' in removed) || c10TokMatchesPrefix(oldData.h2, prefix, len))
+        && (!('h3' in removed) || c10TokMatchesPrefix(oldData.h3, prefix, len))
+        && (!('h4' in removed) || c10TokMatchesPrefix(oldData.h4, prefix, len))
+        && (!('h5' in removed) || c10TokMatchesPrefix(oldData.h5, prefix, len))
+        && (!('h6' in removed) || c10TokMatchesPrefix(oldData.h6, prefix, len))
+        && (!('h7' in removed) || c10TokMatchesPrefix(oldData.h7, prefix, len))
+        && (!('h8' in removed) || c10TokMatchesPrefix(oldData.h8, prefix, len))
+        && (!('h9' in removed) || c10TokMatchesPrefix(oldData.h9, prefix, len))
+        && (!('h10' in removed) || c10TokMatchesPrefix(oldData.h10, prefix, len))
+        && (!('h11' in removed) || c10TokMatchesPrefix(oldData.h11, prefix, len))
+        && (!('h12' in removed) || c10TokMatchesPrefix(oldData.h12, prefix, len))
+        && (!('h13' in removed) || c10TokMatchesPrefix(oldData.h13, prefix, len))
+        && (!('h14' in removed) || c10TokMatchesPrefix(oldData.h14, prefix, len))
+        && (!('h15' in removed) || c10TokMatchesPrefix(oldData.h15, prefix, len))
+        && (!('h16' in removed) || c10TokMatchesPrefix(oldData.h16, prefix, len))
+        && (!('h17' in removed) || c10TokMatchesPrefix(oldData.h17, prefix, len))
+        && (!('h18' in removed) || c10TokMatchesPrefix(oldData.h18, prefix, len))
+        && (!('h19' in removed) || c10TokMatchesPrefix(oldData.h19, prefix, len))
+        && (!('h20' in removed) || c10TokMatchesPrefix(oldData.h20, prefix, len))
+        && (!('h21' in removed) || c10TokMatchesPrefix(oldData.h21, prefix, len))
+        && (!('h22' in removed) || c10TokMatchesPrefix(oldData.h22, prefix, len))
+        && (!('h23' in removed) || c10TokMatchesPrefix(oldData.h23, prefix, len));
     }
 
     function c10RemovedMatchToken(oldData, removed, tok) {
