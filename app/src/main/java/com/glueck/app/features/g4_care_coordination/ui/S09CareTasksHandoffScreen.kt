@@ -25,7 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -490,7 +490,7 @@ fun S09CareTasksHandoffContent(
                     GlueckButton(
                         text = stringResource(R.string.g4_s09_btn_send_handoff),
                         onClick = onSendHandoff,
-                        leadingIcon = Icons.Rounded.Send,
+                        leadingIcon = Icons.AutoMirrored.Rounded.Send,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -575,75 +575,16 @@ fun S09CareTasksHandoffContent(
             }
         }
 
-        // C10 Community & Care-Coordination Event Board (C02-scoped, append-only)
-        Text(
-            text = stringResource(R.string.g4_c10_events_section, state.supportEvents.size),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+        // C10 Community & Care-Coordination Event Board (Figma 2930:1300 Light / 2930:1429 Dark)
+        G4CommunityEventsBoard(
+            events = state.supportEvents,
+            titleInput = state.newEventTitle,
+            detailInput = state.newEventDetail,
+            onTitleChanged = onNewEventTitleChanged,
+            onDetailChanged = onNewEventDetailChanged,
+            onPostEvent = onPostCommunityEvent,
+            wrapInCard = true,
         )
-        GlueckCard(border = null) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                GlueckTextField(
-                    value = state.newEventTitle,
-                    onValueChange = onNewEventTitleChanged,
-                    label = stringResource(R.string.g4_c10_event_title_label),
-                )
-                GlueckTextField(
-                    value = state.newEventDetail,
-                    onValueChange = onNewEventDetailChanged,
-                    label = stringResource(R.string.g4_c10_event_detail_label),
-                    singleLine = false,
-                )
-                GlueckButton(
-                    text = stringResource(R.string.g4_c10_btn_post_event),
-                    onClick = onPostCommunityEvent,
-                    variant = GlueckButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        if (state.supportEvents.isEmpty()) {
-            Text(
-                text = stringResource(R.string.g4_c10_events_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = extended.textMuted,
-            )
-        } else {
-            state.supportEvents.forEach { ev ->
-                GlueckCard(border = null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = ev.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = ev.createdAtLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = extended.textMuted,
-                            )
-                        }
-                        if (ev.detail.isNotBlank()) {
-                            Text(
-                                text = ev.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.textMuted,
-                            )
-                        }
-                        Text(
-                            text = ev.actorName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        }
 
                 Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
     }

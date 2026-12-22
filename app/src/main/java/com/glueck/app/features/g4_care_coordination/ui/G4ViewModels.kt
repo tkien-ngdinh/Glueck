@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -926,11 +927,17 @@ class S10SupportShiftsViewModel internal constructor(
                 selectedEngagementId.value = helperScopedEngId
             }
             emitAll(
-                repository.observeEngagements(profileId, helperScopedEngId).catch { err ->
-                    val errFeedback = mapG4ErrorFeedback(err, R.string.g4_s10_err_load_failed)
-                    localState.update { it.copy(loadError = errFeedback, feedback = errFeedback) }
-                    emit(emptyList())
-                },
+                repository.observeEngagements(profileId, helperScopedEngId)
+                    .onEach { list ->
+                        if (list.isNotEmpty() && list.none { it.engagementId == selectedEngagementId.value }) {
+                            selectedEngagementId.value = list.first().engagementId
+                        }
+                    }
+                    .catch { err ->
+                        val errFeedback = mapG4ErrorFeedback(err, R.string.g4_s10_err_load_failed)
+                        localState.update { it.copy(loadError = errFeedback, feedback = errFeedback) }
+                        emit(emptyList())
+                    },
             )
         }
     }

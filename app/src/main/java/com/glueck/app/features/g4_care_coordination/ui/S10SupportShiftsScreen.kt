@@ -27,12 +27,22 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.glueck.app.core.designsystem.Cyan100
+import com.glueck.app.core.designsystem.Charcoal800
+import com.glueck.app.core.designsystem.Cyan600
+import com.glueck.app.core.designsystem.Cyan700
 import com.glueck.app.core.designsystem.Cyan800
+import com.glueck.app.core.designsystem.MintTintDark
+import com.glueck.app.core.designsystem.Slate100
+import com.glueck.app.core.designsystem.Teal300
+import com.glueck.app.core.designsystem.Teal50
+import com.glueck.app.core.designsystem.Zinc150
 import com.glueck.app.core.designsystem.Gold300
 import com.glueck.app.core.designsystem.Slate600
 import com.glueck.app.core.designsystem.Slate900
@@ -516,332 +526,299 @@ fun S10SupportShiftsContent(
     }
 
     if (showDetailsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val eng = state.engagement
+        val isShowingCreateForm = state.showCreateEngagementForm || (eng == null && state.loadError == null)
+        val chipSelectedBg = if (isDark) Cyan600 else Cyan700
+        val chipIdleBg = if (isDark) Charcoal800 else Slate100
+        val chipIdleText = if (isDark) Zinc150 else Slate900
+        val headerPillBg = if (isDark) MintTintDark else Teal50
+        val headerPillText = if (isDark) Teal300 else Cyan700
+
         ModalBottomSheet(
             onDismissRequest = { showDetailsSheet = false },
+            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    .padding(horizontal = spacing.screenPadding, vertical = spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.g4_figma_s10_details_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.loadError == null) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = extended.statTintPrimary,
-                        onClick = { onSetShowCreateEngagementForm(!state.showCreateEngagementForm) },
-                        modifier = Modifier.heightIn(min = 36.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (state.showCreateEngagementForm) R.string.g4_s10_btn_cancel_create
-                                    else R.string.g4_s10_btn_new_engagement,
-                                ),
-                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (state.engagements.size > 1) {
-                Text(
-                    text = stringResource(R.string.g4_s10_select_engagement_title, state.engagements.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extended.textMuted,
-                )
+                // Sheet Header: Title + "Hủy" / "Tạo đợt mới" pill
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    state.engagements.forEach { item ->
-                        val isCurrent = item.engagementId == state.engagementId
+                    Text(
+                        text = stringResource(R.string.g4_figma_s10_details_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.loadError == null) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (isCurrent) MaterialTheme.colorScheme.primary else extended.raisedSurface,
-                            onClick = { onSelectEngagement(item.engagementId) },
+                            color = headerPillBg,
+                            onClick = {
+                                if (isShowingCreateForm && eng == null) {
+                                    showDetailsSheet = false
+                                } else {
+                                    onSetShowCreateEngagementForm(!isShowingCreateForm)
+                                }
+                            },
                             modifier = Modifier.heightIn(min = 36.dp),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                             ) {
                                 Text(
-                                    text = "${item.helperName} · ${engagementStatusLabel(item.status)}",
-                                    style = GlueckTextStyles.label12Medium.scaledForEasyMode(),
-                                    color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    text = stringResource(
+                                        if (isShowingCreateForm) R.string.g4_s10_btn_cancel_create
+                                        else R.string.g4_s10_btn_new_engagement,
+                                    ),
+                                    style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                    color = headerPillText,
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            val eng = state.engagement
-            if (state.loadError != null && eng == null) {
-                G4FeedbackBanner(state.loadError)
-            } else if (state.showCreateEngagementForm || eng == null) {
-                GlueckCard(border = null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                // Multi-engagement switcher ("Các đợt hỗ trợ (n)")
+                if (state.engagements.size > 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(R.string.g4_s10_create_eng_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        GlueckTextField(
-                            value = state.newHelperNameInput,
-                            onValueChange = onNewHelperNameChanged,
-                            label = stringResource(R.string.g4_s10_helper_name_label),
-                        )
-                        GlueckTextField(
-                            value = state.newScopeSummaryInput,
-                            onValueChange = onNewScopeSummaryChanged,
-                            label = stringResource(R.string.g4_s10_scope_label),
-                        )
-                        GlueckTextField(
-                            value = state.newPeriodLabelInput,
-                            onValueChange = onNewPeriodLabelChanged,
-                            label = stringResource(R.string.g4_s10_period_label),
-                        )
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s10_btn_create_eng),
-                            onClick = onCreateEngagement,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            } else {
-                GlueckCard(border = null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = eng.helperName,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            GlueckStatusBadge(
-                                text = engagementStatusLabel(eng.status),
-                                tone = when (eng.status) {
-                                    EngagementStatus.PROPOSED -> GlueckBadgeTone.Warning
-                                    EngagementStatus.AGREED, EngagementStatus.ACTIVE -> GlueckBadgeTone.Success
-                                    EngagementStatus.CLOSED -> GlueckBadgeTone.Danger
-                                },
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.g4_s10_proposal_rev, eng.proposalRevision, eng.periodLabel),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = eng.scopeSummary,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.g4_s10_select_engagement_title, state.engagements.size),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )
-                        if (eng.status != EngagementStatus.CLOSED) {
-                            if (!eng.pendingScopeSummary.isNullOrBlank()) {
-                                Text(
-                                    text = stringResource(R.string.g4_s10_pending_proposal, eng.pendingScopeSummary),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            val hasPendingProposal = eng.status == EngagementStatus.PROPOSED ||
-                                !eng.pendingScopeSummary.isNullOrBlank()
-                            if (hasPendingProposal) {
-                                if (state.canCurrentActorAcceptProposal) {
-                                    GlueckButton(
-                                        text = stringResource(R.string.g4_s10_btn_accept_proposal),
-                                        onClick = { onAcceptProposal(eng.proposalRevision) },
-                                        leadingIcon = Icons.Rounded.Check,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                } else {
-                                    Text(
-                                        text = stringResource(R.string.g4_s10_waiting_counterparty),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = extended.textMuted,
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            state.engagements.forEach { item ->
+                                val isCurrent = item.engagementId == state.engagementId
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isCurrent) chipSelectedBg else chipIdleBg,
+                                    onClick = { onSelectEngagement(item.engagementId) },
+                                    modifier = Modifier.heightIn(min = 36.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = "${item.helperName} · ${engagementStatusLabel(item.status)}",
+                                            style = GlueckTextStyles.label12Medium.copy(
+                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                            ).scaledForEasyMode(),
+                                            color = if (isCurrent) Color.White else chipIdleText,
+                                        )
+                                    }
                                 }
                             }
-                            GlueckTextField(
-                                value = state.counterProposalInput,
-                                onValueChange = onCounterChanged,
-                                label = stringResource(R.string.g4_s10_counter_label),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            ) {
-                                GlueckButton(
-                                    text = stringResource(R.string.g4_s10_btn_counter),
-                                    onClick = onSubmitCounter,
-                                    variant = GlueckButtonVariant.Secondary,
-                                    leadingIcon = Icons.Rounded.EditNote,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                GlueckButton(
-                                    text = stringResource(R.string.g4_s10_btn_close),
-                                    onClick = onCloseEngagement,
-                                    variant = GlueckButtonVariant.Danger,
-                                    leadingIcon = Icons.Rounded.Close,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
                         }
                     }
                 }
-            }
 
-            state.shifts.forEach { shift ->
-                GlueckCard(border = null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            GlueckStatusBadge(
-                                text = shiftStatusLabel(shift.status),
-                                tone = when (shift.status) {
-                                    ShiftStatus.OPEN -> GlueckBadgeTone.Warning
-                                    ShiftStatus.CLAIMED -> GlueckBadgeTone.Success
-                                    ShiftStatus.CANCELED -> GlueckBadgeTone.Danger
-                                },
-                            )
-                        }
+                if (state.loadError != null && eng == null) {
+                    G4FeedbackBanner(state.loadError)
+                } else if (isShowingCreateForm) {
+                    // Create Support Engagement Form matching Figma S10 · SHEET · C10 (2929:2546 / 2929:2674)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = if (shift.assignedHelperName != null) {
-                                stringResource(R.string.g4_s10_shift_assignee, shift.assignedHelperName)
-                            } else {
-                                stringResource(R.string.g4_s10_shift_unassigned)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.g4_s10_create_eng_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        G4FilledInputBox(
+                            value = state.newHelperNameInput,
+                            onValueChange = onNewHelperNameChanged,
+                            insideLabel = stringResource(R.string.g4_s10_helper_name_label),
+                            placeholder = "Cô Mai",
+                        )
+                        G4FilledInputBox(
+                            value = state.newScopeSummaryInput,
+                            onValueChange = onNewScopeSummaryChanged,
+                            insideLabel = stringResource(R.string.g4_s10_scope_label),
+                            placeholder = stringResource(R.string.g4_s10_default_scope),
+                        )
+                        G4FilledInputBox(
+                            value = state.newPeriodLabelInput,
+                            onValueChange = onNewPeriodLabelChanged,
+                            insideLabel = stringResource(R.string.g4_s10_period_label),
+                            placeholder = S10ScheduleDefaults.buildDefaultPeriodLabel(),
+                        )
+                        G4TealPrimaryPillButton(
+                            text = stringResource(R.string.g4_s10_btn_create_eng),
+                            onClick = onCreateEngagement,
+                        )
+                        Text(
+                            text = stringResource(R.string.g4_s10_waiting_counterparty),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )
-                        if (shift.status == ShiftStatus.OPEN) {
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s10_btn_claim_shift),
-                                onClick = { onClaimShift(shift.shiftId) },
-                                variant = GlueckButtonVariant.Secondary,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
-                }
-            }
-
-            if (eng != null && eng.status != EngagementStatus.CLOSED) {
-                GlueckButton(
-                    text = stringResource(
-                        R.string.g4_s10_btn_add_shift,
-                        state.selectedDay.isoDate,
-                        state.selectedTime,
-                    ),
-                    onClick = onCreateShift,
-                    variant = GlueckButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Text(
-                text = stringResource(R.string.g4_c10_events_section, state.supportEvents.size),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            GlueckCard(border = null) {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    GlueckTextField(
-                        value = state.newEventTitleInput,
-                        onValueChange = onNewEventTitleChanged,
-                        label = stringResource(R.string.g4_c10_event_title_label),
-                    )
-                    GlueckTextField(
-                        value = state.newEventDetailInput,
-                        onValueChange = onNewEventDetailChanged,
-                        label = stringResource(R.string.g4_c10_event_detail_label),
-                        singleLine = false,
-                    )
-                    GlueckButton(
-                        text = stringResource(R.string.g4_c10_btn_post_event),
-                        onClick = onPostCommunityEvent,
-                        variant = GlueckButtonVariant.Secondary,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            if (state.supportEvents.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.g4_c10_events_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extended.textMuted,
-                )
-            } else {
-                state.supportEvents.forEach { ev ->
-                    GlueckCard(border = null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                } else if (eng != null) {
+                    // Existing Engagement Detail & Actions
+                    GlueckCard(border = BorderStroke(1.dp, extended.cardBorder)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = ev.title,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = eng.helperName,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = ev.createdAtLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = extended.textMuted,
-                                )
-                            }
-                            if (ev.detail.isNotBlank()) {
-                                Text(
-                                    text = ev.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = extended.textMuted,
+                                GlueckStatusBadge(
+                                    text = engagementStatusLabel(eng.status),
+                                    tone = when (eng.status) {
+                                        EngagementStatus.PROPOSED -> GlueckBadgeTone.Warning
+                                        EngagementStatus.AGREED, EngagementStatus.ACTIVE -> GlueckBadgeTone.Success
+                                        EngagementStatus.CLOSED -> GlueckBadgeTone.Danger
+                                    },
                                 )
                             }
                             Text(
-                                text = ev.actorName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = stringResource(R.string.g4_s10_proposal_rev, eng.proposalRevision, eng.periodLabel),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isDark) Teal300 else Cyan700,
                             )
+                            Text(
+                                text = eng.scopeSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.textMuted,
+                            )
+                            if (eng.status != EngagementStatus.CLOSED) {
+                                if (!eng.pendingScopeSummary.isNullOrBlank()) {
+                                    Text(
+                                        text = stringResource(R.string.g4_s10_pending_proposal, eng.pendingScopeSummary),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isDark) Teal300 else Cyan700,
+                                    )
+                                }
+                                val hasPendingProposal = eng.status == EngagementStatus.PROPOSED ||
+                                    !eng.pendingScopeSummary.isNullOrBlank()
+                                if (hasPendingProposal) {
+                                    if (state.canCurrentActorAcceptProposal) {
+                                        G4TealPrimaryPillButton(
+                                            text = stringResource(R.string.g4_s10_btn_accept_proposal),
+                                            onClick = { onAcceptProposal(eng.proposalRevision) },
+                                            leadingIcon = Icons.Rounded.Check,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = stringResource(R.string.g4_s10_waiting_counterparty),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = extended.textMuted,
+                                        )
+                                    }
+                                }
+                                G4FilledInputBox(
+                                    value = state.counterProposalInput,
+                                    onValueChange = onCounterChanged,
+                                    placeholder = stringResource(R.string.g4_s10_counter_label),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                ) {
+                                    G4TealOutlinedPillButton(
+                                        text = stringResource(R.string.g4_s10_btn_counter),
+                                        onClick = onSubmitCounter,
+                                        leadingIcon = Icons.Rounded.EditNote,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    GlueckButton(
+                                        text = stringResource(R.string.g4_s10_btn_close),
+                                        onClick = onCloseEngagement,
+                                        variant = GlueckButtonVariant.Danger,
+                                        leadingIcon = Icons.Rounded.Close,
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
+
+                    state.shifts.forEach { shift ->
+                        GlueckCard(border = BorderStroke(1.dp, extended.cardBorder)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    GlueckStatusBadge(
+                                        text = shiftStatusLabel(shift.status),
+                                        tone = when (shift.status) {
+                                            ShiftStatus.OPEN -> GlueckBadgeTone.Warning
+                                            ShiftStatus.CLAIMED -> GlueckBadgeTone.Success
+                                            ShiftStatus.CANCELED -> GlueckBadgeTone.Danger
+                                        },
+                                    )
+                                }
+                                Text(
+                                    text = if (shift.assignedHelperName != null) {
+                                        stringResource(R.string.g4_s10_shift_assignee, shift.assignedHelperName)
+                                    } else {
+                                        stringResource(R.string.g4_s10_shift_unassigned)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.textMuted,
+                                )
+                                if (shift.status == ShiftStatus.OPEN) {
+                                    G4TealOutlinedPillButton(
+                                        text = stringResource(R.string.g4_s10_btn_claim_shift),
+                                        onClick = { onClaimShift(shift.shiftId) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (eng.status != EngagementStatus.CLOSED) {
+                        G4TealOutlinedPillButton(
+                            text = stringResource(
+                                R.string.g4_s10_btn_add_shift,
+                                state.selectedDay.isoDate,
+                                state.selectedTime,
+                            ),
+                            onClick = onCreateShift,
+                        )
+                    }
                 }
-            }
+
+                HorizontalDivider(color = extended.cardBorder)
+
+                // Shared Community & Coordination Events Board (matches Figma S10 · SHEET · C10)
+                G4CommunityEventsBoard(
+                    events = state.supportEvents,
+                    titleInput = state.newEventTitleInput,
+                    detailInput = state.newEventDetailInput,
+                    onTitleChanged = onNewEventTitleChanged,
+                    onDetailChanged = onNewEventDetailChanged,
+                    onPostEvent = onPostCommunityEvent,
+                    wrapInCard = false,
+                )
 
                 Spacer(modifier = Modifier.height(spacing.lg))
             }

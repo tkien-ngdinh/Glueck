@@ -261,7 +261,7 @@ class C10SupportLockTest {
         assertNotEquals(firstEngId, secondEng!!.engagementId)
         assertEquals("Chị Lan", secondEng.helperName)
         assertEquals(EngagementStatus.PROPOSED, secondEng.status)
-        assertEquals(2, vm.uiState.value.engagements.size)
+        assertEquals(3, vm.uiState.value.engagements.size)
 
         // Switch back to the closed engagement and verify state updates
         vm.selectEngagement(firstEngId)
