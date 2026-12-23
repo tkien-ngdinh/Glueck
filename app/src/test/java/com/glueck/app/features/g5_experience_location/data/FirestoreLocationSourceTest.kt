@@ -116,16 +116,20 @@ class FirestoreLocationSourceTest {
             return Result.success(Unit)
         }
 
-        override suspend fun updateViewers(
+        var viewerUpdateResult: Result<Unit> = Result.success(Unit)
+
+        override suspend fun addViewer(
             profileId: String,
             shareId: String,
-            viewerAccountIds: Set<String>,
+            viewerAccountId: String,
         ): Result<Unit> {
+            viewerUpdateResult.getOrElse { return Result.failure(it) }
             val existing = store[key(profileId, shareId)]
                 ?: return Result.failure(ContractError.NotFound("Missing"))
+            val next = existing.viewerAccountIds + viewerAccountId
             store[key(profileId, shareId)] = existing.copy(
-                viewerAccountIds = viewerAccountIds,
-                session = existing.session.copy(viewerCount = viewerAccountIds.size),
+                viewerAccountIds = next,
+                session = existing.session.copy(viewerCount = next.size),
             )
             return Result.success(Unit)
         }
@@ -243,5 +247,29 @@ class FirestoreLocationSourceTest {
             LocationPoint(10.78, 106.68, 5f, nowMillis + 2_000L, sequence = 2L),
         )
         assertTrue(afterStop.exceptionOrNull() is ContractError.Forbidden)
+    }
+
+    @Test
+    fun viewerRegistrationOnlyIncrementsCountWhenGatewaySucceeds() = runTest {
+        val gateway = InMemoryLocationGateway()
+        val source = FirestoreLocationSource(accessChecker, gateway) { nowMillis }
+
+        source.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "dev-1",
+                mode = LocationShareMode.LIVE,
+                ttl = LocationShareTtl.MINUTES_30,
+            ),
+        ).getOrThrow()
+
+        gateway.viewerUpdateResult = Result.failure(ContractError.Forbidden("Denied"))
+        val deniedView = source.getVisibleSessions("viewer-1", "profile-1").getOrThrow()
+        assertEquals(0, deniedView.first().viewerCount)
+
+        gateway.viewerUpdateResult = Result.success(Unit)
+        val okView = source.getVisibleSessions("viewer-1", "profile-1").getOrThrow()
+        assertEquals(1, okView.first().viewerCount)
     }
 }

@@ -47,10 +47,10 @@ interface LocationShareRemoteGateway {
         status: LocationShareStatus,
         clearPoint: Boolean,
     ): Result<Unit>
-    suspend fun updateViewers(
+    suspend fun addViewer(
         profileId: String,
         shareId: String,
-        viewerAccountIds: Set<String>,
+        viewerAccountId: String,
     ): Result<Unit>
 }
 
@@ -132,13 +132,13 @@ class FirestoreLocationShareRemoteGateway @Inject constructor(
         sessionDoc(profileId, shareId).update(updates).await()
     }
 
-    override suspend fun updateViewers(
+    override suspend fun addViewer(
         profileId: String,
         shareId: String,
-        viewerAccountIds: Set<String>,
+        viewerAccountId: String,
     ): Result<Unit> = runLocationFirestoreCall {
         val updates = hashMapOf<String, Any?>(
-            FIELD_VIEWER_ACCOUNT_IDS to viewerAccountIds.toList(),
+            FIELD_VIEWER_ACCOUNT_IDS to FieldValue.arrayUnion(viewerAccountId),
             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
         )
         sessionDoc(profileId, shareId).update(updates).await()
@@ -566,9 +566,12 @@ class FirestoreLocationSource internal constructor(
                         if (remote.viewerAccountIds.size >= LocationShareContract.MAX_CONCURRENT_VIEWING_SESSIONS) {
                             continue
                         }
-                        val nextViewers = remote.viewerAccountIds + actorId
-                        gateway.updateViewers(pid, refreshed.shareId, nextViewers)
-                        visible.add(refreshed.copy(viewerCount = nextViewers.size))
+                        val registered = gateway.addViewer(pid, refreshed.shareId, actorId)
+                        if (registered.isSuccess) {
+                            visible.add(refreshed.copy(viewerCount = remote.viewerAccountIds.size + 1))
+                        } else {
+                            visible.add(refreshed)
+                        }
                         continue
                     }
                 }
