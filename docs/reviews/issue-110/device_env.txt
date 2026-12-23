@@ -1,6 +1,8 @@
-﻿device=Pixel_7(AVD)
-api=37
-size=Physical size: 1080x2400
-density=Physical density: 420
-locale=vi-VN
-branch=feat/g5/110-c24-maplibre-osm-location-ttl
+﻿device=Pixel_7(AVD) - 17 (emulator-5554)
+physical_device=false (no physical Android device available locally)
+api_level=37
+mode=FAKE
+gps_injected=10.7626, 106.6602 (accuracy 5m)
+firebase_rules_emulator=PASS (11/11 tests, 0 failed, JDK 25.0.3, firebase-tools 16.0.1)
+unit_tests_g5=PASS (:app:testDebugUnitTest --tests "com.glueck.app.features.g5_experience_location.*")
+captured_at=2026-12-23T12:25+07:00
