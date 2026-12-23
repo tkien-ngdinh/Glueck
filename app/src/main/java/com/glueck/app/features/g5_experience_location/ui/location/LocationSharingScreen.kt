@@ -476,9 +476,8 @@ fun LocationSharingScreen(
                             onSheetBg = onSheetBg,
                             feedbackRes = actionFeedbackRes,
                             onOpenNavigation = { onOpenNavigation(activeSession.latestPoint) },
-                            onUpdatePoint = {
-                                actionFeedbackRes = R.string.g5_s24_started_ok
-                                onUpdatePoint(activeSession.shareId)
+                            onActionNotConnected = {
+                                actionFeedbackRes = R.string.g5_s24_action_soon
                             },
                             onStopSharing = { requestStop() },
                         )
@@ -653,7 +652,7 @@ private fun ActiveLocationSheetContent(
     onSheetBg: Color,
     feedbackRes: Int?,
     onOpenNavigation: () -> Unit,
-    onUpdatePoint: () -> Unit,
+    onActionNotConnected: () -> Unit,
     onStopSharing: () -> Unit,
 ) {
     val extended = GlueckTheme.colors
@@ -696,21 +695,24 @@ private fun ActiveLocationSheetContent(
                     ),
                     color = extended.textMuted,
                 )
-                session.latestPoint?.let { pt ->
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(
+                val latestPoint = session.latestPoint
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (latestPoint != null) {
+                        stringResource(
                             R.string.g5_s24_coords,
-                            pt.latitude,
-                            pt.longitude,
-                            pt.accuracyMeters.toInt(),
-                        ),
-                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
-                        color = extended.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                            latestPoint.latitude,
+                            latestPoint.longitude,
+                            latestPoint.accuracyMeters.toInt(),
+                        )
+                    } else {
+                        stringResource(R.string.g5_s24_no_point_yet)
+                    },
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -841,9 +843,7 @@ private fun ActiveLocationSheetContent(
             border = BorderStroke(1.dp, cardBorderColor),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 66.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(enabled = !busy, onClick = onUpdatePoint),
+                .heightIn(min = 66.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -903,7 +903,7 @@ private fun ActiveLocationSheetContent(
                 circleBg = extended.raisedSurface,
                 tint = onSheetBg,
                 labelColor = extended.textSecondary,
-                onClick = onUpdatePoint,
+                onClick = onActionNotConnected,
             )
             S24QuickAction(
                 icon = Icons.Outlined.ChatBubbleOutline,
@@ -911,7 +911,7 @@ private fun ActiveLocationSheetContent(
                 circleBg = extended.raisedSurface,
                 tint = onSheetBg,
                 labelColor = extended.textSecondary,
-                onClick = onUpdatePoint,
+                onClick = onActionNotConnected,
             )
             S24QuickAction(
                 icon = Icons.Outlined.Directions,

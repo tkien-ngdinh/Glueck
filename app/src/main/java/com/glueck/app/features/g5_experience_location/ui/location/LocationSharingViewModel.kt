@@ -115,26 +115,23 @@ class LocationSharingViewModel @Inject constructor(
             return
         }
         val profileId = session.activeProfileId ?: "profile-self-001"
+        val mode = _selectedMode.value
+        if (mode == LocationShareMode.SNAPSHOT && initialPoint == null) {
+            _isErrorMessage.value = true
+            _message.value = R.string.g5_s24_no_point_yet
+            return
+        }
         _busy.value = true
 
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val pointSeq = seq.incrementAndGet()
-            val startPoint = initialPoint ?: LocationPoint(
-                latitude = 10.7626,
-                longitude = 106.6602,
-                accuracyMeters = 12f,
-                capturedAtEpochMillis = now,
-                sequence = pointSeq,
-            )
             locationShareContract.createSession(
                 CreateLocationShareRequest(
                     actorId = session.uid,
                     profileId = profileId,
                     deviceId = deviceId,
-                    mode = _selectedMode.value,
+                    mode = mode,
                     ttl = _selectedTtl.value,
-                    initialPoint = startPoint,
+                    initialPoint = initialPoint,
                     isEmergencySos = _isEmergencySos.value,
                 ),
             ).onSuccess { created ->

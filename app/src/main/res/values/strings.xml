@@ -1656,6 +1656,7 @@ trước khi chuyển ca.</string>
     <string name="g5_s24_sos_stop_confirm_body">Người thân sẽ không còn thấy vị trí khẩn cấp của bạn nữa. Bạn chắc chắn muốn dừng?</string>
     <string name="g5_s24_sos_stop_confirm_yes">Dừng SOS</string>
     <string name="g5_s24_sos_stop_confirm_no">Tiếp tục chia sẻ</string>
+    <string name="g5_s24_action_soon">Tính năng gọi và nhắn tin trực tiếp đang được kết nối.</string>
 
     <string name="app_settings_title">Cài đặt</string>
     <string name="app_settings_section_display">Hiển thị</string>
