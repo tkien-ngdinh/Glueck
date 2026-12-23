@@ -74,6 +74,7 @@ class FirestoreLocationShareRemoteGateway @Inject constructor(
             .collection(COLLECTION_PROFILES)
             .document(profileId)
             .collection(COLLECTION_LOCATION_SESSIONS)
+            .whereEqualTo(FIELD_STATUS, LocationShareStatus.ACTIVE.name)
             .get()
             .await()
         snapshot.documents.mapNotNull { doc -> doc.toRemoteLocationSession() }
