@@ -133,4 +133,21 @@ class LocationSharingViewModelTest : G5ViewModelFixture() {
         assertEquals(R.string.g5_s24_nav_error, vm.message.value)
         assertEquals(true, vm.isErrorMessage.value)
     }
+
+    @Test
+    fun refreshSilentlyUpdatesActiveSessionAfterExternalStop() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = locationViewModel()
+        vm.startSharing(initialPoint = samplePoint())
+        val active = vm.state.value.data<List<LocationShareSession>>().first()
+        assertEquals(LocationShareStatus.ACTIVE, active.status)
+
+        locationShare.stopSession(active.shareId, active.ownerAccountId).getOrThrow()
+        vm.refreshSilently()
+
+        val refreshed = vm.state.value.data<List<LocationShareSession>>()
+            .first { it.shareId == active.shareId }
+        assertEquals(LocationShareStatus.STOPPED, refreshed.status)
+        assertNull(refreshed.latestPoint)
+    }
 }

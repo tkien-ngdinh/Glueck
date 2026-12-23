@@ -79,6 +79,24 @@ class LocationSharingViewModel @Inject constructor(
 
     fun retry() = reload.update { it + 1 }
 
+    /**
+     * Silently refreshes visible sessions so S24 reflects live GPS points pushed by
+     * [com.glueck.app.features.g5_experience_location.location.LocationForegroundService]
+     * or stops triggered from the notification without wiping the screen on transient hiccups.
+     */
+    fun refreshSilently() {
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank() || _busy.value) return
+        val profileId = session.activeProfileId ?: "profile-self-001"
+        viewModelScope.launch {
+            locationShareContract.getVisibleSessions(actorId = session.uid, profileId = profileId)
+                .onSuccess { list ->
+                    val sorted = list.sortedByDescending { it.status == LocationShareStatus.ACTIVE }
+                    _state.value = UiState.Success(sorted)
+                }
+        }
+    }
+
     fun selectMode(mode: LocationShareMode) {
         _selectedMode.value = mode
     }

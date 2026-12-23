@@ -84,6 +84,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.contracts.LocationPoint
 import com.glueck.app.core.contracts.LocationShareMode
@@ -157,10 +158,20 @@ fun LocationSharingRoute(
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.updateLocationPermission(LocationHelpers.hasLocationPermission(context))
                 viewModel.updateGpsEnabled(LocationHelpers.isGpsEnabled(context))
+                viewModel.refreshSilently()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(6_000L)
+                viewModel.refreshSilently()
+            }
+        }
     }
 
     LocationSharingScreen(
