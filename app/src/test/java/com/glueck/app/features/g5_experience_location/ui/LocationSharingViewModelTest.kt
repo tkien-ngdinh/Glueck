@@ -142,7 +142,7 @@ class LocationSharingViewModelTest : G5ViewModelFixture() {
         val active = vm.state.value.data<List<LocationShareSession>>().first()
         assertEquals(LocationShareStatus.ACTIVE, active.status)
 
-        locationShare.stopSession(active.shareId, active.ownerAccountId).getOrThrow()
+        locationContract.stopSession(active.shareId, active.ownerAccountId).getOrThrow()
         vm.refreshSilently()
 
         val refreshed = vm.state.value.data<List<LocationShareSession>>()
