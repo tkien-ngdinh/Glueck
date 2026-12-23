@@ -172,8 +172,9 @@ class LocationForegroundService : Service() {
 
     private fun startLocationUpdates(isSos: Boolean) {
         removeLocationUpdates()
+        val useHighAccuracy = isSos || !LocationHelpers.isNetworkProviderEnabled(this)
         val request = LocationRequest.Builder(
-            if (isSos) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            if (useHighAccuracy) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY,
             if (isSos) SOS_INTERVAL_MS else NORMAL_INTERVAL_MS,
         )
             .setMinUpdateIntervalMillis(if (isSos) SOS_MIN_INTERVAL_MS else NORMAL_MIN_INTERVAL_MS)
@@ -426,11 +427,11 @@ class LocationForegroundService : Service() {
 
         private const val NORMAL_INTERVAL_MS = 15_000L
         private const val NORMAL_MIN_INTERVAL_MS = 8_000L
-        private const val NORMAL_MIN_DISTANCE_M = 15f
+        private const val NORMAL_MIN_DISTANCE_M = 0f
 
         private const val SOS_INTERVAL_MS = 5_000L
         private const val SOS_MIN_INTERVAL_MS = 2_500L
-        private const val SOS_MIN_DISTANCE_M = 5f
+        private const val SOS_MIN_DISTANCE_M = 0f
 
         fun start(
             context: Context,

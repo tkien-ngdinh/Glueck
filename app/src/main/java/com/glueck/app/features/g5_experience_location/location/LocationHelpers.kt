@@ -39,6 +39,11 @@ object LocationHelpers {
         }.getOrDefault(false)
     }
 
+    fun isNetworkProviderEnabled(context: Context): Boolean {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+    }
+
     /**
      * Fetches a single best-effort GPS point for starting a session or SNAPSHOT mode.
      * Returns null safely if permission is missing, GPS is off, or location lookup fails.
@@ -52,13 +57,14 @@ object LocationHelpers {
         val cts = CancellationTokenSource()
         return try {
             val client = LocationServices.getFusedLocationProviderClient(context)
-            val priority = if (highAccuracy) {
+            // Always prefer HIGH_ACCURACY for a one-shot start fix when requested or when network location is off.
+            val priority = if (highAccuracy || !isNetworkProviderEnabled(context)) {
                 Priority.PRIORITY_HIGH_ACCURACY
             } else {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY
             }
             // 1) Prefer a fresh location fix so updated GPS / emulator locations take effect immediately
-            val fresh = withTimeoutOrNull(3_000L) {
+            val fresh = withTimeoutOrNull(6_000L) {
                 client.getCurrentLocation(priority, cts.token).await()
             }
             val location = fresh ?: withTimeoutOrNull(1_500L) {
