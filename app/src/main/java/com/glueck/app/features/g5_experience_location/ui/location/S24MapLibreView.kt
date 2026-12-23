@@ -280,13 +280,15 @@ fun S24MapLibreView(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 10.dp, bottom = 104.dp),
+                .padding(end = 12.dp, bottom = 104.dp),
         ) {
             Text(
                 text = stringResource(R.string.g5_s24_map_attribution),
                 fontSize = 10.sp,
+                maxLines = 1,
+                softWrap = false,
                 color = GlueckTheme.colors.textMuted,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
     }
