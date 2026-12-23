@@ -19,6 +19,17 @@ data class EmergencyCardSnapshot(
     val contacts: List<EmergencyContact>,
     val sourceUpdatedAtEpochMillis: Long,
     val isStaleSource: Boolean,
+    val lockScreenShareEnabled: Boolean = false,
+)
+
+data class EmergencyCardUpdate(
+    val profileId: String,
+    val displayName: String,
+    val bloodType: String,
+    val allergies: List<String>,
+    val conditions: List<String>,
+    val contacts: List<EmergencyContact>,
+    val lockScreenShareEnabled: Boolean,
 )
 
 data class ShortEmergencyCard(
@@ -114,6 +125,9 @@ data class TrustedArticle(
     val publishedDateLabel: String,
     val referenceCode: String,
     val readMinutes: Int,
+    val sourceUrl: String = "",
+    val targetAgeGroup: String = "ALL",
+    val isRead: Boolean = false,
 )
 
 interface EmergencyCardRepository {
@@ -121,6 +135,17 @@ interface EmergencyCardRepository {
         actorId: String,
         profileId: String,
         simulateStale: Boolean = false,
+    ): Result<EmergencyCardSnapshot>
+
+    suspend fun saveEmergencyCard(
+        actorId: String,
+        update: EmergencyCardUpdate,
+    ): Result<EmergencyCardSnapshot>
+
+    suspend fun setLockScreenShareEnabled(
+        actorId: String,
+        profileId: String,
+        enabled: Boolean,
     ): Result<EmergencyCardSnapshot>
 }
 
@@ -148,5 +173,10 @@ interface VietnameseAssistantRepository {
 }
 
 interface TrustedReadingRepository {
-    suspend fun listArticles(topic: ReadingTopic = ReadingTopic.ALL): Result<List<TrustedArticle>>
+    suspend fun listArticles(
+        topic: ReadingTopic = ReadingTopic.ALL,
+        ageGroup: String? = null,
+    ): Result<List<TrustedArticle>>
+
+    suspend fun markArticleRead(articleId: String): Result<Unit> = Result.success(Unit)
 }

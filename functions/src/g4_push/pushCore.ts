@@ -50,7 +50,7 @@ export type PushValidationResult =
   | { ok: true; recipientAccountIds: string[]; data: SanitizedFcmDataPayload }
   | { ok: false; code: "INVALID_PAYLOAD" | "DISALLOWED_KEYS"; reason: string };
 
-export type PushInboxClaimResult = "CLAIMED" | "ALREADY_DELIVERED";
+export type PushInboxClaimResult = "CLAIMED" | "ALREADY_DELIVERED" | "IN_PROGRESS";
 export type PushDeliveryStatus = "DELIVERED" | "FAILED";
 
 export interface GrantSnapshot {
@@ -157,6 +157,7 @@ export interface PushStore {
    * - Creates a `PENDING` receipt if absent and returns `"CLAIMED"`.
    * - Re-claims when a previous attempt ended in `FAILED` (or a stale `PENDING`) so retry sends FCM.
    * - Returns `"ALREADY_DELIVERED"` when already delivered (true idempotency, skips duplicate FCM).
+   * - Returns `"IN_PROGRESS"` when a fresh PENDING attempt (< 15s) is already underway.
    */
   claimPushInboxDelivery(
     uid: string,
@@ -835,6 +836,11 @@ export async function dispatchPushEventCore(
       continue;
     }
 
+    if (claim === "IN_PROGRESS") {
+      deduplicatedCount += 1;
+      continue;
+    }
+
     try {
       const tokenRecords = await deps.store.getDeviceTokens(recipientUid);
       if (tokenRecords.length === 0) {
@@ -874,13 +880,17 @@ export async function dispatchPushEventCore(
       } else {
         failedDeliveryCount += 1;
       }
-    } catch {
+    } catch (err) {
+      // Log only error class name (Zero-PHI/PII: never log payload, tokens, or message bodies).
+      const errorClass = err instanceof Error ? err.name : typeof err;
+      console.error(`[T02b] Push delivery failed (${errorClass})`);
       fcmFailedCount += 1;
       failedDeliveryCount += 1;
       try {
         await deps.store.markPushInboxDelivery(recipientUid, dedupeDocId, "FAILED", nowMs);
-      } catch {
-        // Best-effort status update; stale PENDING receipts remain re-claimable after timeout.
+      } catch (markErr) {
+        const markErrClass = markErr instanceof Error ? markErr.name : typeof markErr;
+        console.error(`[T02b] Failed to mark inbox receipt FAILED (${markErrClass})`);
       }
     }
   }

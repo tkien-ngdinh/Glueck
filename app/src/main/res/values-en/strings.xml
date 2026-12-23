@@ -1341,7 +1341,7 @@ before shift transfer.</string>
     <string name="g1a_login_title">Welcome back</string>
     <string name="g1a_name">Full name</string>
     <string name="g1a_next_step">Next step</string>
-    <string name="g1a_no_email_sent">This demo does not send real email.</string>
+    <string name="g1a_reset_resent">Password reset link sent again.</string>
     <string name="g1a_open_link_step">Open the link in the email</string>
     <string name="g1a_or_email">Or sign up with email</string>
     <string name="g1a_password">Password</string>
@@ -1629,6 +1629,24 @@ before shift transfer.</string>
     <string name="g5_s15_source_ref_label">Reference ID: %1$s</string>
     <string name="g5_s15_source_date_label">Updated: %1$s</string>
     <string name="g5_s15_tts_unavailable">Vietnamese text-to-speech is unavailable on this device.</string>
+    <string name="g5_s15_source_url_label">Source URL: %1$s</string>
+    <string name="g5_s15_open_in_browser">Open in browser</string>
+    <string name="g5_s15_read_badge">Read</string>
+    <string name="g5_s15_age_all">All</string>
+    <string name="g5_s15_age_elderly">Elderly</string>
+    <string name="g5_s15_age_adult">Adults</string>
+    <string name="g5_s12_edit_card">Edit ICE card</string>
+    <string name="g5_s12_edit_title">Update ICE Card</string>
+    <string name="g5_s12_field_name">Full name</string>
+    <string name="g5_s12_field_blood">Blood type (e.g. O+)</string>
+    <string name="g5_s12_field_allergies">Allergies (comma separated)</string>
+    <string name="g5_s12_field_conditions">Conditions (comma separated)</string>
+    <string name="g5_s12_field_contact_name">Emergency contact name</string>
+    <string name="g5_s12_field_contact_phone">Emergency contact phone</string>
+    <string name="g5_s12_save">Save changes</string>
+    <string name="g5_s12_save_success">Emergency card saved and cached offline.</string>
+    <string name="g5_s12_lockscreen_title">Share on lock screen</string>
+    <string name="g5_s12_lockscreen_sub">Quick ICE view while locked</string>
 
     <string name="g5_s24_channel_label">FAMILY CHANNEL</string>
     <string name="g5_s24_map_pill">Map location</string>
@@ -1685,6 +1703,14 @@ before shift transfer.</string>
     <string name="push_title_chat_message">New family message</string>
     <string name="push_title_access_changed">Profile access updated</string>
     <string name="push_title_sync_hint">Data sync update</string>
+    <string name="g1a_google_failed">Google sign-in failed. Please try again.</string>
+    <string name="g1a_google_config_missing">Google sign-in is not configured for this build.</string>
+    <string name="g1a_signup_failed">Could not create the account. Check your email and password and try again.</string>
+    <string name="g1a_send_failed">Could not send the email. Please try again.</string>
+    <string name="g1a_verify_pending">Email is still unverified. Open the link we sent, then try again.</string>
+    <string name="g1a_verification_sent">Verification email sent again.</string>
+    <string name="g1a_profile_sync_failed">Could not sync your profile.</string>
+    <string name="g1a_retry">Try again</string>
     <!-- C05 issue / transfer / stocktake and C21 duplicate review (#108) -->
     <string name="g2_not_recorded">not recorded</string>
     <string name="g2_stock_lot_title">%1$s · Lot %2$s</string>
@@ -1739,4 +1765,31 @@ before shift transfer.</string>
     <string name="g2_vax_review_other">Merge</string>
     <string name="g2_vax_review_merge">Merge into the kept entry</string>
     <string name="g2_vax_review_keep">These are separate doses</string>
+
+    <!-- G4 #109: Support Engagement Creation, Shift Lock & Community Events -->
+    <string name="g4_s10_create_eng_title">Create support engagement</string>
+    <string name="g4_s10_helper_name_label">Helper name</string>
+    <string name="g4_s10_scope_label">Support scope summary</string>
+    <string name="g4_s10_period_label">Support period</string>
+    <string name="g4_s10_default_scope">Shift support and care handoff</string>
+    <string name="g4_s10_btn_create_eng">Create engagement</string>
+    <string name="g4_s10_btn_new_engagement">New engagement</string>
+    <string name="g4_s10_btn_cancel_create">Cancel</string>
+    <string name="g4_s10_select_engagement_title">Support engagements (%1$d)</string>
+    <string name="g4_s10_waiting_counterparty">Waiting for the other party to confirm this proposal.</string>
+    <string name="g4_s10_btn_add_shift">Add open shift (%1$s · %2$s)</string>
+    <string name="g4_s10_msg_eng_created">Support engagement created and proposal sent.</string>
+    <string name="g4_s10_msg_shift_created">Open shift added to engagement.</string>
+    <string name="g4_s10_err_missing_eng_fields">Please enter helper name, scope, and period.</string>
+    <string name="g4_s10_err_shift_already_claimed">This shift was already claimed or is no longer open.</string>
+    <string name="g4_s10_err_self_approve">Only the other party (family or external helper) can confirm this proposal.</string>
+    <string name="g4_s10_pending_proposal">Pending amendment awaiting confirmation: %1$s</string>
+    <string name="g4_s10_err_load_failed">Unable to load support engagements due to permission or network error.</string>
+    <string name="g4_c10_events_section">Community &amp; Coordination Events (%1$d)</string>
+    <string name="g4_c10_events_empty">No support or community events recorded yet.</string>
+    <string name="g4_c10_event_title_label">Event or community notice title</string>
+    <string name="g4_c10_event_detail_label">Coordination details (optional)</string>
+    <string name="g4_c10_btn_post_event">Post Community Event</string>
+    <string name="g4_c10_msg_event_posted">Event recorded on the coordination board.</string>
+    <string name="g4_c10_err_blank_event">Please enter an event title before posting.</string>
 </resources>

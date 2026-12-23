@@ -6,8 +6,14 @@
  * - Thin Firebase Functions wrapper (`dispatchPushEvent`) for Local Emulator & Cloud parity.
  */
 
-import { getAuth } from "firebase-admin/auth";
 import { onRequest } from "firebase-functions/v2/https";
+import {
+  authenticateFirebaseRequest,
+  defaultVerifyFirebaseIdToken,
+  sendJsonError,
+  type HttpLikeRequest,
+  type HttpLikeResponse,
+} from "../shared/httpAuthMiddleware";
 import {
   dispatchPushEventCore,
   InMemorySlidingWindowRateLimiter,
@@ -31,18 +37,10 @@ export {
   type PushTransport,
   type PushRateLimiter,
   type PushDispatchDeps,
+  type PushInboxClaimResult,
 } from "./pushCore";
 
-export interface HttpLikeRequest {
-  method?: string;
-  headers: Record<string, string | string[] | undefined>;
-  body: unknown;
-}
-
-export interface HttpLikeResponse {
-  status(code: number): HttpLikeResponse;
-  json(payload: unknown): void;
-}
+export type { HttpLikeRequest, HttpLikeResponse } from "../shared/httpAuthMiddleware";
 
 export interface DispatchHttpDeps extends PushDispatchDeps {
   /** Verifies a Firebase Auth Bearer ID token and returns the authenticated UID. */
@@ -51,14 +49,6 @@ export interface DispatchHttpDeps extends PushDispatchDeps {
 
 const DEFAULT_RATE_LIMITER = new InMemorySlidingWindowRateLimiter(30, 60_000);
 
-function extractBearerToken(headers: Record<string, string | string[] | undefined>): string | null {
-  const raw = headers["authorization"] ?? headers["Authorization"];
-  const header = Array.isArray(raw) ? raw[0] : raw;
-  if (!header || !header.startsWith("Bearer ")) return null;
-  const token = header.slice("Bearer ".length).trim();
-  return token.length > 0 ? token : null;
-}
-
 function defaultHttpDeps(): DispatchHttpDeps {
   return {
     store: firestorePushStore(),
@@ -66,16 +56,17 @@ function defaultHttpDeps(): DispatchHttpDeps {
     now: Date.now,
     rateLimiter: DEFAULT_RATE_LIMITER,
     verifyIdToken: async (idToken: string) => {
-      const decoded = await getAuth().verifyIdToken(idToken);
-      return decoded.uid;
+      const verified = await defaultVerifyFirebaseIdToken(idToken);
+      return verified.uid;
     },
   };
 }
 
 /**
  * Framework-agnostic HTTP handler shared between standalone Render server and Firebase Functions.
+ * Reuses shared [authenticateFirebaseRequest] middleware to verify Bearer Firebase ID tokens.
  *
- * @param req Incoming HTTP request with parsed JSON body.
+ * @param req Incoming HTTP request with parsed JSON body (may carry pre-verified `req.auth`).
  * @param res Outgoing HTTP response writer.
  * @param deps Optional dependency overrides for unit and emulator testing.
  */
@@ -85,32 +76,19 @@ export async function handleDispatchPushHttp(
   deps: DispatchHttpDeps = defaultHttpDeps(),
 ): Promise<void> {
   if (req.method !== "POST") {
-    res.status(405).json({ ok: false, error: "METHOD_NOT_ALLOWED" });
+    sendJsonError(res, 405, "METHOD_NOT_ALLOWED", "Only POST is allowed on /dispatchPushEvent.");
     return;
   }
 
-  const bearerToken = extractBearerToken(req.headers);
-  if (!bearerToken) {
-    res.status(401).json({ ok: false, error: "UNAUTHENTICATED" });
-    return;
-  }
-
-  let callerUid: string;
-  try {
-    callerUid = await deps.verifyIdToken(bearerToken);
-  } catch {
-    res.status(401).json({ ok: false, error: "UNAUTHENTICATED" });
-    return;
-  }
+  const verified = await authenticateFirebaseRequest(req, res, async (token) => ({
+    uid: await deps.verifyIdToken(token),
+  }));
+  if (!verified) return;
 
   try {
-    const outcome = await dispatchPushEventCore(deps, callerUid, req.body);
+    const outcome = await dispatchPushEventCore(deps, verified.uid, req.body);
     if (!outcome.ok) {
-      res.status(outcome.status).json({
-        ok: false,
-        error: outcome.error,
-        message: outcome.message,
-      });
+      sendJsonError(res, outcome.status, outcome.error, outcome.message);
       return;
     }
 
@@ -129,8 +107,10 @@ export async function handleDispatchPushHttp(
       prunedTokenCount: outcome.prunedTokenCount,
       fcmDataPayload: outcome.fcmDataPayload,
     });
-  } catch {
-    res.status(500).json({ ok: false, error: "INTERNAL_ERROR" });
+  } catch (err) {
+    const errorClass = err instanceof Error ? err.name : typeof err;
+    console.error(`[T02b] Unexpected dispatch handler error (${errorClass})`);
+    sendJsonError(res, 500, "INTERNAL_ERROR", "Internal push dispatch error.");
   }
 }
 

@@ -6,8 +6,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.platform.LocalContext
-import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -103,11 +101,11 @@ fun LoginScreen(
     onDemoSignIn: (CareRole) -> Unit,
     onSignUp: () -> Unit,
     onForgot: () -> Unit,
+    onGoogle: () -> Unit,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var remember by rememberSaveable { mutableStateOf(true) }
-    var notice by rememberSaveable { mutableStateOf<Int?>(null) }
     var demoRoles by rememberSaveable { mutableStateOf(false) }
 
     AccountPage(
@@ -164,8 +162,7 @@ fun LoginScreen(
             )
         }
         Gap(22)
-        GoogleButton(177.dp) { notice = R.string.g1a_google_unavailable }
-        notice?.let { Hint(stringResource(it)) }
+        GoogleButton(177.dp, !state.busy, onGoogle)
     }
     if (demoRoles) {
         DemoAccounts(onDismiss = { demoRoles = false }) {
@@ -177,7 +174,13 @@ fun LoginScreen(
 
 /** APP-SIGNUP. */
 @Composable
-fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: String) -> Unit) {
+fun SignUpScreen(
+    state: EmailSignInState,
+    onBack: () -> Unit,
+    onLogin: () -> Unit,
+    onCreate: (email: String, password: String, name: String) -> Unit,
+    onGoogle: () -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -191,7 +194,7 @@ fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: Stri
     ) {
         BrandHeading(R.string.g1a_signup_title, -0.78f, R.string.g1a_signup_subtitle, -0.33f)
         FigmaCard {
-            GoogleButton(159.dp) { notice = R.string.g1a_google_unavailable }
+            GoogleButton(159.dp, !state.busy, onGoogle)
             notice?.let { Hint(stringResource(it)) }
             Gap(16)
             OrDivider()
@@ -220,13 +223,15 @@ fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: Stri
                 visualTransformation = PasswordVisualTransformation(),
             )
             TermsRow(agreed, { agreed = it }) { notice = R.string.g1a_terms_unavailable }
+            state.messageRes?.let { Hint(stringResource(it)) }
             PillButton(
                 text = stringResource(R.string.g1a_signup_title),
                 onClick = {
+                    onCreate(email.trim(), password, name)
                     password = ""
-                    onCreate(email.trim())
                 },
                 enabled = name.isNotBlank() && looksLikeEmail(email) && password.isNotEmpty() && agreed,
+                loading = state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -235,7 +240,12 @@ fun SignUpScreen(onBack: () -> Unit, onLogin: () -> Unit, onCreate: (email: Stri
 
 /** APP-FORGOT. */
 @Composable
-fun ForgotPasswordScreen(onBack: () -> Unit, onLogin: () -> Unit, onSend: (email: String) -> Unit) {
+fun ForgotPasswordScreen(
+    state: EmailSignInState,
+    onBack: () -> Unit,
+    onLogin: () -> Unit,
+    onSend: (email: String) -> Unit,
+) {
     var email by rememberSaveable { mutableStateOf("") }
     AccountPage(
         onBack = onBack,
@@ -266,10 +276,12 @@ fun ForgotPasswordScreen(onBack: () -> Unit, onLogin: () -> Unit, onSend: (email
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
             Gap(16)
+            state.messageRes?.let { Hint(stringResource(it)) }
             PillButton(
                 text = stringResource(R.string.g1a_send_link),
                 onClick = { onSend(email.trim()) },
                 enabled = looksLikeEmail(email),
+                loading = state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -278,15 +290,19 @@ fun ForgotPasswordScreen(onBack: () -> Unit, onLogin: () -> Unit, onSend: (email
 
 /** APP-RESET-SENT. */
 @Composable
-fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
-    var resent by rememberSaveable { mutableStateOf(false) }
-    NoEmailToast()
+fun ResetSentScreen(
+    email: String,
+    state: EmailSignInState,
+    onBack: () -> Unit,
+    onLogin: () -> Unit,
+    onResend: () -> Unit,
+) {
     AccountPage(
         onBack = onBack,
         testTag = "account_reset_sent",
         brandMark = false,
         footer = {
-            FooterLink(R.string.g1a_reset_footer, R.string.g1a_resend, { resent = true })
+            FooterLink(R.string.g1a_reset_footer, R.string.g1a_resend, onResend)
         },
     ) {
         BadgeHeading(R.drawable.ic_g1_lock, R.string.g1a_reset_title, -0.67f, badgeTop = 38, titleTop = 31)
@@ -320,23 +336,29 @@ fun ResetSentScreen(email: String, onBack: () -> Unit, onLogin: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        // Only after the user asked again, so the frame's default layout stays as drawn.
-        if (resent) Hint(stringResource(R.string.g1a_no_email_sent))
+        state.messageRes?.let { Hint(stringResource(it)) }
     }
 }
 
 /** APP-VERIFY-EMAIL. */
 @Composable
-fun VerifyEmailScreen(email: String, onBack: () -> Unit, onVerified: () -> Unit, onChangeEmail: () -> Unit) {
-    var round by rememberSaveable { mutableIntStateOf(0) }
-    var seconds by rememberSaveable { mutableIntStateOf(RESEND_SECONDS) }
-    LaunchedEffect(round) {
+fun VerifyEmailScreen(
+    email: String,
+    state: EmailSignInState,
+    resendRound: Int,
+    onBack: () -> Unit,
+    onVerified: () -> Unit,
+    onChangeEmail: () -> Unit,
+    onResend: () -> Unit,
+) {
+    var seconds by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(resendRound) {
+        if (resendRound > 0) seconds = RESEND_SECONDS
         while (seconds > 0) {
             delay(1_000)
             seconds--
         }
     }
-    NoEmailToast()
     AccountPage(onBack = onBack, testTag = "account_verify", brandMark = false) {
         BadgeHeading(R.drawable.ic_g1_message, R.string.g1a_verify_title, -0.76f, badgeTop = 38, titleTop = 31)
         Subtitle(stringResource(R.string.g1a_verify_subtitle), -0.26f)
@@ -354,6 +376,7 @@ fun VerifyEmailScreen(email: String, onBack: () -> Unit, onVerified: () -> Unit,
             PillButton(
                 text = stringResource(R.string.g1a_verified),
                 onClick = onVerified,
+                loading = state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -378,23 +401,12 @@ fun VerifyEmailScreen(email: String, onBack: () -> Unit, onVerified: () -> Unit,
                     )
                 }
             } else {
-                LinkText(R.string.g1a_resend) {
-                    seconds = RESEND_SECONDS
-                    round++
-                }
+                LinkText(R.string.g1a_resend, onClick = onResend)
             }
             LinkText(R.string.g1a_change_email, onClick = onChangeEmail)
         }
-        if (round > 0) Hint(stringResource(R.string.g1a_no_email_sent))
+        state.messageRes?.let { Hint(stringResource(it)) }
     }
-}
-
-/** Says on arrival that nothing was sent, without taking room in the frame's layout. */
-@Composable
-private fun NoEmailToast() {
-    val context = LocalContext.current
-    val text = stringResource(R.string.g1a_no_email_sent)
-    LaunchedEffect(Unit) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
 }
 
 private const val RESEND_SECONDS = 24
@@ -680,10 +692,11 @@ private fun TermsRow(checked: Boolean, onChange: (Boolean) -> Unit, onOpenDocume
 }
 
 @Composable
-private fun ColumnScope.GoogleButton(width: Dp, onClick: () -> Unit) {
+private fun ColumnScope.GoogleButton(width: Dp, enabled: Boolean, onClick: () -> Unit) {
     PillButton(
         text = stringResource(R.string.g1a_google),
         onClick = onClick,
+        enabled = enabled,
         style = PillStyle.Outline,
         textSize = 15,
         icon = R.drawable.ic_g1_google,

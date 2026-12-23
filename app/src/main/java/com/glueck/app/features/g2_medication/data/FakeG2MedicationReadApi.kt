@@ -14,6 +14,8 @@ import com.glueck.app.core.contracts.MedicationOccurrence
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.contracts.MedicationProduct
 import com.glueck.app.core.contracts.MedicationSnapshot
+import com.glueck.app.core.contracts.MedicationJournalIntake
+import com.glueck.app.core.contracts.MedicationJournalQuery
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.MedicationUseSource
 import com.glueck.app.core.contracts.MedicationUseSourceKind
@@ -37,7 +39,7 @@ class FakeG2MedicationReadApi internal constructor(
     private val authRepository: AuthRepository,
     fixtures: FakeG2MedicationFixtures,
     private var clock: () -> Long = System::currentTimeMillis,
-) : MedicationSummaryProvider, CabinetStockQuery {
+) : MedicationSummaryProvider, CabinetStockQuery, MedicationJournalQuery {
     private val mutex = Mutex()
     private val reconciledSchedules = mutableSetOf<Pair<String, Long>>()
     private var visualReviewSequence = 0
@@ -157,6 +159,21 @@ class FakeG2MedicationReadApi internal constructor(
     ): Result<MedicationSnapshot<MedicationOccurrence>> =
         read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
             openOccurrenceSnapshot(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis)
+        }
+
+    override suspend fun journalIntakes(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long) =
+        read(profileId, fixtures.medicationGrants, activeProfileRequired = true) {
+            val open = openOccurrenceSnapshot(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis).items.map {
+                MedicationJournalIntake(it.occurrenceId, it.product.displayName, it.dueAtEpochMillis, false, false)
+            }
+            val recorded = fixtures.profiles[profileId]?.activeMedications.orEmpty().mapNotNull { item ->
+                val last = item.lastRecordedIntake ?: return@mapNotNull null
+                val at = last.reportedTakenAtEpochMillis ?: last.recordedAtEpochMillis
+                if (at !in fromInclusiveEpochMillis until untilExclusiveEpochMillis) return@mapNotNull null
+                MedicationJournalIntake(last.occurrenceId, item.product.displayName, at, true, false)
+            }
+            (recorded + open).distinctBy { it.occurrenceId }
+                .sortedWith(compareBy(MedicationJournalIntake::atEpochMillis, MedicationJournalIntake::occurrenceId))
         }
 
     private fun openOccurrenceSnapshot(

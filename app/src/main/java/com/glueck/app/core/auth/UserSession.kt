@@ -7,4 +7,5 @@ data class UserSession(
     val isSignedIn: Boolean,
     val activeProfileId: String? = null,
     val defaultRole: CareRole = CareRole.OWNER,
+    val needsEmailVerification: Boolean = false,
 )

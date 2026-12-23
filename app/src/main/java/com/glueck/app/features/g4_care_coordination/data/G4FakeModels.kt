@@ -1,9 +1,9 @@
 package com.glueck.app.features.g4_care_coordination.data
 
 /**
- * Immutable domain models for Week-1 FAKE screens in package G4:
- * S09 (Care Tasks & Append-Only Handoffs), S10 (Support Engagements & Shifts),
- * S22 (Shared Care Assets & Mock QR Custody), and S23 (Shift Replacement).
+ * Immutable domain models for package G4:
+ * S09 (Care Tasks & Append-Only Handoffs), S10 (Support Engagements, Atomic Shift Lock &
+ * Community Events), S22 (Shared Care Assets & QR Custody), and S23 (Shift Replacement).
  */
 
 // --- S09: Care Tasks & Append-Only Handoff ---
@@ -40,7 +40,7 @@ data class CareHandoffItem(
     val addendums: List<HandoffAddendum> = emptyList(),
 )
 
-// --- S10: Support Engagement & Shifts ---
+// --- S10: Support Engagement, Atomic Shifts & Community Events (C10) ---
 
 enum class EngagementStatus { PROPOSED, AGREED, ACTIVE, CLOSED }
 
@@ -53,6 +53,12 @@ data class SupportEngagementItem(
     val periodLabel: String,
     val proposalRevision: Long,
     val status: EngagementStatus,
+    val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val ownerAccountId: String = FakeAccessChecker.ACTOR_OWNER,
+    val lastProposedByAccountId: String = "",
+    val lastProposedSide: String = "",
+    val acceptedByAccountId: String? = null,
+    val pendingScopeSummary: String? = null,
 )
 
 data class SupportShiftItem(
@@ -63,11 +69,53 @@ data class SupportShiftItem(
     val endHour: Int,
     val assignedHelperName: String?,
     val status: ShiftStatus,
+    val assignedHelperUid: String? = null,
+    val lockVersion: Long = 1L,
+    val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
 ) {
     /** Formats the time window including overnight indicator when endHour <= startHour. */
     fun timeWindowLabel(): String =
         "%02d:00 - %02d:00".format(startHour, endHour)
 }
+
+/**
+ * Helper-private active shift claim stored under `users/{uid}/shift_claims` to detect
+ * cross-engagement and cross-family time overlaps without leaking schedules across families.
+ */
+data class PersonalShiftClaim(
+    val claimId: String,
+    val profileId: String,
+    val engagementId: String,
+    val shiftId: String,
+    val dayLabel: String,
+    val startHour: Int,
+    val endHour: Int,
+    val startEpochHour: Long,
+    val endEpochHour: Long,
+)
+
+enum class SupportEventType {
+    ENGAGEMENT_CREATED,
+    PROPOSAL_UPDATED,
+    PROPOSAL_ACCEPTED,
+    ENGAGEMENT_CLOSED,
+    SHIFT_CREATED,
+    SHIFT_CLAIMED,
+    SHIFT_CANCELED,
+    COMMUNITY_NOTE,
+}
+
+data class SupportEventItem(
+    val eventId: String,
+    val profileId: String,
+    val engagementId: String?,
+    val eventType: SupportEventType,
+    val title: String,
+    val detail: String,
+    val actorAccountId: String,
+    val actorName: String,
+    val createdAtLabel: String,
+)
 
 // --- S22: Shared Care Assets ---
 

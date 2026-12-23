@@ -9,6 +9,11 @@ import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.GrantStatus
+import com.glueck.app.core.contracts.Profile
+import com.glueck.app.core.contracts.ProfileRepository
+import com.glueck.app.core.contracts.ProfileUpdate
+import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g4_care_coordination.data.CareAssetStatus
 import com.glueck.app.features.g4_care_coordination.data.CareTaskStatus
 import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
@@ -27,6 +32,7 @@ import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupVie
 import com.glueck.app.features.g4_care_coordination.ui.common.InMemoryProfileSetupStorage
 import com.glueck.app.features.g4_care_coordination.ui.common.ProfileSetupPreferencesStore
 import com.glueck.app.features.g4_care_coordination.ui.common.ProfileSetupRelation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -545,6 +551,87 @@ class G4ViewModelsTest {
         assertFalse(vm2.uiState.value.careRemindersEnabled)
         assertTrue(vm2.uiState.value.easyModeEnabled)
     }
+
+    @Test
+    fun `profile setup saves local preferences while the cloud profile request is offline`() = runTest {
+        val store = ProfileSetupPreferencesStore(InMemoryProfileSetupStorage())
+        val cleanup = SessionCleanupRegistry()
+        val auth = FakeAuthRepository(cleanup)
+        val session = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val loadResult = CompletableDeferred<Result<Profile>>()
+        val fake = FakeProfileDocumentStore(auth, FakeAccessChecker(), FakeChannelAccessChecker(), cleanup)
+        var loads = 0
+        val profiles = object : ProfileRepository by fake {
+            override suspend fun ensurePrimaryProfile(displayName: String): Result<Profile> {
+                loads++
+                return loadResult.await()
+            }
+
+            override suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate): Result<Profile> =
+                error("A local preference save must never update the cloud profile")
+        }
+        val vm = AppProfileSetupViewModel(store, true, {}, auth, profiles)
+
+        vm.updateDisplayName(session.displayName)
+        vm.setCareRemindersEnabled(false)
+        vm.saveProfileSetup()
+        assertEquals(1, loads)
+        assertTrue(store.load().completedSetup)
+        assertFalse(store.load().careRemindersEnabled)
+        assertTrue(vm.consumeSaveCompletion())
+        assertFalse(vm.consumeSaveCompletion())
+
+        loadResult.complete(Result.failure(ContractError.Network()))
+        assertFalse(vm.uiState.value.saveFailed)
+    }
+
+    @Test
+    fun `profile setup reuses the loaded revision and refreshes it after a failed name save`() = runTest {
+        val store = ProfileSetupPreferencesStore(InMemoryProfileSetupStorage())
+        val cleanup = SessionCleanupRegistry()
+        val auth = FakeAuthRepository(cleanup)
+        val session = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val original = Profile("primary", null, "Tên trên hồ sơ", 1990, 1, session.uid, 0)
+        val fake = FakeProfileDocumentStore(auth, FakeAccessChecker(), FakeChannelAccessChecker(), cleanup)
+        var loads = 0
+        val revisions = mutableListOf<Long>()
+        val updates = mutableListOf<ProfileUpdate>()
+        val profiles = object : ProfileRepository by fake {
+            override suspend fun ensurePrimaryProfile(displayName: String): Result<Profile> {
+                loads++
+                return Result.success(original.copy(revision = loads.toLong()))
+            }
+
+            override suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate): Result<Profile> {
+                assertEquals(original.profileId, profileId)
+                revisions += baseRevision
+                updates += update
+                return if (revisions.size == 1) Result.failure(ContractError.Network())
+                else Result.success(original.copy(displayName = update.displayName, revision = baseRevision + 1))
+            }
+        }
+        val vm = AppProfileSetupViewModel(store, true, {}, auth, profiles)
+        assertEquals(original.displayName, vm.uiState.value.displayName)
+
+        vm.updateDisplayName("Tên mới")
+        vm.saveProfileSetup()
+        assertEquals(1, loads)
+        assertTrue(vm.uiState.value.saveFailed)
+        assertFalse(store.load().completedSetup)
+        assertFalse(vm.consumeSaveCompletion())
+
+        vm.setEditingName(true)
+        assertFalse(vm.uiState.value.saveFailed)
+        vm.setEditingName(false)
+        vm.saveProfileSetup()
+        assertEquals(2, loads)
+        assertEquals(listOf(1L, 2L), revisions)
+        assertEquals(List(2) { ProfileUpdate("Tên mới", original.birthYear) }, updates)
+        assertTrue(store.load().completedSetup)
+        assertEquals("Tên mới", store.load().displayName)
+        assertTrue(vm.consumeSaveCompletion())
+    }
+
     @Test
     fun `s02 rejects blank invitee UID or blank purpose with missing fields error`() = runTest {
         val fakeNow = 1_765_000_000_000L

@@ -1340,7 +1340,7 @@ trước khi chuyển ca.</string>
     <string name="g1a_login_title">Chào mừng trở lại</string>
     <string name="g1a_name">Họ và tên</string>
     <string name="g1a_next_step">Bước tiếp theo</string>
-    <string name="g1a_no_email_sent">Bản demo chưa gửi email thật.</string>
+    <string name="g1a_reset_resent">Đã gửi lại liên kết đặt lại mật khẩu.</string>
     <string name="g1a_open_link_step">Mở liên kết trong email</string>
     <string name="g1a_or_email">Hoặc đăng ký bằng email</string>
     <string name="g1a_password">Mật khẩu</string>
@@ -1630,6 +1630,24 @@ trước khi chuyển ca.</string>
     <string name="g5_s15_source_ref_label">Mã tài liệu: %1$s</string>
     <string name="g5_s15_source_date_label">Cập nhật: %1$s</string>
     <string name="g5_s15_tts_unavailable">Thiết bị chưa sẵn sàng bộ đọc giọng nói tiếng Việt.</string>
+    <string name="g5_s15_source_url_label">Liên kết nguồn: %1$s</string>
+    <string name="g5_s15_open_in_browser">Mở trình duyệt</string>
+    <string name="g5_s15_read_badge">Đã đọc</string>
+    <string name="g5_s15_age_all">Tất cả</string>
+    <string name="g5_s15_age_elderly">Cao tuổi</string>
+    <string name="g5_s15_age_adult">Trưởng thành</string>
+    <string name="g5_s12_edit_card">Chỉnh sửa thẻ ICE</string>
+    <string name="g5_s12_edit_title">Cập nhật thẻ ICE</string>
+    <string name="g5_s12_field_name">Họ tên</string>
+    <string name="g5_s12_field_blood">Nhóm máu (VD: O+)</string>
+    <string name="g5_s12_field_allergies">Dị ứng (cách nhau dấu phẩy)</string>
+    <string name="g5_s12_field_conditions">Bệnh nền (cách nhau dấu phẩy)</string>
+    <string name="g5_s12_field_contact_name">Người liên hệ khẩn cấp</string>
+    <string name="g5_s12_field_contact_phone">Số điện thoại liên hệ</string>
+    <string name="g5_s12_save">Lưu thông tin</string>
+    <string name="g5_s12_save_success">Đã lưu thẻ khẩn cấp và đồng bộ bộ nhớ đệm.</string>
+    <string name="g5_s12_lockscreen_title">Hiển thị ngoài màn khóa</string>
+    <string name="g5_s12_lockscreen_sub">Xem nhanh ICE khi khóa máy</string>
 
     <string name="g5_s24_channel_label">KÊNH GIA ĐÌNH</string>
     <string name="g5_s24_map_pill">Vị trí trên bản đồ</string>
@@ -1686,6 +1704,14 @@ trước khi chuyển ca.</string>
     <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
+    <string name="g1a_google_failed">Không thể đăng nhập với Google. Vui lòng thử lại.</string>
+    <string name="g1a_google_config_missing">Bản cài này chưa có cấu hình đăng nhập Google.</string>
+    <string name="g1a_signup_failed">Không thể tạo tài khoản. Kiểm tra email và mật khẩu rồi thử lại.</string>
+    <string name="g1a_send_failed">Không gửi được email. Vui lòng thử lại.</string>
+    <string name="g1a_verify_pending">Email chưa được xác thực. Hãy mở liên kết đã gửi rồi thử lại.</string>
+    <string name="g1a_verification_sent">Đã gửi lại email xác thực.</string>
+    <string name="g1a_profile_sync_failed">Chưa đồng bộ được hồ sơ.</string>
+    <string name="g1a_retry">Thử lại</string>
     <!-- C05 xuất / chuyển chỗ / kiểm kê và C21 nghi trùng (#108) -->
     <string name="g2_not_recorded">chưa ghi</string>
     <string name="g2_stock_lot_title">%1$s · Lô %2$s</string>
@@ -1740,4 +1766,31 @@ trước khi chuyển ca.</string>
     <string name="g2_vax_review_other">Gộp</string>
     <string name="g2_vax_review_merge">Gộp vào mục được giữ</string>
     <string name="g2_vax_review_keep">Đây là hai mũi riêng</string>
+
+    <!-- G4 #109: Support Engagement Creation, Shift Lock & Community Events -->
+    <string name="g4_s10_create_eng_title">Tạo đợt hỗ trợ mới</string>
+    <string name="g4_s10_helper_name_label">Tên người hỗ trợ</string>
+    <string name="g4_s10_scope_label">Phạm vi hỗ trợ</string>
+    <string name="g4_s10_period_label">Thời gian đợt hỗ trợ</string>
+    <string name="g4_s10_default_scope">Hỗ trợ theo ca và bàn giao chăm sóc</string>
+    <string name="g4_s10_btn_create_eng">Tạo đợt hỗ trợ</string>
+    <string name="g4_s10_btn_new_engagement">Tạo đợt mới</string>
+    <string name="g4_s10_btn_cancel_create">Hủy</string>
+    <string name="g4_s10_select_engagement_title">Các đợt hỗ trợ (%1$d)</string>
+    <string name="g4_s10_waiting_counterparty">Đang chờ bên còn lại xác nhận đề xuất này.</string>
+    <string name="g4_s10_btn_add_shift">Thêm ca trống (%1$s · %2$s)</string>
+    <string name="g4_s10_msg_eng_created">Đã tạo đợt hỗ trợ mới và gửi đề xuất.</string>
+    <string name="g4_s10_msg_shift_created">Đã thêm ca trống mới vào đợt hỗ trợ.</string>
+    <string name="g4_s10_err_missing_eng_fields">Vui lòng nhập đầy đủ tên người hỗ trợ, phạm vi và thời gian.</string>
+    <string name="g4_s10_err_shift_already_claimed">Ca này đã có người khác nhận hoặc không còn trống.</string>
+    <string name="g4_s10_err_self_approve">Chỉ bên còn lại (gia đình hoặc người hỗ trợ) mới được xác nhận đề xuất này.</string>
+    <string name="g4_s10_pending_proposal">Đề xuất sửa đổi đang chờ xác nhận: %1$s</string>
+    <string name="g4_s10_err_load_failed">Không thể tải dữ liệu đợt hỗ trợ do thiếu quyền hoặc lỗi kết nối.</string>
+    <string name="g4_c10_events_section">Bảng sự kiện cộng đồng &amp; điều phối (%1$d)</string>
+    <string name="g4_c10_events_empty">Chưa có sự kiện hỗ trợ hoặc ghi chú cộng đồng nào.</string>
+    <string name="g4_c10_event_title_label">Tiêu đề sự kiện / thông báo nhóm</string>
+    <string name="g4_c10_event_detail_label">Chi tiết phối hợp (tùy chọn)</string>
+    <string name="g4_c10_btn_post_event">Đăng sự kiện cộng đồng</string>
+    <string name="g4_c10_msg_event_posted">Đã ghi nhận sự kiện vào bảng điều phối.</string>
+    <string name="g4_c10_err_blank_event">Vui lòng nhập tiêu đề sự kiện trước khi đăng.</string>
 </resources>

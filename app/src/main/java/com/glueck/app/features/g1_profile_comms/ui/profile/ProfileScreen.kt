@@ -27,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -68,6 +70,7 @@ import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTextField
+import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.ui.common.ActionRow
 import com.glueck.app.features.g1_profile_comms.ui.common.BodyText
 import com.glueck.app.features.g1_profile_comms.ui.common.CardColumn
@@ -121,6 +124,10 @@ fun ProfileRoute(
         }
         Gap(16)
         Notice(message)
+        if (state == UiState.Loading) {
+            ProfileLoadingSkeleton()
+            return@Column
+        }
         G1StateHost(state, viewModel::retry, R.string.g1_s01_empty) { content ->
             // G1StateHost spaces its children; the frame's own gaps are used instead.
             Column(Modifier.fillMaxWidth()) {
@@ -167,6 +174,70 @@ fun ProfileRoute(
 private const val TAB_OVERVIEW = 0
 private const val TAB_PROFILE = 1
 private const val TAB_DOCUMENTS = 2
+
+@Composable
+private fun ProfileLoadingSkeleton() {
+    val loading = stringResource(R.string.state_loading)
+    val placeholder = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkTheme) 0.13f else 0.08f)
+    val surface = MaterialTheme.colorScheme.surface
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .testTag("s01_profile_loading")
+            .semantics { contentDescription = loading },
+    ) {
+        Box(Modifier.fillMaxWidth().height(196.dp)) {
+            SkeletonBlock(placeholder, Modifier.fillMaxWidth().height(150.dp), RoundedCornerShape(30.dp))
+            Box(
+                Modifier
+                    .offset(x = 18.dp, y = 96.dp)
+                    .size(100.dp)
+                    .background(MaterialTheme.colorScheme.background, CircleShape)
+                    .padding(5.dp),
+            ) {
+                SkeletonBlock(placeholder, Modifier.fillMaxSize())
+            }
+        }
+        Gap(15)
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            SkeletonBlock(placeholder, Modifier.fillMaxWidth(0.58f).height(34.dp))
+            SkeletonBlock(placeholder, Modifier.fillMaxWidth(0.43f).height(16.dp))
+        }
+        Gap(16)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SkeletonBlock(placeholder, Modifier.width(106.dp).height(44.dp))
+            SkeletonBlock(placeholder, Modifier.width(62.dp).height(17.dp))
+            SkeletonBlock(placeholder, Modifier.width(68.dp).height(17.dp))
+        }
+        Gap(16)
+        Row(
+            Modifier.fillMaxWidth().background(surface, RoundedCornerShape(28.dp)).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(2) {
+                SkeletonBlock(placeholder, Modifier.weight(1f).height(112.dp), RoundedCornerShape(22.dp))
+            }
+        }
+        Gap(16)
+        Column(
+            Modifier.fillMaxWidth().background(surface, RoundedCornerShape(28.dp)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SkeletonBlock(placeholder, Modifier.width(75.dp).height(14.dp))
+            repeat(3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkeletonBlock(placeholder, Modifier.size(44.dp), RoundedCornerShape(15.dp))
+                    SkeletonBlock(placeholder, Modifier.fillMaxWidth(0.52f).height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonBlock(color: Color, modifier: Modifier, shape: Shape = CircleShape) {
+    Box(modifier.background(color, shape))
+}
 
 @Composable
 private fun ProfileHeader(profile: Profile) {

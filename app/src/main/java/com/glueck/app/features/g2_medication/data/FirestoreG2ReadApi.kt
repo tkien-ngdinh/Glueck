@@ -5,6 +5,8 @@ import com.glueck.app.core.contracts.CabinetStockItem
 import com.glueck.app.core.contracts.CabinetStockQuery
 import com.glueck.app.core.contracts.CabinetStockSnapshot
 import com.glueck.app.core.contracts.MedicationIntakeSource
+import com.glueck.app.core.contracts.MedicationJournalIntake
+import com.glueck.app.core.contracts.MedicationJournalQuery
 import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
@@ -16,7 +18,7 @@ import javax.inject.Singleton
 class FirestoreG2ReadApi @Inject internal constructor(
     private val store: FirestoreG2Store,
     private val access: G2Access,
-) : MedicationSummaryProvider, CabinetStockQuery {
+) : MedicationSummaryProvider, CabinetStockQuery, MedicationJournalQuery {
     override suspend fun currentMedications(profileId: String) = g2Result {
         val session = access.session.value
         val intakes = store.intakes(profileId)
@@ -59,6 +61,27 @@ class FirestoreG2ReadApi @Inject internal constructor(
                 profileId, items, intakes.sumOf { it.occurrence.scheduleVersion }.takeIf { it > 0 },
                 intakes.maxOfOrNull(SavedIntake::changedAt),
             )
+        }
+
+    override suspend fun journalIntakes(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long) =
+        g2Result {
+            val session = access.session.value
+            val entries = store.intakes(profileId).mapNotNull { intake ->
+                val occurrence = intake.occurrence
+                if (occurrence.status == MedicationOccurrenceStatus.CANCELED) return@mapNotNull null
+                val recorded = occurrence.status == MedicationOccurrenceStatus.RECORDED
+                val at = if (recorded) intake.recordedAt ?: return@mapNotNull null else occurrence.dueAtEpochMillis
+                if (at !in fromInclusiveEpochMillis until untilExclusiveEpochMillis) return@mapNotNull null
+                MedicationJournalIntake(
+                    occurrence.occurrenceId,
+                    occurrence.product.displayName,
+                    at,
+                    recorded,
+                    recorded && (intake.stockDeducted == true || intake.stockPosting == StockPosting.POSTED),
+                )
+            }
+            access.requireCurrentSession(session)
+            entries.sortedWith(compareBy(MedicationJournalIntake::atEpochMillis, MedicationJournalIntake::occurrenceId))
         }
 
     override suspend fun stock(householdId: String) = g2Result {

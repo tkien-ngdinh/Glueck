@@ -61,4 +61,19 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
         vm.stopSpeaking(secondArticle.articleId)
         assertEquals(null, vm.speakingArticleId.value)
     }
+
+    @Test
+    fun expandingArticleMarksReadAndAgeGroupFiltersList() = runTest(dispatcher) {
+        val vm = readingViewModel()
+        val initial = vm.state.value.data<List<TrustedArticle>>()
+        val target = initial.first()
+
+        vm.toggleArticle(target.articleId)
+        val afterRead = vm.state.value.data<List<TrustedArticle>>()
+        assertTrue(afterRead.first { it.articleId == target.articleId }.isRead)
+
+        vm.selectAgeGroup("ELDERLY")
+        val elderlyOnly = vm.state.value.data<List<TrustedArticle>>()
+        assertTrue(elderlyOnly.all { it.targetAgeGroup == "ELDERLY" || it.targetAgeGroup == "ALL" })
+    }
 }

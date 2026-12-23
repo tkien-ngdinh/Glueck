@@ -1,12 +1,15 @@
 package com.glueck.app.features.g5_experience_location.ui.reading
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +83,7 @@ import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.ui.common.G5BodyText
+import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
 import java.util.Locale
 
@@ -90,6 +94,7 @@ fun TrustedReadingRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topic by viewModel.selectedTopic.collectAsStateWithLifecycle()
+    val ageGroup by viewModel.selectedAgeGroup.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val expandedId by viewModel.expandedArticleId.collectAsStateWithLifecycle()
     val savedIds by viewModel.savedArticleIds.collectAsStateWithLifecycle()
@@ -157,6 +162,7 @@ fun TrustedReadingRoute(
     TrustedReadingScreen(
         state = state,
         selectedTopic = topic,
+        selectedAgeGroup = ageGroup,
         searchQuery = searchQuery,
         expandedArticleId = expandedId,
         savedArticleIds = savedIds,
@@ -166,6 +172,7 @@ fun TrustedReadingRoute(
         onBack = onBack,
         onRetry = viewModel::retry,
         onSelectTopic = viewModel::selectTopic,
+        onSelectAgeGroup = viewModel::selectAgeGroup,
         onSearchQueryChange = viewModel::updateSearchQuery,
         onToggleArticle = viewModel::toggleArticle,
         onToggleSaveArticle = viewModel::toggleSaveArticle,
@@ -180,6 +187,7 @@ fun TrustedReadingRoute(
 fun TrustedReadingScreen(
     state: UiState<List<TrustedArticle>>,
     selectedTopic: ReadingTopic,
+    selectedAgeGroup: String? = null,
     searchQuery: String = "",
     expandedArticleId: String?,
     savedArticleIds: Set<String> = emptySet(),
@@ -189,6 +197,7 @@ fun TrustedReadingScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onSelectTopic: (ReadingTopic) -> Unit,
+    onSelectAgeGroup: (String?) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onToggleArticle: (String) -> Unit,
     onToggleSaveArticle: (String) -> Unit = {},
@@ -358,7 +367,32 @@ fun TrustedReadingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                G5ChoiceChip(
+                    label = stringResource(R.string.g5_s15_age_all),
+                    selected = selectedAgeGroup == null,
+                    onClick = { onSelectAgeGroup(null) },
+                )
+                G5ChoiceChip(
+                    label = stringResource(R.string.g5_s15_age_elderly),
+                    selected = selectedAgeGroup == "ELDERLY",
+                    onClick = { onSelectAgeGroup("ELDERLY") },
+                )
+                G5ChoiceChip(
+                    label = stringResource(R.string.g5_s15_age_adult),
+                    selected = selectedAgeGroup == "ADULT",
+                    onClick = { onSelectAgeGroup("ADULT") },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s15_empty) { articles ->
                 Column {
@@ -458,6 +492,12 @@ fun TrustedReadingScreen(
                                         color = extended.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (featured.isRead) {
+                                    GlueckStatusBadge(
+                                        text = stringResource(R.string.g5_s15_read_badge),
+                                        tone = GlueckBadgeTone.Success,
                                     )
                                 }
                             }
@@ -568,13 +608,11 @@ fun TrustedReadingScreen(
                     if (listArticles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // Single List Card (minHeight = 284.dp, r = 26.dp)
+                        // Single List Card (natural height so 1–2 live articles have no empty gap; 4 items ~= 284dp)
                         Surface(
                             shape = RoundedCornerShape(26.dp),
                             color = cardBg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 284.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -649,6 +687,13 @@ fun TrustedReadingScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f),
                                             )
+                                            if (article.isRead) {
+                                                GlueckStatusBadge(
+                                                    text = stringResource(R.string.g5_s15_read_badge),
+                                                    tone = GlueckBadgeTone.Success,
+                                                )
+                                                Spacer(modifier = Modifier.size(6.dp))
+                                            }
                                             Icon(
                                                 painter = painterResource(R.drawable.ic_chevron_right),
                                                 contentDescription = null,
@@ -748,6 +793,7 @@ fun TrustedReadingScreen(
     }
 
     if (selectedSourceArticle != null) {
+        val context = LocalContext.current
         AlertDialog(
             onDismissRequest = onCloseSource,
             title = {
@@ -786,12 +832,48 @@ fun TrustedReadingScreen(
                         ),
                         muted = true,
                     )
+                    if (selectedSourceArticle.sourceUrl.isNotBlank()) {
+                        G5BodyText(
+                            text = stringResource(
+                                R.string.g5_s15_source_url_label,
+                                selectedSourceArticle.sourceUrl,
+                            ),
+                            muted = true,
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = onCloseSource) {
-                    Text(text = stringResource(R.string.g5_s12_close))
+                if (selectedSourceArticle.sourceUrl.isNotBlank()) {
+                    val uri = runCatching { Uri.parse(selectedSourceArticle.sourceUrl.trim()) }.getOrNull()
+                    val isSafeWebUrl = uri?.scheme?.lowercase() in setOf("http", "https")
+                    TextButton(
+                        enabled = isSafeWebUrl && uri != null,
+                        onClick = {
+                            if (isSafeWebUrl && uri != null) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                }
+                            }
+                            onCloseSource()
+                        },
+                    ) {
+                        Text(text = stringResource(R.string.g5_s15_open_in_browser))
+                    }
+                } else {
+                    TextButton(onClick = onCloseSource) {
+                        Text(text = stringResource(R.string.g5_s12_close))
+                    }
                 }
+            },
+            dismissButton = if (selectedSourceArticle.sourceUrl.isNotBlank()) {
+                {
+                    TextButton(onClick = onCloseSource) {
+                        Text(text = stringResource(R.string.g5_s12_close))
+                    }
+                }
+            } else {
+                null
             },
         )
     }

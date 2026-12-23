@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,13 +9,19 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
+  where,
 } from "firebase/firestore";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +86,150 @@ async function seedHousehold(householdId, ownerUid) {
     });
   });
 }
+
+describe("C07 user thresholds", () => {
+  it("keeps profile scope and rejects invalid bounds and spoofed authors", async () => {
+    await seedProfile("threshold-profile", "threshold-owner");
+    const owner = testEnv.authenticatedContext("threshold-owner").firestore();
+    const other = testEnv.authenticatedContext("threshold-other").firestore();
+    const threshold = (db) => doc(db, "profiles", "threshold-profile", "health_thresholds", "Steps");
+    const fields = {
+      lower: 50, upper: 100, effectiveAtEpochMillis: 1000,
+      setByAccountId: "threshold-owner", recordedAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(threshold(owner), fields));
+    await assertSucceeds(getDoc(threshold(owner)));
+    await assertFails(getDoc(threshold(other)));
+    await assertFails(setDoc(threshold(other), fields));
+    await assertFails(setDoc(threshold(owner), { ...fields, lower: 101 }));
+    await assertFails(setDoc(threshold(owner), { ...fields, setByAccountId: "threshold-other" }));
+  });
+});
+
+describe("C08 maternal records", () => {
+  it("allows a profile owner to create, edit and tombstone records within that profile", async () => {
+    await seedProfile("maternal-profile", "maternal-owner");
+    const owner = testEnv.authenticatedContext("maternal-owner").firestore();
+    const other = testEnv.authenticatedContext("maternal-other").firestore();
+    const record = (db, id) => doc(db, "profiles", "maternal-profile", "maternal_child", id);
+    const pregnancy = { type: "PREGNANCY", revision: 1, occurredAtEpochMillis: 1000, gestationalWeek: 16 };
+    const feeding = { type: "FEEDING", revision: 1, occurredAtEpochMillis: 1500, durationMinutes: 20 };
+    await assertSucceeds(setDoc(record(owner, "pregnancy"), pregnancy));
+    await assertSucceeds(setDoc(record(owner, "feeding"), feeding));
+    await assertFails(getDoc(record(other, "pregnancy")));
+    await assertFails(updateDoc(record(other, "feeding"), { durationMinutes: 30, revision: 2 }));
+    await assertSucceeds(updateDoc(record(owner, "feeding"), { durationMinutes: 25, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "feeding"))).data().durationMinutes, 25);
+    await assertSucceeds(updateDoc(record(owner, "pregnancy"), { deleted: true, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "pregnancy"))).data().deleted, true);
+    await assertFails(deleteDoc(record(owner, "pregnancy")));
+  });
+});
+
+describe("C01 Firestore timeline (#107)", () => {
+  it("checks source scope, preserves revisions and blocks a revoked timeline reader", async () => {
+    await seedProfile("p107", "owner107");
+    const owner = testEnv.authenticatedContext("owner107").firestore();
+    const reader = testEnv.authenticatedContext("reader107").firestore();
+    const grant = doc(owner, "profile_grants", "PROFILE__p107__reader107");
+    await assertSucceeds(setDoc(grant, {
+      targetType: "PROFILE", profileId: "p107", ownerAccountId: "owner107",
+      granteeAccountId: "reader107", role: "VIEW_ONLY", status: "ACTIVE",
+      scopes: { HEALTH_TRACKING: ["READ"] }, revision: 1,
+      effectiveFrom: Timestamp.fromMillis(1), updatedAt: serverTimestamp(),
+    }));
+    const item = {
+      scope: "HEALTH_TRACKING", sourceType: "HEALTH_LOG", sourceId: "health1",
+      sourceRevision: 1, engagementId: null,
+      createdByAccountId: "owner107", publishedByAccountId: "owner107",
+      timestampUtcEpochMillis: 10, summary: "Activity logged", withdrawn: false,
+    };
+    const path = ["profiles", "p107", "timeline", "health1"];
+    const ref = doc(owner, ...path);
+    const missing = doc(reader, "profiles", "p107", "timeline", "next-health-log");
+    await assertSucceeds(getDoc(ref));
+    assert.equal((await assertSucceeds(getDoc(missing))).exists(), false);
+    await assertFails(setDoc(ref, { ...item, scope: "PROFILE_CORE" }));
+    await assertSucceeds(setDoc(ref, item));
+    const scoped = query(collection(reader, "profiles", "p107", "timeline"),
+      where("scope", "==", "HEALTH_TRACKING"));
+    await assertSucceeds(getDocs(scoped));
+    await assertFails(getDocs(collection(reader, "profiles", "p107", "timeline")));
+    await assertFails(setDoc(ref, { ...item, summary: "Same revision conflict" }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, {
+      ...item, sourceRevision: 2, withdrawn: true, summary: null, timestampUtcEpochMillis: null,
+    }));
+    await assertFails(setDoc(ref, { ...item, sourceRevision: 2 }));
+    await assertSucceeds(setDoc(ref, { ...item, sourceRevision: 3 }));
+    await assertSucceeds(updateDoc(grant, { status: "REVOKED", revision: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(reader, ...path)));
+    await assertFails(getDoc(missing));
+    await assertFails(getDocs(scoped));
+  });
+
+  it("allows household timeline publishing only within the effective grant scope", async () => {
+    await seedHousehold("h107", "owner107");
+    const owner = testEnv.authenticatedContext("owner107").firestore();
+    const caregiver = testEnv.authenticatedContext("caregiver107").firestore();
+    const outsider = testEnv.authenticatedContext("outsider107").firestore();
+    const grant = doc(owner, "profile_grants", "HOUSEHOLD__h107__caregiver107");
+    const grantData = {
+      targetType: "HOUSEHOLD", profileId: "h107", ownerAccountId: "owner107",
+      granteeAccountId: "caregiver107", role: "FAMILY_CAREGIVER", status: "ACTIVE",
+      scopes: { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] }, revision: 1,
+      effectiveFrom: Timestamp.fromMillis(1), updatedAt: serverTimestamp(),
+    };
+    const next = (db, id) => doc(db, "households", "h107", "timeline", id);
+    const missing = next(caregiver, "future-receipt");
+    const receipt = {
+      scope: "HOUSEHOLD_INVENTORY", sourceType: "STOCK_RECEIPT", sourceId: "receipt",
+      sourceRevision: 1, engagementId: null,
+      createdByAccountId: "caregiver107", publishedByAccountId: "caregiver107",
+      timestampUtcEpochMillis: 10, summary: "Stock received", withdrawn: false,
+    };
+    const handover = {
+      ...receipt, scope: "SHARED_ASSETS", sourceType: "ASSET_HANDOVER", sourceId: "handover",
+    };
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fixture = doc(ctx.firestore(), "profile_grants", grant.id);
+      await setDoc(fixture, { ...grantData, expiresAt: Timestamp.fromMillis(2) });
+    });
+    await assertFails(getDoc(missing));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const fixture = doc(ctx.firestore(), "profile_grants", grant.id);
+      await setDoc(fixture, { ...grantData, effectiveFrom: Timestamp.fromMillis(Date.now() + 600_000) });
+    });
+    await assertFails(getDoc(missing));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), "profile_grants", grant.id));
+    });
+
+    await assertSucceeds(setDoc(grant, grantData));
+    assert.equal((await assertSucceeds(getDoc(next(owner, "future-receipt")))).exists(), false);
+    assert.equal((await assertSucceeds(getDoc(missing))).exists(), false);
+    await assertFails(getDoc(next(outsider, "future-receipt")));
+    const caregiverReceipt = next(caregiver, "receipt");
+    await assertSucceeds(runTransaction(caregiver, async (tx) => {
+      assert.equal((await tx.get(caregiverReceipt)).exists(), false);
+      tx.set(caregiverReceipt, receipt);
+    }));
+    await assertSucceeds(getDoc(next(owner, "receipt")));
+    await assertSucceeds(getDoc(caregiverReceipt));
+    await assertFails(setDoc(next(caregiver, "handover"), handover));
+    await assertSucceeds(setDoc(next(owner, "handover"), {
+      ...handover, createdByAccountId: "owner107", publishedByAccountId: "owner107",
+    }));
+    await assertFails(getDoc(next(caregiver, "handover")));
+    await assertFails(deleteDoc(caregiverReceipt));
+    await assertFails(deleteDoc(next(owner, "receipt")));
+
+    await assertSucceeds(updateDoc(grant, { status: "REVOKED", revision: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(caregiverReceipt));
+    await assertFails(getDoc(missing));
+  });
+});
 
 describe("C02 Firestore Security Rules (#54)", () => {
   // 1. Valid grant & scope enforcement
@@ -485,5 +636,231 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
     await assertFails(deleteDoc(handoffRef));
+  });
+
+  // 7. C10 (#109): Atomic shift claim/lock & append-only support_events
+  it("C10 atomic shift lock and append-only support_events enforce single claim and immutability", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const helperDb = testEnv.authenticatedContext("uid-helper").firestore();
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-helper"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-helper",
+        role: "EXTERNAL_HELPER",
+        engagementId: "eng-01",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    const engRef = doc(ownerDb, "profiles", "profile-B", "engagements", "eng-01");
+    const engRefHelper = doc(helperDb, "profiles", "profile-B", "engagements", "eng-01");
+    await assertSucceeds(
+      setDoc(engRef, {
+        engagementId: "eng-01",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        createdByAccountId: "uid-B",
+        lastProposedByAccountId: "uid-B",
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ theo ca",
+        periodLabel: "20/12 - 27/12/2026",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      })
+    );
+    // Two-party acceptance: helper (HELPER_SIDE) accepts owner's (OWNER_SIDE) proposal
+    await assertSucceeds(
+      updateDoc(engRefHelper, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-helper",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    const shiftRefOwner = doc(ownerDb, "profiles", "profile-B", "engagements", "eng-01", "shifts", "shift-01");
+    const shiftRefHelper = doc(helperDb, "profiles", "profile-B", "engagements", "eng-01", "shifts", "shift-01");
+    await assertSucceeds(
+      setDoc(shiftRefOwner, {
+        shiftId: "shift-01",
+        engagementId: "eng-01",
+        profileId: "profile-B",
+        dayLabel: "2026-12-20",
+        startHour: 14,
+        endHour: 18,
+        status: "OPEN",
+        assignedHelperUid: null,
+        assignedHelperName: null,
+        claimedAt: null,
+        lockVersion: 1,
+        createdByAccountId: "uid-B",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Direct claim without writing users/{uid}/shift_day_locks -> denied by rules
+    await assertFails(
+      updateDoc(shiftRefHelper, {
+        status: "CLAIMED",
+        assignedHelperUid: "uid-helper",
+        assignedHelperName: "Cô Mai",
+        claimedAt: serverTimestamp(),
+        lockVersion: 2,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Helper claims OPEN shift paired atomically with per-day lock -> succeeds
+    const epochDay = Math.floor(Date.UTC(2026, 11, 20) / 86_400_000);
+    const tok = "profile-B/eng-01/shift-01";
+    const claimBatch = writeBatch(helperDb);
+    claimBatch.update(shiftRefHelper, {
+      status: "CLAIMED",
+      assignedHelperUid: "uid-helper",
+      assignedHelperName: "Cô Mai",
+      claimedAt: serverTimestamp(),
+      lockVersion: 2,
+      updatedAt: serverTimestamp(),
+    });
+    claimBatch.set(doc(helperDb, "users", "uid-helper", "shift_day_locks", String(epochDay)), {
+      uid: "uid-helper",
+      epochDay,
+      lastClaimToken: tok,
+      updatedAt: serverTimestamp(),
+      h14: tok,
+      h15: tok,
+      h16: tok,
+      h17: tok,
+    });
+    await assertSucceeds(claimBatch.commit());
+
+    // Second claim attempt by owner on already-CLAIMED shift -> denied by rules
+    await assertFails(
+      updateDoc(shiftRefOwner, {
+        status: "CLAIMED",
+        assignedHelperUid: "uid-B",
+        assignedHelperName: "Owner",
+        claimedAt: serverTimestamp(),
+        lockVersion: 3,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Append-only support_event: create succeeds, update/delete fail
+    const evRef = doc(helperDb, "profiles", "profile-B", "support_events", "ev-1");
+    await assertSucceeds(
+      setDoc(evRef, {
+        eventId: "ev-1",
+        profileId: "profile-B",
+        engagementId: "eng-01",
+        eventType: "SHIFT_CLAIMED",
+        title: "Đã nhận ca 14:00 - 18:00",
+        detail: "Khóa ca thành công.",
+        actorAccountId: "uid-helper",
+        actorName: "Cô Mai",
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(updateDoc(evRef, { title: "Edited" }));
+    await assertFails(deleteDoc(evRef));
+  });
+});
+
+describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
+  it("enforces EMERGENCY_CARD scope on profiles/{profileId}/emergency_card/{cardId}", async () => {
+    await seedProfile("profile-ice", "uid-owner");
+    const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
+    const granteeDb = testEnv.authenticatedContext("uid-grantee").firestore();
+    const strangerDb = testEnv.authenticatedContext("uid-stranger").firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "profile_grants", "PROFILE__profile-ice__uid-grantee"), {
+        targetType: "PROFILE",
+        profileId: "profile-ice",
+        ownerAccountId: "uid-owner",
+        granteeAccountId: "uid-grantee",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { EMERGENCY_CARD: ["READ"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    const cardRefOwner = doc(ownerDb, "profiles", "profile-ice", "emergency_card", "default");
+    await assertSucceeds(
+      setDoc(cardRefOwner, {
+        displayName: "Nguyễn Minh Anh",
+        bloodType: "O+",
+        allergies: ["Penicillin"],
+        lockScreenShareEnabled: true,
+      })
+    );
+
+    // Grantee with READ can read, cannot write; stranger cannot read
+    await assertSucceeds(getDoc(doc(granteeDb, "profiles", "profile-ice", "emergency_card", "default")));
+    await assertFails(
+      setDoc(doc(granteeDb, "profiles", "profile-ice", "emergency_card", "default"), {
+        bloodType: "A+",
+      })
+    );
+    await assertFails(getDoc(doc(strangerDb, "profiles", "profile-ice", "emergency_card", "default")));
+  });
+
+  it("allows signed-in users to read moderated care_articles and denies client writes", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "care_articles", "art-moderated"), {
+        title: "Chăm sóc người cao tuổi",
+        sourceOrganization: "Bộ Y tế",
+        sourceUrl: "https://moh.gov.vn/",
+        isModerated: true,
+      });
+      await setDoc(doc(db, "care_articles", "art-draft"), {
+        title: "Bài nháp chưa duyệt",
+        sourceOrganization: "Draft",
+        sourceUrl: "https://example.com/",
+        isModerated: false,
+      });
+      await setDoc(doc(db, "care_articles", "art-missing-flag"), {
+        title: "Bài quên gắn cờ isModerated",
+        sourceOrganization: "Draft",
+        sourceUrl: "https://example.com/",
+      });
+    });
+
+    const signedInDb = testEnv.authenticatedContext("uid-reader").firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+
+    await assertSucceeds(getDoc(doc(signedInDb, "care_articles", "art-moderated")));
+    await assertFails(getDoc(doc(signedInDb, "care_articles", "art-draft")));
+    await assertFails(getDoc(doc(signedInDb, "care_articles", "art-missing-flag")));
+    await assertSucceeds(
+      getDocs(query(collection(signedInDb, "care_articles"), where("isModerated", "==", true)))
+    );
+    await assertFails(getDoc(doc(anonDb, "care_articles", "art-moderated")));
+    await assertFails(
+      setDoc(doc(signedInDb, "care_articles", "art-client"), {
+        title: "Client write",
+        isModerated: true,
+      })
+    );
   });
 });

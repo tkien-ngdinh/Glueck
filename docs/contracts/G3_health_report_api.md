@@ -110,3 +110,10 @@ val rendered = shortReportRenderer.renderCompactPdf(request).getOrElse { error -
 - [ ] G5 (C12/C14) xác nhận chữ ký đọc, `ShortReportRenderer` và metadata đủ cho thẻ khẩn cấp và trợ lý.
 - [ ] G1 (C19) xác nhận revision và tham chiếu nguồn đáp ứng manifest của bộ hồ sơ ngoại tuyến.
 - [ ] G4 (C02) xác nhận ánh xạ scope và hành vi hết hạn khi nối nguồn thật (`#78`).
+## Lưu trữ C07 và C08
+
+- C07 lưu mỗi phiên bước thành một bản ghi `health_logs` có ID từ phiên và nguồn `SENSOR`. Retry dùng cùng ID, giá trị và thời điểm. Giá trị counter tích lũy của thiết bị được dùng để lấy chênh lệch trong phiên.
+- `health_thresholds/{metric}` thuộc hồ sơ và phạm vi `HEALTH_TRACKING`. Mỗi ngưỡng giữ cận dưới/cận trên tùy chọn, người đặt và thời điểm hiệu lực. Chỉ so các số đo sau hiệu lực, đúng loại và đơn vị. Mốc thuốc đọc qua `MedicationJournalQuery`. Mốc khám đọc từ danh sách C06 theo quyền `VISITS_REPORTS`.
+- `maternal_child` lưu `PREGNANCY`, `FEEDING`, `DIAPER`, `SLEEP` và `CHILD_MEASUREMENT` theo quyền `MATERNAL_CHILD`. Bản ghi mới có `revision`; dữ liệu tăng trưởng cũ bắt đầu từ revision 1. Sửa/xóa kiểm revision trong giao dịch. Xóa ghi `deleted: true`, giữ dấu xóa trên server và bỏ bản ghi khỏi các bản chiếu.
+- Migration Room 1 → 2 giữ dữ liệu nhật ký và tăng trưởng, đồng thời thêm cache ngưỡng và hồ sơ mẹ/bé. Migration 2 → 3 bổ sung các cột nullable cho ghi chú, tình trạng tã và thời điểm đo. Cache tách theo tài khoản và hồ sơ. Observer chỉ đọc cache trong phiên đã qua kiểm quyền C02. Có thể đọc lại cache khi mất mạng trong observer đó. Mở phiên mới cần kiểm quyền server. Thu hồi hoặc logout dọn cache tương ứng.
+- S08 lấy dữ liệu tiêm qua `VaccinationScheduleQuery` với quyền `VACCINATION × READ` riêng. DTO nghi trùng giữ cờ của C21 để consumer hiển thị và tránh đếm hai lần.

@@ -25,7 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +93,9 @@ fun S09CareTasksHandoffScreen(
         onNewTaskAssigneeChanged = viewModel::onNewTaskAssigneeChanged,
         onNewTaskTimeChanged = viewModel::onNewTaskTimeChanged,
         onCreateTask = viewModel::createTask,
+        onNewEventTitleChanged = viewModel::onNewEventTitleChanged,
+        onNewEventDetailChanged = viewModel::onNewEventDetailChanged,
+        onPostCommunityEvent = viewModel::postCommunityEvent,
         onSendHandoff = viewModel::sendNewHandoff,
         onAcknowledgeHandoff = viewModel::acknowledgeHandoff,
         onAddendumDraftChanged = viewModel::onAddendumDraftChanged,
@@ -116,6 +119,9 @@ fun S09CareTasksHandoffContent(
     onNewTaskTimeChanged: (String) -> Unit,
     onCreateTask: () -> Unit,
     modifier: Modifier = Modifier,
+    onNewEventTitleChanged: (String) -> Unit = {},
+    onNewEventDetailChanged: (String) -> Unit = {},
+    onPostCommunityEvent: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -484,7 +490,7 @@ fun S09CareTasksHandoffContent(
                     GlueckButton(
                         text = stringResource(R.string.g4_s09_btn_send_handoff),
                         onClick = onSendHandoff,
-                        leadingIcon = Icons.Rounded.Send,
+                        leadingIcon = Icons.AutoMirrored.Rounded.Send,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -569,7 +575,18 @@ fun S09CareTasksHandoffContent(
             }
         }
 
-        Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
+        // C10 Community & Care-Coordination Event Board (Figma 2930:1300 Light / 2930:1429 Dark)
+        G4CommunityEventsBoard(
+            events = state.supportEvents,
+            titleInput = state.newEventTitle,
+            detailInput = state.newEventDetail,
+            onTitleChanged = onNewEventTitleChanged,
+            onDetailChanged = onNewEventDetailChanged,
+            onPostEvent = onPostCommunityEvent,
+            wrapInCard = true,
+        )
+
+                Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
     }
 }
 
