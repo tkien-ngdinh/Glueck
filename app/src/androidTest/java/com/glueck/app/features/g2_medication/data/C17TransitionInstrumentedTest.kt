@@ -39,11 +39,15 @@ import com.google.firebase.firestore.FieldValue
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.math.BigDecimal
+import java.net.URL
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -226,6 +230,7 @@ class C17TransitionInstrumentedTest {
         val email = "g2-$id@example.invalid"
         val password = UUID.randomUUID().toString()
         val uid = requireNotNull(FirebaseAuth.getInstance().createUserWithEmailAndPassword(email, password).await().user).uid
+        verifyEmail(email)
         entry.auth().signInWithEmail(email, password).getOrThrow()
         val profile = "g2-c17-profile-$id"
         val household = "g2-c17-household-$id"
@@ -246,6 +251,19 @@ class C17TransitionInstrumentedTest {
         } finally {
             entry.auth().signOut().getOrThrow()
         }
+    }
+
+    /** A profile opens only for a verified address, so the link the Auth emulator would have mailed is followed here. */
+    private suspend fun verifyEmail(email: String) {
+        val auth = FirebaseAuth.getInstance()
+        requireNotNull(auth.currentUser).sendEmailVerification().await()
+        val project = entry.firestore().app.options.projectId
+        val codes = withContext(Dispatchers.IO) {
+            JSONObject(URL("http://${BuildConfig.FIREBASE_EMULATOR_HOST}:9099/emulator/v1/projects/$project/oobCodes").readText()).getJSONArray("oobCodes")
+        }
+        val code = (0 until codes.length()).map(codes::getJSONObject).last { it.getString("email") == email }.getString("oobCode")
+        auth.applyActionCode(code).await()
+        auth.signOut()
     }
 
     private suspend fun grant(type: String, target: String, uid: String, scopes: Map<String, List<String>>) {

@@ -1574,6 +1574,11 @@ before shift transfer.</string>
     <string name="g2_s17_stock_none">No valid lot of this medicine.</string>
     <string name="g2_s17_stock_left">%1$s %2$s left in valid lots.</string>
     <string name="g2_s17_from_to">%1$s → %2$s</string>
+    <string name="g2_s17_edit_line">Choose what to do</string>
+    <string name="g2_s17_dose_due">A dose just came due</string>
+    <string name="g2_s17_dose_due_body">This dose is no longer part of the transition. Reload and check again; unchanged items keep your choices.</string>
+    <string name="g2_s17_reload">Reload schedule</string>
+    <string name="g2_s17_dose_due_error">A dose just came due, so nothing was applied. The schedule was reloaded. Check it, then apply.</string>
     <string name="g2_s21_doses">%1$d doses</string>
     <string name="g2_s21_new_evidence">with new documents</string>
     <string name="g2_s21_this_week">this week</string>

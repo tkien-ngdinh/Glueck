@@ -202,6 +202,12 @@ Chạy tại repo root bằng PowerShell trên Windows với Temurin JDK 21.0.13
 - Gửi lại cùng nội dung trả về thành công mà không ghi thêm. Nội dung khác trên cùng ID trả `ContractError.Conflict`.
 - Tối đa 10 mục và 40 lượt uống mỗi lần. Thuốc thêm mới tạo một lượt; thay đổi có hiệu lực ngay.
 - Sau commit, T02a đối soát từng lượt đã hủy và đã tạo. S17 báo riêng khi máy chưa đặt đủ lời nhắc và cho thử lại.
+- Khi một lượt đang đối chiếu đến giờ, S17 báo rõ và yêu cầu tải lại; không ghi gì và các mục không đổi giữ nguyên lựa chọn.
+
+Giới hạn đã biết:
+
+- **Lượt thêm sát lúc ghi.** Transaction của Firestore client không truy vấn được, nên bước tìm lượt uống mới thêm chạy ngay trước transaction. Lượt được tạo trong khoảng hở đó không bị hủy hay sửa: nó vẫn nằm trong C04 với lời nhắc riêng và người dùng xử lý ở S04.
+- **Tồn kho của mục đổi hoặc thêm mới.** Liều là chữ tự do và sản phẩm mới chưa liên kết lượng dùng, nên S17 chỉ báo hết hoặc sắp hết, chưa so được với lượng cần. Mục giữ nguyên có liên kết kho thì so theo tổng lượng đã liên kết.
 
 ## C04/C05 → C07 · Mốc dùng thuốc trên biểu đồ
 

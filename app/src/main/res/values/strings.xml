@@ -1575,6 +1575,11 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_stock_none">Không có lô còn hạn của thuốc này.</string>
     <string name="g2_s17_stock_left">Còn %1$s %2$s còn hạn.</string>
     <string name="g2_s17_from_to">%1$s → %2$s</string>
+    <string name="g2_s17_edit_line">Chọn cách xử lý</string>
+    <string name="g2_s17_dose_due">Có lượt uống vừa đến giờ</string>
+    <string name="g2_s17_dose_due_body">Lượt này không còn nằm trong phần chuyển tiếp. Hãy tải lại rồi kiểm tra; các mục không đổi vẫn giữ lựa chọn của bạn.</string>
+    <string name="g2_s17_reload">Tải lại lịch</string>
+    <string name="g2_s17_dose_due_error">Một lượt uống vừa đến giờ nên chưa áp dụng thay đổi nào. Lịch đã được tải lại, hãy kiểm tra rồi áp dụng.</string>
     <string name="g2_s21_doses">%1$d mũi</string>
     <string name="g2_s21_new_evidence">có chứng từ mới</string>
     <string name="g2_s21_this_week">trong tuần này</string>

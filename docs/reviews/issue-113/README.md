@@ -4,7 +4,7 @@
 
 | Kiểm tra | Kết quả |
 | --- | --- |
-| `:app:testDebugUnitTest :app:assembleDebug` | 443 test đạt |
+| `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | 476 test đạt, sau khi merge `main` |
 | `firebase/tests/g2.rules.test.mjs` | 26 test đạt, gồm ChangeSet 10 mục, 40 lượt hủy và 40 lượt tạo |
 | `C17TransitionInstrumentedTest`, APK EMULATOR, AVD API 37 | 2 test đạt |
 | `S17TransitionCaptureTest` và `G2RouteCaptureTest` với `screens=S17`, APK FAKE | 8 test đạt |
@@ -20,8 +20,8 @@
 | Màn | Frame nguồn (Sáng / Tối) | Ghi chú |
 | --- | --- | --- |
 | S17 | `2062:6651` / `2062:6743` | Route thật, dữ liệu FAKE cố định |
-| S17-REVIEW, S17-APPLIED | S17 `2062:6651` / `2062:6743` | Cùng bố cục, thêm nhãn "Cần xác nhận", "Đã áp dụng" và thẻ cảnh báo kho |
-| S17-LINE, S17-PREVIEW, S17-SOURCES | Loopra 68 Transfer `51:102809` / `51:113125` | Dùng lại trang thao tác của S05. **Chưa có frame Glueck riêng** |
+| S17-REVIEW, S17-DUE, S17-APPLIED | S17 `2062:6651` / `2062:6743` | Cùng bố cục, thêm nhãn "Cần xác nhận", "Đã áp dụng", thẻ cảnh báo kho và thẻ báo có lượt uống vừa đến giờ |
+| S17-LINE, S17-PREVIEW, S17-SOURCES | Loopra 68 Transfer `51:102809` / `51:113125` | Dùng lại trang thao tác của S05. Reviewer đã đồng ý không cần frame Glueck riêng |
 
 Sai khác của S17 do `scripts/visual_review.py` đo (`diff/index.html`):
 
@@ -40,7 +40,7 @@ Phần lệch dễ thấy nhất là khối tiêu đề: chữ trong PNG Figma n
 
 ## Chạy lại
 
-Đặt `USE_FIREBASE_EMULATOR=true` trong `local.properties`, build và cài APK, cấp quyền thông báo và báo thức chính xác, rồi từ `firebase/` chạy `firebase emulators:start --project glueck-app-60a0d --only auth,firestore`.
+Đặt `USE_FIREBASE_EMULATOR=true` trong `local.properties`, build và cài APK, cấp quyền thông báo, báo thức chính xác và `ACCESS_LOCAL_NETWORK` (API 37 chặn `10.0.2.2` khi thiếu quyền này), rồi từ `firebase/` chạy `firebase emulators:start --project glueck-app-60a0d --only auth,firestore`.
 
 ```
 adb shell am instrument -w -e c17 true -e class com.glueck.app.features.g2_medication.data.C17TransitionInstrumentedTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner

@@ -56,6 +56,10 @@ internal data class TransitionReview(
     val tooLarge: Boolean get() = lines.size > MAX_TRANSITION_LINES || lines.sumOf { it.doses.size } > MAX_TRANSITION_DOSES
 }
 
+/** A reviewed dose came due since the review was read, so its line no longer matches the open schedule. */
+internal fun TransitionReview.doseDue(now: Long): Boolean =
+    applied == null && lines.any { line -> line.doses.any { it.occurrence.dueAtEpochMillis <= now } }
+
 /** The stored result of a ChangeSet. Immutable, so it doubles as the idempotency record. */
 internal data class AppliedTransition(
     val id: String,

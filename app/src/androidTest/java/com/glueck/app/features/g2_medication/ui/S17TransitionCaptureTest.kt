@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -59,16 +62,18 @@ class S17TransitionCaptureTest {
         val drafts = mutableStateMapOf<String, LineDraft>()
         var review by mutableStateOf(review())
         var applied = 0
+        var reloads = 0
+        var time by mutableStateOf(NOW)
         compose.activityRule.scenario.onActivity {
             it.setContent {
-                CompositionLocalProvider(LocalG2ReviewTime provides NOW) {
+                CompositionLocalProvider(LocalG2ReviewTime provides time) {
                     GlueckTheme(darkTheme = dark, easyMode = easy) {
                         TransitionReviewPage(
                             review, mayWrite = true, action = G2ActionState(), waiting = false,
                             callbacks = TransitionCallbacks(
                                 draft = { line -> drafts[line.key] ?: LineDraft(line.suggested) },
                                 save = { line, draft -> drafts[line.key] = draft },
-                                apply = { applied++; review = applied() }, reload = {}, openSchedule = {},
+                                apply = { applied++; review = applied() }, reload = { reloads++; time = NOW }, openSchedule = {},
                             ),
                             onBack = {},
                         )
@@ -87,6 +92,16 @@ class S17TransitionCaptureTest {
         tap(hasText(text(R.string.g2_s17_confirm_line)) and hasClickAction())
 
         node(R.string.g2_s17_apply).assertIsEnabled()
+        compose.runOnIdle { time = NOW + 2 * HOUR } // The first dose of medicine A came due.
+        node(R.string.g2_s17_apply).assertIsNotEnabled()
+        save("S17-DUE", suffix)
+        tap(hasText(text(R.string.g2_s17_reload)) and hasClickAction())
+        assertEquals(1, reloads)
+        node(R.string.g2_s17_apply).assertIsEnabled()
+        val row = compose.onNode(hasText("Mục thuốc B", substring = true) and hasClickAction()).fetchSemanticsNode().config
+        assertEquals(Role.Button, row[SemanticsProperties.Role])
+        assertEquals(text(R.string.g2_s17_edit_line), row[SemanticsActions.OnClick].label)
+
         tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
         save("S17-PREVIEW", suffix)
         tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())

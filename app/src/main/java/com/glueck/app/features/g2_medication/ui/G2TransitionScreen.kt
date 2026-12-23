@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -196,7 +197,7 @@ internal fun S17Note() {
 @Composable
 internal fun S17Row(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface, onClick: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (onClick != null) easyHeight(40.dp) else 40.dp)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        .then(if (onClick != null) Modifier.clickable(onClickLabel = stringResource(R.string.g2_s17_edit_line), role = Role.Button, onClick = onClick) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FrameText(label, Modifier.weight(1f), style = frameText(14, FontWeight.Normal, -0.5f), color = GlueckTheme.colors.textMuted)
         FrameText(value, style = frameText(14, FontWeight.SemiBold, -0.35f), color = valueColor, textAlign = TextAlign.End)
     }

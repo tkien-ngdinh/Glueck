@@ -1,5 +1,10 @@
 package com.glueck.app.features.g2_medication.ui
 
+import com.glueck.app.core.contracts.MedicationOccurrence
+import com.glueck.app.core.contracts.MedicationUseSource
+import com.glueck.app.core.contracts.MedicationUseSourceKind
+import com.glueck.app.features.g2_medication.data.SavedIntake
+import com.glueck.app.features.g2_medication.data.SCHEDULE_ZONE
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -565,6 +570,60 @@ class G2ViewModelTest {
             sent.single().decisions.single())
         assertNotNull(viewModel.screen.value.data().review?.applied)
     }
+
+    @Test
+    fun doseThatComesDueDuringTheReviewIsExplainedAndKeepsTheOtherDecisions() = runVmTest {
+        owner()
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val source = SavedPrescription("rx-new", MedicationProduct("Follow-up", null, null, null), now)
+        val id = transitionId(listOf(source.id))
+        val open = demoOccurrence(now + 60_000L)
+        val added = TransitionLine("rx-rx-new", ChangeKind.ADD, source, emptyList())
+        var time = now
+        var sends = 0
+        var dueWhileSending = false
+        val saved = object : G2Repository by repository(realMode) {
+            override suspend fun transition(profileId: String, changeSetId: String) = TransitionReview(id, profileId, listOf(source),
+                listOfNotNull(added, TransitionLine("dose-a", ChangeKind.STOP, null, listOf(open)).takeIf { open.occurrence.dueAtEpochMillis > time }))
+            override suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) {
+                sends++
+                if (dueWhileSending) time = now + 60_000L
+                throw ContractError.Conflict()
+            }
+        }
+        val viewModel = PrescriptionTransitionViewModel(
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { time },
+        ).track()
+        runCurrent()
+        val draft = LineDraft(ChangeKind.ADD, "1 tablet", dueAt = now + 3_600_000L)
+        viewModel.save(added, draft)
+        val review = requireNotNull(viewModel.screen.value.data().review)
+        assertEquals(2, review.lines.size)
+
+        viewModel.apply(review)
+        runCurrent()
+        assertEquals(1, sends)
+        assertEquals(R.string.g2_conflict, viewModel.action.value.errorRes)
+
+        dueWhileSending = true
+        viewModel.apply(review)
+        runCurrent()
+        assertEquals(2, sends)
+        assertEquals(R.string.g2_s17_dose_due_error, viewModel.action.value.errorRes)
+
+        viewModel.apply(review)
+        runCurrent()
+        assertEquals(2, sends)
+        assertEquals(R.string.g2_s17_dose_due_error, viewModel.action.value.errorRes)
+        assertEquals(listOf(added), viewModel.screen.value.data().review?.lines)
+        assertEquals(draft, viewModel.drafts.value.of(added))
+    }
+
+    private fun demoOccurrence(dueAt: Long) = SavedIntake(
+        MedicationOccurrence("a", "a", 1L, "old-rx", MedicationProduct("Earlier", null, null, null), "1 tablet", dueAt, dueAt, SCHEDULE_ZONE,
+            MedicationOccurrenceStatus.SCHEDULED, MedicationUseSource(MedicationUseSourceKind.CONFIRMED_PRESCRIPTION, "old-rx", 1L)),
+        null, null, null, null, null, 1L,
+    )
 
     @Test
     fun vaccinationCertificateLinksToRecordedDoseAndNotTheAppointment() = runVmTest {

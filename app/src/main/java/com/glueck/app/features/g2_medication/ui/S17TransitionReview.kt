@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,8 +37,10 @@ import com.glueck.app.features.g2_medication.data.TransitionLine
 import com.glueck.app.features.g2_medication.data.TransitionReview
 import com.glueck.app.features.g2_medication.data.decide
 import com.glueck.app.features.g2_medication.data.demoDay
+import com.glueck.app.features.g2_medication.data.doseDue
 import com.glueck.app.features.g2_medication.data.newTimes
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 
 /*
  * S17 on saved data (#113). The comparison itself is the S17 frame (Figma 2062:6651 / 6743). The frame has no
@@ -68,9 +73,10 @@ internal fun TransitionReviewPage(
 ) {
     var page by rememberSaveable { mutableStateOf<ReviewPage?>(null) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    val now = LocalG2ReviewTime.current ?: System.currentTimeMillis()
+    val now = reviewNow()
     val applied = review.applied
-    val editable = mayWrite && !waiting && action.busyId == null && !review.tooLarge
+    val doseDue = review.doseDue(now)
+    val editable = mayWrite && !waiting && action.busyId == null && !review.tooLarge && !doseDue
     val missing = review.lines.count { it.decide(callbacks.draft(it), now) == null }
     FigmaPage(
         footer = {
@@ -137,6 +143,12 @@ internal fun TransitionReviewPage(
                     Gap(16)
                     StockNote(stringResource(R.string.g2_s17_read_only), stringResource(R.string.g2_s17_read_only_body))
                 }
+                doseDue -> {
+                    Gap(16)
+                    StockNote(stringResource(R.string.g2_s17_dose_due), stringResource(R.string.g2_s17_dose_due_body))
+                    Gap(10)
+                    FrameOutlineButton(stringResource(R.string.g2_s17_reload), callbacks.reload, Modifier.fillMaxWidth())
+                }
                 missing > 0 -> {
                     Gap(16)
                     StockNote(stringResource(R.string.g2_s17_missing, missing), stringResource(R.string.g2_s17_missing_body))
@@ -154,12 +166,28 @@ internal fun TransitionReviewPage(
     }
     when (page) {
         ReviewPage.SOURCES -> TransitionSourcesPage(review) { page = null }
-        ReviewPage.PREVIEW -> if (applied == null) {
+        ReviewPage.PREVIEW -> if (applied == null && !doseDue) {
             TransitionPreviewPage(review, callbacks, editable && missing == 0, { callbacks.apply(review); page = null }) { page = null }
         }
         null -> Unit
     }
 }
+
+/** The clock of the review. It moves on while the page is open, so a dose that comes due is noticed there. */
+@Composable
+private fun reviewNow(): Long {
+    LocalG2ReviewTime.current?.let { return it }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(CLOCK_STEP)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+private const val CLOCK_STEP = 5_000L
 
 /** C05 shortage of the medicines that stay in use. It informs; the doctor's prescription still applies. */
 @Composable
