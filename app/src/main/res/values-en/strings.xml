@@ -1650,7 +1650,6 @@ before shift transfer.</string>
     <string name="g5_s24_gps_enable">Turn on GPS</string>
     <string name="g5_s24_nav_error">No maps app found to open directions.</string>
     <string name="g5_s24_map_attribution">© Vietmap</string>
-    <string name="g5_s24_point_updated">Location updated at %1$s.</string>
     <string name="g5_s24_no_point_yet">Waiting for GPS signal…</string>
     <string name="g5_s24_map_key_missing">VIETMAP_API_KEY is not configured in local.properties.</string>
     <string name="g5_s24_viewers_count">%1$d viewing</string>

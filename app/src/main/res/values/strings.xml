@@ -1651,7 +1651,6 @@ trước khi chuyển ca.</string>
     <string name="g5_s24_gps_enable">Bật vị trí</string>
     <string name="g5_s24_nav_error">Không tìm thấy ứng dụng bản đồ để mở chỉ đường.</string>
     <string name="g5_s24_map_attribution">© Vietmap</string>
-    <string name="g5_s24_point_updated">Đã cập nhật vị trí lúc %1$s.</string>
     <string name="g5_s24_no_point_yet">Đang chờ tín hiệu GPS…</string>
     <string name="g5_s24_map_key_missing">Chưa cấu hình VIETMAP_API_KEY trong local.properties.</string>
     <string name="g5_s24_viewers_count">%1$d người</string>
