@@ -1650,6 +1650,7 @@ before shift transfer.</string>
     <string name="g5_s24_map_attribution">© Vietmap</string>
     <string name="g5_s24_point_updated">Location updated at %1$s.</string>
     <string name="g5_s24_no_point_yet">Waiting for GPS signal…</string>
+    <string name="g5_s24_map_key_missing">VIETMAP_API_KEY is not configured in local.properties.</string>
     <string name="g5_s24_viewers_count">%1$d viewing</string>
     <string name="g5_s24_sos_stop_confirm_title">Stop SOS sharing?</string>
     <string name="g5_s24_sos_stop_confirm_body">Family members will no longer see your emergency location. Are you sure you want to stop?</string>

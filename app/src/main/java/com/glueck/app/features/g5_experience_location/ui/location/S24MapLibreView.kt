@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
 private const val MARKER_SOURCE_ID = "glueck-location-marker-source"
@@ -103,11 +105,12 @@ fun S24MapLibreView(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = stringResource(R.string.g5_s24_no_point_yet),
+                text = stringResource(R.string.g5_s24_map_key_missing),
                 style = MaterialTheme.typography.bodySmall,
                 color = GlueckTheme.colors.textMuted,
             )
@@ -159,22 +162,34 @@ fun S24MapLibreView(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var markerSourceRef by remember { mutableStateOf<GeoJsonSource?>(null) }
     var loadedDarkStyle by remember { mutableStateOf<Boolean?>(null) }
+    val dangerMarkerArgb = GlueckTheme.colors.danger.toArgb()
+    val normalMarkerArgb = MaterialTheme.colorScheme.primary.toArgb()
+    val dotColor = if (isEmergencySos) dangerMarkerArgb else normalMarkerArgb
 
     DisposableEffect(lifecycleOwner, mapView) {
+        var destroyed = false
+        val destroyOnce = {
+            if (!destroyed) {
+                destroyed = true
+                runCatching { mapView.onPause() }
+                runCatching { mapView.onStop() }
+                runCatching { mapView.onDestroy() }
+            }
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> if (!destroyed) mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> if (!destroyed) mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> if (!destroyed) mapView.onPause()
+                Lifecycle.Event.ON_STOP -> if (!destroyed) mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> destroyOnce()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { mapView.onDestroy() }
+            destroyOnce()
         }
     }
 
@@ -183,19 +198,16 @@ fun S24MapLibreView(
         val map = mapRef ?: return@LaunchedEffect
         if (loadedDarkStyle == isDark) return@LaunchedEffect
         loadedDarkStyle = isDark
+        markerSourceRef = null
         val styleJson = vietmapRasterStyleJson(isDark = isDark, apiKey = apiKey)
         map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
-            val target = point?.let { LatLng(it.latitude, it.longitude) } ?: DEFAULT_FALLBACK_LAT_LNG
-            val source = GeoJsonSource(
-                MARKER_SOURCE_ID,
-                Feature.fromGeometry(Point.fromLngLat(target.longitude, target.latitude)),
-            )
+            val initialGeoJson = point?.let {
+                FeatureCollection.fromFeature(
+                    Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)),
+                )
+            } ?: FeatureCollection.fromFeatures(emptyArray())
+            val source = GeoJsonSource(MARKER_SOURCE_ID, initialGeoJson)
             style.addSource(source)
-            val dotColor = if (isEmergencySos) {
-                AndroidColor.parseColor("#D92D20")
-            } else {
-                AndroidColor.parseColor("#006B6D")
-            }
             style.addLayer(
                 CircleLayer(MARKER_HALO_LAYER_ID, MARKER_SOURCE_ID).withProperties(
                     PropertyFactory.circleRadius(20f),
@@ -216,17 +228,15 @@ fun S24MapLibreView(
     }
 
     // Update marker position & camera whenever coordinates or SOS status changes
-    LaunchedEffect(point, isEmergencySos, mapRef, markerSourceRef) {
+    LaunchedEffect(point, dotColor, mapRef, markerSourceRef) {
         val map = mapRef ?: return@LaunchedEffect
         val target = point?.let { LatLng(it.latitude, it.longitude) } ?: DEFAULT_FALLBACK_LAT_LNG
-        markerSourceRef?.setGeoJson(
-            Feature.fromGeometry(Point.fromLngLat(target.longitude, target.latitude)),
-        )
-        val dotColor = if (isEmergencySos) {
-            AndroidColor.parseColor("#D92D20")
-        } else {
-            AndroidColor.parseColor("#006B6D")
-        }
+        val geoJson = point?.let {
+            FeatureCollection.fromFeature(
+                Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)),
+            )
+        } ?: FeatureCollection.fromFeatures(emptyArray())
+        markerSourceRef?.setGeoJson(geoJson)
         map.style?.getLayerAs<CircleLayer>(MARKER_DOT_LAYER_ID)?.setProperties(
             PropertyFactory.circleColor(dotColor),
         )

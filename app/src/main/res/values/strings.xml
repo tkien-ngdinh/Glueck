@@ -1651,6 +1651,7 @@ trước khi chuyển ca.</string>
     <string name="g5_s24_map_attribution">© Vietmap</string>
     <string name="g5_s24_point_updated">Đã cập nhật vị trí lúc %1$s.</string>
     <string name="g5_s24_no_point_yet">Đang chờ tín hiệu GPS…</string>
+    <string name="g5_s24_map_key_missing">Chưa cấu hình VIETMAP_API_KEY trong local.properties.</string>
     <string name="g5_s24_viewers_count">%1$d người</string>
     <string name="g5_s24_sos_stop_confirm_title">Dừng chia sẻ SOS?</string>
     <string name="g5_s24_sos_stop_confirm_body">Người thân sẽ không còn thấy vị trí khẩn cấp của bạn nữa. Bạn chắc chắn muốn dừng?</string>
