@@ -1634,6 +1634,8 @@ trước khi chuyển ca.</string>
     <string name="g5_s24_start_cta">Bắt đầu chia sẻ vị trí</string>
     <string name="g5_s24_notif_channel_name">Chia sẻ vị trí</string>
     <string name="g5_s24_notif_channel_desc">Thông báo khi Glueck đang chia sẻ vị trí theo thời hạn đã chọn.</string>
+    <string name="g5_s24_notif_channel_sos_name">Chia sẻ vị trí khẩn cấp (SOS)</string>
+    <string name="g5_s24_notif_channel_sos_desc">Thông báo ưu tiên cao khi đang bật chia sẻ vị trí SOS.</string>
     <string name="g5_s24_notif_title_live">Đang chia sẻ vị trí với gia đình</string>
     <string name="g5_s24_notif_title_sos">SOS · Đang chia sẻ vị trí khẩn cấp</string>
     <string name="g5_s24_notif_body">Tự động tắt lúc %1$s. Chạm Dừng để ngừng ngay.</string>

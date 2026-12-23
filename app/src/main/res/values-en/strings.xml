@@ -1633,6 +1633,8 @@ before shift transfer.</string>
     <string name="g5_s24_start_cta">Start sharing location</string>
     <string name="g5_s24_notif_channel_name">Location sharing</string>
     <string name="g5_s24_notif_channel_desc">Shown while Glueck shares your location within the chosen time limit.</string>
+    <string name="g5_s24_notif_channel_sos_name">Emergency SOS location sharing</string>
+    <string name="g5_s24_notif_channel_sos_desc">High-priority notification shown while SOS location sharing is active.</string>
     <string name="g5_s24_notif_title_live">Sharing location with family</string>
     <string name="g5_s24_notif_title_sos">SOS · Emergency location sharing</string>
     <string name="g5_s24_notif_body">Auto-stops at %1$s. Tap Stop to end immediately.</string>

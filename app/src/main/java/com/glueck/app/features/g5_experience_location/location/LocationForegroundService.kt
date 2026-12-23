@@ -337,7 +337,7 @@ class LocationForegroundService : Service() {
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channel = NotificationChannel(
+            val normalChannel = NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.g5_s24_notif_channel_name),
                 NotificationManager.IMPORTANCE_LOW,
@@ -345,7 +345,16 @@ class LocationForegroundService : Service() {
                 description = getString(R.string.g5_s24_notif_channel_desc)
                 setShowBadge(false)
             }
-            nm.createNotificationChannel(channel)
+            val sosChannel = NotificationChannel(
+                CHANNEL_ID_SOS,
+                getString(R.string.g5_s24_notif_channel_sos_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = getString(R.string.g5_s24_notif_channel_sos_desc)
+                setShowBadge(true)
+            }
+            nm.createNotificationChannel(normalChannel)
+            nm.createNotificationChannel(sosChannel)
         }
     }
 
@@ -386,7 +395,8 @@ class LocationForegroundService : Service() {
         )
         val body = getString(R.string.g5_s24_notif_body, endTimeText)
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val channelId = if (isSos) CHANNEL_ID_SOS else CHANNEL_ID
+        return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_shield_outline)
             .setContentTitle(title)
             .setContentText(body)
@@ -401,6 +411,7 @@ class LocationForegroundService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "glueck_location_sharing"
+        private const val CHANNEL_ID_SOS = "glueck_location_sharing_sos"
         private const val NOTIFICATION_ID = 2401
         private const val TTL_ALARM_REQUEST_CODE = 2402
         private const val ACTION_START = "com.glueck.app.action.LOCATION_START"
