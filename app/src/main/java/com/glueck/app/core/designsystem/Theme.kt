@@ -47,6 +47,10 @@ data class GlueckExtendedColors(
     val textMuted: Color,
     val inverseCta: Color,
     val onInverseCta: Color,
+    val brandAction: Color,
+    val onBrandAction: Color,
+    val brandGradientStart: Color,
+    val brandGradientEnd: Color,
     val brandSoft: Color,
     val onBrandSoft: Color,
     val dotIndicator: Color,
@@ -105,6 +109,10 @@ internal val GlueckLightExtendedColors = GlueckExtendedColors(
     textMuted = Slate500,
     inverseCta = Slate900,
     onInverseCta = Neutral0,
+    brandAction = Cyan700,
+    onBrandAction = Neutral0,
+    brandGradientStart = Cyan800,
+    brandGradientEnd = Cyan700,
     brandSoft = Teal50,
     onBrandSoft = Cyan700,
     dotIndicator = Red500,
@@ -163,6 +171,10 @@ internal val GlueckDarkExtendedColors = GlueckExtendedColors(
     textMuted = Zinc500,
     inverseCta = Zinc150,
     onInverseCta = Slate900,
+    brandAction = Cyan700,
+    onBrandAction = Neutral0,
+    brandGradientStart = Teal975,
+    brandGradientEnd = Cyan700,
     brandSoft = Cyan900,
     onBrandSoft = Teal300,
     dotIndicator = Red500,
@@ -296,4 +308,16 @@ fun GlueckTheme(
             content = content,
         )
     }
+}
+
+internal object GlueckNavSurface {
+    val darkFill = listOf(Charcoal910, Charcoal960, Charcoal990)
+    val darkRim = listOf(Teal290, Teal990, Teal380)
+    val darkSelection = listOf(Charcoal680, Charcoal880)
+    val lightFill = listOf(Neutral0.copy(alpha = 214f / 255f), Teal50.copy(alpha = 186f / 255f), Teal110.copy(alpha = 194f / 255f))
+    val lightSheen = listOf(Teal300.copy(alpha = 40f / 255f), Cyan300.copy(alpha = 20f / 255f), Cyan700.copy(alpha = 40f / 255f))
+    val lightSpecular = Neutral0.copy(alpha = 0.4f)
+    val lightRim = listOf(Neutral0.copy(alpha = 242f / 255f), Teal300.copy(alpha = 0.4f), Neutral0.copy(alpha = 170f / 255f))
+    val lightSelection = listOf(Neutral0.copy(alpha = 242f / 255f), Cyan200.copy(alpha = 184f / 255f))
+    val lightSelectionRim = listOf(Neutral0, Teal300.copy(alpha = 136f / 255f))
 }

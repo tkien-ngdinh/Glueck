@@ -193,3 +193,8 @@ Chạy tại repo root bằng PowerShell trên Windows với Temurin JDK 21.0.13
 - Kiểm tra tập trung **PASS 14/14** bằng Kotlin compiler 2.2.10, JDK 21 và JUnit 4.13.2. Chạy các tệp Kotlin thật của contract, Fake, auth, DI và test, với stub chỉ để biên dịch phụ thuộc Android/Hilt/SQLite; không kiểm thử Android runtime, sinh mã Hilt hay SQLite trong phép chạy này.
 - Bộ Gradle đầy đủ (`testDebugUnitTest`, `lintDebug`, `assembleDebug`) cần kiểm tra qua Android CI cho commit sau sửa. Kết quả 59 test và lint ở mục trước là của bản trước review, không được dùng để khẳng định bản sửa đã qua Gradle.
 - Chưa tích hợp C02 thật, Security Rules/backend hoặc chạy trên thiết bị. Phản hồi xác nhận cuối từ consumer C12–C14 vẫn đang chờ.
+## C04/C05 → C07 · Mốc dùng thuốc trên biểu đồ
+
+`MedicationJournalQuery.journalIntakes` đọc hồ sơ đang hoạt động trong phạm vi `MEDICATION × READ`. Truy vấn dùng khoảng `[fromInclusiveEpochMillis, untilExclusiveEpochMillis)`. Lượt còn mở dùng thời điểm đến hạn, lượt đã ghi dùng thời điểm ghi nhận và lượt hủy bị loại. Các mốc có ID occurrence ổn định và sắp theo thời điểm, rồi ID.
+
+`stockPosted` cho biết lượt dùng thuốc đã có kết quả trừ tồn ở chính bản ghi C04. Kết quả chỉ gồm tên thuốc, ID lượt, thời điểm và trạng thái. Chi tiết hộ gia đình, lô, số lượng và lịch sử kho riêng nằm trong phạm vi C05. Truy vấn này giữ nguyên nghĩa của `openIntakes` và `upcomingIntakes`.

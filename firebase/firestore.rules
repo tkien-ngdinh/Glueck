@@ -221,6 +221,209 @@ service cloud.firestore {
             || (next.sourceRevision == old.sourceRevision && !old.withdrawn && next.withdrawn));
     }
 
+    // C10 (#109): Engagement, shift, two-party side & per-user/per-day lock helpers
+    function engagementPath(profileId, engagementId) {
+      return /databases/$(database)/documents/profiles/$(profileId)/engagements/$(engagementId);
+    }
+
+    function shiftPath(profileId, engagementId, shiftId) {
+      return /databases/$(database)/documents/profiles/$(profileId)/engagements/$(engagementId)/shifts/$(shiftId);
+    }
+
+    function shiftDayLockPath(uid, epochDay) {
+      return /databases/$(database)/documents/users/$(uid)/shift_day_locks/$(string(epochDay));
+    }
+
+    function hasSupportAccess(profileId, engagementId, action) {
+      return isProfileOwner(profileId)
+        || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', action, engagementId);
+    }
+
+    // Distinguishes family side (OWNER / FAMILY_CAREGIVER) from external helper side (EXTERNAL_HELPER).
+    function c10ActorSide(profileId) {
+      return isProfileOwner(profileId)
+        ? 'OWNER_SIDE'
+        : (get(profileGrantPath(profileId, currentUid())).data.get('role', '') == 'EXTERNAL_HELPER'
+            ? 'HELPER_SIDE'
+            : 'OWNER_SIDE');
+    }
+
+    function c10ValidShiftHours(startHour, endHour) {
+      return startHour is int && startHour >= 0 && startHour <= 23
+        && endHour is int && endHour >= 0 && endHour <= 24
+        && endHour != startHour;
+    }
+
+    function c10AllHourKeys() {
+      return [
+        'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7',
+        'h8', 'h9', 'h10', 'h11', 'h12', 'h13', 'h14', 'h15',
+        'h16', 'h17', 'h18', 'h19', 'h20', 'h21', 'h22', 'h23'
+      ];
+    }
+
+    function c10DayEpoch(dayLabel) {
+      let p = dayLabel.split('-');
+      return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis() / 86400000;
+    }
+
+    function c10Day0EndHour(startH, endH) {
+      return endH <= startH ? 24 : endH;
+    }
+
+    function c10NeedsDay1Lock(startH, endH) {
+      return endH <= startH && endH > 0;
+    }
+
+    function c10HasHours(d, s, e, tok) {
+      return (0 < s || 0 >= e || d.h0 == tok)
+        && (1 < s || 1 >= e || d.h1 == tok)
+        && (2 < s || 2 >= e || d.h2 == tok)
+        && (3 < s || 3 >= e || d.h3 == tok)
+        && (4 < s || 4 >= e || d.h4 == tok)
+        && (5 < s || 5 >= e || d.h5 == tok)
+        && (6 < s || 6 >= e || d.h6 == tok)
+        && (7 < s || 7 >= e || d.h7 == tok)
+        && (8 < s || 8 >= e || d.h8 == tok)
+        && (9 < s || 9 >= e || d.h9 == tok)
+        && (10 < s || 10 >= e || d.h10 == tok)
+        && (11 < s || 11 >= e || d.h11 == tok)
+        && (12 < s || 12 >= e || d.h12 == tok)
+        && (13 < s || 13 >= e || d.h13 == tok)
+        && (14 < s || 14 >= e || d.h14 == tok)
+        && (15 < s || 15 >= e || d.h15 == tok)
+        && (16 < s || 16 >= e || d.h16 == tok)
+        && (17 < s || 17 >= e || d.h17 == tok)
+        && (18 < s || 18 >= e || d.h18 == tok)
+        && (19 < s || 19 >= e || d.h19 == tok)
+        && (20 < s || 20 >= e || d.h20 == tok)
+        && (21 < s || 21 >= e || d.h21 == tok)
+        && (22 < s || 22 >= e || d.h22 == tok)
+        && (23 < s || 23 >= e || d.h23 == tok);
+    }
+
+    // Lightweight stamp check on shifts/{shiftId} to stay well under the 1000-expression cap
+    // for 2-day overnight claims; per-hour slot integrity runs once inside shift_day_locks/{dayKey}.
+    function c10DayLockStamped(uid, epochDay, tok) {
+      let lock = getAfter(shiftDayLockPath(uid, epochDay)).data;
+      return lock.lastClaimToken == tok && lock.updatedAt == request.time;
+    }
+
+    function c10ShiftClaimLocksWritten(uid, profileId, engagementId, shiftId, dayLabel, startHour, endHour) {
+      let d0 = c10DayEpoch(dayLabel);
+      let tok = profileId + '/' + engagementId + '/' + shiftId;
+      return c10DayLockStamped(uid, d0, tok)
+        && (!c10NeedsDay1Lock(startHour, endHour) || c10DayLockStamped(uid, d0 + 1, tok));
+    }
+
+    function c10ValidDayLockClaimWrite(uid, epochDay, newData, addedHourKeys) {
+      let tok = newData.lastClaimToken;
+      let parts = tok.split('/');
+      let shiftAfter = getAfter(shiftPath(parts[0], parts[1], parts[2])).data;
+      let d0 = c10DayEpoch(shiftAfter.dayLabel);
+      let s = shiftAfter.startHour;
+      let e = shiftAfter.endHour;
+      let isDay0 = epochDay == d0;
+      let isDay1 = c10NeedsDay1Lock(s, e) && epochDay == d0 + 1;
+      let rangeStart = isDay0 ? s : 0;
+      let rangeEnd = isDay0 ? c10Day0EndHour(s, e) : e;
+      let expected = (isDay0 || isDay1) ? c10AllHourKeys()[rangeStart:rangeEnd] : [];
+      return tok is string
+        && parts.size() == 3
+        && shiftAfter.status == 'CLAIMED'
+        && shiftAfter.assignedHelperUid == uid
+        && expected.size() > 0
+        && addedHourKeys.size() == expected.size()
+        && addedHourKeys.hasOnly(expected)
+        && c10HasHours(newData, rangeStart, rangeEnd, tok);
+    }
+
+    function c10TokMatchesPrefix(tok, prefix, prefixLen) {
+      return tok is string && tok.size() > prefixLen && tok[0:prefixLen] == prefix;
+    }
+
+    function c10RemovedBelongToEngagement(oldData, removed, pId, eId) {
+      let prefix = pId + '/' + eId + '/';
+      let len = prefix.size();
+      return (!('h0' in removed) || c10TokMatchesPrefix(oldData.h0, prefix, len))
+        && (!('h1' in removed) || c10TokMatchesPrefix(oldData.h1, prefix, len))
+        && (!('h2' in removed) || c10TokMatchesPrefix(oldData.h2, prefix, len))
+        && (!('h3' in removed) || c10TokMatchesPrefix(oldData.h3, prefix, len))
+        && (!('h4' in removed) || c10TokMatchesPrefix(oldData.h4, prefix, len))
+        && (!('h5' in removed) || c10TokMatchesPrefix(oldData.h5, prefix, len))
+        && (!('h6' in removed) || c10TokMatchesPrefix(oldData.h6, prefix, len))
+        && (!('h7' in removed) || c10TokMatchesPrefix(oldData.h7, prefix, len))
+        && (!('h8' in removed) || c10TokMatchesPrefix(oldData.h8, prefix, len))
+        && (!('h9' in removed) || c10TokMatchesPrefix(oldData.h9, prefix, len))
+        && (!('h10' in removed) || c10TokMatchesPrefix(oldData.h10, prefix, len))
+        && (!('h11' in removed) || c10TokMatchesPrefix(oldData.h11, prefix, len))
+        && (!('h12' in removed) || c10TokMatchesPrefix(oldData.h12, prefix, len))
+        && (!('h13' in removed) || c10TokMatchesPrefix(oldData.h13, prefix, len))
+        && (!('h14' in removed) || c10TokMatchesPrefix(oldData.h14, prefix, len))
+        && (!('h15' in removed) || c10TokMatchesPrefix(oldData.h15, prefix, len))
+        && (!('h16' in removed) || c10TokMatchesPrefix(oldData.h16, prefix, len))
+        && (!('h17' in removed) || c10TokMatchesPrefix(oldData.h17, prefix, len))
+        && (!('h18' in removed) || c10TokMatchesPrefix(oldData.h18, prefix, len))
+        && (!('h19' in removed) || c10TokMatchesPrefix(oldData.h19, prefix, len))
+        && (!('h20' in removed) || c10TokMatchesPrefix(oldData.h20, prefix, len))
+        && (!('h21' in removed) || c10TokMatchesPrefix(oldData.h21, prefix, len))
+        && (!('h22' in removed) || c10TokMatchesPrefix(oldData.h22, prefix, len))
+        && (!('h23' in removed) || c10TokMatchesPrefix(oldData.h23, prefix, len));
+    }
+
+    function c10RemovedMatchToken(oldData, removed, tok) {
+      return (!('h0' in removed) || oldData.h0 == tok)
+        && (!('h1' in removed) || oldData.h1 == tok)
+        && (!('h2' in removed) || oldData.h2 == tok)
+        && (!('h3' in removed) || oldData.h3 == tok)
+        && (!('h4' in removed) || oldData.h4 == tok)
+        && (!('h5' in removed) || oldData.h5 == tok)
+        && (!('h6' in removed) || oldData.h6 == tok)
+        && (!('h7' in removed) || oldData.h7 == tok)
+        && (!('h8' in removed) || oldData.h8 == tok)
+        && (!('h9' in removed) || oldData.h9 == tok)
+        && (!('h10' in removed) || oldData.h10 == tok)
+        && (!('h11' in removed) || oldData.h11 == tok)
+        && (!('h12' in removed) || oldData.h12 == tok)
+        && (!('h13' in removed) || oldData.h13 == tok)
+        && (!('h14' in removed) || oldData.h14 == tok)
+        && (!('h15' in removed) || oldData.h15 == tok)
+        && (!('h16' in removed) || oldData.h16 == tok)
+        && (!('h17' in removed) || oldData.h17 == tok)
+        && (!('h18' in removed) || oldData.h18 == tok)
+        && (!('h19' in removed) || oldData.h19 == tok)
+        && (!('h20' in removed) || oldData.h20 == tok)
+        && (!('h21' in removed) || oldData.h21 == tok)
+        && (!('h22' in removed) || oldData.h22 == tok)
+        && (!('h23' in removed) || oldData.h23 == tok);
+    }
+
+    function c10ValidDayLockRelease(oldData, newData) {
+      let diff = newData.diff(oldData);
+      let removed = diff.removedKeys();
+      let pId = newData.get('releaseProfileId', '');
+      let eId = newData.get('releaseEngagementId', '');
+      let sId = newData.get('releaseShiftId', null);
+      return diff.addedKeys().hasOnly(['releaseProfileId', 'releaseEngagementId', 'releaseShiftId'])
+        && diff.changedKeys().hasOnly(['updatedAt', 'releaseProfileId', 'releaseEngagementId', 'releaseShiftId'])
+        && removed.size() > 0
+        && removed.hasOnly(c10AllHourKeys())
+        && pId is string && pId.size() > 0
+        && eId is string && eId.size() > 0
+        && hasSupportAccess(pId, eId, 'WRITE')
+        && (
+          (
+            sId == null
+            && getAfter(engagementPath(pId, eId)).data.status == 'CLOSED'
+            && c10RemovedBelongToEngagement(oldData, removed, pId, eId)
+          ) || (
+            sId is string && sId.size() > 0
+            && getAfter(shiftPath(pId, eId, sId)).data.status == 'CANCELED'
+            && c10RemovedMatchToken(oldData, removed, pId + '/' + eId + '/' + sId)
+          )
+        );
+    }
+
     // Revisions are append-only: older ones keep content, author and checksum. Only the latest
     // may change its upload status (UPLOADING -> AVAILABLE | FAILED, FAILED -> AVAILABLE | UPLOADING).
     function documentRevisionsKept(oldR, newR) {
@@ -936,6 +1139,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /health_thresholds/{metric} {
+        function validThreshold() {
+          let threshold = request.resource.data;
+          return metric in ['Weight', 'Steps', 'Sleep', 'BloodPressureSystolic', 'BloodPressureDiastolic']
+            && threshold.keys().hasOnly(['lower', 'upper', 'effectiveAtEpochMillis', 'setByAccountId', 'recordedAt'])
+            && (threshold.lower == null || threshold.lower is number)
+            && (threshold.upper == null || threshold.upper is number)
+            && (threshold.lower != null || threshold.upper != null)
+            && (threshold.lower == null || threshold.upper == null || threshold.lower <= threshold.upper)
+            && threshold.effectiveAtEpochMillis is int && threshold.effectiveAtEpochMillis >= 0
+            && threshold.setByAccountId == currentUid() && threshold.recordedAt == request.time;
+        }
+
+        allow read: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
+        allow create, update: if (isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE')) && validThreshold();
+        allow delete: if false;
+      }
+
       match /maternal_child/{recordId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'READ');
@@ -995,20 +1218,223 @@ service cloud.firestore {
         }
       }
 
+      // G4 C10 (#109): Support engagements with strict OWNER_SIDE <-> HELPER_SIDE confirmation,
+      // active-term preservation during re-proposals, optimistic revisioning & C02 isolation
       match /engagements/{engagementId} {
-        allow read: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+        allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+
+        // Always starts as PROPOSED; counterparty side must confirm before becoming ACTIVE.
+        allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+          && request.resource.data.engagementId == engagementId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
+          && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.lastProposedByAccountId == currentUid()
+          && request.resource.data.lastProposedSide == c10ActorSide(profileId)
+          && (!('acceptedByAccountId' in request.resource.data) || request.resource.data.acceptedByAccountId == null)
+          && (!('pendingScopeSummary' in request.resource.data) || request.resource.data.pendingScopeSummary == null)
+          && request.resource.data.helperName is string
+          && request.resource.data.helperName.size() > 0
+          && request.resource.data.scopeSummary is string
+          && request.resource.data.scopeSummary.size() > 0
+          && request.resource.data.periodLabel is string
+          && request.resource.data.periodLabel.size() > 0
+          && request.resource.data.status == 'PROPOSED'
+          && request.resource.data.proposalRevision == 1
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && (!('closedAt' in request.resource.data) || request.resource.data.closedAt == null);
+
+        allow update: if hasSupportAccess(profileId, engagementId, 'WRITE')
+          && resource.data.status != 'CLOSED'
+          && request.resource.data.engagementId == resource.data.engagementId
+          && request.resource.data.profileId == resource.data.profileId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.helperName is string
+          && request.resource.data.helperName.size() > 0
+          && request.resource.data.scopeSummary is string
+          && request.resource.data.scopeSummary.size() > 0
+          && request.resource.data.periodLabel is string
+          && request.resource.data.periodLabel.size() > 0
+          && request.resource.data.proposalRevision == resource.data.proposalRevision + 1
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              // Initial counter-proposal while PROPOSED: updates proposed scopeSummary
+              resource.data.status in ['PROPOSED', 'AGREED']
+              && request.resource.data.status == 'PROPOSED'
+              && request.resource.data.lastProposedByAccountId == currentUid()
+              && request.resource.data.lastProposedSide == c10ActorSide(profileId)
+              && request.resource.data.get('acceptedByAccountId', null) == null
+              && request.resource.data.get('pendingScopeSummary', null) == null
+              && request.resource.data.get('closedAt', null) == null
+            ) || (
+              // Re-proposal on ACTIVE engagement (Spec step 6): keeps ACTIVE status & current
+              // scopeSummary intact until counterparty confirms pendingScopeSummary
+              resource.data.status == 'ACTIVE'
+              && request.resource.data.status == 'ACTIVE'
+              && request.resource.data.scopeSummary == resource.data.scopeSummary
+              && request.resource.data.helperName == resource.data.helperName
+              && request.resource.data.periodLabel == resource.data.periodLabel
+              && request.resource.data.pendingScopeSummary is string
+              && request.resource.data.pendingScopeSummary.size() > 0
+              && request.resource.data.lastProposedByAccountId == currentUid()
+              && request.resource.data.lastProposedSide == c10ActorSide(profileId)
+              && request.resource.data.get('acceptedByAccountId', null) == resource.data.get('acceptedByAccountId', null)
+              && request.resource.data.get('closedAt', null) == null
+            ) || (
+              // Two-party acceptance of initial PROPOSED engagement: ONLY opposite side may accept
+              resource.data.status in ['PROPOSED', 'AGREED']
+              && request.resource.data.status in ['AGREED', 'ACTIVE']
+              && resource.data.lastProposedByAccountId is string
+              && currentUid() != resource.data.lastProposedByAccountId
+              && resource.data.lastProposedSide in ['OWNER_SIDE', 'HELPER_SIDE']
+              && c10ActorSide(profileId) != resource.data.lastProposedSide
+              && request.resource.data.lastProposedByAccountId == resource.data.lastProposedByAccountId
+              && request.resource.data.lastProposedSide == resource.data.lastProposedSide
+              && request.resource.data.acceptedByAccountId == currentUid()
+              && request.resource.data.helperName == resource.data.helperName
+              && request.resource.data.scopeSummary == resource.data.scopeSummary
+              && request.resource.data.periodLabel == resource.data.periodLabel
+              && request.resource.data.get('pendingScopeSummary', null) == null
+              && request.resource.data.get('closedAt', null) == null
+            ) || (
+              // Two-party acceptance of pending amendment on ACTIVE engagement
+              resource.data.status == 'ACTIVE'
+              && resource.data.get('pendingScopeSummary', null) is string
+              && request.resource.data.status == 'ACTIVE'
+              && currentUid() != resource.data.lastProposedByAccountId
+              && resource.data.lastProposedSide in ['OWNER_SIDE', 'HELPER_SIDE']
+              && c10ActorSide(profileId) != resource.data.lastProposedSide
+              && request.resource.data.lastProposedByAccountId == resource.data.lastProposedByAccountId
+              && request.resource.data.lastProposedSide == resource.data.lastProposedSide
+              && request.resource.data.acceptedByAccountId == currentUid()
+              && request.resource.data.helperName == resource.data.helperName
+              && request.resource.data.periodLabel == resource.data.periodLabel
+              && request.resource.data.scopeSummary == resource.data.pendingScopeSummary
+              && request.resource.data.get('pendingScopeSummary', null) == null
+              && request.resource.data.get('closedAt', null) == null
+            ) || (
+              // Close engagement: stamps closedAt and freezes future changes
+              request.resource.data.status == 'CLOSED'
+              && request.resource.data.closedAt == request.time
+              && request.resource.data.scopeSummary == resource.data.scopeSummary
+              && request.resource.data.get('pendingScopeSummary', null) == resource.data.get('pendingScopeSummary', null)
+              && request.resource.data.lastProposedByAccountId == resource.data.lastProposedByAccountId
+              && request.resource.data.lastProposedSide == resource.data.lastProposedSide
+              && request.resource.data.get('acceptedByAccountId', null) == resource.data.get('acceptedByAccountId', null)
+            )
+          );
+
         allow delete: if false;
 
+        // Atomic shift claim/lock: OPEN -> CLAIMED requires paired per-user/per-day lock write via getAfter
         match /shifts/{shiftId} {
-          allow read: if isProfileOwner(profileId)
-            || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ');
-          allow create, update: if isProfileOwner(profileId)
-            || hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE');
+          allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+
+          allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+            && exists(engagementPath(profileId, engagementId))
+            && get(engagementPath(profileId, engagementId)).data.status != 'CLOSED'
+            && request.resource.data.shiftId == shiftId
+            && request.resource.data.engagementId == engagementId
+            && request.resource.data.profileId == profileId
+            && request.resource.data.dayLabel is string
+            && request.resource.data.dayLabel.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && c10ValidShiftHours(request.resource.data.startHour, request.resource.data.endHour)
+            && request.resource.data.status == 'OPEN'
+            && request.resource.data.assignedHelperUid == null
+            && request.resource.data.assignedHelperName == null
+            && request.resource.data.claimedAt == null
+            && request.resource.data.lockVersion == 1
+            && request.resource.data.createdByAccountId == currentUid()
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+
+          allow update: if hasSupportAccess(profileId, engagementId, 'WRITE')
+            && request.resource.data.shiftId == resource.data.shiftId
+            && request.resource.data.engagementId == resource.data.engagementId
+            && request.resource.data.profileId == resource.data.profileId
+            && request.resource.data.dayLabel == resource.data.dayLabel
+            && request.resource.data.startHour == resource.data.startHour
+            && request.resource.data.endHour == resource.data.endHour
+            && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.lockVersion == resource.data.lockVersion + 1
+            && request.resource.data.updatedAt == request.time
+            && (
+              (
+                resource.data.status == 'OPEN'
+                && resource.data.assignedHelperUid == null
+                && request.resource.data.status == 'CLAIMED'
+                && request.resource.data.assignedHelperUid == currentUid()
+                && request.resource.data.assignedHelperName is string
+                && request.resource.data.assignedHelperName.size() > 0
+                && request.resource.data.claimedAt == request.time
+                && exists(engagementPath(profileId, engagementId))
+                && get(engagementPath(profileId, engagementId)).data.status != 'CLOSED'
+                && c10ShiftClaimLocksWritten(
+                     currentUid(), profileId, engagementId, shiftId,
+                     resource.data.dayLabel, resource.data.startHour, resource.data.endHour
+                   )
+              ) || (
+                resource.data.status in ['OPEN', 'CLAIMED']
+                && request.resource.data.status == 'CANCELED'
+                && request.resource.data.assignedHelperUid == resource.data.assignedHelperUid
+                && request.resource.data.assignedHelperName == resource.data.assignedHelperName
+                && request.resource.data.claimedAt == resource.data.claimedAt
+                && (
+                  isProfileOwner(profileId)
+                  || resource.data.assignedHelperUid == currentUid()
+                  || (exists(engagementPath(profileId, engagementId))
+                      && getAfter(engagementPath(profileId, engagementId)).data.status == 'CLOSED')
+                )
+              )
+            );
+
           allow delete: if false;
         }
+      }
+
+      // G4 C10 (#109): Append-only community & care-coordination event board scoped by C02.
+      // Direct field reference `resource.data.engagementId` (not .get()) ensures unfiltered list
+      // queries by engagement-scoped EXTERNAL_HELPER accounts are strictly rejected.
+      match /support_events/{eventId} {
+        allow read: if isProfileOwner(profileId)
+          || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId)
+          || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'READ', resource.data.engagementId);
+
+        allow create: if 'engagementId' in request.resource.data
+          && (request.resource.data.engagementId == null || request.resource.data.engagementId is string)
+          && (
+            isProfileOwner(profileId)
+            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.engagementId)
+            || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'WRITE', request.resource.data.engagementId)
+          )
+          && request.resource.data.eventId == eventId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.actorAccountId == currentUid()
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() > 0
+          && request.resource.data.eventType in [
+            'ENGAGEMENT_CREATED',
+            'PROPOSAL_UPDATED',
+            'PROPOSAL_ACCEPTED',
+            'ENGAGEMENT_CLOSED',
+            'SHIFT_CREATED',
+            'SHIFT_CLAIMED',
+            'SHIFT_CANCELED',
+            'COMMUNITY_NOTE'
+          ]
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 160
+          && request.resource.data.detail is string
+          && request.resource.data.detail.size() <= 500
+          && request.resource.data.createdAt == request.time;
+
+        allow update, delete: if false;
       }
 
       // G5: Emergency Card (C12) & Location Sharing (C24)
@@ -1203,6 +1629,52 @@ service cloud.firestore {
     match /users/{uid}/push_inbox/{eventId} {
       allow read: if isSignedIn() && currentUid() == uid;
       allow write: if false;
+    }
+
+    // C10 (#109, C10-T07): Per-user per-day shift lock document keyed by UTC epoch day.
+    // Guarantees cross-engagement, cross-family, overnight, and concurrent-device overlap prevention
+    // in Firestore Rules while keeping the helper's schedule strictly private (read = owner uid only).
+    match /users/{uid}/shift_day_locks/{dayKey} {
+      allow read: if isSignedIn() && currentUid() == uid;
+
+      allow create: if isSignedIn()
+        && currentUid() == uid
+        && dayKey.matches('^[0-9]{1,7}$')
+        && request.resource.data.uid == uid
+        && request.resource.data.epochDay == int(dayKey)
+        && request.resource.data.updatedAt == request.time
+        && c10ValidDayLockClaimWrite(
+             uid,
+             int(dayKey),
+             request.resource.data,
+             request.resource.data.keys().removeAll(['uid', 'epochDay', 'updatedAt', 'lastClaimToken'])
+           );
+
+      allow update: if isSignedIn()
+        && dayKey.matches('^[0-9]{1,7}$')
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.epochDay == resource.data.epochDay
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            // Claiming new non-overlapping hour slots: only uid itself, zero overwrites/removals
+            currentUid() == uid
+            && request.resource.data.diff(resource.data).removedKeys().size() == 0
+            && request.resource.data.diff(resource.data).changedKeys().hasOnly(['updatedAt', 'lastClaimToken'])
+            && c10ValidDayLockClaimWrite(
+                 uid,
+                 int(dayKey),
+                 request.resource.data,
+                 request.resource.data.diff(resource.data).addedKeys()
+               )
+          ) || (
+            // Releasing hour slots ONLY when the corresponding shift is CANCELED or engagement CLOSED.
+            // Allows profile owner to release helper slots on closeEngagement without reading this doc.
+            c10ValidDayLockRelease(resource.data, request.resource.data)
+          )
+        );
+
+      allow delete: if false;
     }
 
     // C11 calls (G1 #82). Written only by Cloud Functions (Admin SDK); the two participants read

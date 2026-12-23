@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.GlueckNavSurface
 
 @Immutable
 data class GlueckNavItem(
@@ -75,47 +76,27 @@ fun GlueckBottomBar(
 
     val containerBgModifier = if (isDark) {
         val navSurfaceBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF191B21),
-                Color(0xFF121418),
-                Color(0xFF0C0D10),
-            ),
+            colors = GlueckNavSurface.darkFill,
         )
         val navBorderBrush = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFF54CBC6),
-                Color(0xFF213233),
-                Color(0xFF46BCB7),
-            ),
+            colors = GlueckNavSurface.darkRim,
         )
         Modifier
             .background(navSurfaceBrush, capsuleShape)
             .border(1.dp, navBorderBrush, capsuleShape)
     } else {
         val glassVerticalBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xD6FFFFFF),
-                Color(0xBAEAF8F5),
-                Color(0xC2D7F4F2),
-            ),
+            colors = GlueckNavSurface.lightFill,
         )
         val glassCyanSheen = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0x2849C8C3),
-                Color(0x148BE2E3),
-                Color(0x28006B6D),
-            ),
+            colors = GlueckNavSurface.lightSheen,
         )
         val glassTopSpecular = Brush.verticalGradient(
-            0.0f to Color(0x66FFFFFF),
+            0.0f to GlueckNavSurface.lightSpecular,
             0.35f to Color.Transparent,
         )
         val glassBorderBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xF2FFFFFF),
-                Color(0x6649C8C3),
-                Color(0xAAFFFFFF),
-            ),
+            colors = GlueckNavSurface.lightRim,
         )
         Modifier
             .background(glassVerticalBrush, capsuleShape)
@@ -155,6 +136,7 @@ fun GlueckBottomBar(
                         isSelected = isSelected,
                         isDark = isDark,
                         showLabels = showLabels,
+                        minHeight = 48.dp,
                         onClick = { onSelect(item) },
                         modifier = if (isSelected && !showLabels) {
                             Modifier.width(82.dp)
@@ -174,6 +156,7 @@ private fun GlueckNavBarItem(
     isSelected: Boolean,
     isDark: Boolean,
     showLabels: Boolean,
+    minHeight: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -199,10 +182,7 @@ private fun GlueckNavBarItem(
     val pillModifier = if (isSelected) {
         if (isDark) {
             val darkPillBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF3E4046),
-                    Color(0xFF1D1F24),
-                ),
+                colors = GlueckNavSurface.darkSelection,
             )
             val darkPillBorder = Brush.verticalGradient(
                 colors = listOf(
@@ -215,16 +195,10 @@ private fun GlueckNavBarItem(
                 .border(1.dp, darkPillBorder, pillShape)
         } else {
             val lightPillBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xF2FFFFFF),
-                    Color(0xB8C5EFEF),
-                ),
+                colors = GlueckNavSurface.lightSelection,
             )
             val lightPillBorder = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White,
-                    Color(0x8849C8C3),
-                ),
+                colors = GlueckNavSurface.lightSelectionRim,
             )
             Modifier
                 .background(lightPillBrush, pillShape)
@@ -237,7 +211,7 @@ private fun GlueckNavBarItem(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = spacing.minTouchTarget)
+            .heightIn(min = maxOf(minHeight, spacing.minTouchTarget))
             .clip(pillShape)
             .then(pillModifier)
             .clickable(

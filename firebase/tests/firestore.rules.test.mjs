@@ -21,6 +21,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
   where,
 } from "firebase/firestore";
 
@@ -86,6 +87,45 @@ async function seedHousehold(householdId, ownerUid) {
     });
   });
 }
+
+describe("C07 user thresholds", () => {
+  it("keeps profile scope and rejects invalid bounds and spoofed authors", async () => {
+    await seedProfile("threshold-profile", "threshold-owner");
+    const owner = testEnv.authenticatedContext("threshold-owner").firestore();
+    const other = testEnv.authenticatedContext("threshold-other").firestore();
+    const threshold = (db) => doc(db, "profiles", "threshold-profile", "health_thresholds", "Steps");
+    const fields = {
+      lower: 50, upper: 100, effectiveAtEpochMillis: 1000,
+      setByAccountId: "threshold-owner", recordedAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(threshold(owner), fields));
+    await assertSucceeds(getDoc(threshold(owner)));
+    await assertFails(getDoc(threshold(other)));
+    await assertFails(setDoc(threshold(other), fields));
+    await assertFails(setDoc(threshold(owner), { ...fields, lower: 101 }));
+    await assertFails(setDoc(threshold(owner), { ...fields, setByAccountId: "threshold-other" }));
+  });
+});
+
+describe("C08 maternal records", () => {
+  it("allows a profile owner to create, edit and tombstone records within that profile", async () => {
+    await seedProfile("maternal-profile", "maternal-owner");
+    const owner = testEnv.authenticatedContext("maternal-owner").firestore();
+    const other = testEnv.authenticatedContext("maternal-other").firestore();
+    const record = (db, id) => doc(db, "profiles", "maternal-profile", "maternal_child", id);
+    const pregnancy = { type: "PREGNANCY", revision: 1, occurredAtEpochMillis: 1000, gestationalWeek: 16 };
+    const feeding = { type: "FEEDING", revision: 1, occurredAtEpochMillis: 1500, durationMinutes: 20 };
+    await assertSucceeds(setDoc(record(owner, "pregnancy"), pregnancy));
+    await assertSucceeds(setDoc(record(owner, "feeding"), feeding));
+    await assertFails(getDoc(record(other, "pregnancy")));
+    await assertFails(updateDoc(record(other, "feeding"), { durationMinutes: 30, revision: 2 }));
+    await assertSucceeds(updateDoc(record(owner, "feeding"), { durationMinutes: 25, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "feeding"))).data().durationMinutes, 25);
+    await assertSucceeds(updateDoc(record(owner, "pregnancy"), { deleted: true, revision: 2 }));
+    assert.equal((await getDoc(record(owner, "pregnancy"))).data().deleted, true);
+    await assertFails(deleteDoc(record(owner, "pregnancy")));
+  });
+});
 
 describe("C01 Firestore timeline (#107)", () => {
   it("checks source scope, preserves revisions and blocks a revoked timeline reader", async () => {
@@ -597,6 +637,149 @@ describe("C02 Firestore Security Rules (#54)", () => {
       })
     );
     await assertFails(deleteDoc(handoffRef));
+  });
+
+  // 7. C10 (#109): Atomic shift claim/lock & append-only support_events
+  it("C10 atomic shift lock and append-only support_events enforce single claim and immutability", async () => {
+    await seedProfile("profile-B", "uid-B");
+    const ownerDb = testEnv.authenticatedContext("uid-B").firestore();
+    const helperDb = testEnv.authenticatedContext("uid-helper").firestore();
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb, "profile_grants", "PROFILE__profile-B__uid-helper"), {
+        targetType: "PROFILE",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        granteeAccountId: "uid-helper",
+        role: "EXTERNAL_HELPER",
+        engagementId: "eng-01",
+        status: "ACTIVE",
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+        scopes: { SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    const engRef = doc(ownerDb, "profiles", "profile-B", "engagements", "eng-01");
+    const engRefHelper = doc(helperDb, "profiles", "profile-B", "engagements", "eng-01");
+    await assertSucceeds(
+      setDoc(engRef, {
+        engagementId: "eng-01",
+        profileId: "profile-B",
+        ownerAccountId: "uid-B",
+        createdByAccountId: "uid-B",
+        lastProposedByAccountId: "uid-B",
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ theo ca",
+        periodLabel: "20/12 - 27/12/2026",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      })
+    );
+    // Two-party acceptance: helper (HELPER_SIDE) accepts owner's (OWNER_SIDE) proposal
+    await assertSucceeds(
+      updateDoc(engRefHelper, {
+        status: "ACTIVE",
+        acceptedByAccountId: "uid-helper",
+        proposalRevision: 2,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    const shiftRefOwner = doc(ownerDb, "profiles", "profile-B", "engagements", "eng-01", "shifts", "shift-01");
+    const shiftRefHelper = doc(helperDb, "profiles", "profile-B", "engagements", "eng-01", "shifts", "shift-01");
+    await assertSucceeds(
+      setDoc(shiftRefOwner, {
+        shiftId: "shift-01",
+        engagementId: "eng-01",
+        profileId: "profile-B",
+        dayLabel: "2026-12-20",
+        startHour: 14,
+        endHour: 18,
+        status: "OPEN",
+        assignedHelperUid: null,
+        assignedHelperName: null,
+        claimedAt: null,
+        lockVersion: 1,
+        createdByAccountId: "uid-B",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Direct claim without writing users/{uid}/shift_day_locks -> denied by rules
+    await assertFails(
+      updateDoc(shiftRefHelper, {
+        status: "CLAIMED",
+        assignedHelperUid: "uid-helper",
+        assignedHelperName: "Cô Mai",
+        claimedAt: serverTimestamp(),
+        lockVersion: 2,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Helper claims OPEN shift paired atomically with per-day lock -> succeeds
+    const epochDay = Math.floor(Date.UTC(2026, 11, 20) / 86_400_000);
+    const tok = "profile-B/eng-01/shift-01";
+    const claimBatch = writeBatch(helperDb);
+    claimBatch.update(shiftRefHelper, {
+      status: "CLAIMED",
+      assignedHelperUid: "uid-helper",
+      assignedHelperName: "Cô Mai",
+      claimedAt: serverTimestamp(),
+      lockVersion: 2,
+      updatedAt: serverTimestamp(),
+    });
+    claimBatch.set(doc(helperDb, "users", "uid-helper", "shift_day_locks", String(epochDay)), {
+      uid: "uid-helper",
+      epochDay,
+      lastClaimToken: tok,
+      updatedAt: serverTimestamp(),
+      h14: tok,
+      h15: tok,
+      h16: tok,
+      h17: tok,
+    });
+    await assertSucceeds(claimBatch.commit());
+
+    // Second claim attempt by owner on already-CLAIMED shift -> denied by rules
+    await assertFails(
+      updateDoc(shiftRefOwner, {
+        status: "CLAIMED",
+        assignedHelperUid: "uid-B",
+        assignedHelperName: "Owner",
+        claimedAt: serverTimestamp(),
+        lockVersion: 3,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Append-only support_event: create succeeds, update/delete fail
+    const evRef = doc(helperDb, "profiles", "profile-B", "support_events", "ev-1");
+    await assertSucceeds(
+      setDoc(evRef, {
+        eventId: "ev-1",
+        profileId: "profile-B",
+        engagementId: "eng-01",
+        eventType: "SHIFT_CLAIMED",
+        title: "Đã nhận ca 14:00 - 18:00",
+        detail: "Khóa ca thành công.",
+        actorAccountId: "uid-helper",
+        actorName: "Cô Mai",
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertFails(updateDoc(evRef, { title: "Edited" }));
+    await assertFails(deleteDoc(evRef));
   });
 });
 

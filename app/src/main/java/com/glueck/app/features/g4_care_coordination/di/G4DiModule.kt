@@ -7,6 +7,10 @@ import com.glueck.app.features.g4_care_coordination.data.AccessGrantRemoteSource
 import com.glueck.app.features.g4_care_coordination.data.AccessManagementStore
 import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessManagementStore
 import com.glueck.app.features.g4_care_coordination.data.AuthenticatedSessionProvider
+import com.glueck.app.features.g4_care_coordination.data.BackendHttpTransport
+import com.glueck.app.features.g4_care_coordination.data.BackendIdTokenProvider
+import com.glueck.app.features.g4_care_coordination.data.FirebaseBackendIdTokenProvider
+import com.glueck.app.features.g4_care_coordination.data.UrlConnectionBackendHttpTransport
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4CareRepository
 import com.glueck.app.features.g4_care_coordination.data.FakePushEventRouter
@@ -77,6 +81,18 @@ abstract class G4DiModule {
     @Binds
     @Singleton
     abstract fun bindFcmTokenProvider(impl: AndroidFcmTokenProvider): FcmTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindBackendIdTokenProvider(
+        impl: FirebaseBackendIdTokenProvider,
+    ): BackendIdTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindBackendHttpTransport(
+        impl: UrlConnectionBackendHttpTransport,
+    ): BackendHttpTransport
 
     @Binds
     @Singleton

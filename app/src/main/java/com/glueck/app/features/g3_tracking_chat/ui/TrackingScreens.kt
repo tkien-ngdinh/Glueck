@@ -93,14 +93,24 @@ internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = h
 internal fun HealthJournalEntryForm(
     back: () -> Unit,
     onHistory: () -> Unit,
+    onSteps: (() -> Unit)? = null,
+    profileName: String? = null,
+    onMeasure: ((HealthMetric) -> Unit)? = null,
     save: suspend (systolic: Int, diastolic: Int, at: Long) -> Result<Unit>,
 ) {
     val scope = rememberCoroutineScope()
     var saving by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
+    val otherMetrics = if (onSteps == null || onMeasure == null) emptyList() else
+        HealthMetric.entries.filterNot { it == HealthMetric.BloodPressureSystolic || it == HealthMetric.BloodPressureDiastolic }
+            .map { choice ->
+                stringResource(choice.label) to { if (choice == HealthMetric.Steps) onSteps() else onMeasure(choice) }
+            }
     ShowcaseS07HealthLogForm(
         onBack = back,
         onHistory = onHistory,
+        metricActions = otherMetrics,
+        profileName = profileName,
         saveEnabled = !saving,
         errorMessage = error?.let { stringResource(it) },
         onSaveValues = { systolic, diastolic, date, timeSlot ->

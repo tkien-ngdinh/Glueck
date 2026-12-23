@@ -1715,10 +1715,13 @@ fun ShowcaseS07HealthLogForm(
     onSaveValues: (systolic: Int, diastolic: Int, date: String, timeSlot: Int) -> Unit = { _, _, _, _ -> },
     saveEnabled: Boolean = true,
     errorMessage: String? = null,
+    metricActions: List<Pair<String, () -> Unit>> = emptyList(),
+    profileName: String? = null,
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     val defaultMetric = stringResource(R.string.showcase_s07_metric_bp)
+    var choosingMetric by rememberSaveable { mutableStateOf(false) }
     var metric by rememberSaveable(defaultMetric) { mutableStateOf(defaultMetric) }
     var systolic by rememberSaveable { mutableStateOf("120 mmHg") }
     var diastolic by rememberSaveable { mutableStateOf("80 mmHg") }
@@ -1794,7 +1797,7 @@ fun ShowcaseS07HealthLogForm(
                 Box(modifier = Modifier.size(width = 76.dp, height = 74.dp)) {
                     GlueckAvatar(
                         initials = "MA",
-                        avatarRes = if (usePhotoAvatar) R.drawable.avatar_minh_anh else null,
+                        avatarRes = if (usePhotoAvatar && metricActions.isEmpty()) R.drawable.avatar_minh_anh else null,
                         sizeDp = 72.dp,
                     )
                     Surface(
@@ -1817,7 +1820,7 @@ fun ShowcaseS07HealthLogForm(
                 }
                 Column {
                     Text(
-                        text = "Nguyễn Minh Anh",
+                        text = profileName ?: if (metricActions.isEmpty()) "Nguyễn Minh Anh" else stringResource(R.string.g3_profile_current),
                         style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -1833,12 +1836,39 @@ fun ShowcaseS07HealthLogForm(
 
             // Keep the four fields on the Figma cadence and give the segmented selector its own gap.
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlueckLabeledInputBox(
-                    value = metric,
-                    onValueChange = { metric = it },
-                    label = stringResource(R.string.showcase_s07_metric_label),
-                    pillShape = true,
-                )
+                if (metricActions.isEmpty()) {
+                    GlueckLabeledInputBox(
+                        value = metric,
+                        onValueChange = { metric = it },
+                        label = stringResource(R.string.showcase_s07_metric_label),
+                        pillShape = true,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.showcase_s07_metric_label), style = MaterialTheme.typography.labelLarge)
+                        Box {
+                            Surface(onClick = { choosingMetric = true }, modifier = Modifier.fillMaxWidth(),
+                                shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                                Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(defaultMetric, style = MaterialTheme.typography.bodyLarge)
+                                    Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp))
+                                }
+                            }
+                            androidx.compose.material3.DropdownMenu(choosingMetric, { choosingMetric = false }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    { Text(defaultMetric) }, { choosingMetric = false },
+                                )
+                                metricActions.forEach { (title, action) ->
+                                    androidx.compose.material3.DropdownMenuItem({ Text(title) }, {
+                                        choosingMetric = false
+                                        action()
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
 
                 GlueckLabeledInputBox(
                     value = systolic,

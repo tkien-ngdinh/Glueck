@@ -25,6 +25,8 @@ if (useFirebaseCloud && !useFirebaseEmulator && !hasCloudConfig) {
 }
 val firebaseEmulatorHost = localProps.getProperty("FIREBASE_EMULATOR_HOST", "10.0.2.2")
 val vietmapApiKey = localProps.getProperty("VIETMAP_API_KEY", "").trim()
+val defaultGlueckBackendBaseUrl = if (useFirebaseEmulator) "" else "https://glueck.onrender.com"
+val glueckBackendBaseUrl = localProps.getProperty("GLUECK_BACKEND_BASE_URL", defaultGlueckBackendBaseUrl).trim()
 
 android {
     namespace = "com.glueck.app"
@@ -45,6 +47,7 @@ android {
         buildConfigField("boolean", "USE_FIREBASE_CLOUD", useFirebaseCloud.toString())
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
         buildConfigField("String", "VIETMAP_API_KEY", "\"$vietmapApiKey\"")
+        buildConfigField("String", "GLUECK_BACKEND_BASE_URL", "\"$glueckBackendBaseUrl\"")
     }
 
     buildTypes {

@@ -54,6 +54,7 @@ import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.navigation.navigateSafe
 import com.glueck.app.core.navigation.navigateToTopLevelRoute
+import com.glueck.app.core.navigation.navigateToScreen
 import com.glueck.app.core.ui.APP_SETTINGS_ROUTE
 import com.glueck.app.core.ui.GlueckBottomBar
 import com.glueck.app.core.ui.GlueckGradientBackground
@@ -68,6 +69,8 @@ import com.glueck.app.features.g2_medication.data.G2ReminderTarget
 import com.glueck.app.features.g2_medication.ui.isG2FullScreenRoute
 import com.glueck.app.features.g2_medication.ui.isG2RouteWithBottomBar
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
+import com.glueck.app.features.g3_tracking_chat.data.FAMILY_CHANNEL
+import com.glueck.app.features.g3_tracking_chat.ui.TrackingHubHeader
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
@@ -191,6 +194,7 @@ fun GlueckShell(
             easyMode = easyMode,
             onToggleEasyMode = onToggleEasyMode,
             onOpenSettings = { navController.navigateSafe(APP_SETTINGS_ROUTE) },
+            onOpenTrackingChat = { navController.navigateToScreen(GlueckScreen.S25ChatChannels, FAMILY_CHANNEL) },
             showTopBar = !isG5Home && !isG5Detail,
             showBottomBar = !isG5Detail,
             selectedRoute = selectedRoute,
@@ -210,6 +214,7 @@ private fun GlueckScaffold(
     easyMode: Boolean,
     onToggleEasyMode: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTrackingChat: () -> Unit,
     showTopBar: Boolean,
     showBottomBar: Boolean,
     selectedRoute: AppRoute?,
@@ -225,6 +230,7 @@ private fun GlueckScaffold(
         isG3FullScreenRoute(currentRoute) || isG4FullScreen
     val frameWithBar = !isG4FullScreen &&
         (isG1RouteWithBottomBar(currentRoute) || isG2RouteWithBottomBar(currentRoute))
+    val isTrackingHub = currentRoute == AppRoute.HealthTracking.route
     val effectiveTopBar = showTopBar && !fullScreen
     val effectiveBottomBar = showBottomBar && (!fullScreen || (frameWithBar && !bottomBarHidden.value))
     val navItems = AppRoute.topLevelRoutes.map { destination ->
@@ -241,11 +247,13 @@ private fun GlueckScaffold(
     GlueckGradientBackground(modifier = modifier) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
+            containerColor = if (isTrackingHub) MaterialTheme.colorScheme.background else Color.Transparent,
             // Full-screen G1, G2, G3 and G4/APP-* frames handle system bars themselves.
             contentWindowInsets = if (fullScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
             topBar = {
-                if (effectiveTopBar) {
+                if (effectiveTopBar && isTrackingHub) {
+                    TrackingHubHeader(onOpenChat = onOpenTrackingChat, onOpenAccount = onOpenSettings)
+                } else if (effectiveTopBar) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
