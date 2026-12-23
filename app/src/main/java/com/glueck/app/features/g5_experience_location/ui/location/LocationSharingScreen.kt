@@ -222,6 +222,7 @@ fun LocationSharingRoute(
                                 context = context,
                                 shareId = session.shareId,
                                 actorId = session.ownerAccountId,
+                                profileId = session.profileId,
                                 expiresAtEpochMillis = session.expiresAtEpochMillis,
                                 initialSequence = session.lastSequence,
                                 isEmergencySos = session.isEmergencySos,
@@ -240,6 +241,7 @@ fun LocationSharingRoute(
                         context = context,
                         shareId = shareId,
                         actorId = actorId,
+                        notifyRemoteStop = false,
                     )
                 },
             )

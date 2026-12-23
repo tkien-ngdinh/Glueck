@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.di
 
+import android.content.Context
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
@@ -7,6 +8,8 @@ import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.IceCardDao
+import com.glueck.app.features.g5_experience_location.location.LocationForegroundService
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
@@ -112,6 +115,7 @@ abstract class G5DiModule {
         @Provides
         @Singleton
         fun provideLocationShareContract(
+            @ApplicationContext context: Context,
             mode: DataSourceMode,
             fake: Provider<FakeLocationShareContract>,
             live: Provider<FirestoreLocationSource>,
@@ -121,6 +125,7 @@ abstract class G5DiModule {
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
                 val source = live.get()
                 cleanupRegistry.get().register("g5_location_share_cache") {
+                    LocationForegroundService.stop(context, notifyRemoteStop = false)
                     source.clearSessionCache()
                 }
                 source

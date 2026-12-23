@@ -302,9 +302,16 @@ class FirestoreLocationSource internal constructor(
     private val shareProfileIndex = HashMap<String, String>()
     private val activeProfileIds = LinkedHashSet<String>()
 
-    fun clearSessionCache() {
+    suspend fun clearSessionCache() = mutex.withLock {
         shareProfileIndex.clear()
         activeProfileIds.clear()
+    }
+
+    suspend fun rememberSessionProfile(shareId: String, profileId: String) = mutex.withLock {
+        if (shareId.isNotBlank() && profileId.isNotBlank()) {
+            shareProfileIndex[shareId] = profileId
+            activeProfileIds.add(profileId)
+        }
     }
 
     override suspend fun createSession(
@@ -405,7 +412,7 @@ class FirestoreLocationSource internal constructor(
         if (actorId.isBlank()) {
             return Result.failure(ContractError.Unauthenticated("Actor ID is required"))
         }
-        val (profileId, remote) = resolveSession(shareId)
+        val (profileId, remote) = resolveSession(shareId, actorId)
             ?: return Result.failure(ContractError.NotFound("Location share session not found: $shareId"))
 
         if (remote.session.ownerAccountId != actorId) {
@@ -476,7 +483,7 @@ class FirestoreLocationSource internal constructor(
         if (actorId.isBlank()) {
             return Result.failure(ContractError.Unauthenticated("Actor ID is required"))
         }
-        val (profileId, remote) = resolveSession(shareId)
+        val (profileId, remote) = resolveSession(shareId, actorId)
             ?: return Result.failure(ContractError.NotFound("Location share session not found: $shareId"))
 
         if (remote.session.ownerAccountId != actorId) {
@@ -588,7 +595,10 @@ class FirestoreLocationSource internal constructor(
         return Result.success(visible)
     }
 
-    private suspend fun resolveSession(shareId: String): Pair<String, RemoteLocationSession>? {
+    private suspend fun resolveSession(
+        shareId: String,
+        actorId: String,
+    ): Pair<String, RemoteLocationSession>? {
         val indexedProfile = shareProfileIndex[shareId]
         if (indexedProfile != null) {
             val found = gateway.findSession(indexedProfile, shareId).getOrNull()
@@ -599,6 +609,21 @@ class FirestoreLocationSource internal constructor(
             val found = gateway.findSession(pid, shareId).getOrNull()
             if (found != null) {
                 shareProfileIndex[shareId] = pid
+                return pid to found
+            }
+        }
+        // Fallback after process death when in-memory cache is empty
+        val visibleProfiles = accessChecker.listVisibleProfiles(
+            actorId = actorId,
+            requiredScope = CareScope.LOCATION_SHARING,
+        ).getOrNull().orEmpty()
+        for (grant in visibleProfiles) {
+            val pid = grant.profileId
+            if (pid == indexedProfile || pid in activeProfileIds) continue
+            val found = gateway.findSession(pid, shareId).getOrNull()
+            if (found != null) {
+                shareProfileIndex[shareId] = pid
+                activeProfileIds.add(pid)
                 return pid to found
             }
         }
