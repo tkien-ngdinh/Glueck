@@ -90,6 +90,7 @@ ViewModel nhận repository nội bộ G2 qua DI. FAKE dùng fixture demo. EMULA
 | --- | --- |
 | `profiles/{profileId}/medications/{requestId}` | Một dòng nhập đã xác nhận, `lineId` ổn định, loại `prescription` hoặc `receiptImport`, sản phẩm với trường DAV nguyên văn và tham chiếu C01 nếu có. Với đơn, `medicationId = requestId`. Hóa đơn ghim revision trong hồ sơ và tạo một nháp cùng ID ở kho đã chọn. |
 | `profiles/{profileId}/medication_intakes/{occurrenceId}` | Một lịch một lượt hiện dùng chung ID cho `scheduleId`, `occurrenceId` và bản ghi xác nhận. ID giữ nguyên qua hoãn và xác nhận. Lệnh xác nhận/hoãn dùng ID lượt + version kỳ vọng. Kết quả giữ người xác nhận và trạng thái kho trong hồ sơ. |
+| `profiles/{profileId}/medication_transitions/{changeSetId}` | Kết quả một ChangeSet C17 đã áp dụng: `digest`, `sourceIds`, `prescribedAt`, `appliedAt`, `appliedBy`, `lines`. Chỉ tạo một lần, Rules cấm sửa và xóa. |
 | `households/{householdId}/inventory/{id}` | Nháp hóa đơn dùng ID yêu cầu, lô dùng `lot-{requestId}`, bút toán dùng `movement-{occurrenceId}` với occurrence UUID của ứng dụng. Kho giữ sản phẩm và số lượng theo đơn vị đã chọn, mã bút toán opaque và bằng chứng retry dạng băm. Hồ sơ, UID người dùng thuốc, chi tiết liều, ID/revision C01 và liên kết chứng từ nằm ngoài dữ liệu kho. |
 | `profiles/{profileId}/vaccinations/{recordId}` | Bản ghi thực hiện ghim `DocumentRevisionRef`. Lịch hẹn có ngày và giờ nhắc riêng. Lệnh sửa/tắt nhắc dùng ID hẹn + version và chỉ thay dữ liệu nhắc. |
 
@@ -193,6 +194,21 @@ Chạy tại repo root bằng PowerShell trên Windows với Temurin JDK 21.0.13
 - Kiểm tra tập trung **PASS 14/14** bằng Kotlin compiler 2.2.10, JDK 21 và JUnit 4.13.2. Chạy các tệp Kotlin thật của contract, Fake, auth, DI và test, với stub chỉ để biên dịch phụ thuộc Android/Hilt/SQLite; không kiểm thử Android runtime, sinh mã Hilt hay SQLite trong phép chạy này.
 - Bộ Gradle đầy đủ (`testDebugUnitTest`, `lintDebug`, `assembleDebug`) cần kiểm tra qua Android CI cho commit sau sửa. Kết quả 59 test và lint ở mục trước là của bản trước review, không được dùng để khẳng định bản sửa đã qua Gradle.
 - Chưa tích hợp C02 thật, Security Rules/backend hoặc chạy trên thiết bị. Phản hồi xác nhận cuối từ consumer C12–C14 vẫn đang chờ.
+
+## C17 · Chuyển tiếp đơn tái khám (#113)
+
+- `changeSetId` là `cs-` cộng SHA-256 của danh sách ID đơn đã sắp xếp. Tham số route khác, như `latest`, mở nhóm đơn lưu gần nhất.
+- `G2WriteCommand.Transition(changeSetId, sourceIds, decisions)` chạy trong một transaction: hủy lượt của mục ngừng hoặc đổi, tạo lượt mới và ghi `medication_transitions`. Một mục cũ phiên bản hoặc đã qua giờ thì không ghi gì.
+- Gửi lại cùng nội dung trả về thành công mà không ghi thêm. Nội dung khác trên cùng ID trả `ContractError.Conflict`.
+- Tối đa 10 mục và 40 lượt uống mỗi lần. Thuốc thêm mới tạo một lượt; thay đổi có hiệu lực ngay.
+- Sau commit, T02a đối soát từng lượt đã hủy và đã tạo. S17 báo riêng khi máy chưa đặt đủ lời nhắc và cho thử lại.
+- Khi một lượt đang đối chiếu đến giờ, S17 báo rõ và yêu cầu tải lại; không ghi gì và các mục không đổi giữ nguyên lựa chọn.
+
+Giới hạn đã biết:
+
+- **Lượt thêm sát lúc ghi.** Transaction của Firestore client không truy vấn được, nên bước tìm lượt uống mới thêm chạy ngay trước transaction. Lượt được tạo trong khoảng hở đó không bị hủy hay sửa: nó vẫn nằm trong C04 với lời nhắc riêng và người dùng xử lý ở S04.
+- **Tồn kho của mục đổi hoặc thêm mới.** Liều là chữ tự do và sản phẩm mới chưa liên kết lượng dùng, nên S17 chỉ báo hết hoặc sắp hết, chưa so được với lượng cần. Mục giữ nguyên có liên kết kho thì so theo tổng lượng đã liên kết.
+
 ## C04/C05 → C07 · Mốc dùng thuốc trên biểu đồ
 
 `MedicationJournalQuery.journalIntakes` đọc hồ sơ đang hoạt động trong phạm vi `MEDICATION × READ`. Truy vấn dùng khoảng `[fromInclusiveEpochMillis, untilExclusiveEpochMillis)`. Lượt còn mở dùng thời điểm đến hạn, lượt đã ghi dùng thời điểm ghi nhận và lượt hủy bị loại. Các mốc có ID occurrence ổn định và sắp theo thời điểm, rồi ID.

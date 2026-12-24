@@ -30,15 +30,44 @@ internal fun MedicationProduct.fields() = mapOf(
     "davRetrievedAt" to dav?.retrievedAtUtc,
 )
 
-internal fun DocumentSnapshot.product() = MedicationProduct(
-    displayName = text("product.name"),
-    strengthText = getString("product.strength"),
-    dosageForm = getString("product.form"),
-    dav = getLong("product.davId")?.let {
-        DavMedicationSource(it, text("product.davUrl"), text("product.davRetrievedAt"))
+internal fun DocumentSnapshot.product() = (get("product") as? Map<*, *>)?.product() ?: throw ContractError.Conflict()
+
+private fun Map<*, *>.product(): MedicationProduct {
+    fun required(field: String) = this[field] as? String ?: throw ContractError.Conflict()
+    return MedicationProduct(
+        displayName = required("name"),
+        strengthText = this["strength"] as? String,
+        dosageForm = this["form"] as? String,
+        dav = (this["davId"] as? Number)?.let { DavMedicationSource(it.toLong(), required("davUrl"), required("davRetrievedAt")) },
+        activeIngredientText = this["ingredient"] as? String,
+    )
+}
+
+internal fun AppliedTransition.fields() = mapOf(
+    G2_KIND to TRANSITION, "digest" to digest, "sourceIds" to sourceIds, "prescribedAt" to prescribedAt,
+    "appliedAt" to appliedAt, "appliedBy" to appliedBy,
+    "lines" to lines.map { line ->
+        mapOf(
+            "kind" to line.kind.name, "old" to line.old?.fields(), "oldAt" to line.oldAt, "new" to line.new?.fields(),
+            "newAt" to line.newAt, "doseText" to line.doseText, "canceledIds" to line.canceledIds, "createdIds" to line.createdIds,
+        )
     },
-    activeIngredientText = getString("product.ingredient"),
 )
+
+internal fun DocumentSnapshot.transition(): AppliedTransition {
+    if (getString(G2_KIND) != TRANSITION) throw ContractError.Conflict()
+    fun strings(value: Any?) = (value as? List<*>)?.filterIsInstance<String>().orEmpty()
+    return AppliedTransition(
+        id, text("digest"), strings(get("sourceIds")), number("prescribedAt"), number("appliedAt"), text("appliedBy"),
+        (get("lines") as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty().map { line ->
+            AppliedLine(
+                ChangeKind.entries.firstOrNull { it.name == line["kind"] } ?: throw ContractError.Conflict(),
+                (line["old"] as? Map<*, *>)?.product(), line["oldAt"] as? Long, (line["new"] as? Map<*, *>)?.product(),
+                line["newAt"] as? Long, line["doseText"] as? String, strings(line["canceledIds"]), strings(line["createdIds"]),
+            )
+        },
+    )
+}
 
 internal fun DocumentRevisionRef.fields() = mapOf("id" to documentId, "revision" to revision)
 

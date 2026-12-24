@@ -537,7 +537,8 @@ service cloud.firestore {
         && data.scheduledAt == data.dueAt && g2FutureReminder(data.dueAt)
         && data.savedAt is int && data.changedAt is int
         && (data.doseText == null || data.doseText is string) && g2Allocation(data.allocation)
-        && exists(source) && get(source).data.g2Kind == 'prescription'
+        // A missing source already fails get(); exists() would spend a second of the 20 lookups a C17 ChangeSet has.
+        && get(source).data.g2Kind == 'prescription'
         && get(source).data.product == data.product && get(source).data.savedAt == data.sourceAt;
     }
 
@@ -580,6 +581,15 @@ service cloud.firestore {
                 && next.scheduleOrigin == old.get('scheduleOrigin', {
                   'scheduledAt': old.scheduledAt, 'doseText': old.doseText
                 })));
+    }
+
+    // C17 (#113): the record of one applied ChangeSet. Its doses change in the same commit under the C04 rules.
+    function g2TransitionCreation(data) {
+      return data.keys().hasOnly(['g2Kind', 'digest', 'sourceIds', 'prescribedAt', 'appliedAt', 'appliedBy', 'lines'])
+        && data.g2Kind == 'transition' && data.digest is string && data.digest.matches('[0-9a-f]{64}')
+        && data.appliedBy == currentUid() && data.appliedAt is int && data.prescribedAt is int
+        && data.sourceIds is list && data.sourceIds.size() > 0 && data.sourceIds.size() <= 10
+        && data.lines is list && data.lines.size() > 0 && data.lines.size() <= 10;
     }
 
     function g2SameProduct(left, right) {
@@ -1080,6 +1090,15 @@ service cloud.firestore {
               || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')
               || hasProfileScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE'));
         allow delete: if false;
+      }
+
+      // C17 ChangeSets are written once and never edited: a replay finds the record instead of applying again.
+      match /medication_transitions/{changeSetId} {
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
+        allow create: if changeSetId.matches('cs-[0-9a-f]{64}')
+          && (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+          && g2TransitionCreation(request.resource.data);
+        allow update, delete: if false;
       }
 
       match /vaccinations/{recordId} {

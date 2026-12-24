@@ -23,6 +23,7 @@ internal enum class G2WriteKind(val scope: CareScope, val action: CareAction = C
     VACCINATION_CHANGE(CareScope.VACCINATION),
     STOCK_CHANGE(CareScope.HOUSEHOLD_INVENTORY),
     VACCINATION_REVIEW(CareScope.VACCINATION),
+    TRANSITION(CareScope.MEDICATION),
 }
 
 internal sealed interface G2WriteCommand {
@@ -99,6 +100,13 @@ internal sealed interface G2WriteCommand {
         val merge: Boolean,
     ) : G2WriteCommand { override val kind = G2WriteKind.VACCINATION_REVIEW }
 
+    /** C17: the decisions for every line of a follow-up prescription, applied as one ChangeSet. */
+    data class Transition(
+        val changeSetId: String,
+        val sourceIds: List<String>,
+        val decisions: List<TransitionDecision>,
+    ) : G2WriteCommand { override val kind = G2WriteKind.TRANSITION }
+
     fun requestIdForExistingEntity(): String? = when (this) {
         is Intake -> "intake-$occurrenceId-$version"
         is ScheduleChange -> "intake-$occurrenceId-$version"
@@ -107,6 +115,7 @@ internal sealed interface G2WriteCommand {
         is VaccinationChange -> "reminder-$planId-$version"
         // Same key space as the plan changes: one command per entry version.
         is VaccinationReview -> "reminder-$recordId-$version"
+        is Transition -> changeSetId
         else -> null
     }
 }
@@ -200,6 +209,20 @@ internal object G2CommandCodec {
                     out.writeUTF(command.otherId)
                     out.writeBoolean(command.merge)
                 }
+                is G2WriteCommand.Transition -> {
+                    out.writeUTF(command.changeSetId)
+                    out.rows(command.sourceIds) { out.writeUTF(it) }
+                    out.rows(command.decisions) { line ->
+                        out.writeUTF(line.kind.name)
+                        out.optional(line.sourceId)
+                        out.rows(line.current) { dose ->
+                            out.writeUTF(dose.id)
+                            out.writeLong(dose.version)
+                        }
+                        out.rows(line.dueAts) { out.writeLong(it) }
+                        out.optional(line.doseText)
+                    }
+                }
             }
         }
         return bytes.toByteArray()
@@ -241,6 +264,15 @@ internal object G2CommandCodec {
             G2WriteKind.VACCINATION_REVIEW -> G2WriteCommand.VaccinationReview(
                 input.readUTF(), input.readLong(), input.readUTF(), input.readBoolean(),
             )
+            G2WriteKind.TRANSITION -> G2WriteCommand.Transition(
+                input.readUTF(), input.rows { readUTF() },
+                input.rows {
+                    TransitionDecision(
+                        ChangeKind.valueOf(readUTF()), optional(), rows { DoseRef(readUTF(), readLong()) },
+                        rows { readLong() }, optional(),
+                    )
+                },
+            )
         }
     }
 
@@ -250,6 +282,17 @@ internal object G2CommandCodec {
     }
 
     private fun DataInputStream.optional(): String? = if (readBoolean()) readUTF() else null
+
+    private fun <T> DataOutputStream.rows(values: List<T>, write: (T) -> Unit) {
+        writeInt(values.size)
+        values.forEach(write)
+    }
+
+    private fun <T> DataInputStream.rows(next: DataInputStream.() -> T): List<T> {
+        val size = readInt()
+        if (size !in 0..available()) throw ContractError.Conflict()
+        return List(size) { next() }
+    }
 
     private fun DataOutputStream.product(value: MedicationProduct) {
         writeUTF(value.displayName)

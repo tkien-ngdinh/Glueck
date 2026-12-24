@@ -1,0 +1,7 @@
+ro.build.version.sdk=37
+ro.build.fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:17/CP41.260831.015/16516427:user/dev-keys
+persist.sys.locale=
+Physical size: 1080x2400
+Physical density: 420
+font_scale=1.0
+app_locale=vi-VN
