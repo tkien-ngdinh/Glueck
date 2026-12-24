@@ -24,6 +24,7 @@ if (useFirebaseCloud && !useFirebaseEmulator && !hasCloudConfig) {
     throw GradleException("USE_FIREBASE_CLOUD=true needs app/google-services.json (see docs/SETUP.md, section 5).")
 }
 val firebaseEmulatorHost = localProps.getProperty("FIREBASE_EMULATOR_HOST", "10.0.2.2")
+val vietmapApiKey = localProps.getProperty("VIETMAP_API_KEY", "").trim()
 val defaultGlueckBackendBaseUrl = if (useFirebaseEmulator) "" else "https://glueck.onrender.com"
 val glueckBackendBaseUrl = localProps.getProperty("GLUECK_BACKEND_BASE_URL", defaultGlueckBackendBaseUrl).trim()
 
@@ -45,6 +46,7 @@ android {
         buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator.toString())
         buildConfigField("boolean", "USE_FIREBASE_CLOUD", useFirebaseCloud.toString())
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
+        buildConfigField("String", "VIETMAP_API_KEY", "\"$vietmapApiKey\"")
         buildConfigField("String", "GLUECK_BACKEND_BASE_URL", "\"$glueckBackendBaseUrl\"")
     }
 
@@ -99,6 +101,8 @@ dependencies {
     implementation(libs.firebase.functions)
     implementation(libs.firebase.messaging)
     implementation(libs.livekit.android)
+    implementation(libs.maplibre.android)
+    implementation(libs.play.services.location)
     implementation("com.google.firebase:firebase-auth")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
