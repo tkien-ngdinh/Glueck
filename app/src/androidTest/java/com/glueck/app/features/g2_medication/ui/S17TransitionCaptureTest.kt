@@ -92,11 +92,14 @@ class S17TransitionCaptureTest {
         tap(hasText(text(R.string.g2_s17_confirm_line)) and hasClickAction())
 
         node(R.string.g2_s17_apply).assertIsEnabled()
+        tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
+        assertEquals("The preview is open over the review", 2, applyButtons())
         compose.runOnIdle { time = NOW + 2 * HOUR } // The first dose of medicine A came due.
         node(R.string.g2_s17_apply).assertIsNotEnabled()
         save("S17-DUE", suffix)
         tap(hasText(text(R.string.g2_s17_reload)) and hasClickAction())
         assertEquals(1, reloads)
+        assertEquals("The preview stays closed after the reload", 1, applyButtons())
         node(R.string.g2_s17_apply).assertIsEnabled()
         val row = compose.onNode(hasText("Mục thuốc B", substring = true) and hasClickAction()).fetchSemanticsNode().config
         assertEquals(Role.Button, row[SemanticsProperties.Role])
@@ -147,6 +150,11 @@ class S17TransitionCaptureTest {
         ),
         allocation = null, stockDeducted = null, recordedAt = null, recordedBy = null, selfReported = null, changedAt = NOW,
     )
+
+    private fun applyButtons(): Int {
+        compose.waitForIdle()
+        return compose.onAllNodes(hasText(text(R.string.g2_s17_apply)) and hasClickAction()).fetchSemanticsNodes().size
+    }
 
     private fun node(label: Int) = compose.onNode(hasText(text(label)) and hasClickAction())
 

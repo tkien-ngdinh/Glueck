@@ -78,6 +78,8 @@ internal fun TransitionReviewPage(
     val doseDue = review.doseDue(now)
     val editable = mayWrite && !waiting && action.busyId == null && !review.tooLarge && !doseDue
     val missing = review.lines.count { it.decide(callbacks.draft(it), now) == null }
+    // Otherwise the preview would open again by itself once the reloaded review has no due dose.
+    LaunchedEffect(doseDue) { if (doseDue && page == ReviewPage.PREVIEW) page = null }
     FigmaPage(
         footer = {
             Gap(16)
