@@ -10,14 +10,12 @@ import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.functions.FirebaseFunctionsException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
 
 /** LiveKit connection data for one participant of one call. Never logged or persisted. */
 class CallToken(
@@ -27,7 +25,7 @@ class CallToken(
     val expiresInMillis: Long? = null,
 )
 
-/** The server side of C11 (Cloud Functions + Firestore). A seam so tests do not need Firebase. */
+/** The server side of C11 (Render HTTP routes + Firestore listeners). A seam so tests do not need Firebase. */
 interface CallRemote {
     suspend fun create(request: CreateCallRequest): CallSessionSummary
     suspend fun accept(callId: String): CallSessionSummary
@@ -47,10 +45,11 @@ enum class MediaReport { CONNECTED, RECONNECTING, FAILED }
 @Singleton
 class FirebaseCallRemote @Inject constructor(
     private val clients: G4FirebaseClients,
+    private val api: CallBackendApi,
 ) : CallRemote {
 
     override suspend fun create(request: CreateCallRequest): CallSessionSummary = call(
-        "createCall",
+        "/calls/start",
         buildMap {
             put("requestId", request.requestId)
             put("calleeAccountId", request.calleeAccountId)
@@ -68,15 +67,16 @@ class FirebaseCallRemote @Inject constructor(
         },
     ).let(::summaryOf)
 
-    override suspend fun accept(callId: String) = summaryOf(call("acceptCall", mapOf("callId" to callId)))
+    override suspend fun accept(callId: String) = summaryOf(call("/calls/accept", mapOf("callId" to callId)))
 
-    override suspend fun end(callId: String) = summaryOf(call("endCall", mapOf("callId" to callId)))
+    // The server turns this into a rejection when the callee ends a ringing call (see `/calls/reject`).
+    override suspend fun end(callId: String) = summaryOf(call("/calls/end", mapOf("callId" to callId)))
 
     override suspend fun reportMedia(callId: String, state: MediaReport) =
-        summaryOf(call("reportCallMedia", mapOf("callId" to callId, "state" to state.name)))
+        summaryOf(call("/calls/media", mapOf("callId" to callId, "state" to state.name)))
 
     override suspend fun token(callId: String): CallToken {
-        val data = call("getCallToken", mapOf("callId" to callId))
+        val data = call("/calls/token", mapOf("callId" to callId))
         return CallToken(
             url = data["url"] as? String ?: throw ContractError.Retryable("Malformed token reply"),
             token = data["token"] as? String ?: throw ContractError.Retryable("Malformed token reply"),
@@ -123,17 +123,20 @@ class FirebaseCallRemote @Inject constructor(
         awaitClose { registration.remove() }
     }
 
-    private suspend fun call(name: String, data: Map<String, Any>): Map<*, *> = try {
-        clients.functions.getHttpsCallable(name).call(data).await().getData() as? Map<*, *>
-            ?: throw ContractError.Retryable("Malformed reply")
+    /** The reply object of [path]. Failures arrive as the [ContractError] the server meant. */
+    private suspend fun call(path: String, data: Map<String, Any>): Map<*, *> = try {
+        api.post(path, data)
     } catch (e: CancellationException) {
         throw e
+    } catch (e: ContractError) {
+        throw e
     } catch (e: Exception) {
-        throw mapCallableError(e)
+        throw ContractError.Network(e.message ?: "Call request failed")
     }
 
+    /** The `/calls/...` routes wrap the call as `{ ok, call }`. */
     private fun summaryOf(data: Map<*, *>): CallSessionSummary =
-        parseCallSummary(data) ?: throw ContractError.Retryable("Malformed call reply")
+        (data["call"] as? Map<*, *>)?.let(::parseCallSummary) ?: throw ContractError.Retryable("Malformed call reply")
 
     private fun DocumentSnapshot.toSummary(): CallSessionSummary? =
         if (exists()) data?.let(::parseCallSummary) else null
@@ -146,31 +149,9 @@ class FirebaseCallRemote @Inject constructor(
         }
 }
 
-/** Rebuilds the [ContractError] the server meant (`details.contractError`). */
-internal fun mapCallableError(e: Exception): ContractError {
-    if (e is ContractError) return e
-    val functions = e as? FirebaseFunctionsException
-        ?: return ContractError.Network(e.message ?: "Call request failed")
-    val named = (functions.details as? Map<*, *>)?.get("contractError") as? String
-    val message = functions.message ?: "Call request failed"
-    return when (named) {
-        "Unauthenticated" -> ContractError.Unauthenticated(message)
-        "Forbidden" -> ContractError.Forbidden(message)
-        "Expired" -> ContractError.Expired(message)
-        "Conflict" -> ContractError.Conflict(message = message)
-        "Busy" -> ContractError.Busy(message)
-        "NotFound" -> ContractError.NotFound(message)
-        "Retryable" -> ContractError.Retryable(message)
-        else -> when (functions.code) {
-            FirebaseFunctionsException.Code.UNAUTHENTICATED -> ContractError.Unauthenticated(message)
-            FirebaseFunctionsException.Code.PERMISSION_DENIED -> ContractError.Forbidden(message)
-            FirebaseFunctionsException.Code.NOT_FOUND -> ContractError.NotFound(message)
-            FirebaseFunctionsException.Code.UNAVAILABLE,
-            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED -> ContractError.Network(message)
-            else -> ContractError.Retryable(message)
-        }
-    }
-}
+/** Server failures already are [ContractError]s; anything else is a transport problem. */
+internal fun mapCallError(e: Exception): ContractError =
+    e as? ContractError ?: ContractError.Network(e.message ?: "Call request failed")
 
 /** Reads the client-visible fields of `calls/{id}` or of a callable reply. Null when malformed. */
 internal fun parseCallSummary(raw: Map<*, *>): CallSessionSummary? {

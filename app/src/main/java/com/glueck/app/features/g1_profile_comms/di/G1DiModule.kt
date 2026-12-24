@@ -36,7 +36,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeHelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.data.FakeOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.FakePrivateSpaceRepository
 import com.glueck.app.features.g1_profile_comms.data.UnavailableG1Simulator
-import com.glueck.app.features.g1_profile_comms.data.UnavailableHelpRequestRepository
+import com.glueck.app.features.g1_profile_comms.data.FirestoreHelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
 import com.glueck.app.features.g1_profile_comms.model.G1Simulator
 import com.glueck.app.features.g1_profile_comms.model.HelpRequestRepository
@@ -67,8 +67,8 @@ annotation class G1PersistentCipher
 
 /**
  * Hilt DI module owned exclusively by G1 (Uyên).
- * Bind G1 contracts (C01, C11) here. C01 profile and documents (#55), C16 notes and C19 packs (#72) are
- * real in EMULATOR/FIREBASE.
+ * Bind G1 contracts (C01, C11) here. C01 profile and documents (#55), C16 notes and C19 packs (#72), C11 calls (#82, #112)
+ * and C18 help requests (#112) are real in EMULATOR/FIREBASE.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -203,9 +203,10 @@ object G1DiModule {
     fun provideHelpRequestRepository(
         mode: DataSourceMode,
         fake: Provider<FakeHelpRequestRepository>,
+        real: Provider<FirestoreHelpRequestRepository>,
     ): HelpRequestRepository = when (mode) {
         DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableHelpRequestRepository
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 
     @Provides

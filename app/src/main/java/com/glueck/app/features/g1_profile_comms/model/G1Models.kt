@@ -88,6 +88,8 @@ data class HelpRequest(
     /** After this, an unclaimed request asks the requester to contact someone else. */
     val respondByEpochMillis: Long,
     val revision: Long,
+    /** The requester's active profile when it was sent; T02b needs it to route the push. Null when unknown. */
+    val profileId: String? = null,
 )
 
 data class HelpDraft(
