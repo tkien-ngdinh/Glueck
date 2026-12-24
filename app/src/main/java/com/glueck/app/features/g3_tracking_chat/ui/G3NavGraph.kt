@@ -31,6 +31,7 @@ import com.glueck.app.features.g3_tracking_chat.viewmodel.G3SessionViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.VisitViewModel
 
 private data class G3Destination(val screen: ScreenId, val title: Int, val detail: Int, val arg: String)
+private const val JOURNAL_EVIDENCE_ARG = "g3JournalEvidenceId"
 
 private val destinations = listOf(
     G3Destination(ScreenId.S06, R.string.g3_visit, R.string.g3_visit_hint, "visit-01"),
@@ -79,13 +80,22 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                                     onOpenC17 = { navController.navigateToScreen(GlueckScreen.S17PrescriptionTransition) },
                                 )
                             }
-                            ScreenId.S07 -> LiveJournalRoute(target, back, g3ProfileName(target))
+                            ScreenId.S07 -> {
+                                val evidence by entry.savedStateHandle
+                                    .getStateFlow<String?>(JOURNAL_EVIDENCE_ARG, null).collectAsStateWithLifecycle()
+                                LiveJournalRoute(target, back, g3ProfileName(target), evidenceId = evidence)
+                            }
                             ScreenId.S08 -> LiveMaternalScreen(target, back, g3ProfileName(target), openVaccination = {
                                 navController.navigateToScreen(GlueckScreen.S21VaccinationLog, target.profileId)
                             })
-                            ScreenId.S20 -> GoalsRoute(back, target, recordReading = {
-                                navController.navigateToScreen(GlueckScreen.S07HealthTracking, target.profileId)
-                            })
+                            ScreenId.S20 -> GoalsRoute(
+                                back, target,
+                                recordReading = { navController.navigateToScreen(GlueckScreen.S07HealthTracking, target.profileId) },
+                                openEvidence = { sourceId ->
+                                    navController.navigateToScreen(GlueckScreen.S07HealthTracking, target.profileId)
+                                    navController.currentBackStackEntry?.savedStateHandle?.set(JOURNAL_EVIDENCE_ARG, sourceId)
+                                },
+                            )
                             ScreenId.S25 -> LiveChatRoute(target, back)
                             else -> error("Unexpected live G3 screen: ${screen.screenId}")
                         }

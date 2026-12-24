@@ -139,6 +139,35 @@ describe("C25 channel membership", () => {
     });
     await assertFails(getDoc(channel(authorized)));
   });
+
+  it("supports direct members and closes an engagement channel when the engagement closes", async () => {
+    await seedProfile("chat-profile", "member");
+    const db = testEnv.authenticatedContext("member").firestore();
+    const outsider = testEnv.authenticatedContext("direct-outsider").firestore();
+    const channel = (firestore, id) => doc(firestore, "care_chat_channels", id);
+    const engagement = (firestore) => doc(firestore, "profiles", "chat-profile", "engagements", "care-slot");
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const admin = ctx.firestore();
+      await setDoc(engagement(admin), { status: "ACTIVE" });
+      await setDoc(channel(admin, "direct"), { type: "DIRECT_1ON1" });
+      await setDoc(channel(admin, "care"), {
+        type: "CARE_ENGAGEMENT", profileId: "chat-profile", engagementId: "care-slot",
+        expiresAtEpochMillis: Date.now() + 60_000,
+      });
+      for (const id of ["direct", "care"]) {
+        await setDoc(doc(admin, "care_chat_channels", id, "members", "member"), {
+          role: "MEMBER", joinedAtEpochMillis: Date.now() - 10_000,
+        });
+      }
+    });
+    await assertSucceeds(getDoc(channel(db, "direct")));
+    await assertFails(getDoc(channel(outsider, "direct")));
+    await assertSucceeds(getDoc(channel(db, "care")));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(engagement(ctx.firestore()), { status: "CLOSED" });
+    });
+    await assertFails(getDoc(channel(db, "care")));
+  });
 });
 
 describe("C08 child profile links", () => {
@@ -154,6 +183,20 @@ describe("C08 child profile links", () => {
     await assertFails(setDoc(link(parent, "unrelated-profile"), record));
     await assertFails(getDoc(link(outsider, "child-profile")));
     await assertFails(getDoc(doc(outsider, "profiles", "child-profile")));
+  });
+
+  it("allows a new owned child and link in one commit", async () => {
+    await seedProfile("new-parent-profile", "new-parent");
+    const parent = testEnv.authenticatedContext("new-parent").firestore();
+    const batch = writeBatch(parent);
+    batch.set(doc(parent, "profiles", "new-child-profile"), {
+      displayName: "Test child", birthYear: 2026, ownerAccountId: "new-parent",
+      updatedAt: serverTimestamp(), updatedByAccountId: "new-parent", revision: 1,
+    });
+    const link = doc(parent, "profiles", "new-parent-profile", "child_profile_links", "new-child-profile");
+    batch.set(link, { birthDay: 20400, recordedByAccountId: "new-parent", createdAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDoc(link));
   });
 });
 

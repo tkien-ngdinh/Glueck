@@ -182,7 +182,7 @@ internal fun JournalManualReading(
             } else {
                 working = true
                 scope.launch {
-                    val result = if (sleepInterval && saveSleep != null && startAt != null && endAt != null) {
+                    val result = if (saveSleep != null && startAt != null && endAt != null) {
                         saveSleep(startAt, endAt)
                     } else save(reading)
                     result.onSuccess { onSaved() }.onFailure { error = g3LiveError(it) }

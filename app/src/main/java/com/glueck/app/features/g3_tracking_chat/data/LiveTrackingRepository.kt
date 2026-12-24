@@ -298,9 +298,9 @@ internal class LiveTrackingRepository @Inject constructor(
     suspend fun retryThresholdPushes(target: G3Target): Result<Unit> = g3Result {
         access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
         val pending = collection(target, "health_logs").whereEqualTo("thresholdPushPending", true)
+            .whereEqualTo("recordedByAccountId", target.accountId).limit(20)
             .get(Source.SERVER).await()
-        pending.documents.filter { it.getString("recordedByAccountId") == target.accountId }
-            .forEach { sendThresholdPush(target, it.id) }
+        pending.documents.forEach { sendThresholdPush(target, it.id) }
     }
 
     private suspend fun sendThresholdPush(target: G3Target, id: String) {

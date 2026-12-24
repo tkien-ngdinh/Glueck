@@ -12,6 +12,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +30,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,6 +60,7 @@ import com.glueck.app.features.g3_tracking_chat.data.localGoalDay
 import com.glueck.app.features.g3_tracking_chat.data.validReading
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.TimeZone
+import java.util.Calendar
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Provider
@@ -76,6 +83,7 @@ internal fun GoalsRoute(
     back: () -> Unit,
     target: G3Target? = null,
     recordReading: () -> Unit = {},
+    openEvidence: (String) -> Unit = {},
     vm: GoalsScreenViewModel = hiltViewModel(),
 ) {
     val zone = remember { TimeZone.getDefault() }
@@ -84,7 +92,7 @@ internal fun GoalsRoute(
     if (target == null) {
         val versions by vm.demoVersions.collectAsStateWithLifecycle()
         val readings by vm.fake.health.collectAsStateWithLifecycle()
-        GoalDashboard(back, recordReading, today, vm.fake.thisWeek, versions, readings, zone) { id, metric, value, day, status ->
+        GoalDashboard(back, recordReading, openEvidence, today, vm.fake.thisWeek, versions, readings, zone) { id, metric, value, day, status ->
             vm.demoVersions.value += SelfCareGoal(id.toString(), metric, value, day, status, System.currentTimeMillis(), day == today)
             Result.success(Unit)
         }
@@ -104,7 +112,7 @@ internal fun GoalsRoute(
             if (failure != null) GlueckButton(stringResource(R.string.g3_refresh), { reload++ })
         }
     } else {
-        GoalDashboard(back, recordReading, today, thisWeek, versions, readings, zone) { id, metric, value, day, status ->
+        GoalDashboard(back, recordReading, openEvidence, today, thisWeek, versions, readings, zone) { id, metric, value, day, status ->
             vm.goals.get().save(target, id, metric, value, day, status, zone)
         }
     }
@@ -114,6 +122,7 @@ internal fun GoalsRoute(
 private fun GoalDashboard(
     back: () -> Unit,
     recordReading: () -> Unit,
+    openEvidence: (String) -> Unit,
     today: Long,
     thisWeek: Long,
     versions: List<SelfCareGoal>,
@@ -125,6 +134,7 @@ private fun GoalDashboard(
     var shift by rememberSaveable { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -143,6 +153,14 @@ private fun GoalDashboard(
     val weekLabel = G3DateNumeric(weekStart * DAY_MILLIS, compact = true, utc = true)
     val endLabel = G3DateNumeric((weekStart + 6) * DAY_MILLIS, compact = true, utc = true)
     val activeDays = days.count { it.goal?.status == GoalStatus.ACTIVE }
+    val locale = LocalConfiguration.current.locales[0]
+    val weekNumber = Calendar.getInstance(TimeZone.getTimeZone("UTC"), locale).apply {
+        firstDayOfWeek = Calendar.MONDAY
+        minimalDaysInFirstWeek = 4
+        timeInMillis = weekStart * DAY_MILLIS
+    }.get(Calendar.WEEK_OF_YEAR)
+    val weekdayLabels = if (locale.language == "vi") listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+        else listOf("M", "T", "W", "T", "F", "S", "S")
     Column(
         Modifier.fillMaxSize().glueckPageBackground(showBottomGlow = true).statusBarsPadding(),
     ) {
@@ -155,50 +173,68 @@ private fun GoalDashboard(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            G3Choices(goalMetrics, { it == metric }, { stringResource(it.label) }) { metric = it }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { shift-- }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.g3_previous_week))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.g3_weekly_progress), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (activeDays == 0 || recorded == 0) stringResource(R.string.g3_no_record) else "$completed/$activeDays",
+                        style = MaterialTheme.typography.displaySmall,
+                    )
                 }
-                TextButton(onClick = { shift++ }, enabled = shift < 1, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.g3_next_week))
-                }
+                G3StatusPillBadge(stringResource(weekGoal?.status.label()))
             }
-            Text(stringResource(R.string.g3_weekly_progress), style = MaterialTheme.typography.labelLarge)
-            Text(
-                if (activeDays == 0 || recorded == 0) stringResource(R.string.g3_no_record) else "$completed/$activeDays",
-                style = MaterialTheme.typography.displaySmall,
-            )
             G3BrandCard(
-                middleIconRes = R.drawable.ic_check, primaryValue = "$weekLabel – $endLabel",
-                badge = stringResource(weekGoal?.status.label()),
+                middleIconRes = R.drawable.ic_check, primaryValue = stringResource(R.string.g3_week_number, weekNumber),
+                badge = stringResource(metric.label),
                 firstLabel = stringResource(R.string.g3_goal_objective),
                 firstValue = weekGoal?.let { stringResource(R.string.g3_value_unit, G3Number(it.dailyTarget), unit) }
                     ?: stringResource(R.string.g3_no_record),
                 secondLabel = stringResource(R.string.g3_goal_end), secondValue = endLabel,
             )
+            G3QuickActionsCard {
+                G3QuickAction(stringResource(R.string.g3_record_progress), Icons.Outlined.Lock, primary = true, onClick = recordReading)
+                G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Outlined.Visibility) { details = !details }
+                G3QuickAction(stringResource(R.string.g3_growth_history_action), Icons.AutoMirrored.Outlined.ReceiptLong) { history = !history }
+                G3QuickAction(stringResource(R.string.g3_change_goal), Icons.Outlined.AccountBalance) { if (!saving) editing = true }
+            }
             G3BarsCard(
                 title = stringResource(R.string.g3_week_completion),
                 value = stringResource(R.string.g3_days_count, recorded),
                 bars = days.map { it.amount },
-                labels = days.map { G3DateNumeric(it.day * DAY_MILLIS, compact = true, utc = true) },
+                labels = weekdayLabels,
                 selectedIndex = days.indexOfFirst { it.day == today && it.amount != null },
                 footnote = stringResource(R.string.g3_goal_version_note),
             )
+            G3Choices(goalMetrics, { it == metric }, { stringResource(it.label) }) { metric = it }
             if (error) G3Note(stringResource(R.string.g3_save_failed))
-            GlueckButton(stringResource(R.string.g3_change_goal), { editing = true }, enabled = !saving)
-            TextButton(onClick = recordReading) { Text(stringResource(R.string.g3_record_progress)) }
-            TextButton(onClick = { history = !history }) { Text(stringResource(R.string.g3_goal_journal_source)) }
+            if (details) G3Section(stringResource(R.string.g3_goal_objective)) {
+                G3Note("$weekLabel – $endLabel")
+                G3Note(stringResource(R.string.g3_goal_summary, completed, recorded))
+                if (weekGoal != null) G3Note(
+                    stringResource(R.string.g3_goal_effective, G3DateNumeric(weekGoal.effectiveDay * DAY_MILLIS, utc = true)),
+                )
+            }
             if (history) G3Section(stringResource(R.string.g3_daily_progress)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { shift-- }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.g3_previous_week))
+                    }
+                    TextButton(onClick = { shift++ }, enabled = shift < 1, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.g3_next_week))
+                    }
+                }
                 for (day in days) {
                     Text(G3DateNumeric(day.day * DAY_MILLIS, compact = true, utc = true))
                     if (day.evidence.isEmpty()) G3Note(stringResource(R.string.g3_no_record))
                     for (reading in day.evidence) {
-                        G3Note(
-                            stringResource(R.string.g3_value_unit, G3Number(reading.value), unit) + " · " +
-                                stringResource(if (reading.manuallyAdded) R.string.g3_goal_manual_source else R.string.g3_goal_sensor_source) +
-                                " · " + G3DateNumeric(reading.at, compact = true),
-                        )
+                        val label = stringResource(R.string.g3_value_unit, G3Number(reading.value), unit) + " · " +
+                            stringResource(if (reading.manuallyAdded) R.string.g3_goal_manual_source else R.string.g3_goal_sensor_source) +
+                            " · " + G3DateNumeric(reading.at, compact = true)
+                        val sourceId = reading.id
+                        if (sourceId == null) G3Note(label)
+                        else TextButton(onClick = { openEvidence(sourceId) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(label)
+                        }
                     }
                 }
             }

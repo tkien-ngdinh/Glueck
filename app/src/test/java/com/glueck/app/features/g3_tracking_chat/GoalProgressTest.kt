@@ -11,6 +11,7 @@ import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
 import com.glueck.app.features.g3_tracking_chat.data.SelfCareGoal
 import com.glueck.app.features.g3_tracking_chat.data.channelItemAllowed
+import com.glueck.app.features.g3_tracking_chat.data.effectiveGoal
 import com.glueck.app.features.g3_tracking_chat.data.goalProgress
 import com.glueck.app.features.g3_tracking_chat.data.previewDueDate
 import java.time.LocalDate
@@ -42,6 +43,20 @@ class GoalProgressTest {
         assertEquals(replacement, nextWeek.first().goal)
         assertEquals(0.0, previousWeek.first().amount ?: error("Missing recorded zero"), 0.0)
         assertNull(previousWeek[1].amount)
+    }
+
+    @Test
+    fun scheduledTargetDoesNotResumeAPausedGoal() {
+        val day = monday.toEpochDay()
+        val active = SelfCareGoal("active", HealthMetric.Water, 1500.0, day, GoalStatus.ACTIVE, 1)
+        val change = active.copy(id = "target", dailyTarget = 1600.0, effectiveDay = day + 7, createdAt = 2, phaseChange = false)
+        val pause = active.copy(id = "pause", effectiveDay = day + 2, status = GoalStatus.PAUSED, createdAt = 3)
+        val resumed = change.copy(id = "resume", effectiveDay = day + 8, createdAt = 4, phaseChange = true)
+        val versions = listOf(active, change, pause, resumed)
+        assertEquals(GoalStatus.ACTIVE, effectiveGoal(versions, day + 1)?.status)
+        assertEquals(GoalStatus.PAUSED, effectiveGoal(versions, day + 7)?.status)
+        assertEquals(1600.0, effectiveGoal(versions, day + 7)?.dailyTarget)
+        assertEquals(GoalStatus.ACTIVE, effectiveGoal(versions, day + 8)?.status)
     }
 
     @Test

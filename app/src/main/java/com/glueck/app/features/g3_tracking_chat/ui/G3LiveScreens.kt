@@ -75,6 +75,7 @@ internal fun LiveJournalRoute(
     back: () -> Unit,
     profileName: String?,
     vm: G3LiveViewModel = hiltViewModel(),
+    evidenceId: String? = null,
 ) {
     androidx.compose.runtime.LaunchedEffect(target) { vm.tracking.retryThresholdPushes(target) }
     var reload by remember { mutableIntStateOf(0) }
@@ -85,6 +86,24 @@ internal fun LiveJournalRoute(
     var manualMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
 
     when {
+        evidenceId != null -> {
+            val snapshot by remember(target) { vm.tracking.journal(target) }
+                .collectAsStateWithLifecycle(initialValue = UiState.Loading)
+            val item = (snapshot as? UiState.Success)?.data?.records?.firstOrNull { it.id == evidenceId }
+            val label = item?.let { stringResource(it.metric.label) } ?: stringResource(R.string.g3_goal_journal_source)
+            JournalPage(header = { JournalBack(back, label) }) {
+                when (val state = snapshot) {
+                    is UiState.Error -> G3Note(stringResource(state.messageResId ?: R.string.g3_permission))
+                    is UiState.Success -> if (item == null) G3Note(stringResource(R.string.g3_no_record))
+                    else JournalCard(padding = 16) {
+                        JournalText(stringResource(R.string.g3_value_unit, G3Number(item.value), stringResource(item.metric.unit)))
+                        G3Note(G3DateNumeric(item.at))
+                        G3Note(stringResource(if (item.manuallyAdded) R.string.g3_goal_manual_source else R.string.g3_goal_sensor_source))
+                    }
+                    else -> G3Note(stringResource(R.string.g3_loading))
+                }
+            }
+        }
         showingSymptoms -> {
             val symptoms by remember(target) { vm.tracking.symptoms(target) }
                 .collectAsStateWithLifecycle(initialValue = UiState.Loading)
