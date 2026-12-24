@@ -1,8 +1,12 @@
 ﻿device=Pixel_7(AVD) - 17 (emulator-5554)
 physical_device=false (no physical Android device available locally)
 api_level=37
-mode=FAKE
-gps_injected=10.7626, 106.6602 (accuracy 5m)
-firebase_rules_emulator=PASS (11/11 tests, 0 failed, JDK 25.0.3, firebase-tools 16.0.1)
+fake_evidence_captured=2026-12-23T12:25+07:00
+emulator_smoke_test_captured=2026-12-24T14:02+07:00
+emulator_project=glueck-app-60a0d (Auth :9099 + Firestore :8080)
+emulator_session_id=loc-85f2ad61-1fad-4cd0-8416-20831b914ff2
+emulator_sequence_progression=1 -> 2 -> 3 -> 5 (LocationForegroundService live push)
+emulator_stop_result=status=STOPPED, latestPoint=null
+directions_intent=com.google.android.apps.maps/com.google.android.maps.MapsActivity
+firebase_rules_emulator=PASS (14/14 tests after main merge, JDK 25.0.3, firebase-tools 16.0.1)
 unit_tests_g5=PASS (:app:testDebugUnitTest --tests "com.glueck.app.features.g5_experience_location.*")
-captured_at=2026-12-23T12:25+07:00
