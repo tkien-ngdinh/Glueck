@@ -165,4 +165,39 @@ data class ShiftReplacementItem(
     val status: ReplacementStatus,
     val candidates: List<ReplacementCandidate>,
     val confirmedReplacementName: String? = null,
+    val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    val engagementId: String? = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+)
+
+// --- S22 (C22): QR Device Pairing & Remote Revocation (#114) ---
+
+enum class DevicePairTokenStatus { ACTIVE, USED, REVOKED, EXPIRED }
+
+data class DevicePairTokenItem(
+    val tokenId: String,
+    val householdId: String,
+    val pairCode: String,
+    val qrPayload: String,
+    val status: DevicePairTokenStatus,
+    val expiresAtEpochMillis: Long,
+    val expiresAtLabel: String,
+    val consumedByAccountId: String? = null,
+    val consumedDeviceId: String? = null,
+)
+
+enum class PairedDeviceStatus { ACTIVE, REVOKED }
+
+data class PairedDeviceItem(
+    val deviceId: String,
+    val householdId: String,
+    val ownerAccountId: String,
+    val deviceName: String,
+    val platform: String = "android",
+    val pairedAccountId: String,
+    val pairedDisplayName: String,
+    val pairTokenId: String,
+    val status: PairedDeviceStatus,
+    val pairedAtLabel: String,
+    val revokedAtLabel: String? = null,
+    val revocationReason: String? = null,
 )

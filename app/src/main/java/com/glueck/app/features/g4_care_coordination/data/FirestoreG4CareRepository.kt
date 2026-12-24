@@ -15,8 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,7 +32,13 @@ import javax.inject.Singleton
 class FirestoreG4CareRepository @Inject constructor(
     private val clients: G4FirebaseClients,
     private val authRepository: AuthRepository,
+    private val deviceRevokeClient: C22DeviceRevokeClient,
 ) : G4CareRepository {
+
+    internal constructor(
+        clients: G4FirebaseClients,
+        authRepository: AuthRepository,
+    ) : this(clients, authRepository, NoOpC22DeviceRevokeClient)
 
     private val firestore: FirebaseFirestore
         get() = clients.firestore
@@ -1086,18 +1090,887 @@ class FirestoreG4CareRepository @Inject constructor(
         )
     }
 
-    // --- Out-of-scope until #114 (S22/S23 fail closed in EMULATOR/FIREBASE) ---
+    // ========================================================================
+    // S22 / C22: Shared Care Assets, Single-Use QR Device Pairing & Revocation (#114)
+    // ========================================================================
 
-    override fun observeAssets(householdId: String): Flow<List<CareAssetItem>> = emptyFlow()
-    override suspend fun reserveAsset(assetId: String, borrowerName: String, startHour: Int, endHour: Int): Result<CareAssetItem> = notConfigured()
-    override suspend fun checkInAssetByQr(qrCode: String, borrowerName: String): Result<CareAssetItem> = notConfigured()
-    override suspend fun returnAssetByQr(qrCode: String, conditionNote: String, needsCheck: Boolean, outOfService: Boolean): Result<CareAssetItem> = notConfigured()
+    override fun observeAssets(householdId: String): Flow<List<CareAssetItem>> = callbackFlow {
+        if (householdId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read shared care assets"))
+            return@callbackFlow
+        }
+        val reg = householdRef(householdId)
+            .collection(COLLECTION_SHARED_ASSETS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
+                val list = snapshot?.documents
+                    ?.mapNotNull { it.toCareAssetItem(householdId) }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
 
-    override fun observeReplacement(requestId: String): Flow<ShiftReplacementItem?> = flowOf(null)
-    override suspend fun recordCandidateOffer(requestId: String, candidateId: String): Result<ShiftReplacementItem> = notConfigured()
-    override suspend fun confirmReplacement(requestId: String, candidateId: String, expectedRevision: Long): Result<ShiftReplacementItem> = notConfigured()
-    override suspend fun markReplacementUnfilled(requestId: String): Result<ShiftReplacementItem> = notConfigured()
-    override suspend fun cancelReplacement(requestId: String): Result<ShiftReplacementItem> = notConfigured()
+    override suspend fun reserveAsset(
+        assetId: String,
+        borrowerName: String,
+        startHour: Int,
+        endHour: Int,
+    ): Result<CareAssetItem> = reserveAsset(
+        assetId = assetId,
+        borrowerName = borrowerName,
+        startHour = startHour,
+        endHour = endHour,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+    )
+
+    override suspend fun reserveAsset(
+        assetId: String,
+        borrowerName: String,
+        startHour: Int,
+        endHour: Int,
+        householdId: String,
+    ): Result<CareAssetItem> = runFirestoreOp {
+        requireSignedInUid()
+        if (householdId.isBlank() || assetId.isBlank() || startHour !in 0..23 || endHour !in 1..24 || startHour >= endHour) {
+            throw ContractError.Forbidden("Invalid reservation hour window")
+        }
+        val trimmedBorrower = borrowerName.trim().ifBlank { currentActorDisplayName(requireSignedInUid()) }
+        val assetRef = householdRef(householdId).collection(COLLECTION_SHARED_ASSETS).document(assetId)
+
+        firestore.runTransaction { tx ->
+            val snap = tx.get(assetRef)
+            if (!snap.exists()) throw ContractError.NotFound("Asset not found: $assetId")
+            val existing = snap.toCareAssetItem(householdId)
+                ?: throw ContractError.NotFound("Invalid asset document: $assetId")
+            if (existing.status == CareAssetStatus.OUT_OF_SERVICE || existing.status == CareAssetStatus.NEEDS_CHECK) {
+                throw ContractError.Busy("Asset is unavailable for reservation")
+            }
+            val overlaps = existing.reservations.any { slot ->
+                C10ShiftLockLogic.intervalsOverlap(slot.startHour, slot.endHour, startHour, endHour)
+            }
+            if (overlaps) {
+                throw ContractError.Conflict(message = "Asset reservation time overlaps")
+            }
+            val newSlot = AssetReservationSlot(
+                reservationId = "res-${UUID.randomUUID()}",
+                borrowerName = trimmedBorrower,
+                startHour = startHour,
+                endHour = endHour,
+            )
+            val nextStatus = if (existing.status == CareAssetStatus.AVAILABLE) {
+                CareAssetStatus.RESERVED
+            } else {
+                existing.status
+            }
+            val updatedReservations = existing.reservations + newSlot
+            tx.update(
+                assetRef,
+                mapOf(
+                    "status" to nextStatus.name,
+                    "reservations" to updatedReservations.map { it.toFirestoreMap() },
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = nextStatus, reservations = updatedReservations)
+        }.await()
+    }
+
+    override suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+    ): Result<CareAssetItem> = checkInAssetByQr(
+        qrCode = qrCode,
+        borrowerName = borrowerName,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+    )
+
+    override suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+    ): Result<CareAssetItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val trimmedCode = qrCode.trim()
+        val trimmedBorrower = borrowerName.trim().ifBlank { currentActorDisplayName(uid) }
+        if (householdId.isBlank() || trimmedCode.isEmpty()) {
+            throw ContractError.Forbidden("Household ID and QR code must not be blank")
+        }
+        val assetDocRef = findAssetRefByQr(householdId, trimmedCode)
+            ?: throw ContractError.NotFound("Unknown asset QR code: $trimmedCode")
+
+        firestore.runTransaction { tx ->
+            val snap = tx.get(assetDocRef)
+            val existing = snap.toCareAssetItem(householdId)
+                ?: throw ContractError.NotFound("Asset not found")
+            if (existing.status == CareAssetStatus.OUT_OF_SERVICE || existing.status == CareAssetStatus.NEEDS_CHECK) {
+                throw ContractError.Busy("Asset cannot be checked in while ${existing.status}")
+            }
+            if (existing.status == CareAssetStatus.IN_USE) {
+                throw ContractError.Conflict(message = "Asset is already in use")
+            }
+            tx.update(
+                assetDocRef,
+                mapOf(
+                    "status" to CareAssetStatus.IN_USE.name,
+                    "currentHolderName" to trimmedBorrower,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = CareAssetStatus.IN_USE, currentHolderName = trimmedBorrower)
+        }.await()
+    }
+
+    override suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+    ): Result<CareAssetItem> = returnAssetByQr(
+        qrCode = qrCode,
+        conditionNote = conditionNote,
+        needsCheck = needsCheck,
+        outOfService = outOfService,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+    )
+
+    override suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+    ): Result<CareAssetItem> = runFirestoreOp {
+        requireSignedInUid()
+        val trimmedCode = qrCode.trim()
+        if (householdId.isBlank() || trimmedCode.isEmpty()) {
+            throw ContractError.Forbidden("Household ID and QR code must not be blank")
+        }
+        val assetDocRef = findAssetRefByQr(householdId, trimmedCode)
+            ?: throw ContractError.NotFound("Unknown asset QR code: $trimmedCode")
+
+        firestore.runTransaction { tx ->
+            val snap = tx.get(assetDocRef)
+            val existing = snap.toCareAssetItem(householdId)
+                ?: throw ContractError.NotFound("Asset not found")
+            val nextStatus = when {
+                outOfService -> CareAssetStatus.OUT_OF_SERVICE
+                needsCheck -> CareAssetStatus.NEEDS_CHECK
+                else -> CareAssetStatus.AVAILABLE
+            }
+            val nextNote = conditionNote.trim().ifEmpty { existing.conditionNote }
+            tx.update(
+                assetDocRef,
+                linkedMapOf<String, Any?>(
+                    "status" to nextStatus.name,
+                    "currentHolderName" to null,
+                    "conditionNote" to nextNote,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = nextStatus, currentHolderName = null, conditionNote = nextNote)
+        }.await()
+    }
+
+    override fun observeActivePairToken(householdId: String): Flow<DevicePairTokenItem?> = callbackFlow {
+        if (householdId.isBlank()) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to observe pairing token"))
+            return@callbackFlow
+        }
+        val reg = householdRef(householdId)
+            .collection(COLLECTION_DEVICE_PAIR_TOKENS)
+            .whereEqualTo("status", DevicePairTokenStatus.ACTIVE.name)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    // Paired non-owner helpers do not list household pair tokens; emit null gracefully.
+                    if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        trySend(null)
+                        return@addSnapshotListener
+                    }
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
+                val now = System.currentTimeMillis()
+                val latest = snapshot?.documents
+                    ?.mapNotNull { it.toDevicePairTokenItem(householdId) }
+                    ?.filter { it.status == DevicePairTokenStatus.ACTIVE && it.expiresAtEpochMillis > now }
+                    ?.maxByOrNull { it.expiresAtEpochMillis }
+                trySend(latest)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun createPairToken(
+        householdId: String,
+        ttlMinutes: Int,
+    ): Result<DevicePairTokenItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val hId = householdId.trim()
+        if (hId.isEmpty() || ttlMinutes !in 1..60) {
+            throw ContractError.Forbidden("Invalid household ID or token TTL")
+        }
+        val tokenId = "tok-${UUID.randomUUID()}"
+        val pairCode = C22QrCodec.generatePairCode()
+        val expiresAtMillis = System.currentTimeMillis() + ttlMinutes * 60_000L
+        val expiresTimestamp = Timestamp(Date(expiresAtMillis))
+
+        householdRef(hId)
+            .collection(COLLECTION_DEVICE_PAIR_TOKENS)
+            .document(tokenId)
+            .set(
+                linkedMapOf<String, Any?>(
+                    "tokenId" to tokenId,
+                    "householdId" to hId,
+                    "createdByAccountId" to uid,
+                    "pairCode" to pairCode,
+                    "status" to DevicePairTokenStatus.ACTIVE.name,
+                    "expiresAt" to expiresTimestamp,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "consumedByAccountId" to null,
+                    "consumedDeviceId" to null,
+                ),
+            )
+            .await()
+
+        DevicePairTokenItem(
+            tokenId = tokenId,
+            householdId = hId,
+            pairCode = pairCode,
+            qrPayload = C22QrCodec.encodePairPayload(hId, tokenId, pairCode),
+            status = DevicePairTokenStatus.ACTIVE,
+            expiresAtEpochMillis = expiresAtMillis,
+            expiresAtLabel = formatTimeLabel(expiresAtMillis),
+        )
+    }
+
+    override fun observePairedDevices(householdId: String): Flow<List<PairedDeviceItem>> = callbackFlow {
+        if (householdId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to observe paired devices"))
+            return@callbackFlow
+        }
+
+        val devicesCol = householdRef(householdId).collection(COLLECTION_DEVICES)
+        var fallbackReg: ListenerRegistration? = null
+
+        val primaryReg = devicesCol.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && fallbackReg == null) {
+                    // Paired non-owner device without SHARED_ASSETS grant listens strictly to its own records.
+                    fallbackReg = devicesCol
+                        .whereEqualTo("pairedAccountId", session.uid)
+                        .addSnapshotListener { selfSnap, selfErr ->
+                            if (selfErr != null) {
+                                close(mapFirestoreError(selfErr))
+                                return@addSnapshotListener
+                            }
+                            val ownDevices = selfSnap?.documents
+                                ?.mapNotNull { it.toPairedDeviceItem(householdId) }
+                                ?.sortedWith(compareByDescending<Pair<Long, PairedDeviceItem>> { it.first }.thenBy { it.second.deviceId })
+                                ?.map { it.second }
+                                .orEmpty()
+                            trySend(ownDevices)
+                        }
+                    return@addSnapshotListener
+                }
+                close(mapFirestoreError(error))
+                return@addSnapshotListener
+            }
+            val allDevices = snapshot?.documents
+                ?.mapNotNull { it.toPairedDeviceItem(householdId) }
+                ?.sortedWith(compareByDescending<Pair<Long, PairedDeviceItem>> { it.first }.thenBy { it.second.deviceId })
+                ?.map { it.second }
+                .orEmpty()
+            trySend(allDevices)
+        }
+
+        awaitClose {
+            primaryReg.remove()
+            fallbackReg?.remove()
+        }
+    }
+
+    override suspend fun pairDeviceByQr(
+        rawQrPayload: String,
+        deviceName: String,
+        pairedDisplayName: String,
+        fallbackHouseholdId: String,
+    ): Result<PairedDeviceItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val trimmedDevice = deviceName.trim().take(80).ifBlank { "Android Device" }
+        val trimmedDisplay = pairedDisplayName.trim().take(80).ifBlank { currentActorDisplayName(uid) }
+
+        val (targetHouseholdId, tokenId, expectedCode) = when (val parsed = C22QrCodec.parseQrCode(rawQrPayload)) {
+            is C22ScannedCode.PairToken -> Triple(parsed.householdId, parsed.tokenId, parsed.pairCode)
+            is C22ScannedCode.ManualPairCode -> {
+                val hId = fallbackHouseholdId.trim()
+                if (hId.isEmpty()) throw ContractError.Forbidden("Household ID is required for manual code")
+                val querySnap = householdRef(hId)
+                    .collection(COLLECTION_DEVICE_PAIR_TOKENS)
+                    .whereEqualTo("pairCode", parsed.pairCode)
+                    .whereEqualTo("status", DevicePairTokenStatus.ACTIVE.name)
+                    .limit(1)
+                    .get(Source.SERVER)
+                    .await()
+                val docSnap = querySnap.documents.firstOrNull()
+                    ?: throw ContractError.NotFound("Pairing code not found or already used")
+                Triple(hId, docSnap.id, parsed.pairCode)
+            }
+            else -> throw ContractError.Forbidden("QR code is not a valid Glueck pairing token")
+        }
+
+        val hhRef = householdRef(targetHouseholdId)
+        val tokenRef = hhRef.collection(COLLECTION_DEVICE_PAIR_TOKENS).document(tokenId)
+        val deviceId = "dev-${UUID.randomUUID()}"
+        val deviceRef = hhRef.collection(COLLECTION_DEVICES).document(deviceId)
+
+        firestore.runTransaction { tx ->
+            val hhSnap = tx.get(hhRef)
+            val ownerAccountId = hhSnap.getString("ownerAccountId")?.takeIf { it.isNotBlank() }
+                ?: throw ContractError.NotFound("Household not found: $targetHouseholdId")
+            val tokSnap = tx.get(tokenRef)
+            if (!tokSnap.exists()) throw ContractError.NotFound("Pairing token not found")
+            val status = tokSnap.getString("status")
+            if (status != DevicePairTokenStatus.ACTIVE.name) {
+                throw ContractError.Conflict(message = "Pairing token has already been used or revoked")
+            }
+            val storedCode = tokSnap.getString("pairCode").orEmpty()
+            if (!storedCode.equals(expectedCode, ignoreCase = true)) {
+                throw ContractError.Forbidden("Pairing verification code mismatch")
+            }
+            val expiresAtMillis = tokSnap.readEpochMillis("expiresAt") ?: 0L
+            if (System.currentTimeMillis() >= expiresAtMillis) {
+                throw ContractError.Expired("Pairing token has expired")
+            }
+
+            tx.update(
+                tokenRef,
+                mapOf(
+                    "status" to DevicePairTokenStatus.USED.name,
+                    "consumedByAccountId" to uid,
+                    "consumedDeviceId" to deviceId,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            tx.set(
+                deviceRef,
+                linkedMapOf<String, Any?>(
+                    "deviceId" to deviceId,
+                    "householdId" to targetHouseholdId,
+                    "ownerAccountId" to ownerAccountId,
+                    "deviceName" to trimmedDevice,
+                    "platform" to "android",
+                    "pairedAccountId" to uid,
+                    "pairedDisplayName" to trimmedDisplay,
+                    "pairTokenId" to tokenId,
+                    "status" to PairedDeviceStatus.ACTIVE.name,
+                    "pairedAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "revokedAt" to null,
+                    "revokedByAccountId" to null,
+                ),
+            )
+
+            PairedDeviceItem(
+                deviceId = deviceId,
+                householdId = targetHouseholdId,
+                ownerAccountId = ownerAccountId,
+                deviceName = trimmedDevice,
+                pairedAccountId = uid,
+                pairedDisplayName = trimmedDisplay,
+                pairTokenId = tokenId,
+                status = PairedDeviceStatus.ACTIVE,
+                pairedAtLabel = currentTimeLabel(),
+            )
+        }.await()
+    }
+
+    override suspend fun revokePairedDevice(
+        householdId: String,
+        deviceId: String,
+        reason: String,
+    ): Result<PairedDeviceItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val hId = householdId.trim()
+        val dId = deviceId.trim()
+        if (hId.isEmpty() || dId.isEmpty()) {
+            throw ContractError.Forbidden("Household ID and device ID must not be blank")
+        }
+        val cleanReason = reason.trim().take(160).ifEmpty { null }
+        val deviceRef = householdRef(hId).collection(COLLECTION_DEVICES).document(dId)
+
+        // Primary path: Render standalone server POST /devices/revoke (revokes device + C02 grant + Auth tokens + FCM).
+        when (val remote = deviceRevokeClient.revokeDevice(hId, dId, cleanReason, revokeAuthTokens = true)) {
+            is RemoteDeviceRevokeResult.Revoked -> {
+                val snap = deviceRef.get(Source.SERVER).await()
+                return@runFirestoreOp snap.toPairedDeviceItem(hId)?.second
+                    ?: PairedDeviceItem(
+                        deviceId = dId,
+                        householdId = hId,
+                        ownerAccountId = uid,
+                        deviceName = dId,
+                        pairedAccountId = "",
+                        pairedDisplayName = "",
+                        pairTokenId = "",
+                        status = PairedDeviceStatus.REVOKED,
+                        pairedAtLabel = "--:--",
+                        revokedAtLabel = currentTimeLabel(),
+                        revocationReason = cleanReason,
+                    )
+            }
+            is RemoteDeviceRevokeResult.Failed -> {
+                if (remote.error is ContractError.Unauthenticated || remote.error is ContractError.Forbidden) {
+                    throw remote.error
+                }
+                // Network / backend cold-start fallback: revoke directly in Firestore so device lock is immediate.
+            }
+            RemoteDeviceRevokeResult.NotConfigured -> {
+                // Local Emulator without standalone HTTP server: fall back directly to Firestore Rules revocation.
+            }
+        }
+
+        val snap = deviceRef.get(Source.SERVER).await()
+        if (!snap.exists()) throw ContractError.NotFound("Paired device not found: $dId")
+        val existing = snap.toPairedDeviceItem(hId)?.second
+            ?: throw ContractError.NotFound("Invalid paired device document: $dId")
+        if (existing.status == PairedDeviceStatus.REVOKED) {
+            return@runFirestoreOp existing
+        }
+
+        deviceRef.update(
+            linkedMapOf<String, Any?>(
+                "status" to PairedDeviceStatus.REVOKED.name,
+                "revokedAt" to FieldValue.serverTimestamp(),
+                "revokedByAccountId" to uid,
+                "revocationReason" to cleanReason,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+
+        existing.copy(
+            status = PairedDeviceStatus.REVOKED,
+            revokedAtLabel = currentTimeLabel(),
+            revocationReason = cleanReason,
+        )
+    }
+
+    // ========================================================================
+    // S23 / C23: Shift Replacements & S09 Handoff Synchronization (#114)
+    // ========================================================================
+
+    override fun observeReplacements(
+        profileId: String,
+        scopedEngagementId: String?,
+    ): Flow<List<ShiftReplacementItem>> = callbackFlow {
+        if (profileId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read shift replacements"))
+            return@callbackFlow
+        }
+        val col = firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection(COLLECTION_SHIFT_REPLACEMENTS)
+        val query = if (!scopedEngagementId.isNullOrBlank()) {
+            col.whereEqualTo("engagementId", scopedEngagementId)
+        } else {
+            col
+        }
+        val reg = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(mapFirestoreError(error))
+                return@addSnapshotListener
+            }
+            val items = snapshot?.documents
+                ?.mapNotNull { it.toShiftReplacementItem(profileId) }
+                ?.sortedWith(compareByDescending<Pair<Long, ShiftReplacementItem>> { it.first }.thenBy { it.second.requestId })
+                ?.map { it.second }
+                .orEmpty()
+            trySend(items)
+        }
+        awaitClose { reg.remove() }
+    }
+
+    override fun observeReplacement(requestId: String): Flow<ShiftReplacementItem?> =
+        observeReplacement(requestId, FakeAccessChecker.DEFAULT_PROFILE_ID)
+
+    override fun observeReplacement(
+        requestId: String,
+        profileId: String,
+    ): Flow<ShiftReplacementItem?> = callbackFlow {
+        if (profileId.isBlank() || requestId.isBlank()) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read shift replacement"))
+            return@callbackFlow
+        }
+        val reg = replacementRef(profileId, requestId).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(mapFirestoreError(error))
+                return@addSnapshotListener
+            }
+            if (snapshot == null || !snapshot.exists()) {
+                trySend(null)
+            } else {
+                trySend(snapshot.toShiftReplacementItem(profileId)?.second)
+            }
+        }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun createReplacementRequest(
+        profileId: String,
+        engagementId: String?,
+        shiftId: String,
+        shiftTimeLabel: String,
+        originalHelperName: String,
+        reason: String,
+        handoffNote: String,
+        scopePreview: String,
+        pendingTasksCount: Int,
+        candidates: List<ReplacementCandidate>,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val trimmedShift = shiftId.trim()
+        val trimmedTime = shiftTimeLabel.trim()
+        val trimmedOriginal = originalHelperName.trim()
+        if (profileId.isBlank() || trimmedShift.isEmpty() || trimmedTime.isEmpty() || trimmedOriginal.isEmpty()) {
+            throw ContractError.Forbidden("Missing required shift replacement fields")
+        }
+        val requestId = "shift-req-${UUID.randomUUID()}"
+        val trimmedReason = reason.trim()
+        val trimmedNote = handoffNote.trim()
+        val trimmedScope = scopePreview.trim()
+        val safePending = pendingTasksCount.coerceAtLeast(0)
+
+        replacementRef(profileId, requestId)
+            .set(
+                linkedMapOf<String, Any?>(
+                    "requestId" to requestId,
+                    "profileId" to profileId,
+                    "engagementId" to engagementId,
+                    "shiftId" to trimmedShift,
+                    "shiftTimeLabel" to trimmedTime,
+                    "originalHelperName" to trimmedOriginal,
+                    "reason" to trimmedReason,
+                    "handoffNote" to trimmedNote,
+                    "scopePreview" to trimmedScope,
+                    "pendingTasksCount" to safePending,
+                    "status" to ReplacementStatus.OPEN.name,
+                    "revision" to 1L,
+                    "candidates" to candidates.map { it.toFirestoreMap() },
+                    "confirmedReplacementName" to null,
+                    "createdByAccountId" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+
+        ShiftReplacementItem(
+            requestId = requestId,
+            shiftId = trimmedShift,
+            shiftTimeLabel = trimmedTime,
+            originalHelperName = trimmedOriginal,
+            reason = trimmedReason,
+            handoffNote = trimmedNote,
+            scopePreview = trimmedScope,
+            pendingTasksCount = safePending,
+            revision = 1L,
+            status = ReplacementStatus.OPEN,
+            candidates = candidates,
+            confirmedReplacementName = null,
+            profileId = profileId,
+            engagementId = engagementId,
+        )
+    }
+
+    override suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(
+        requestId = requestId,
+        candidateId = candidateId,
+        handoffNote = "",
+        profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    )
+
+    override suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(
+        requestId = requestId,
+        candidateId = candidateId,
+        handoffNote = handoffNote,
+        profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    )
+
+    override suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        requireSignedInUid()
+        val ref = replacementRef(profileId, requestId)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
+            val existing = snap.toShiftReplacementItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
+            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+                throw ContractError.Forbidden("Replacement request is already finalized")
+            }
+            val candidate = existing.candidates.firstOrNull { it.candidateId == candidateId }
+                ?: throw ContractError.NotFound("Candidate not found: $candidateId")
+            if (candidate.hasOverlapConflict) {
+                throw ContractError.Conflict(message = "Candidate has a shift overlap")
+            }
+            val nextNote = handoffNote.trim().ifEmpty { existing.handoffNote }
+            val nextCandidates = existing.candidates.map {
+                if (it.candidateId == candidateId) it.copy(offered = true) else it
+            }
+            val nextRevision = existing.revision + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to ReplacementStatus.OFFER_RECEIVED.name,
+                    "handoffNote" to nextNote,
+                    "candidates" to nextCandidates.map { it.toFirestoreMap() },
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(
+                status = ReplacementStatus.OFFER_RECEIVED,
+                handoffNote = nextNote,
+                candidates = nextCandidates,
+                revision = nextRevision,
+            )
+        }.await()
+    }
+
+    override suspend fun declineCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        requireSignedInUid()
+        val ref = replacementRef(profileId, requestId)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
+            val existing = snap.toShiftReplacementItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
+            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+                throw ContractError.Forbidden("Replacement request is already finalized")
+            }
+            if (existing.candidates.none { it.candidateId == candidateId }) {
+                throw ContractError.NotFound("Candidate not found: $candidateId")
+            }
+            val nextCandidates = existing.candidates.map {
+                if (it.candidateId == candidateId) it.copy(offered = false) else it
+            }
+            val hasOffers = nextCandidates.any { it.offered && !it.hasOverlapConflict }
+            val nextStatus = if (hasOffers) ReplacementStatus.OFFER_RECEIVED else ReplacementStatus.OPEN
+            val nextRevision = existing.revision + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to nextStatus.name,
+                    "candidates" to nextCandidates.map { it.toFirestoreMap() },
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = nextStatus, candidates = nextCandidates, revision = nextRevision)
+        }.await()
+    }
+
+    override suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+    ): Result<ShiftReplacementItem> = confirmReplacement(
+        requestId = requestId,
+        candidateId = candidateId,
+        expectedRevision = expectedRevision,
+        profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    )
+
+    override suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val actorName = currentActorDisplayName(uid)
+        val ref = replacementRef(profileId, requestId)
+
+        val confirmed = firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
+            val existing = snap.toShiftReplacementItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
+            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+                throw ContractError.Forbidden("Replacement already finalized")
+            }
+            if (existing.revision != expectedRevision) {
+                throw ContractError.Conflict(
+                    serverRevision = existing.revision,
+                    message = "Stale replacement revision",
+                )
+            }
+            val candidate = existing.candidates.firstOrNull { it.candidateId == candidateId }
+                ?: throw ContractError.NotFound("Candidate not found: $candidateId")
+            if (!candidate.offered) {
+                throw ContractError.Forbidden("Candidate must accept offer before commit")
+            }
+            if (candidate.hasOverlapConflict) {
+                throw ContractError.Conflict(message = "Candidate has a shift overlap")
+            }
+            val nextRevision = existing.revision + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to ReplacementStatus.REPLACED.name,
+                    "confirmedReplacementName" to candidate.displayName,
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(
+                status = ReplacementStatus.REPLACED,
+                confirmedReplacementName = candidate.displayName,
+                revision = nextRevision,
+            )
+        }.await()
+
+        // Best-effort sync of append-only C23 shift handover log into S09 handoffs for both giver & receiver.
+        val noteSuffix = confirmed.handoffNote.takeIf { it.isNotBlank() }?.let { " Ghi chú: $it" }.orEmpty()
+        val summary = "Chuyển giao ca ${confirmed.shiftTimeLabel} từ ${confirmed.originalHelperName} sang ${confirmed.confirmedReplacementName}.$noteSuffix"
+        runCatching {
+            createAndSendHandoff(
+                profileId = profileId,
+                authorName = actorName,
+                summary = summary,
+                sourceReference = "C23 · ${confirmed.shiftId}",
+            )
+        }
+
+        confirmed
+    }
+
+    override suspend fun markReplacementUnfilled(requestId: String): Result<ShiftReplacementItem> =
+        markReplacementUnfilled(requestId, FakeAccessChecker.DEFAULT_PROFILE_ID)
+
+    override suspend fun markReplacementUnfilled(
+        requestId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        requireSignedInUid()
+        val ref = replacementRef(profileId, requestId)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
+            val existing = snap.toShiftReplacementItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
+            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+                throw ContractError.Forbidden("Replacement already finalized")
+            }
+            val nextRevision = existing.revision + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to ReplacementStatus.UNFILLED.name,
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = ReplacementStatus.UNFILLED, revision = nextRevision)
+        }.await()
+    }
+
+    override suspend fun cancelReplacement(requestId: String): Result<ShiftReplacementItem> =
+        cancelReplacement(requestId, FakeAccessChecker.DEFAULT_PROFILE_ID)
+
+    override suspend fun cancelReplacement(
+        requestId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = runFirestoreOp {
+        requireSignedInUid()
+        val ref = replacementRef(profileId, requestId)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
+            val existing = snap.toShiftReplacementItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
+            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+                throw ContractError.Forbidden("Replacement already finalized")
+            }
+            val nextRevision = existing.revision + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to ReplacementStatus.CANCELED.name,
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = ReplacementStatus.CANCELED, revision = nextRevision)
+        }.await()
+    }
+
+    private suspend fun findAssetRefByQr(householdId: String, qrCode: String): DocumentReference? {
+        val snap = householdRef(householdId)
+            .collection(COLLECTION_SHARED_ASSETS)
+            .whereEqualTo("qrCode", qrCode)
+            .limit(1)
+            .get(Source.SERVER)
+            .await()
+        return snap.documents.firstOrNull()?.reference
+    }
+
+    private fun householdRef(householdId: String): DocumentReference =
+        firestore.collection(COLLECTION_HOUSEHOLDS).document(householdId)
+
+    private fun replacementRef(profileId: String, requestId: String): DocumentReference =
+        firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection(COLLECTION_SHIFT_REPLACEMENTS)
+            .document(requestId)
 
     private fun engagementRef(profileId: String, engagementId: String): DocumentReference =
         firestore.collection(COLLECTION_PROFILES)
@@ -1156,9 +2029,6 @@ class FirestoreG4CareRepository @Inject constructor(
             ),
         )
     }
-
-    private fun <T> notConfigured(): Result<T> =
-        Result.failure(ContractError.NotFound("Feature is outside C02/C09/C10 Firestore scope (scheduled in #114)"))
 
     private fun requireSignedInUid(): String {
         val session = authRepository.currentSession.value
@@ -1345,7 +2215,131 @@ class FirestoreG4CareRepository @Inject constructor(
     private fun formatTimeLabel(epochMillis: Long): String =
         if (epochMillis <= 0L) "--:--" else SimpleDateFormat("HH:mm", Locale.US).format(Date(epochMillis))
 
+    private fun DocumentSnapshot.toCareAssetItem(householdId: String): CareAssetItem? {
+        val name = getString("name") ?: return null
+        val qrCode = getString("qrCode") ?: return null
+        val status = getString("status")?.let { raw -> CareAssetStatus.entries.firstOrNull { it.name == raw } }
+            ?: CareAssetStatus.AVAILABLE
+        val reservations = (get("reservations") as? List<*>)
+            ?.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val resId = map["reservationId"] as? String ?: return@mapNotNull null
+                val borrower = map["borrowerName"] as? String ?: "—"
+                val startH = (map["startHour"] as? Number)?.toInt() ?: return@mapNotNull null
+                val endH = (map["endHour"] as? Number)?.toInt() ?: return@mapNotNull null
+                AssetReservationSlot(resId, borrower, startH, endH)
+            }
+            .orEmpty()
+        return CareAssetItem(
+            assetId = getString("assetId") ?: id,
+            householdId = getString("householdId") ?: householdId,
+            name = name,
+            qrCode = qrCode,
+            currentHolderName = getString("currentHolderName"),
+            status = status,
+            conditionNote = getString("conditionNote").orEmpty(),
+            reservations = reservations,
+        )
+    }
+
+    private fun DocumentSnapshot.toDevicePairTokenItem(householdId: String): DevicePairTokenItem? {
+        val pairCode = getString("pairCode") ?: return null
+        val tokenId = getString("tokenId") ?: id
+        val hId = getString("householdId") ?: householdId
+        val status = getString("status")?.let { raw -> DevicePairTokenStatus.entries.firstOrNull { it.name == raw } }
+            ?: DevicePairTokenStatus.ACTIVE
+        val expiresAt = readEpochMillis("expiresAt") ?: 0L
+        return DevicePairTokenItem(
+            tokenId = tokenId,
+            householdId = hId,
+            pairCode = pairCode,
+            qrPayload = C22QrCodec.encodePairPayload(hId, tokenId, pairCode),
+            status = status,
+            expiresAtEpochMillis = expiresAt,
+            expiresAtLabel = formatTimeLabel(expiresAt),
+            consumedByAccountId = getString("consumedByAccountId"),
+            consumedDeviceId = getString("consumedDeviceId"),
+        )
+    }
+
+    private fun DocumentSnapshot.toPairedDeviceItem(householdId: String): Pair<Long, PairedDeviceItem>? {
+        val deviceName = getString("deviceName") ?: return null
+        val pairedAccountId = getString("pairedAccountId") ?: return null
+        val status = getString("status")?.let { raw -> PairedDeviceStatus.entries.firstOrNull { it.name == raw } }
+            ?: PairedDeviceStatus.ACTIVE
+        val pairedAt = readEpochMillis("pairedAt") ?: 0L
+        val revokedAt = readEpochMillis("revokedAt")
+        return pairedAt to PairedDeviceItem(
+            deviceId = getString("deviceId") ?: id,
+            householdId = getString("householdId") ?: householdId,
+            ownerAccountId = getString("ownerAccountId").orEmpty(),
+            deviceName = deviceName,
+            platform = getString("platform") ?: "android",
+            pairedAccountId = pairedAccountId,
+            pairedDisplayName = getString("pairedDisplayName").orEmpty().ifBlank { pairedAccountId },
+            pairTokenId = getString("pairTokenId").orEmpty(),
+            status = status,
+            pairedAtLabel = formatTimeLabel(pairedAt),
+            revokedAtLabel = revokedAt?.let { formatTimeLabel(it) },
+            revocationReason = getString("revocationReason"),
+        )
+    }
+
+    private fun DocumentSnapshot.toShiftReplacementItem(profileId: String): Pair<Long, ShiftReplacementItem>? {
+        val shiftId = getString("shiftId") ?: return null
+        val shiftTimeLabel = getString("shiftTimeLabel") ?: return null
+        val originalHelperName = getString("originalHelperName") ?: return null
+        val status = getString("status")?.let { raw -> ReplacementStatus.entries.firstOrNull { it.name == raw } }
+            ?: ReplacementStatus.OPEN
+        val updatedAt = readEpochMillis("updatedAt") ?: readEpochMillis("createdAt") ?: 0L
+        val candidates = (get("candidates") as? List<*>)
+            ?.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val cId = map["candidateId"] as? String ?: return@mapNotNull null
+                val name = map["displayName"] as? String ?: return@mapNotNull null
+                val overlap = map["hasOverlapConflict"] as? Boolean ?: false
+                val offered = map["offered"] as? Boolean ?: false
+                ReplacementCandidate(cId, name, overlap, offered)
+            }
+            .orEmpty()
+        return updatedAt to ShiftReplacementItem(
+            requestId = getString("requestId") ?: id,
+            shiftId = shiftId,
+            shiftTimeLabel = shiftTimeLabel,
+            originalHelperName = originalHelperName,
+            reason = getString("reason").orEmpty(),
+            handoffNote = getString("handoffNote").orEmpty(),
+            scopePreview = getString("scopePreview").orEmpty(),
+            pendingTasksCount = getLong("pendingTasksCount")?.toInt() ?: 0,
+            revision = getLong("revision") ?: 1L,
+            status = status,
+            candidates = candidates,
+            confirmedReplacementName = getString("confirmedReplacementName"),
+            profileId = getString("profileId") ?: profileId,
+            engagementId = getString("engagementId"),
+        )
+    }
+
+    private fun AssetReservationSlot.toFirestoreMap(): Map<String, Any> = mapOf(
+        "reservationId" to reservationId,
+        "borrowerName" to borrowerName,
+        "startHour" to startHour,
+        "endHour" to endHour,
+    )
+
+    private fun ReplacementCandidate.toFirestoreMap(): Map<String, Any> = mapOf(
+        "candidateId" to candidateId,
+        "displayName" to displayName,
+        "hasOverlapConflict" to hasOverlapConflict,
+        "offered" to offered,
+    )
+
     private companion object {
+        const val COLLECTION_HOUSEHOLDS = "households"
+        const val COLLECTION_SHARED_ASSETS = "shared_assets"
+        const val COLLECTION_DEVICE_PAIR_TOKENS = "device_pair_tokens"
+        const val COLLECTION_DEVICES = "devices"
+        const val COLLECTION_SHIFT_REPLACEMENTS = "shift_replacements"
         const val COLLECTION_PROFILES = "profiles"
         const val COLLECTION_USERS = "users"
         const val COLLECTION_CARE_TASKS = "care_tasks"
