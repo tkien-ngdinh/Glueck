@@ -698,3 +698,81 @@ test("C21 DuplicateReview accepts only a suspected pair", async () => {
   await assertFails(again(["noLot", "donePlan"]));
   await assertSucceeds(again(["noLot", "sameDay"]));
 });
+
+const changeSetId = "cs-" + "a".repeat(64);
+const transitionPath = [...profile, "medication_transitions", changeSetId];
+
+function transitionRecord(uid, lines = 1) {
+  return {
+    g2Kind: "transition", digest: "b".repeat(64), sourceIds: ["rx"], prescribedAt: 1, appliedAt: Date.now(), appliedBy: uid,
+    lines: Array.from({ length: lines }, () => ({ kind: "STOP", old: product, oldAt: 1, new: null, newAt: null, doseText: null,
+      canceledIds: ["intake"], createdIds: [] })),
+  };
+}
+
+async function seedDoses(ids, sources = ["rx"]) {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const id of sources) await setDoc(doc(db, ...profile, "medications", id), { g2Kind: "prescription", product, savedAt: 1 });
+    for (const id of ids) {
+      await setDoc(doc(db, ...profile, "medication_intakes", id), { ...plannedIntake(), scheduleId: id, occurrenceId: id });
+    }
+  });
+}
+
+function applyChangeSet(uid, old, created, record = transitionRecord(uid)) {
+  const db = environment.authenticatedContext(uid).firestore();
+  return runTransaction(db, async (txn) => {
+    const path = id => doc(db, ...profile, "medication_intakes", id);
+    if ((await txn.get(doc(db, ...transitionPath))).exists()) return;
+    for (const id of old) await txn.get(path(id));
+    for (const id of old) txn.update(path(id), { status: "CANCELED", version: 2, changedAt: Date.now() });
+    for (const [id, source] of created) {
+      txn.set(path(id), { ...plannedIntake(), scheduleId: id, occurrenceId: id, medicationId: source, prescriptionId: source });
+    }
+    txn.set(doc(db, ...transitionPath), record);
+  });
+}
+
+test("C17 a full ChangeSet commits for the owner and a MEDICATION writer, with its record", async () => {
+  const sources = Array.from({ length: 10 }, (_, i) => `rx-${i}`);
+  const old = Array.from({ length: 40 }, (_, i) => `old-${i}`);
+  for (const uid of ["owner", "issuer"]) {
+    await environment.clearFirestore();
+    await seedDoses(old, sources);
+    await environment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, ...profile), { ownerAccountId: "owner" });
+      await grant(db, "issuer", "PROFILE", profile[1], { MEDICATION: ["READ", "WRITE"] });
+    });
+    const created = old.map((_, i) => [`new-${i}`, sources[i % 10]]);
+    await assertSucceeds(applyChangeSet(uid, old, created, { ...transitionRecord(uid, 10), sourceIds: sources }));
+    assert.equal((await getDoc(access(uid, [...profile, "medication_intakes", "old-39"]))).data().status, "CANCELED");
+    assert.equal((await getDoc(access(uid, transitionPath))).data().lines.length, 10);
+  }
+});
+
+test("C17 one rejected dose rolls the whole ChangeSet back", async () => {
+  await seedDoses(["keep-1", "keep-2"]);
+  await assertFails(applyChangeSet("owner", ["keep-1", "keep-2"], [["new-1", "rx"], ["new-2", "missing-rx"]]));
+  for (const id of ["keep-1", "keep-2"]) {
+    assert.equal((await getDoc(access("owner", [...profile, "medication_intakes", id]))).data().status, "SCHEDULED");
+  }
+  assert.equal((await getDoc(access("owner", [...profile, "medication_intakes", "new-1"]))).exists(), false);
+  assert.equal((await getDoc(access("owner", transitionPath))).exists(), false);
+});
+
+test("C17 the record is immutable, well formed and needs MEDICATION WRITE", async () => {
+  const record = transitionRecord("owner");
+  await assertFails(setDoc(access("caregiver", transitionPath), transitionRecord("caregiver")));
+  await assertFails(getDoc(access("stock", transitionPath)));
+  await assertFails(setDoc(access("owner", [...profile, "medication_transitions", "latest"]), record));
+  for (const change of [{ appliedBy: "issuer" }, { digest: "x" }, { lines: [] }, { sourceIds: [] }, { extra: true },
+    { lines: transitionRecord("owner", 11).lines }]) {
+    await assertFails(setDoc(access("owner", transitionPath), { ...record, ...change }));
+  }
+  await assertSucceeds(setDoc(access("owner", transitionPath), record));
+  await assertSucceeds(getDoc(access("caregiver", transitionPath)));
+  await assertFails(updateDoc(access("owner", transitionPath), { digest: "c".repeat(64) }));
+  await assertFails(setDoc(access("owner", transitionPath), record));
+});

@@ -38,6 +38,13 @@ import com.glueck.app.features.g2_medication.data.SavedVaccination
 import com.glueck.app.features.g2_medication.data.CertificatePreview
 import com.glueck.app.features.g2_medication.data.CertificateRenderer
 import com.glueck.app.features.g2_medication.data.demoChangeSet
+import com.glueck.app.features.g2_medication.data.G2Clock
+import com.glueck.app.features.g2_medication.data.LineDraft
+import com.glueck.app.features.g2_medication.data.MedicationChangeSet
+import com.glueck.app.features.g2_medication.data.TransitionLine
+import com.glueck.app.features.g2_medication.data.TransitionReview
+import com.glueck.app.features.g2_medication.data.decide
+import com.glueck.app.features.g2_medication.data.doseDue
 import com.glueck.app.features.g2_medication.data.g2Result
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
@@ -104,12 +111,15 @@ internal data class G2ActionState(val busyId: String? = null, val errorRes: Int?
 internal abstract class G2WritingViewModel(
     private val access: G2Access,
     private val writes: G2PendingWrites,
-    private val target: String,
+    private val target: () -> String,
     private val kinds: Set<G2WriteKind>,
 ) : G2ScreenViewModel(access) {
+    constructor(access: G2Access, writes: G2PendingWrites, target: String, kinds: Set<G2WriteKind>) :
+        this(access, writes, { target }, kinds)
+
     private val actionState = MutableStateFlow(G2ActionState())
     val action = actionState.asStateFlow()
-    val pending = load(writes.updates) { writes.pending(target, kinds) }
+    val pending = load(writes.updates) { writes.pending(target(), kinds) }
     private var actionJob: Job? = null
 
     init {
@@ -125,13 +135,13 @@ internal abstract class G2WritingViewModel(
         }
     }
 
-    fun retryPending() = execute("retry") { writes.retry(target, kinds) }
+    fun retryPending() = execute("retry") { writes.retry(target(), kinds) }
 
     protected fun submit(command: G2WriteCommand) {
-        execute(command.kind.name) { writes.submit(target, command) }
+        execute(command.kind.name) { writes.submit(target(), command) }
     }
 
-    protected fun execute(id: String, work: suspend () -> Unit) {
+    protected fun execute(id: String, errorRes: (Throwable) -> Int = Throwable::g2ErrorRes, work: suspend () -> Unit) {
         if (actionState.value.busyId != null) return
         val session = access.session.value
         actionState.value = G2ActionState(busyId = id)
@@ -143,7 +153,7 @@ internal abstract class G2WritingViewModel(
                     access.requireCurrentSession(session)
                 }
                 if (access.session.value === session) {
-                    actionState.value = G2ActionState(errorRes = result.exceptionOrNull()?.g2ErrorRes())
+                    actionState.value = G2ActionState(errorRes = result.exceptionOrNull()?.let(errorRes))
                     if (!access.demo || result.isSuccess) reload()
                 }
             } finally {
@@ -154,8 +164,10 @@ internal abstract class G2WritingViewModel(
         }
     }
 
-    protected fun actionError(error: Throwable) {
-        actionState.value = G2ActionState(errorRes = error.g2ErrorRes())
+    protected fun actionError(error: Throwable) = actionError(error.g2ErrorRes())
+
+    protected fun actionError(errorRes: Int) {
+        actionState.value = G2ActionState(errorRes = errorRes)
     }
 }
 
@@ -286,19 +298,70 @@ internal class HouseholdInventoryViewModel @Inject constructor(
     }
 }
 
+/** Either the fixed FAKE comparison of the S17 frame or the review of saved data. */
+internal data class TransitionScreenData(
+    val demo: MedicationChangeSet? = null,
+    val review: TransitionReview? = null,
+    val mayWrite: Boolean = false,
+)
+
 @HiltViewModel
 internal class PrescriptionTransitionViewModel @Inject constructor(
     savedState: SavedStateHandle,
-    access: G2Access,
-) : G2ScreenViewModel(access) {
+    private val access: G2Access,
+    repository: G2Repository,
+    private val writes: G2PendingWrites,
+    private val clock: G2Clock,
+) : G2WritingViewModel(access, writes, { access.session.value.activeProfileId.orEmpty() }, setOf(G2WriteKind.TRANSITION)) {
+    val demo = access.demo
     private val changeSetId = savedState.get<String>("changeSetId").orEmpty()
-    val screen = load {
-        val profileId = access.session.value.activeProfileId.orEmpty()
+    private val decisions = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
+
+    /** Decisions of the user by [draftKey]; lines without one show the suggestion of the diff. */
+    val drafts = decisions.asStateFlow()
+
+    val screen: StateFlow<UiState<TransitionScreenData>> = load(repository.changes) {
+        val session = access.session.value
+        val profileId = session.activeProfileId.orEmpty()
         access.require(profileId, CareScope.MEDICATION, CareAction.READ)
-        // The FAKE change set belongs to the demo profile.
-        if (access.demo && profileId == DEMO_PROFILE_ID) demoChangeSet().takeIf { it.id == changeSetId } else null
+        if (access.demo) {
+            // The FAKE change set belongs to the demo profile.
+            return@load demoChangeSet().takeIf { profileId == DEMO_PROFILE_ID && it.id == changeSetId }?.let { TransitionScreenData(demo = it) }
+        }
+        val mayWrite = g2Result { access.require(profileId, CareScope.MEDICATION, CareAction.WRITE) }.isSuccess
+        val review = repository.transition(profileId, changeSetId)
+        access.requireCurrentSession(session)
+        review?.let { TransitionScreenData(review = it, mayWrite = mayWrite) }
     }
+
+    fun save(line: TransitionLine, draft: LineDraft) = decisions.update { it + (line.draftKey to draft) }
+
+    /**
+     * Sends every confirmed line as one ChangeSet. Its ID is the request ID, so a retry cannot apply it twice.
+     * A review that no longer fits is read again; lines whose doses did not change keep their decision.
+     */
+    fun apply(review: TransitionReview) {
+        val now = clock.now()
+        val confirmed = review.lines.mapNotNull { it.decide(drafts.value.of(it), now) }
+        if (review.doseDue(now) || confirmed.size != review.lines.size) {
+            actionError(review.errorRes(ContractError.Conflict()))
+            return reload()
+        }
+        execute(G2WriteKind.TRANSITION.name, { review.errorRes(it) }) {
+            writes.submit(review.profileId, G2WriteCommand.Transition(review.id, review.sources.map(SavedPrescription::id), confirmed))
+        }
+    }
+
+    /** A dose can also come due between the check above and the commit, so the clock is read again. */
+    private fun TransitionReview.errorRes(error: Throwable): Int =
+        if (error is ContractError.Conflict && doseDue(clock.now())) R.string.g2_s17_dose_due_error else error.g2ErrorRes()
 }
+
+/** Includes the dose versions, so a decision made on an older schedule is asked again. */
+private val TransitionLine.draftKey get() =
+    key + doses.joinToString("") { "|${it.occurrence.occurrenceId}:${it.occurrence.scheduleVersion}" }
+
+internal fun Map<String, LineDraft>.of(line: TransitionLine): LineDraft = this[line.draftKey] ?: LineDraft(line.suggested)
 
 internal data class VaccinationScreenData(
     val log: VaccinationLog,

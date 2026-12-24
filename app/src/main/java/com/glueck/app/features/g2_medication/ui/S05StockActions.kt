@@ -147,7 +147,7 @@ private const val LISTED_LOTS = 2
 
 /** Full-screen page over S05 and its bottom bar. The content scrolls; [footer] stays 30dp above the edge or above the keyboard. */
 @Composable
-private fun StockPage(
+internal fun StockPage(
     onBack: () -> Unit,
     chips: @Composable RowScope.() -> Unit,
     chipsAtEnd: Boolean = false,
@@ -199,7 +199,7 @@ private fun StockPage(
 }
 
 @Composable
-private fun StockTitle(text: String, subtitle: String? = null) {
+internal fun StockTitle(text: String, subtitle: String? = null) {
     Spacer(Modifier.height(if (subtitle == null) 14.2.dp else 12.2.dp))
     FrameText(text, Modifier.semantics { heading() }, style = frameText(32, FontWeight.Bold, -1.02f), color = MaterialTheme.colorScheme.onBackground)
     if (subtitle != null) {
@@ -211,7 +211,7 @@ private fun StockTitle(text: String, subtitle: String? = null) {
 
 /** 40dp pill of the header and of the quick amounts. [selected] is null for a plain action. */
 @Composable
-private fun StockChip(text: String, selected: Boolean?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun StockChip(text: String, selected: Boolean?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = GlueckTheme.colors
     val on = selected == true
     Surface(
@@ -428,14 +428,14 @@ private fun QuickAmounts(quantity: BigDecimal, issued: BigDecimal?, number: Numb
 }
 
 @Composable
-private fun FieldLabel(text: String) {
+internal fun FieldLabel(text: String) {
     FrameText(text, style = frameText(13, FontWeight.Medium, -0.5f), color = figmaLabel)
     Gap(10)
 }
 
 /** Pill input: 52dp under a label as in S07, or 44dp with centred text as the note of S23. */
 @Composable
-private fun StockInput(
+internal fun StockInput(
     label: Int,
     value: String,
     update: (String) -> Unit,
@@ -487,7 +487,7 @@ private fun ThresholdCard(value: String, unit: String, current: String?, update:
 
 /** The bordered note with the sparkle mark. */
 @Composable
-private fun StockNote(title: String, body: String) = Surface(
+internal fun StockNote(title: String, body: String) = Surface(
     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, if (isDarkTheme) Cyan600.copy(alpha = 0.35f) else Indigo100),
 ) {

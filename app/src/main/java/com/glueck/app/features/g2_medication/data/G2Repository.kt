@@ -19,6 +19,10 @@ internal interface G2Repository {
     suspend fun today(profileId: String): G2Today
     suspend fun createIntake(profileId: String, input: ScheduleInput): Unit = unavailable()
     suspend fun reviseIntake(profileId: String, command: G2WriteCommand.ScheduleChange): Unit = unavailable()
+
+    /** C17 comparison of [changeSetId], or of the newest saved prescription. Null when there is nothing to compare. */
+    suspend fun transition(profileId: String, changeSetId: String): TransitionReview? = unavailable()
+    suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition): Unit = unavailable()
     suspend fun confirm(profileId: String, occurrenceId: String, version: Long)
     suspend fun snooze(profileId: String, occurrenceId: String, version: Long)
     suspend fun lots(householdId: String): List<StockLot>
@@ -170,6 +174,59 @@ internal class FirestoreG2Repository @Inject constructor(
         }
     }
     override suspend fun lots(householdId: String) = store.lots(householdId)
+
+    override suspend fun transition(profileId: String, changeSetId: String): TransitionReview? {
+        val session = access.session.value
+        val transitions = store.transitions(profileId)
+        val followUp = followUpPrescription(changeSetId, store.prescriptions(profileId))
+        val id = followUp?.let { rows -> transitionId(rows.map(SavedPrescription::id)) } ?: changeSetId
+        val applied = transitions.find { it.id == id }
+        if (applied == null && followUp == null) return null
+        val intakes = store.intakes(profileId)
+        val (name, household) = g2Result { store.profileHeader(profileId) }.getOrDefault(null to null)
+        access.requireCurrentSession(session)
+        val review = if (applied != null) {
+            TransitionReview(id, profileId, followUp.orEmpty(), emptyList(), name, applied,
+                reminderError = !reconcile(profileId, applied.doseIds, intakes))
+        } else {
+            val now = clock.now()
+            val regimen = currentRegimen(intakes, now)
+            val lots = cabinets(regimen, household)
+            val lines = diffTransition(regimen, followUp.orEmpty())
+                .map { it.copy(stock = checkTransitionStock(it.product, it.doses, lots, now)) }
+            TransitionReview(id, profileId, followUp.orEmpty(), lines, name)
+        }
+        access.requireCurrentSession(session)
+        return review
+    }
+
+    /** Lots of every household this profile draws from that the caller may read, null when there is none. */
+    private suspend fun cabinets(doses: List<SavedIntake>, profileHousehold: String?): List<StockLot>? =
+        (doses.mapNotNull { it.allocation?.householdId } + listOfNotNull(profileHousehold)).distinct()
+            .mapNotNull { id -> g2Result { store.lots(id) }.getOrNull() }
+            .takeIf { it.isNotEmpty() }?.flatten()
+
+    override suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) {
+        val session = access.session.value
+        store.applyTransition(profileId, command)
+        access.requireCurrentSession(session)
+        // The commit stands on its own. S17 reads the saved doses again and shows alarms that still wait.
+        g2Result {
+            val applied = store.transitions(profileId).first { it.id == command.changeSetId }
+            reconcile(profileId, applied.doseIds, store.intakes(profileId))
+        }
+    }
+
+    /** T02a follows the saved doses: canceled ones drop their alarm, new ones get theirs. False when any still waits. */
+    private suspend fun reconcile(profileId: String, ids: Collection<String>, intakes: List<SavedIntake>): Boolean {
+        val session = access.session.value
+        val byId = intakes.associateBy { it.occurrence.occurrenceId }
+        return ids.count { id ->
+            access.requireCurrentSession(session)
+            val dose = byId[id]
+            dose == null || g2Result { reminders.intake(profileId, dose) }.isFailure
+        } == 0
+    }
     override suspend fun purchaseDrafts(householdId: String) = store.purchaseDrafts(householdId)
     override suspend fun postPurchase(
         householdId: String, id: String, quantity: BigDecimal, unit: String, expiresAt: Long, batchCode: String?,
