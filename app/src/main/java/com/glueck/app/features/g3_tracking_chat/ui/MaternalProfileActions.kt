@@ -8,6 +8,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,11 +47,13 @@ internal class MaternalProfileViewModel @Inject constructor(
 
 @Composable
 internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewModel = hiltViewModel()) {
+    var linkRefresh by remember(target) { mutableIntStateOf(0) }
     val dueDate by remember(target) { vm.repository.dueDate(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val links by remember(target) { vm.repository.links(target) }
+    val links by remember(target, linkRefresh) { vm.repository.links(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var profiles by remember(target) { mutableStateOf<List<Profile>>(emptyList()) }
+    var linkedProfiles by remember(target) { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     val linked = (links as? UiState.Success)?.data.orEmpty()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -59,13 +62,21 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
     LaunchedEffect(target, linked, dialog) {
         profiles = vm.profiles.visibleProfiles().getOrDefault(emptyList())
     }
+    LaunchedEffect(target, linked) {
+        linkedProfiles = linked.mapNotNull { link ->
+            vm.profiles.profile(link.childProfileId).getOrNull()?.let { link.childProfileId to it }
+        }.toMap()
+    }
     val original = (dueDate as? UiState.Success)?.data
     fun launchSave(action: suspend () -> Result<Unit>) {
         saving = true
         failed = false
         scope.launch {
             try {
-                action().onSuccess { dialog = null }.onFailure { failed = true }
+                action().onSuccess {
+                    if (dialog == "child") linkRefresh++
+                    dialog = null
+                }.onFailure { failed = true }
             } finally { saving = false }
         }
     }
@@ -78,7 +89,7 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         if (linked.isNotEmpty()) {
             JournalText(stringResource(R.string.g3_linked_children))
             for (link in linked) {
-                profiles.firstOrNull { it.profileId == link.childProfileId }?.let { G3Note(it.displayName) }
+                linkedProfiles[link.childProfileId]?.let { G3Note(it.displayName) }
             }
         }
         if (links is UiState.Success) {
