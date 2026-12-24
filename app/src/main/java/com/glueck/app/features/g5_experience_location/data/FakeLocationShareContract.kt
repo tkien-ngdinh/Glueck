@@ -128,6 +128,7 @@ class FakeLocationShareContract internal constructor(
             latestPoint = initialPoint,
             lastSequence = initialPoint?.sequence ?: 0L,
             viewerCount = initialViewers.size,
+            isEmergencySos = request.isEmergencySos,
         )
         sessionsById[shareId] = StoredSession(session = session, viewerAccountIds = initialViewers)
         requestKey?.let { shareIdByRequestId[it] = shareId }

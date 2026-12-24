@@ -41,6 +41,15 @@ class LocationSharingViewModel @Inject constructor(
     private val _selectedTtl = MutableStateFlow(LocationShareTtl.MINUTES_30)
     val selectedTtl: StateFlow<LocationShareTtl> = _selectedTtl.asStateFlow()
 
+    private val _isEmergencySos = MutableStateFlow(false)
+    val isEmergencySos: StateFlow<Boolean> = _isEmergencySos.asStateFlow()
+
+    private val _hasLocationPermission = MutableStateFlow(true)
+    val hasLocationPermission: StateFlow<Boolean> = _hasLocationPermission.asStateFlow()
+
+    private val _isGpsEnabled = MutableStateFlow(true)
+    val isGpsEnabled: StateFlow<Boolean> = _isGpsEnabled.asStateFlow()
+
     private val _state = MutableStateFlow<UiState<List<LocationShareSession>>>(UiState.Loading)
     val state: StateFlow<UiState<List<LocationShareSession>>> = _state.asStateFlow()
 
@@ -70,6 +79,24 @@ class LocationSharingViewModel @Inject constructor(
 
     fun retry() = reload.update { it + 1 }
 
+    /**
+     * Silently refreshes visible sessions so S24 reflects live GPS points pushed by
+     * [com.glueck.app.features.g5_experience_location.location.LocationForegroundService]
+     * or stops triggered from the notification without wiping the screen on transient hiccups.
+     */
+    fun refreshSilently() {
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank() || _busy.value) return
+        val profileId = session.activeProfileId ?: "profile-self-001"
+        viewModelScope.launch {
+            locationShareContract.getVisibleSessions(actorId = session.uid, profileId = profileId)
+                .onSuccess { list ->
+                    val sorted = list.sortedByDescending { it.status == LocationShareStatus.ACTIVE }
+                    _state.value = UiState.Success(sorted)
+                }
+        }
+    }
+
     fun selectMode(mode: LocationShareMode) {
         _selectedMode.value = mode
     }
@@ -78,7 +105,26 @@ class LocationSharingViewModel @Inject constructor(
         _selectedTtl.value = ttl
     }
 
-    fun startSharing() {
+    fun setEmergencySos(enabled: Boolean) {
+        _isEmergencySos.value = enabled
+        if (enabled) {
+            _selectedMode.value = LocationShareMode.LIVE
+        }
+    }
+
+    fun updateLocationPermission(granted: Boolean) {
+        _hasLocationPermission.value = granted
+    }
+
+    fun updateGpsEnabled(enabled: Boolean) {
+        _isGpsEnabled.value = enabled
+    }
+
+    fun startSharing(
+        deviceId: String = "device-demo-01",
+        initialPoint: LocationPoint? = null,
+        onStarted: ((LocationShareSession) -> Unit)? = null,
+    ) {
         if (_busy.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank()) {
@@ -87,29 +133,29 @@ class LocationSharingViewModel @Inject constructor(
             return
         }
         val profileId = session.activeProfileId ?: "profile-self-001"
+        val mode = _selectedMode.value
+        if (mode == LocationShareMode.SNAPSHOT && initialPoint == null) {
+            _isErrorMessage.value = true
+            _message.value = R.string.g5_s24_no_point_yet
+            return
+        }
         _busy.value = true
 
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val pointSeq = seq.incrementAndGet()
             locationShareContract.createSession(
                 CreateLocationShareRequest(
                     actorId = session.uid,
                     profileId = profileId,
-                    deviceId = "device-demo-01",
-                    mode = _selectedMode.value,
+                    deviceId = deviceId,
+                    mode = mode,
                     ttl = _selectedTtl.value,
-                    initialPoint = LocationPoint(
-                        latitude = 10.7626,
-                        longitude = 106.6602,
-                        accuracyMeters = 12f,
-                        capturedAtEpochMillis = now,
-                        sequence = pointSeq,
-                    ),
+                    initialPoint = initialPoint,
+                    isEmergencySos = _isEmergencySos.value,
                 ),
-            ).onSuccess {
+            ).onSuccess { created ->
                 _isErrorMessage.value = false
                 _message.value = R.string.g5_s24_started_ok
+                onStarted?.invoke(created)
                 retry()
             }.onFailure { err ->
                 _isErrorMessage.value = true
@@ -147,7 +193,10 @@ class LocationSharingViewModel @Inject constructor(
         }
     }
 
-    fun stopSharing(shareId: String) {
+    fun stopSharing(
+        shareId: String,
+        onStopped: ((actorId: String) -> Unit)? = null,
+    ) {
         if (_busy.value) return
         val session = auth.currentSession.value
         if (!session.isSignedIn) return
@@ -157,6 +206,7 @@ class LocationSharingViewModel @Inject constructor(
                 .onSuccess {
                     _isErrorMessage.value = false
                     _message.value = R.string.g5_s24_stopped_ok
+                    onStopped?.invoke(session.uid)
                     retry()
                 }
                 .onFailure { err ->
@@ -165,6 +215,11 @@ class LocationSharingViewModel @Inject constructor(
                 }
             _busy.value = false
         }
+    }
+
+    fun showNavigationUnavailable() {
+        _isErrorMessage.value = true
+        _message.value = R.string.g5_s24_nav_error
     }
 
     private suspend fun load(uid: String, profileId: String) {

@@ -22,6 +22,7 @@
    cd Glueck
    ```
 2. Sao chép `local.properties.example` thành `local.properties` ở thư mục gốc (Android Studio sẽ tự thêm `sdk.dir=...`). Mặc định `USE_FIREBASE_EMULATOR=false` nên app chạy ngay ở chế độ `FAKE` mà chưa cần `google-services.json`.
+   - **Bản đồ Vietmap (S24 · C24):** để hiển thị bản đồ nền Vietmap Light/Dark thay vì khung chờ khóa API, thêm dòng `VIETMAP_API_KEY=<key>` vào `local.properties` (file gitignored — tuyệt đối không commit key lên Git). Trên emulator, đặt GPS về Việt Nam (vd: TP.HCM `10.7626, 106.6602`).
 3. Chạy kiểm tra cục bộ:
    ```bash
    ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

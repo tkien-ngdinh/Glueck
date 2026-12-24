@@ -2,8 +2,12 @@ name: PR Governance & 1-1 Review Guard
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, ready_for_review, reopened, review_requested, review_request_removed]
+    types: [opened, edited, synchronize, ready_for_review, reopened]
     branches: [main]
+
+concurrency:
+  group: pr-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
