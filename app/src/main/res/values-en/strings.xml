@@ -516,9 +516,9 @@
     <string name="g2_due_time">%1$s · %2$s</string>
     <string name="g2_dose_missing">No directions recorded in the profile.</string>
     <string name="g2_confirm_intake">Confirm intake</string>
-    <string name="g2_snooze">Snooze by 10 minutes</string>
-    <string name="g2_lot_deducted">Stock deducted from the linked lot.</string>
-    <string name="g2_lot_pending">Intake recorded. Stock needs review for access, the lot, units or available quantity.</string>
+    <string name="g2_snooze">Snooze 10&#160;min</string>
+    <string name="g2_lot_deducted">Taken from the linked lot</string>
+    <string name="g2_lot_pending">Needs review: access, lot, unit or quantity</string>
     <string name="g2_lot">Lot %1$s</string>
     <string name="g2_tablet">tablets</string>
     <string name="g2_expired">Expired</string>
@@ -550,6 +550,8 @@
     <string name="g2_reminder_inexact">Reminders may arrive late.</string>
     <string name="g2_reminder_enable_exact">Allow exact reminders</string>
     <string name="g2_reminder_opened">Dose opened from a reminder</string>
+    <string name="g2_reminder_action_taken">Taken</string>
+    <string name="g2_reminder_action_snooze">Snooze</string>
 
     <!-- G3 tracking and family chat -->
     <string name="g3_home">Health &amp; care</string>
@@ -1125,14 +1127,13 @@
     <string name="g2_photo_attachment_off">Keep photo as evidence</string>
     <string name="g2_import_read_only">Medication write access is required to import and save for this profile.</string>
     <string name="g2_ocr_limit">The image contains more than 50 lines. Use separate photos to review the remaining lines.</string>
-    <string name="g2_edit_schedule">Edit intake schedule</string>
+    <string name="g2_edit_schedule">Edit</string>
     <string name="g2_save_schedule_change">Save the new time and dose</string>
     <string name="g2_cancel_schedule">Cancel scheduled intake</string>
     <string name="g2_cancel_schedule_prompt">Cancel the intake for %1$s? The unconfirmed intake will remain in the records as canceled.</string>
     <string name="g2_keep_schedule">Keep current schedule</string>
     <string name="g2_schedule_canceled">Canceled</string>
-    <string name="g2_original_schedule_time">Scheduled time: %1$s · %2$s</string>
-    <string name="g2_stock_unlinked">Intake recorded. No lot is linked, so stock needs review.</string>
+    <string name="g2_stock_unlinked">No lot linked, needs review</string>
     <string name="g2_enter_batch_code">Batch number on the package</string>
     <string name="g2_batch_code">Package batch: %1$s</string>
     <string name="g2_stock_decimal_invalid">Enter a positive quantity with up to 6 decimal places and no thousands separator.</string>
@@ -1787,6 +1788,40 @@ before shift transfer.</string>
     <string name="g2_stock_move_transfer">Moved / threshold changed</string>
     <string name="g2_stock_move_count">Stocktake</string>
     <string name="g2_stock_move_intake">Taken on schedule</string>
+    <string name="g2_stock_move_intake_reversed">Returned after a corrected dose</string>
+    <string name="g2_correction_reason_required">A reason of up to 200 characters is required.</string>
+    <string name="g2_cancel_schedule_short">Cancel dose</string>
+    <string name="g2_intake_time">Due</string>
+    <string name="g2_intake_reminder_time">Reminder</string>
+    <string name="g2_intake_planned_time">Planned</string>
+    <string name="g2_intake_stock">Stock</string>
+    <string name="g2_reminder_chosen">You chose “%1$s” in the notification</string>
+    <string name="g2_reminder_not_recorded">Nothing is recorded yet. Check the medication and time, then confirm.</string>
+    <string name="g2_correction_title">Recorded by mistake</string>
+    <string name="g2_correction_result">Result of this dose</string>
+    <string name="g2_correction_before">Now</string>
+    <string name="g2_correction_after">After</string>
+    <string name="g2_correction_reason">Reason</string>
+    <string name="g2_correction_reason_hint">For example: tapped the wrong dose</string>
+    <string name="g2_correction_save">Save correction</string>
+    <string name="g2_correction_stock_returned">The amount goes back to stock</string>
+    <string name="g2_correction_stock_waiting">Stock stays the same until someone with access reviews it</string>
+    <string name="g2_correction_stock_none">Nothing to return to stock</string>
+    <string name="g2_correction_kept">The earlier record stays in the history of this dose.</string>
+    <string name="g2_correction_history">Corrections</string>
+    <string name="g2_correction_original">Earlier record: %1$s</string>
+    <string name="g2_correction_returned">Returned</string>
+    <string name="g2_correction_waiting">Waiting</string>
+    <string name="g2_stock_supply">Lasts for the schedule</string>
+    <string name="g2_stock_supply_unknown">Not enough data</string>
+    <plurals name="g2_stock_supply_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="g2_stock_supply_schedule">
+        <item quantity="one">All planned doses (%1$d day)</item>
+        <item quantity="other">All planned doses (%1$d days)</item>
+    </plurals>
     <string name="g2_stock_move_reason">Reason: %1$s</string>
     <string name="g2_stock_move_places">%1$s → %2$s</string>
     <string name="g2_stock_alerts">%1$d lots expire within %2$d days · %3$d lots under minimum stock</string>

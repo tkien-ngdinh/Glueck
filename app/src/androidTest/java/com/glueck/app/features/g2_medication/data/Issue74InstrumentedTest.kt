@@ -445,7 +445,7 @@ class Issue74InstrumentedTest {
                     if (activity == null) delay(150L)
                 }
                 val resumed = checkNotNull(activity)
-                withContext(Dispatchers.Main) { resumed.intent.openReminder(context.packageName) }
+                withContext(Dispatchers.Main) { resumed.intent.openReminder(context.packageName)?.alarm }
             }
             assertTrue("MainActivity must receive the exact reminder intent", mainIntent == alarm)
             assertTrue("The active session must still own the opened occurrence", entry.reminderSessions().target(alarm) == target)

@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,6 +29,20 @@ class ReminderPendingIntentTest {
         } finally {
             listOf(first, hashCollision, otherNamespace).forEach(PendingIntent::cancel)
         }
+    }
+
+    @Test
+    fun openedReminderKeepsTheDoseAndTheButton() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val alarm = ReminderAlarm("g2/s04/generation/profile/dose", "g2/s04/generation/profile/dose/dose", 1_000L, 3L)
+        val choices = listOf(null) + ReminderAction.entries
+        val intents = choices.map { openReminderIntent(context, alarm, it) }
+        choices.zip(intents).forEach { (choice, intent) ->
+            assertEquals(OpenedReminder(alarm, choice), intent.openReminder(context.packageName))
+        }
+        assertEquals(choices.size, intents.map { android.content.Intent.FilterComparison(it) }.toSet().size)
+        assertNull(openReminderIntent(context, alarm).setAction("com.glueck.app.action.OPEN_REMINDER.OTHER").openReminder(context.packageName))
+        assertNull(openReminderIntent(context, alarm).openReminder("other.app"))
     }
 
     private fun operation(context: Context, scheduleId: String, occurrenceId: String, trigger: Long): PendingIntent =

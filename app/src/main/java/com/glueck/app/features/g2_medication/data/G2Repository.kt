@@ -25,6 +25,12 @@ internal interface G2Repository {
     suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition): Unit = unavailable()
     suspend fun confirm(profileId: String, occurrenceId: String, version: Long)
     suspend fun snooze(profileId: String, occurrenceId: String, version: Long)
+
+    /** C04 CorrectionEvent: opens a recorded dose again, keeps the withdrawn record and gives its stock back once. */
+    suspend fun correct(profileId: String, command: G2WriteCommand.Correction): Unit = unavailable()
+
+    /** Open doses of [profileId] from today on, for the C05 estimate. */
+    suspend fun plannedUse(profileId: String): List<PlannedUse> = unavailable()
     suspend fun lots(householdId: String): List<StockLot>
     suspend fun purchaseDrafts(householdId: String): List<PurchaseDraft>
     suspend fun postPurchase(
@@ -97,6 +103,16 @@ internal class FakeG2Repository @Inject constructor(
         medications.snooze(profileId, occurrenceId, version, scheduler)
     }
 
+    override suspend fun correct(profileId: String, command: G2WriteCommand.Correction) {
+        access.require(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE)
+        medications.correct(profileId, command, scheduler)
+    }
+
+    override suspend fun plannedUse(profileId: String): List<PlannedUse> {
+        access.require(profileId, CareScope.MEDICATION, CareAction.READ)
+        return medications.plannedUse(profileId)
+    }
+
     override suspend fun lots(householdId: String) = medications.lots(householdId).getOrThrow()
 
     override suspend fun changeStock(householdId: String, requestId: String, change: StockChange) {
@@ -161,6 +177,21 @@ internal class FirestoreG2Repository @Inject constructor(
 
     override suspend fun snooze(profileId: String, occurrenceId: String, version: Long) =
         persistIntake(profileId, occurrenceId) { store.snooze(profileId, occurrenceId, version) }
+
+    override suspend fun correct(profileId: String, command: G2WriteCommand.Correction) =
+        persistIntake(profileId, command.occurrenceId) { store.correct(profileId, command) }
+
+    override suspend fun plannedUse(profileId: String): List<PlannedUse> {
+        val today = demoDay(clock.now()).timeInMillis
+        return store.intakes(profileId).mapNotNull { saved ->
+            val dose = saved.occurrence
+            if (dose.status !in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED) ||
+                dose.dueAtEpochMillis < today
+            ) null
+            // Stock still held by a corrected record is already out of the lot.
+            else PlannedUse(dose.product, dose.dueAtEpochMillis, saved.allocation, alreadyTaken = saved.heldMovementId != null)
+        }
+    }
 
     private suspend fun persistIntake(profileId: String, occurrenceId: String, commit: suspend () -> Unit) {
         val session = access.session.value
@@ -249,7 +280,7 @@ internal class FirestoreG2Repository @Inject constructor(
             it.occurrence.status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED) ||
                 it.changedAt >= today
         }.sortedBy { it.occurrence.dueAtEpochMillis }.map { intake ->
-            DayIntake(intake.occurrence, intake.stockDeducted, intake.stockPosting)
+            DayIntake(intake.occurrence, intake.stockDeducted, intake.stockPosting, intake.corrections, intake.allocation?.householdId)
         }
         return G2Today(rows, prescriptions, reminderError)
     }

@@ -120,7 +120,7 @@ class G2ViewModelTest {
         owner()
         val noGrants = FakeAccessChecker(clock = { now }, seedDefaults = false)
         val deniedAccess = G2Access(DataSourceMode.FAKE, auth, noGrants)
-        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, repository(deniedAccess), writes(deniedAccess)).track()
+        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, repository(deniedAccess), writes(deniedAccess), G2Clock { now }).track()
         runCurrent()
 
         assertTrue(source.lots(DEMO_HOUSEHOLD_ID).isSuccess)
@@ -167,7 +167,7 @@ class G2ViewModelTest {
         // Use the same default C02 seed as a signed-in owner in the FAKE app.
         val today = today().track()
         val anotherToday = today().track()
-        val cabinet = HouseholdInventoryViewModel(stockState, access, repository(), writes()).track()
+        val cabinet = HouseholdInventoryViewModel(stockState, access, repository(), writes(), G2Clock { now }).track()
         runCurrent()
 
         val occurrence = today.screen.value.data().rows.single().occurrence
@@ -194,6 +194,28 @@ class G2ViewModelTest {
         assertTrue(scheduler.scheduledReminders.value.isEmpty())
         assertTrue(source.openIntakes(DEMO_PROFILE_ID, 0L, Long.MAX_VALUE).getOrThrow().items.isEmpty())
         assertNull(anotherToday.action.value.errorRes)
+    }
+
+    @Test
+    fun aRecordedDoseReturnsItsStockOnlyForAPersonWhoMayWriteTheHousehold() = runVmTest {
+        owner()
+        val today = today().track()
+        runCurrent()
+        val dose = today.screen.value.data().rows.single().occurrence
+        assertTrue(today.screen.value.data().returnsStock.isEmpty())
+        today.confirm(dose.occurrenceId, dose.scheduleVersion)
+        runCurrent()
+        assertEquals("FAKE always returns it", setOf(dose.occurrenceId), today.screen.value.data().returnsStock)
+
+        val rules = FakeAccessChecker(clock = { now })
+        val saved = MedicationTodayViewModel(profileState, G2Access(DataSourceMode.EMULATOR, auth, rules), repository(), scheduler, writes()).track()
+        runCurrent()
+        assertTrue(saved.screen.value.data().returnsStock.isEmpty())
+        val read = grantInventoryRead(rules)
+        rules.upsertGrant(read.copy(grantId = "stock-write", scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ, CareAction.WRITE))))
+        saved.reload()
+        runCurrent()
+        assertEquals(setOf(dose.occurrenceId), saved.screen.value.data().returnsStock)
     }
 
     @Test
@@ -338,6 +360,17 @@ class G2ViewModelTest {
         assertEquals("Uống sau ăn", c03Query(lines[1].text))
         assertEquals("DÉMO A", c03Query(lines.last().text))
         assertEquals("DÉMO A X 100 mg", c03Query("DÉMO A X 100 mg"))
+    }
+
+    @Test
+    fun parserSplitsOnlyTheFieldsThatALinePrints() {
+        assertEquals(C03Fields("DÉMO A", "250 mg", "2", "hộp"), c03Fields("1. DÉMO A 250 mg × 2 hộp"))
+        assertEquals(C03Fields("DEMO 200", "5mg/ml", "14", "vien"), c03Fields("2. DEMO 200 5mg/ml   SL: 14 vien"))
+        assertEquals("DEMO 200 5mg/ml", c03Query("2. DEMO 200 5mg/ml   SL: 14 vien"))
+        assertEquals(C03Fields("DEMO", null, "3", null), c03Fields("DEMO Số lượng 3"))
+        assertEquals(C03Fields("DEMO", "4mg", "2", "vi"), c03Fields("1. DEMO 4mg x 2 vi"))
+        assertEquals(C03Fields("DEMO B12", null, null, null), c03Fields("DEMO B12"))
+        assertEquals(C03Fields("DEMO X", "100 mg", null, null), c03Fields("DEMO X 100 mg"))
     }
 
     @Test

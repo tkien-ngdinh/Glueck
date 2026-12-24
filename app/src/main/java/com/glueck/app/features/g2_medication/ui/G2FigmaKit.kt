@@ -306,7 +306,7 @@ internal fun FrameProgressRow(title: String, subtitle: String, onDetails: () -> 
     }
 }
 
-internal enum class FrameTone { TEAL, SUCCESS, DANGER, NEUTRAL }
+internal enum class FrameTone { TEAL, SUCCESS, WARNING, DANGER, NEUTRAL }
 
 private class ToneColors(val fill: Color, val border: Color, val ink: Color)
 
@@ -314,14 +314,19 @@ private class ToneColors(val fill: Color, val border: Color, val ink: Color)
 private fun FrameTone.colors(): ToneColors = if (isDarkTheme) when (this) {
     FrameTone.TEAL -> ToneColors(Teal500.copy(alpha = 0.16f), Teal300, Cyan300)
     FrameTone.SUCCESS -> ToneColors(Emerald500.copy(alpha = 0.16f), Emerald300.copy(alpha = 0.4f), Emerald300)
+    FrameTone.WARNING -> warningTone()
     FrameTone.DANGER -> ToneColors(Red500.copy(alpha = 0.14f), Red400.copy(alpha = 0.45f), Red350)
     FrameTone.NEUTRAL -> ToneColors(Charcoal850, Charcoal750, Zinc300)
 } else when (this) {
     FrameTone.TEAL -> ToneColors(Teal50, Teal200, Teal750)
     FrameTone.SUCCESS -> ToneColors(Emerald50, Emerald100, Emerald700)
+    FrameTone.WARNING -> warningTone()
     FrameTone.DANGER -> ToneColors(Red25, Red200, Red750)
     FrameTone.NEUTRAL -> ToneColors(Slate50, Slate200, Slate700)
 }
+
+@Composable
+private fun warningTone() = GlueckTheme.colors.run { ToneColors(warningContainer, warningContainer, onWarningContainer) }
 
 @Composable
 internal fun FrameBadge(

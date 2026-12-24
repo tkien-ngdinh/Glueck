@@ -44,7 +44,8 @@ private fun S04Preview(@PreviewParameter(G2EasyModePreviewProvider::class) easyM
     G2PreviewPage(R.string.screen_s04_title, easyMode) {
         val profile = demoMedicationFixtures(PREVIEW_TIME).profiles.getValue(DEMO_PROFILE_ID)
         val occurrence = profile.occurrences.first().toContract(profile.activeMedications.first())
-        MedicationTodayContent(DaySchedule(listOf(DayIntake(occurrence)), true), G2ActionState(), {}, {}, PREVIEW_TIME)
+        val row = DayIntake(occurrence)
+        IntakePage(row, DaySchedule(listOf(row), true), G2ActionState(), null, IntakeCallbacks({}, {}, { _, _ -> }, { _, _, _ -> })) {}
     }
 
 @G2Preview

@@ -21,7 +21,10 @@ internal fun logReminderFailure(error: Throwable?) {
 }
 
 @Singleton
-internal class ReminderNotifications @Inject constructor(@param:ApplicationContext private val context: Context) {
+internal class ReminderNotifications @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val actions: ReminderActionPolicy,
+) {
     fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
@@ -45,11 +48,15 @@ internal class ReminderNotifications @Inject constructor(@param:ApplicationConte
             .setSmallIcon(R.drawable.ic_nav_meds)
             .setContentTitle(context.getString(R.string.local_reminder_title))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(PendingIntent.getActivity(
-                context, 0, openReminderIntent(context, alarm), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            ))
-            .setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_REMINDER).build()
-        val tag = reminderIntent(context, alarm.scheduleId, alarm.occurrenceId).dataString
+            .setContentIntent(open(alarm))
+            .setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .apply {
+                if (actions.offersIntakeActions(alarm)) {
+                    addAction(0, context.getString(R.string.g2_reminder_action_taken), open(alarm, ReminderAction.TAKEN))
+                    addAction(0, context.getString(R.string.g2_reminder_action_snooze), open(alarm, ReminderAction.SNOOZE))
+                }
+            }.build()
+        val tag = reminderTag(context, alarm)
         manager.notify(tag, 0, notification)
         // notify() may silently decline after a permission/channel race; require OS-visible post proof.
         repeat(10) {
@@ -58,4 +65,13 @@ internal class ReminderNotifications @Inject constructor(@param:ApplicationConte
         }
         return false
     }
+
+    /** setAutoCancel only covers the body of a notification, not its action buttons. */
+    fun dismiss(alarm: ReminderAlarm) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(reminderTag(context, alarm), 0)
+    }
+
+    private fun open(alarm: ReminderAlarm, action: ReminderAction? = null): PendingIntent = PendingIntent.getActivity(
+        context, 0, openReminderIntent(context, alarm, action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 }

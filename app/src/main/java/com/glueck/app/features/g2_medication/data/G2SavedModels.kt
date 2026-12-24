@@ -29,6 +29,43 @@ internal data class ScheduleInput(
 
 internal enum class StockPosting { UNLINKED, PENDING, POSTED }
 
+/** What happened to the stock a corrected record had taken. */
+internal enum class StockReversal {
+    /** The record had not posted to a lot. */
+    NONE,
+
+    /** The amount went back to the lot in the same commit. */
+    POSTED,
+
+    /** The actor may not write the household stock, so the lot still counts the dose as used. */
+    PENDING,
+}
+
+/**
+ * C04 CorrectionEvent: a recorded result that was entered by mistake. The dose is open again and this entry keeps
+ * the withdrawn record as it was, with the mandatory [reason].
+ */
+internal data class IntakeCorrection(
+    /** Version of the dose while it was recorded; one correction per version. */
+    val version: Long,
+    val reason: String,
+    val correctedAt: Long,
+    val correctedBy: String,
+    val recordedAt: Long,
+    val recordedBy: String?,
+    val selfReported: Boolean?,
+    val stockPosting: StockPosting?,
+    val movementId: String?,
+    val reversal: StockReversal,
+)
+
+internal const val MAX_CORRECTION_REASON = 200
+internal const val MAX_CORRECTIONS = 20
+
+/** The trimmed reason, or a conflict when it is missing or too long. */
+internal fun correctionReason(text: String): String =
+    text.trim().takeIf { it.length in 1..MAX_CORRECTION_REASON } ?: throw com.glueck.app.core.contracts.ContractError.Conflict()
+
 internal data class SavedIntake(
     val occurrence: MedicationOccurrence,
     val allocation: IntakeAllocation?,
@@ -40,7 +77,20 @@ internal data class SavedIntake(
     val stockPosting: StockPosting? = null,
     val movementId: String? = null,
     val allocationPresent: Boolean = allocation != null,
+    /** Oldest first. */
+    val corrections: List<IntakeCorrection> = emptyList(),
 )
+
+/**
+ * ID of the movement that confirming this dose at [version] posts. A dose confirmed again after a correction needs
+ * a new one, because the first movement and its reversal both stay in the ledger.
+ */
+internal fun SavedIntake.nextMovementId(version: Long): String =
+    "movement-" + occurrence.occurrenceId + if (corrections.isEmpty()) "" else "-v" + (version + 1)
+
+/** Stock still held by the withdrawn record: confirming again must reuse it instead of taking a second amount. */
+internal val SavedIntake.heldMovementId: String?
+    get() = corrections.lastOrNull()?.takeIf { it.reversal == StockReversal.PENDING }?.movementId
 
 internal data class PurchaseDraft(val id: String, val product: MedicationProduct)
 

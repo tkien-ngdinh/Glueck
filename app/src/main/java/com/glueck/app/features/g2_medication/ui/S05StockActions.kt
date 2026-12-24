@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -94,6 +95,7 @@ import com.glueck.app.core.designsystem.Indigo25
 import com.glueck.app.core.designsystem.Slate100
 import com.glueck.app.core.designsystem.Slate550
 import com.glueck.app.core.designsystem.Zinc550
+import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.ui.common.BackButton
 import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g1_profile_comms.ui.common.RingBadge
@@ -105,6 +107,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovementRecord
+import com.glueck.app.features.g2_medication.data.SupplyEstimate
 import com.glueck.app.features.g2_medication.data.parseG2Count
 import com.glueck.app.features.g2_medication.data.parseG2Quantity
 import java.math.BigDecimal
@@ -387,7 +390,7 @@ private val unitColor: Color
     @Composable get() = if (isDarkTheme) Zinc550 else Slate550
 
 @Composable
-private fun ErrorText(text: String, align: TextAlign) = FrameText(
+internal fun ErrorText(text: String, align: TextAlign) = FrameText(
     text, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = frameText(13, FontWeight.SemiBold, -0.4f),
     color = MaterialTheme.colorScheme.error, textAlign = align,
 )
@@ -595,6 +598,7 @@ internal fun StockLotPage(
     badge: Int,
     tone: FrameTone,
     number: NumberFormat,
+    supply: String,
     callbacks: StockCallbacks?,
     onMode: (StockMode) -> Unit,
     dismiss: () -> Unit,
@@ -614,39 +618,59 @@ internal fun StockLotPage(
         },
         footer = footer.takeIf { allowed.isNotEmpty() },
     ) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Gap(22)
-            RingBadge(
-                R.drawable.ic_nav_meds, { warmMesh() }, size = 72.dp, iconSize = 30.2.dp, cornerRadius = 23.dp,
-                inner = if (isDarkTheme) Cyan600.copy(alpha = 0.18f) else Indigo25,
+        PageHero(
+            stringResource(R.string.g2_stock_amount, number.format(lot.quantity), unit),
+            stringResource(R.string.g2_stock_lot_title, lot.product.displayName, lot.batchCode ?: lot.lotId),
+            stringResource(badge), if (tone == FrameTone.TEAL) FrameTone.SUCCESS else tone,
+        )
+        FactCard {
+            LotFact(stringResource(R.string.g2_stock_supply), supply)
+            LotFact(stringResource(R.string.g2_stock_expiry), g2Date(lot.expiresAtEpochMillis - 1))
+            LotFact(stringResource(R.string.g2_stock_place), recorded(lot.location))
+            HorizontalDivider(color = if (isDarkTheme) Charcoal800 else Slate100)
+            LotFact(
+                stringResource(R.string.g2_stock_threshold),
+                recorded(lot.minQuantity?.let { stringResource(R.string.g2_stock_amount, number.format(it), unit) }),
             )
-            Gap(15)
-            FrameText(
-                stringResource(R.string.g2_stock_amount, number.format(lot.quantity), unit), Modifier.semantics { heading() },
-                style = frameText(40, FontWeight.Bold, -1.89f), color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(2.3.dp))
-            FrameText(
-                stringResource(R.string.g2_stock_lot_title, lot.product.displayName, lot.batchCode ?: lot.lotId),
-                style = frameText(15, FontWeight.Normal, -0.3f), color = GlueckTheme.colors.textMuted, textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(11.7.dp))
-            FrameBadge(
-                stringResource(badge), if (tone == FrameTone.TEAL) FrameTone.SUCCESS else tone, height = 28.dp, radius = 14.dp, bordered = false,
-                start = 10.dp, end = 10.dp, tracking = -0.5f,
-            )
-            Gap(16)
-            FrameCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 5.6.dp, bottom = 6.dp)) {
-                LotFact(stringResource(R.string.g2_stock_expiry), g2Date(lot.expiresAtEpochMillis - 1))
-                LotFact(stringResource(R.string.g2_stock_place), recorded(lot.location))
-                HorizontalDivider(color = if (isDarkTheme) Charcoal800 else Slate100)
-                LotFact(
-                    stringResource(R.string.g2_stock_threshold),
-                    recorded(lot.minQuantity?.let { stringResource(R.string.g2_stock_amount, number.format(it), unit) }),
-                )
-                LotFact(stringResource(R.string.g2_stock_unit), unit)
-            }
+            LotFact(stringResource(R.string.g2_stock_unit), unit)
         }
+    }
+}
+
+/** The pill mesh, a large title and a status over the facts of a lot or a dose. */
+@Composable
+internal fun PageHero(title: String, subtitle: String, badge: String, tone: FrameTone) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Gap(22)
+        RingBadge(
+            R.drawable.ic_nav_meds, { warmMesh() }, size = 72.dp, iconSize = 30.2.dp, cornerRadius = 23.dp,
+            inner = if (isDarkTheme) Cyan600.copy(alpha = 0.18f) else Indigo25,
+        )
+        Gap(15)
+        FrameText(
+            title, Modifier.semantics { heading() },
+            style = frameText(40, FontWeight.Bold, -1.89f), color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(2.3.dp))
+        FrameText(subtitle, style = frameText(15, FontWeight.Normal, -0.3f), color = GlueckTheme.colors.textMuted, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(11.7.dp))
+        FrameBadge(badge, tone, height = 28.dp, radius = 14.dp, bordered = false, start = 10.dp, end = 10.dp, tracking = -0.5f)
+        Gap(16)
+    }
+}
+
+@Composable
+internal fun FactCard(facts: @Composable ColumnScope.() -> Unit) =
+    FrameCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 5.6.dp, bottom = 6.dp), content = facts)
+
+/** Days left as saved doses say; anything else than a finished estimate is never shown as a number. */
+@Composable
+internal fun supplyText(supply: UiState<Map<String, SupplyEstimate>>, lotId: String): String {
+    if (supply == UiState.Loading) return stringResource(R.string.state_loading)
+    return when (val estimate = (supply as? UiState.Success)?.data?.get(lotId)) {
+        is SupplyEstimate.Days ->
+            pluralStringResource(if (estimate.wholeSchedule) R.plurals.g2_stock_supply_schedule else R.plurals.g2_stock_supply_days, estimate.days, estimate.days)
+        SupplyEstimate.NotEnoughData, null -> stringResource(R.string.g2_stock_supply_unknown)
     }
 }
 
@@ -694,7 +718,7 @@ private fun MovementRow(row: StockMovementRecord, previous: StockMovementRecord?
         StockChangeType.ISSUE -> R.string.g2_stock_move_issue
         StockChangeType.TRANSFER -> R.string.g2_stock_move_transfer
         StockChangeType.STOCKTAKE -> R.string.g2_stock_move_count
-        null -> R.string.g2_stock_move_intake
+        null -> if (row.reversal) R.string.g2_stock_move_intake_reversed else R.string.g2_stock_move_intake
     }
     val unit = stockUnitLabel(row.unit)
     val change = row.after - row.before

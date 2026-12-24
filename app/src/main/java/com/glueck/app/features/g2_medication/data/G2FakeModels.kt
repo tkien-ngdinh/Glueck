@@ -49,6 +49,9 @@ internal data class DayIntake(
     val occurrence: MedicationOccurrence,
     val stockDeducted: Boolean? = null,
     val stockPosting: StockPosting? = null,
+    val corrections: List<IntakeCorrection> = emptyList(),
+    /** Household of the linked lot. */
+    val stockHouseholdId: String? = null,
 )
 
 internal enum class ChangeKind { KEEP, CHANGE, STOP, ADD, UNCLEAR }

@@ -2,7 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 
 const projectId = process.env.FIREBASE_TEST_PROJECT_ID ?? "glueck-app-60a0d";
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":");
@@ -775,4 +775,174 @@ test("C17 the record is immutable, well formed and needs MEDICATION WRITE", asyn
   await assertSucceeds(getDoc(access("caregiver", transitionPath)));
   await assertFails(updateDoc(access("owner", transitionPath), { digest: "c".repeat(64) }));
   await assertFails(setDoc(access("owner", transitionPath), record));
+});
+
+// C04 CorrectionEvent (#126)
+const RECORD_FIELDS = ["recordedAt", "recordedBy", "selfReported", "stockDeducted", "stockPosting", "movementId"];
+
+function correctDose(uid, id, { useStock = true, reason = "Bấm nhầm", entry = {}, row = {}, reversal = {}, stock = {}, skip = [] } = {}) {
+  const db = environment.authenticatedContext(uid).firestore();
+  return runTransaction(db, async txn => {
+    const rowRef = doc(db, ...intakePath(id));
+    const old = (await txn.get(rowRef)).data();
+    const posted = old.movementId != null && useStock;
+    if (posted) {
+      const source = (await txn.get(doc(db, ...household, "inventory", old.movementId))).data();
+      const lotRef = doc(db, ...household, "inventory", source.lot);
+      const before = (await txn.get(lotRef)).data().quantityMicros;
+      const after = before + source.amountMicros;
+      const reversalId = "correction-" + old.movementId;
+      if (!skip.includes("lot")) {
+        txn.update(lotRef, {
+          quantity: String(after / 1_000_000), quantityMicros: after, changedAt: Date.now(), lastMovementId: reversalId, ...stock,
+        });
+      }
+      if (!skip.includes("reversal")) {
+        txn.set(doc(db, ...household, "inventory", reversalId), {
+          g2Kind: "intakeReversal", reverses: old.movementId, lot: source.lot, quantity: source.quantity, unit: source.unit,
+          changedAt: Date.now(), amountMicros: source.amountMicros, beforeMicros: before, afterMicros: after, ...reversal,
+        });
+      }
+    }
+    if (skip.includes("intake")) return;
+    txn.update(rowRef, {
+      status: "SCHEDULED", version: old.version + 1, changedAt: Date.now(),
+      ...Object.fromEntries(RECORD_FIELDS.map(field => [field, deleteField()])),
+      corrections: [...(old.corrections ?? []), {
+        version: old.version, reason, correctedAt: Date.now(), correctedBy: uid, recordedAt: old.recordedAt ?? null,
+        recordedBy: old.recordedBy ?? null, selfReported: old.selfReported ?? null, stockPosting: old.stockPosting ?? null,
+        movementId: old.movementId ?? null, reversal: old.movementId == null ? "NONE" : posted ? "POSTED" : "PENDING", ...entry,
+      }],
+      ...row,
+    });
+  });
+}
+
+/** Confirms a dose that was corrected before. */
+function confirmAgain(uid, id, { movementId, held = false } = {}) {
+  const db = environment.authenticatedContext(uid).firestore();
+  return runTransaction(db, async txn => {
+    const rowRef = doc(db, ...intakePath(id));
+    const old = (await txn.get(rowRef)).data();
+    const next = movementId ?? `movement-${id}-v${old.version + 1}`;
+    if (!held) {
+      const lotRef = doc(db, ...lot);
+      const before = (await txn.get(lotRef)).data().quantityMicros;
+      const after = before - amount;
+      txn.update(lotRef, { quantity: String(after / 1_000_000), quantityMicros: after, lastMovementId: next });
+      txn.set(doc(db, ...household, "g2_intake_postings", next), { profileId: profile[1], occurrenceId: id });
+      txn.set(doc(db, ...household, "inventory", next), {
+        g2Kind: "intakeMovement", lot: lotRef.id, quantity: "1.25", unit: "unit", changedAt: Date.now(),
+        beforeMicros: before, afterMicros: after, amountMicros: amount,
+      });
+    }
+    txn.update(rowRef, { ...recordedIntake(uid, "POSTED"), version: old.version + 1, movementId: next });
+  });
+}
+
+const stockMicros = async () => (await getDoc(access("stock", lot))).data().quantityMicros;
+const doseRow = async id => (await getDoc(access("caregiver", intakePath(id)))).data();
+
+test("C04 a correction needs a reason, keeps the withdrawn record and gives the stock back once", async () => {
+  await seedLastStock(["dose"]);
+  assert.equal(await confirmFromDifferentClient("caregiver", "dose"), "POSTED");
+  assert.equal(await stockMicros(), 0);
+  const recorded = await doseRow("dose");
+
+  for (const reason of ["", "   ", " Bấm nhầm", "x".repeat(201), 5]) await assertFails(correctDose("second", "dose", { reason }));
+  await assertFails(correctDose("helper", "dose"));
+  await assertFails(correctDose("second", "dose", { entry: { recordedBy: "second" } }));
+  await assertFails(correctDose("second", "dose", { entry: { recordedAt: 1 } }));
+  await assertFails(correctDose("second", "dose", { entry: { correctedBy: "caregiver" } }));
+  await assertFails(correctDose("second", "dose", { entry: { reversal: "NONE" } }));
+  await assertFails(correctDose("second", "dose", { row: { dueAt: recorded.dueAt + 1 } }));
+  await assertFails(correctDose("second", "dose", { row: { recordedBy: "caregiver" } }));
+  await assertFails(correctDose("second", "dose", { row: { status: "CANCELED" } }));
+  assert.equal(await stockMicros(), 0);
+  assert.deepEqual(await doseRow("dose"), recorded);
+
+  await assertSucceeds(correctDose("second", "dose"));
+  assert.equal(await stockMicros(), amount);
+  const open = await doseRow("dose");
+  assert.equal(open.status, "SCHEDULED");
+  assert.equal(open.version, 3);
+  assert.ok(RECORD_FIELDS.every(field => !(field in open)));
+  assert.equal(open.corrections.length, 1);
+  assert.equal(open.corrections[0].recordedBy, "caregiver");
+  assert.equal(open.corrections[0].movementId, "movement-dose");
+  // The household sees the amount but not the reason or the profile.
+  const reversal = (await getDoc(access("stock", [...household, "inventory", "correction-movement-dose"]))).data();
+  assert.ok(!("reason" in reversal) && !("profileId" in reversal));
+
+  await assertFails(correctDose("second", "dose"));
+  await assertFails(updateDoc(access("caregiver", intakePath("dose")), { corrections: [] }));
+  assert.equal(await stockMicros(), amount);
+});
+
+test("C05 a reversal commits only with its correction and the exact amount", async () => {
+  await seedLastStock(["dose"]);
+  await confirmFromDifferentClient("caregiver", "dose");
+  await assertFails(correctDose("second", "dose", { skip: ["intake"] }));
+  await assertFails(correctDose("second", "dose", { skip: ["reversal"] }));
+  await assertFails(correctDose("second", "dose", { skip: ["lot"] }));
+  await assertFails(correctDose("second", "dose", { skip: ["lot", "reversal"] }));
+  await assertFails(correctDose("second", "dose", { entry: { reversal: "PENDING" } }));
+  await assertFails(correctDose("second", "dose", { reversal: { amountMicros: 2 * amount, quantity: "2.5", afterMicros: 2 * amount }, stock: { quantity: "2.5", quantityMicros: 2 * amount } }));
+  await assertFails(correctDose("second", "dose", { reversal: { reason: "Bấm nhầm" } }));
+  await assertFails(correctDose("second", "dose", { stock: { location: "Elsewhere" } }));
+  assert.equal(await stockMicros(), 0);
+  // The lot may expire after the dose: the ledger still has to add up.
+  await environment.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), ...lot), { expiresAt: Date.now() - 1 }));
+  await assertSucceeds(correctDose("second", "dose"));
+  assert.equal(await stockMicros(), amount);
+});
+
+test("C04/C05 a corrected dose can be confirmed and corrected again with its own movements", async () => {
+  await seedLastStock(["dose"]);
+  await confirmFromDifferentClient("caregiver", "dose");
+  await assertSucceeds(correctDose("caregiver", "dose"));
+  await assertFails(confirmAgain("caregiver", "dose", { movementId: "movement-dose-v9" }));
+  await assertSucceeds(confirmAgain("caregiver", "dose"));
+  assert.equal(await stockMicros(), 0);
+  await assertSucceeds(correctDose("second", "dose", { reason: "Sai người" }));
+  assert.equal(await stockMicros(), amount);
+  const { corrections } = await doseRow("dose");
+  assert.deepEqual(corrections.map(entry => [entry.version, entry.reason, entry.movementId]),
+    [[2, "Bấm nhầm", "movement-dose"], [4, "Sai người", "movement-dose-v4"]]);
+});
+
+test("C04 a correction without household rights leaves the stock to reconcile and cannot take it twice", async () => {
+  await seedLastStock(["dose"], { quantity: "2.5", initialQuantity: "2.5", quantityMicros: 2 * amount, initialQuantityMicros: 2 * amount });
+  await confirmFromDifferentClient("caregiver", "dose");
+  await environment.withSecurityRulesDisabled(context => updateDoc(
+    doc(context.firestore(), "profile_grants", "HOUSEHOLD__" + household[1] + "__second"), { status: "REVOKED" },
+  ));
+  await assertFails(correctDose("second", "dose"));
+  await assertSucceeds(correctDose("second", "dose", { useStock: false }));
+  assert.equal((await doseRow("dose")).corrections[0].reversal, "PENDING");
+  assert.equal(await stockMicros(), amount);
+  await assertFails(confirmAgain("caregiver", "dose"));
+  await assertSucceeds(confirmAgain("second", "dose", { held: true, movementId: "movement-dose" }));
+  assert.equal(await stockMicros(), amount);
+  // The record holds the first movement again, so someone with household rights can now give it back.
+  await assertSucceeds(correctDose("caregiver", "dose"));
+  assert.equal(await stockMicros(), 2 * amount);
+});
+
+test("C04 correcting a record that took no stock changes nothing in the household", async () => {
+  await seedLastStock(["dose"]);
+  assert.equal(await confirmFromDifferentClient("caregiver", "dose", false), "PENDING");
+  await assertFails(correctDose("second", "dose", { entry: { reversal: "POSTED" } }));
+  await assertSucceeds(correctDose("second", "dose"));
+  assert.equal((await doseRow("dose")).corrections[0].reversal, "NONE");
+  assert.equal(await stockMicros(), amount);
+});
+
+test("C04 two clients correcting one record give the stock back once", async () => {
+  await seedLastStock(["dose"]);
+  await confirmFromDifferentClient("caregiver", "dose");
+  const results = await Promise.allSettled([correctDose("caregiver", "dose"), correctDose("second", "dose")]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal((await doseRow("dose")).corrections.length, 1);
+  assert.equal(await stockMicros(), amount);
 });

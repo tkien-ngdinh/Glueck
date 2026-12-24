@@ -103,7 +103,25 @@ internal fun DocumentSnapshot.intake(): SavedIntake = SavedIntake(
     changedAt = number("changedAt"),
     stockPosting = getString("stockPosting")?.let(StockPosting::valueOf),
     movementId = getString("movementId"),
+    corrections = (get("corrections") as? List<*>)?.map { (it as? Map<*, *>)?.correction() ?: throw ContractError.Conflict() }.orEmpty(),
 )
+
+internal fun IntakeCorrection.fields() = mapOf(
+    "version" to version, "reason" to reason, "correctedAt" to correctedAt, "correctedBy" to correctedBy,
+    "recordedAt" to recordedAt, "recordedBy" to recordedBy, "selfReported" to selfReported,
+    "stockPosting" to stockPosting?.name, "movementId" to movementId, "reversal" to reversal.name,
+)
+
+private fun Map<*, *>.correction(): IntakeCorrection {
+    fun number(field: String) = this[field] as? Long ?: throw ContractError.Conflict()
+    fun text(field: String) = this[field] as? String ?: throw ContractError.Conflict()
+    return IntakeCorrection(
+        number("version"), text("reason"), number("correctedAt"), text("correctedBy"), number("recordedAt"),
+        this["recordedBy"] as? String, this["selfReported"] as? Boolean,
+        (this["stockPosting"] as? String)?.let(StockPosting::valueOf), this["movementId"] as? String,
+        StockReversal.valueOf(text("reversal")),
+    )
+}
 
 internal fun DocumentSnapshot.lot() = StockLot(
     id, id, product(), getLong("quantityMicros")?.g2Quantity() ?: decimal("quantity"), text("unit"), number("expiresAt"),
@@ -123,6 +141,7 @@ internal fun DocumentSnapshot.stockMovement(): StockMovementRecord = StockMoveme
     after = number("afterMicros").g2Quantity(), unit = text("unit"), changedAt = number("changedAt"),
     reason = getString("reason"), fromLocation = getString("fromLocation"), toLocation = getString("toLocation"),
     minQuantity = getLong("minQuantityMicros")?.g2Quantity(),
+    reversal = getString(G2_KIND) == INTAKE_REVERSAL,
 )
 
 internal fun DocumentSnapshot.vaccination() = SavedVaccination(
