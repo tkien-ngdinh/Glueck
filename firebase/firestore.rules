@@ -550,7 +550,8 @@ service cloud.firestore {
         && data.scheduledAt == data.dueAt && g2FutureReminder(data.dueAt)
         && data.savedAt is int && data.changedAt is int
         && (data.doseText == null || data.doseText is string) && g2Allocation(data.allocation)
-        && exists(source) && get(source).data.g2Kind == 'prescription'
+        // A missing source already fails get(); exists() would spend a second of the 20 lookups a C17 ChangeSet has.
+        && get(source).data.g2Kind == 'prescription'
         && get(source).data.product == data.product && get(source).data.savedAt == data.sourceAt;
     }
 
@@ -593,6 +594,15 @@ service cloud.firestore {
                 && next.scheduleOrigin == old.get('scheduleOrigin', {
                   'scheduledAt': old.scheduledAt, 'doseText': old.doseText
                 })));
+    }
+
+    // C17 (#113): the record of one applied ChangeSet. Its doses change in the same commit under the C04 rules.
+    function g2TransitionCreation(data) {
+      return data.keys().hasOnly(['g2Kind', 'digest', 'sourceIds', 'prescribedAt', 'appliedAt', 'appliedBy', 'lines'])
+        && data.g2Kind == 'transition' && data.digest is string && data.digest.matches('[0-9a-f]{64}')
+        && data.appliedBy == currentUid() && data.appliedAt is int && data.prescribedAt is int
+        && data.sourceIds is list && data.sourceIds.size() > 0 && data.sourceIds.size() <= 10
+        && data.lines is list && data.lines.size() > 0 && data.lines.size() <= 10;
     }
 
     function g2SameProduct(left, right) {
@@ -1095,6 +1105,15 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // C17 ChangeSets are written once and never edited: a replay finds the record instead of applying again.
+      match /medication_transitions/{changeSetId} {
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MEDICATION', 'READ');
+        allow create: if changeSetId.matches('cs-[0-9a-f]{64}')
+          && (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))
+          && g2TransitionCreation(request.resource.data);
+        allow update, delete: if false;
+      }
+
       match /vaccinations/{recordId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'VACCINATION', 'READ');
@@ -1524,8 +1543,48 @@ service cloud.firestore {
       match /location_sessions/{sessionId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE');
+
+        allow create: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE'))
+          && request.resource.data.shareId == sessionId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.ownerAccountId == currentUid()
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.isEmergencySos is bool
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(65, 'm');
+
+        allow update: if (
+          // 1) Owner updates coordinates / stops session while ACTIVE
+          ((isProfileOwner(profileId)
+              || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'WRITE'))
+            && resource.data.ownerAccountId == currentUid()
+            && resource.data.status == 'ACTIVE'
+            && request.resource.data.shareId == resource.data.shareId
+            && request.resource.data.profileId == resource.data.profileId
+            && request.resource.data.ownerAccountId == resource.data.ownerAccountId
+            && request.resource.data.deviceId == resource.data.deviceId
+            && request.resource.data.expiresAt == resource.data.expiresAt
+            && request.resource.data.mode == resource.data.mode
+            && request.resource.data.isEmergencySos == resource.data.isEmergencySos
+            && request.resource.data.status in ['ACTIVE', 'STOPPED', 'EXPIRED', 'REVOKED']
+            && (request.resource.data.status != 'ACTIVE' || resource.data.expiresAt > request.time)
+            && (request.resource.data.status == 'ACTIVE'
+                || !('latestPoint' in request.resource.data)
+                || request.resource.data.latestPoint == null))
+          // 2) Viewer with READ registers themselves on an ACTIVE session (max 3 viewers)
+          || ((isProfileOwner(profileId)
+              || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'READ'))
+            && resource.data.status == 'ACTIVE'
+            && resource.data.expiresAt > request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerAccountIds', 'updatedAt'])
+            && request.resource.data.viewerAccountIds is list
+            && request.resource.data.viewerAccountIds.size() <= 3
+            && request.resource.data.viewerAccountIds.hasAll(resource.data.get('viewerAccountIds', []))
+            && currentUid() in request.resource.data.viewerAccountIds)
+        );
+
         allow delete: if false;
       }
     }

@@ -221,6 +221,10 @@ internal class G2PendingWrites internal constructor(
             repository.reviewVaccination(scope.targetId, command)
             null
         }
+        is G2WriteCommand.Transition -> {
+            repository.applyTransition(scope.targetId, command)
+            null
+        }
     }
 
     private suspend fun <T> watchAccess(

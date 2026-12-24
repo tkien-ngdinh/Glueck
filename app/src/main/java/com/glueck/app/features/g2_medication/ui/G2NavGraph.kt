@@ -28,6 +28,7 @@ import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
+import com.glueck.app.features.g2_medication.data.LATEST_TRANSITION
 import com.glueck.app.features.g2_medication.data.demoStockMovement
 import com.glueck.app.features.g1_profile_comms.ui.common.BackButton
 import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
@@ -63,8 +64,10 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                 }
                 if (viewModel.demo) {
                     G2SecondaryButton(stock.titleRes, { openInventory(DEMO_HOUSEHOLD_ID) })
-                    G2SecondaryButton(transition.titleRes, { navController.navigateToScreen(transition, DEMO_CHANGE_SET_ID) })
                 }
+                G2SecondaryButton(transition.titleRes, {
+                    navController.navigateToScreen(transition, if (viewModel.demo) DEMO_CHANGE_SET_ID else LATEST_TRANSITION)
+                })
             }
             if (session.isSignedIn && !viewModel.demo) {
                 var householdId by rememberSaveable(session.uid) { mutableStateOf("") }
@@ -229,8 +232,27 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     composable(transition.routePattern, transition.navArguments) {
         val viewModel = hiltViewModel<PrescriptionTransitionViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
-        TransitionPage(back, (screen as? UiState.Success)?.data) {
-            G2Content(screen, R.string.g2_empty_changeset, viewModel::reload) { PrescriptionTransitionContent(it) }
+        val action by viewModel.action.collectAsStateWithLifecycle()
+        val pending by viewModel.pending.collectAsStateWithLifecycle()
+        val drafts by viewModel.drafts.collectAsStateWithLifecycle()
+        val data = (screen as? UiState.Success)?.data
+        val review = data?.review
+        if (review != null) {
+            TransitionReviewPage(
+                review, data.mayWrite, action, waiting = (pending as? UiState.Success)?.data == true,
+                callbacks = TransitionCallbacks(
+                    draft = drafts::of, save = viewModel::save, apply = viewModel::apply, reload = viewModel::reload,
+                    openSchedule = { navController.navigateToScreen(today, it) },
+                ),
+                onBack = back,
+            ) { G2RetryPending(pending, action.busyId != null, viewModel::retryPending) }
+        } else {
+            TransitionPage(back, data?.demo) {
+                G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
+                G2Content(screen, if (viewModel.demo) R.string.g2_empty_changeset else R.string.g2_s17_empty, viewModel::reload) {
+                    it.demo?.let { demo -> PrescriptionTransitionContent(demo) }
+                }
+            }
         }
     }
     composable(vaccination.routePattern, vaccination.navArguments) { entry ->

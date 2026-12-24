@@ -9,6 +9,7 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -862,5 +863,146 @@ describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
         isModerated: true,
       })
     );
+  });
+
+  it("enforces C24 location_sessions TTL, immutability, stop clearing, and viewer arrayUnion (#110)", async () => {
+    await seedProfile("profile-loc", "uid-owner");
+    const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
+    const viewer1Db = testEnv.authenticatedContext("uid-v1").firestore();
+    const viewer2Db = testEnv.authenticatedContext("uid-v2").firestore();
+    const viewer3Db = testEnv.authenticatedContext("uid-v3").firestore();
+    const viewer4Db = testEnv.authenticatedContext("uid-v4").firestore();
+    const strangerDb = testEnv.authenticatedContext("uid-stranger").firestore();
+
+    // Grant READ on LOCATION_SHARING to viewers 1..4
+    for (const v of ["uid-v1", "uid-v2", "uid-v3", "uid-v4"]) {
+      await assertSucceeds(
+        setDoc(doc(ownerDb, "profile_grants", `PROFILE__profile-loc__${v}`), {
+          targetType: "PROFILE",
+          profileId: "profile-loc",
+          ownerAccountId: "uid-owner",
+          granteeAccountId: v,
+          role: "VIEW_ONLY",
+          status: "ACTIVE",
+          scopes: { LOCATION_SHARING: ["READ"] },
+          revision: 1,
+          effectiveFrom: Timestamp.fromMillis(1),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    const sessionRef = (db) => doc(db, "profiles", "profile-loc", "location_sessions", "loc-1");
+    const nowMs = Date.now();
+    const baseSession = {
+      shareId: "loc-1",
+      profileId: "profile-loc",
+      ownerAccountId: "uid-owner",
+      deviceId: "dev-1",
+      mode: "LIVE",
+      status: "ACTIVE",
+      isEmergencySos: false,
+      expiresAt: Timestamp.fromMillis(nowMs + 30 * 60 * 1000),
+      latestPoint: { latitude: 10.76, longitude: 106.66, accuracyMeters: 10, sequence: 1 },
+      viewerAccountIds: [],
+      updatedAt: serverTimestamp(),
+    };
+
+    // TTL > 65m must fail
+    await assertFails(
+      setDoc(sessionRef(ownerDb), {
+        ...baseSession,
+        expiresAt: Timestamp.fromMillis(nowMs + 70 * 60 * 1000),
+      })
+    );
+
+    // Valid create succeeds
+    await assertSucceeds(setDoc(sessionRef(ownerDb), baseSession));
+
+    // Stranger cannot read or update
+    await assertFails(getDoc(sessionRef(strangerDb)));
+    await assertFails(
+      updateDoc(sessionRef(strangerDb), {
+        viewerAccountIds: arrayUnion("uid-stranger"),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Owner cannot mutate immutable fields (mode, expiresAt, deviceId, isEmergencySos)
+    await assertFails(updateDoc(sessionRef(ownerDb), { mode: "SNAPSHOT" }));
+    await assertFails(updateDoc(sessionRef(ownerDb), { isEmergencySos: true }));
+    await assertFails(updateDoc(sessionRef(ownerDb), { deviceId: "dev-2" }));
+    await assertFails(
+      updateDoc(sessionRef(ownerDb), { expiresAt: Timestamp.fromMillis(nowMs + 60 * 60 * 1000) })
+    );
+
+    // Viewer cannot update coordinates or status
+    await assertFails(
+      updateDoc(sessionRef(viewer1Db), {
+        status: "STOPPED",
+        latestPoint: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Viewers 1..3 can register via arrayUnion; viewer 4 fails (max 3)
+    await assertSucceeds(
+      updateDoc(sessionRef(viewer1Db), {
+        viewerAccountIds: arrayUnion("uid-v1"),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      updateDoc(sessionRef(viewer2Db), {
+        viewerAccountIds: arrayUnion("uid-v2"),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    // Viewer cannot drop an existing viewer
+    await assertFails(
+      updateDoc(sessionRef(viewer3Db), {
+        viewerAccountIds: ["uid-v3"],
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      updateDoc(sessionRef(viewer3Db), {
+        viewerAccountIds: arrayUnion("uid-v3"),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(sessionRef(viewer4Db), {
+        viewerAccountIds: arrayUnion("uid-v4"),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Owner cannot stop without clearing latestPoint
+    await assertFails(
+      updateDoc(sessionRef(ownerDb), {
+        status: "STOPPED",
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Owner stop with latestPoint: null succeeds
+    await assertSucceeds(
+      updateDoc(sessionRef(ownerDb), {
+        status: "STOPPED",
+        latestPoint: null,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Cannot reactivate a STOPPED session
+    await assertFails(
+      updateDoc(sessionRef(ownerDb), {
+        status: "ACTIVE",
+        updatedAt: serverTimestamp(),
+      })
+    );
+    // Delete is forbidden
+    await assertFails(deleteDoc(sessionRef(ownerDb)));
   });
 });

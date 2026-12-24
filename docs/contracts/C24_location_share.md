@@ -69,6 +69,7 @@ data class CreateLocationShareRequest(
     val viewerAccountIds: Set<String> = emptySet(),
     val initialPoint: LocationPoint? = null,
     val requestId: String? = null,
+    val isEmergencySos: Boolean = false,
 )
 
 data class LocationShareSession(
@@ -85,6 +86,7 @@ data class LocationShareSession(
     val latestPoint: LocationPoint? = null,
     val lastSequence: Long = 0L,
     val viewerCount: Int = 0,
+    val isEmergencySos: Boolean = false,
 ) {
     fun toCardRef(): LocationShareCardRef
 }

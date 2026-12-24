@@ -333,10 +333,10 @@ internal fun G2Field(label: Int, value: String, update: (String) -> Unit) {
 }
 
 @Composable
-internal fun G2DateChooser(label: Int, selected: Long?, withTime: Boolean = false, onPick: (Long) -> Unit) {
+internal fun G2DateChooser(label: Int, selected: Long?, withTime: Boolean = false, showSelected: Boolean = true, onPick: (Long) -> Unit) {
     val context = LocalContext.current
     val calendar = demoDay(selected ?: System.currentTimeMillis())
-    if (selected != null) {
+    if (showSelected && selected != null) {
         G2Detail(if (withTime) g2DateTime(selected) else g2Date(selected))
     }
     G2SecondaryButton(label, {

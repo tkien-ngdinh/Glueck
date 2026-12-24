@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.di
 
+import android.content.Context
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
@@ -7,6 +8,8 @@ import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.IceCardDao
+import com.glueck.app.features.g5_experience_location.location.LocationForegroundService
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
@@ -20,15 +23,17 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreCareArticleR
 import com.glueck.app.features.g5_experience_location.data.FirestoreEmergencyCardSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRepository
+import com.glueck.app.features.g5_experience_location.data.FirestoreLocationShareRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.FirestoreLocationSource
 import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.IceCardRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.LocationShareRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.UnavailableFamilyHomeRepository
-import com.glueck.app.features.g5_experience_location.data.UnavailableLocationShareContract
 import com.glueck.app.features.g5_experience_location.data.UnavailableVietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
@@ -72,6 +77,10 @@ abstract class G5DiModule {
     @Singleton
     abstract fun bindCareArticleRemoteGateway(impl: FirestoreCareArticleRemoteGateway): CareArticleRemoteGateway
 
+    @Binds
+    @Singleton
+    abstract fun bindLocationShareRemoteGateway(impl: FirestoreLocationShareRemoteGateway): LocationShareRemoteGateway
+
     companion object {
         @Provides
         @Singleton
@@ -106,11 +115,21 @@ abstract class G5DiModule {
         @Provides
         @Singleton
         fun provideLocationShareContract(
+            @ApplicationContext context: Context,
             mode: DataSourceMode,
             fake: Provider<FakeLocationShareContract>,
+            live: Provider<FirestoreLocationSource>,
+            cleanupRegistry: Provider<SessionCleanupRegistry>,
         ): LocationShareContract = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableLocationShareContract
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
+                val source = live.get()
+                cleanupRegistry.get().register("g5_location_share_cache") {
+                    LocationForegroundService.stop(context, notifyRemoteStop = false)
+                    source.clearSessionCache()
+                }
+                source
+            }
         }
 
         @Provides

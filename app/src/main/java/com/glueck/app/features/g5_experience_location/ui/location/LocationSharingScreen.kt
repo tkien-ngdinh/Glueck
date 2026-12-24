@@ -1,6 +1,12 @@
 package com.glueck.app.features.g5_experience_location.ui.location
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.res.Configuration
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,16 +34,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +68,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -63,7 +80,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.contracts.LocationPoint
 import com.glueck.app.core.contracts.LocationShareMode
@@ -74,38 +95,169 @@ import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckAvatar
+import com.glueck.app.core.ui.GlueckButton
+import com.glueck.app.core.ui.GlueckButtonVariant
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g5_experience_location.location.LocationForegroundService
+import com.glueck.app.features.g5_experience_location.location.LocationHelpers
 import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
 import com.glueck.app.features.g5_experience_location.ui.common.G5Notice
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
 import com.glueck.app.features.g5_experience_location.ui.common.g5FormatTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@SuppressLint("HardwareIds")
 @Composable
 fun LocationSharingRoute(
     onBack: () -> Unit,
     viewModel: LocationSharingViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val navLabel = stringResource(R.string.g5_s24_ha_name)
+
     val state by viewModel.state.collectAsStateWithLifecycle()
     val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
     val ttl by viewModel.selectedTtl.collectAsStateWithLifecycle()
+    val isEmergencySos by viewModel.isEmergencySos.collectAsStateWithLifecycle()
+    val hasLocationPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
+    val isGpsEnabled by viewModel.isGpsEnabled.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val isError by viewModel.isErrorMessage.collectAsStateWithLifecycle()
+    var resolvingInitialFix by rememberSaveable { mutableStateOf(false) }
+
+    val deviceId = remember(context) {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: "android-device"
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        viewModel.updateLocationPermission(LocationHelpers.hasLocationPermission(context))
+        viewModel.updateGpsEnabled(LocationHelpers.isGpsEnabled(context))
+    }
+
+    val requestLocationPermissions = {
+        val perms = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permissionLauncher.launch(perms)
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.updateLocationPermission(LocationHelpers.hasLocationPermission(context))
+                viewModel.updateGpsEnabled(LocationHelpers.isGpsEnabled(context))
+                viewModel.refreshSilently()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(6_000L)
+                viewModel.refreshSilently()
+            }
+        }
+    }
 
     LocationSharingScreen(
         state = state,
         selectedMode = mode,
         selectedTtl = ttl,
-        busy = busy,
+        isEmergencySos = isEmergencySos,
+        hasLocationPermission = hasLocationPermission,
+        isGpsEnabled = isGpsEnabled,
+        busy = busy || resolvingInitialFix,
         messageRes = message,
         isErrorMessage = isError,
         onBack = onBack,
         onRetry = viewModel::retry,
         onSelectMode = viewModel::selectMode,
         onSelectTtl = viewModel::selectTtl,
-        onStartSharing = viewModel::startSharing,
+        onToggleSos = viewModel::setEmergencySos,
+        onRequestPermission = requestLocationPermissions,
+        onOpenAppSettings = { LocationHelpers.openAppSettings(context) },
+        onOpenLocationSettings = { LocationHelpers.openLocationSettings(context) },
+        onStartSharing = {
+            if (busy || resolvingInitialFix) return@LocationSharingScreen
+            if (!LocationHelpers.hasLocationPermission(context)) {
+                requestLocationPermissions()
+                return@LocationSharingScreen
+            }
+            if (!LocationHelpers.isGpsEnabled(context)) {
+                viewModel.updateGpsEnabled(false)
+                return@LocationSharingScreen
+            }
+            resolvingInitialFix = true
+            scope.launch {
+                val initial = try {
+                    LocationHelpers.getCurrentPointOrNull(
+                        context = context,
+                        sequence = 1L,
+                        highAccuracy = isEmergencySos,
+                    )
+                } finally {
+                    resolvingInitialFix = false
+                }
+                viewModel.startSharing(
+                    deviceId = deviceId,
+                    initialPoint = initial,
+                    onStarted = { session ->
+                        if (session.mode == LocationShareMode.LIVE) {
+                            LocationForegroundService.start(
+                                context = context,
+                                shareId = session.shareId,
+                                actorId = session.ownerAccountId,
+                                profileId = session.profileId,
+                                expiresAtEpochMillis = session.expiresAtEpochMillis,
+                                initialSequence = session.lastSequence,
+                                isEmergencySos = session.isEmergencySos,
+                            )
+                        }
+                    },
+                )
+            }
+        },
         onUpdatePoint = viewModel::simulatePointUpdate,
-        onStopSharing = viewModel::stopSharing,
+        onStopSharing = { shareId ->
+            viewModel.stopSharing(
+                shareId = shareId,
+                onStopped = { actorId ->
+                    LocationForegroundService.stop(
+                        context = context,
+                        shareId = shareId,
+                        actorId = actorId,
+                        notifyRemoteStop = false,
+                    )
+                },
+            )
+        },
+        onOpenNavigation = { point ->
+            val target = point ?: return@LocationSharingScreen
+            val opened = LocationHelpers.openExternalNavigation(
+                context = context,
+                latitude = target.latitude,
+                longitude = target.longitude,
+                label = navLabel,
+            )
+            if (!opened) {
+                viewModel.showNavigationUnavailable()
+            }
+        },
     )
 }
 
@@ -124,18 +276,58 @@ fun LocationSharingScreen(
     onStartSharing: () -> Unit,
     onUpdatePoint: (String) -> Unit,
     onStopSharing: (String) -> Unit,
+    isEmergencySos: Boolean = false,
+    hasLocationPermission: Boolean = true,
+    isGpsEnabled: Boolean = true,
+    onToggleSos: (Boolean) -> Unit = {},
+    onRequestPermission: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onOpenLocationSettings: () -> Unit = {},
+    onOpenNavigation: (LocationPoint?) -> Unit = {},
 ) {
+    val isPreview = LocalInspectionMode.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     val isEasy = GlueckTheme.isEasyMode
-    val mapBg = if (isDark) Color(0xFF1A1F2B) else Color(0xFFEDF1F6)
-    val sheetBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val onSheetBg = if (isDark) Color(0xFFF5F5F7) else Color(0xFF101828)
-    val streetLabelColor = if (isDark) Color(0xFF5B6577) else Color(0xFF98A2B3)
+    val colors = GlueckTheme.colors
+    val mapBg = MaterialTheme.colorScheme.background
+    val sheetBg = MaterialTheme.colorScheme.surface
+    val onSheetBg = MaterialTheme.colorScheme.onSurface
+    val streetLabelColor = colors.textMuted
 
     val sessions = (state as? UiState.Success)?.data.orEmpty()
     val activeSession = sessions.firstOrNull { it.status == LocationShareStatus.ACTIVE }
 
     var actionFeedbackRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var confirmStopSosShareId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val requestStop: () -> Unit = {
+        val current = activeSession
+        if (current != null) {
+            if (current.isEmergencySos) {
+                confirmStopSosShareId = current.shareId
+            } else {
+                actionFeedbackRes = null
+                onStopSharing(current.shareId)
+            }
+        }
+    }
+
+    // Real 1-second TTL countdown ticker for active sessions
+    var nowMillis by remember(activeSession?.shareId) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(activeSession?.shareId, activeSession?.expiresAtEpochMillis) {
+        val expiresAt = activeSession?.expiresAtEpochMillis ?: return@LaunchedEffect
+        while (true) {
+            val current = System.currentTimeMillis()
+            nowMillis = current
+            if (current >= expiresAt) {
+                onRetry()
+                break
+            }
+            delay(1_000L)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -148,50 +340,59 @@ fun LocationSharingScreen(
                 .fillMaxWidth()
                 .height(495.dp),
         ) {
-            S24FigmaMapCanvas(
-                isDark = isDark,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (isPreview) {
+                S24FigmaMapCanvas(
+                    isDark = isDark,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Text(
+                    text = stringResource(R.string.g5_s24_river_label),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = streetLabelColor,
+                    modifier = Modifier.offset(x = 126.8.dp, y = 56.dp),
+                )
+                Text(
+                    text = stringResource(R.string.g5_s24_street_center),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = streetLabelColor,
+                    modifier = Modifier
+                        .offset(x = 76.dp, y = 186.dp)
+                        .rotate(90f),
+                )
+                Text(
+                    text = stringResource(R.string.g5_s24_street_5),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = streetLabelColor,
+                    modifier = Modifier.offset(x = 316.9.dp, y = 183.8.dp),
+                )
+                Text(
+                    text = stringResource(R.string.g5_s24_street_7),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = streetLabelColor,
+                    modifier = Modifier.offset(x = 21.1.dp, y = 380.3.dp),
+                )
+            } else {
+                S24MapLibreView(
+                    point = activeSession?.latestPoint,
+                    isEmergencySos = activeSession?.isEmergencySos ?: isEmergencySos,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
-            // Street labels at exact Figma S24 coordinates
-            Text(
-                text = stringResource(R.string.g5_s24_river_label),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = streetLabelColor,
-                modifier = Modifier.offset(x = 126.8.dp, y = 56.dp),
-            )
-            Text(
-                text = stringResource(R.string.g5_s24_street_center),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = streetLabelColor,
-                modifier = Modifier
-                    .offset(x = 76.dp, y = 186.dp)
-                    .rotate(90f),
-            )
-            Text(
-                text = stringResource(R.string.g5_s24_street_5),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = streetLabelColor,
-                modifier = Modifier.offset(x = 316.9.dp, y = 183.8.dp),
-            )
-            Text(
-                text = stringResource(R.string.g5_s24_street_7),
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = streetLabelColor,
-                modifier = Modifier.offset(x = 21.1.dp, y = 380.3.dp),
-            )
-
-            // Floating Map Pill: "Vị trí trên bản đồ" at (70.dp, 238.dp)
+            // Floating Map Pill / SOS Badge
+            val showSosBadge = activeSession?.isEmergencySos == true
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = sheetBg,
+                color = if (showSosBadge) colors.danger else sheetBg,
                 shadowElevation = if (isDark) 2.dp else 4.dp,
                 modifier = Modifier
-                    .offset(x = 70.dp, y = 238.dp)
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 76.dp, top = 19.dp)
                     .heightIn(min = 32.dp),
             ) {
                 Box(
@@ -199,12 +400,14 @@ fun LocationSharingScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.g5_s24_map_pill),
+                        text = stringResource(
+                            if (showSosBadge) R.string.g5_s24_sos_badge else R.string.g5_s24_map_pill,
+                        ),
                         style = GlueckTextStyles.badge11SemiBold.scaledForEasyMode().copy(
                             fontSize = 12.sp,
-                            letterSpacing = (-0.44).sp,
+                            letterSpacing = (-0.2).sp,
                         ),
-                        color = onSheetBg,
+                        color = if (showSosBadge) colors.onDanger else onSheetBg,
                     )
                 }
             }
@@ -244,17 +447,13 @@ fun LocationSharingScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable {
-                            if (activeSession != null) {
-                                onStopSharing(activeSession.shareId)
-                            }
-                        },
+                        .clickable { requestStop() },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.ic_shield_outline),
                             contentDescription = stringResource(R.string.g5_s24_btn_stop),
-                            tint = if (isDark) Color(0xFFFDA29B) else Color(0xFFD92D20),
+                            tint = colors.danger,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -277,30 +476,31 @@ fun LocationSharingScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 6.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
             ) {
                 G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s24_empty) {
                     if (activeSession != null) {
                         ActiveLocationSheetContent(
                             session = activeSession,
+                            nowMillis = nowMillis,
                             busy = busy,
                             isDark = isDark,
                             isEasy = isEasy,
                             onSheetBg = onSheetBg,
                             feedbackRes = actionFeedbackRes,
-                            onUpdatePoint = {
-                                actionFeedbackRes = R.string.g5_s24_started_ok
-                                onUpdatePoint(activeSession.shareId)
+                            onOpenNavigation = { onOpenNavigation(activeSession.latestPoint) },
+                            onActionNotConnected = {
+                                actionFeedbackRes = R.string.g5_s24_action_soon
                             },
-                            onStopSharing = {
-                                actionFeedbackRes = null
-                                onStopSharing(activeSession.shareId)
-                            },
+                            onStopSharing = { requestStop() },
                         )
                     } else {
                         InactiveLocationSheetContent(
                             selectedMode = selectedMode,
                             selectedTtl = selectedTtl,
+                            isEmergencySos = isEmergencySos,
+                            hasLocationPermission = hasLocationPermission,
+                            isGpsEnabled = isGpsEnabled,
                             busy = busy,
                             isDark = isDark,
                             isEasy = isEasy,
@@ -309,11 +509,55 @@ fun LocationSharingScreen(
                             isErrorMessage = isErrorMessage,
                             onSelectMode = onSelectMode,
                             onSelectTtl = onSelectTtl,
+                            onToggleSos = onToggleSos,
+                            onRequestPermission = onRequestPermission,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onOpenLocationSettings = onOpenLocationSettings,
                             onStartSharing = onStartSharing,
                         )
                     }
                 }
             }
+        }
+
+        // Confirmation dialog shown ONLY when stopping an active emergency SOS session
+        val pendingSosStopId = confirmStopSosShareId
+        if (pendingSosStopId != null) {
+            AlertDialog(
+                onDismissRequest = { confirmStopSosShareId = null },
+                title = {
+                    Text(
+                        text = stringResource(R.string.g5_s24_sos_stop_confirm_title),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.g5_s24_sos_stop_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmStopSosShareId = null }) {
+                        Text(text = stringResource(R.string.g5_s24_sos_stop_confirm_no))
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmStopSosShareId = null
+                            actionFeedbackRes = null
+                            onStopSharing(pendingSosStopId)
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g5_s24_sos_stop_confirm_yes),
+                            color = colors.danger,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+            )
         }
     }
 }
@@ -336,88 +580,33 @@ private fun S24FigmaMapCanvas(
         val sx = size.width / 412f
         val sy = size.height / 495f
 
-        // Wavy river along top
         val riverPath = Path().apply {
             moveTo(0f, 0f)
             lineTo(size.width, 0f)
             lineTo(size.width, 116f * sy)
-            cubicTo(
-                300f * sx,
-                110f * sy,
-                220f * sx,
-                130f * sy,
-                120f * sx,
-                122f * sy,
-            )
-            cubicTo(
-                65f * sx,
-                118f * sy,
-                30f * sx,
-                106f * sy,
-                0f,
-                112f * sy,
-            )
+            cubicTo(300f * sx, 110f * sy, 220f * sx, 130f * sy, 120f * sx, 122f * sy)
+            cubicTo(65f * sx, 118f * sy, 30f * sx, 106f * sy, 0f, 112f * sy)
             close()
         }
         drawPath(path = riverPath, color = riverColor)
         val riverStroke = Path().apply {
             moveTo(0f, 112f * sy)
-            cubicTo(
-                30f * sx,
-                106f * sy,
-                65f * sx,
-                118f * sy,
-                120f * sx,
-                122f * sy,
-            )
-            cubicTo(
-                220f * sx,
-                130f * sy,
-                300f * sx,
-                110f * sy,
-                size.width,
-                116f * sy,
-            )
+            cubicTo(30f * sx, 106f * sy, 65f * sx, 118f * sy, 120f * sx, 122f * sy)
+            cubicTo(220f * sx, 130f * sy, 300f * sx, 110f * sy, size.width, 116f * sy)
         }
-        drawPath(
-            path = riverStroke,
-            color = riverBorderColor,
-            style = Stroke(width = 2.dp.toPx()),
-        )
+        drawPath(path = riverStroke, color = riverBorderColor, style = Stroke(width = 2.dp.toPx()))
 
-        // Vertical and horizontal white roads aligned with Figma S24 & dashed route
         val roadXs = listOf(98f * sx, 196f * sx, 277f * sx)
         val roadYs = listOf(196f * sy, 297f * sy, 392f * sy)
         roadYs.forEach { ry ->
-            drawLine(
-                color = roadColor,
-                start = Offset(0f, ry),
-                end = Offset(size.width, ry),
-                strokeWidth = 10.dp.toPx(),
-            )
+            drawLine(color = roadColor, start = Offset(0f, ry), end = Offset(size.width, ry), strokeWidth = 10.dp.toPx())
         }
         roadXs.forEach { rx ->
-            drawLine(
-                color = roadColor,
-                start = Offset(rx, 114f * sy),
-                end = Offset(rx, size.height),
-                strokeWidth = 10.dp.toPx(),
-            )
+            drawLine(color = roadColor, start = Offset(rx, 114f * sy), end = Offset(rx, size.height), strokeWidth = 10.dp.toPx())
         }
 
-        // Map blocks (rounded rectangles framing the white roads)
-        val colBounds = listOf(
-            18f * sx to 88f * sx,
-            108f * sx to 186f * sx,
-            206f * sx to 267f * sx,
-            287f * sx to 392f * sx,
-        )
-        val rowBounds = listOf(
-            124f * sy to 186f * sy,
-            206f * sy to 287f * sy,
-            307f * sy to 382f * sy,
-            402f * sy to 472f * sy,
-        )
+        val colBounds = listOf(18f * sx to 88f * sx, 108f * sx to 186f * sx, 206f * sx to 267f * sx, 287f * sx to 392f * sx)
+        val rowBounds = listOf(124f * sy to 186f * sy, 206f * sy to 287f * sy, 307f * sy to 382f * sy, 402f * sy to 472f * sy)
         val r = CornerRadius(14.dp.toPx(), 14.dp.toPx())
         rowBounds.forEachIndexed { rowIdx, (y0, y1) ->
             colBounds.forEachIndexed { colIdx, (x0, x1) ->
@@ -431,14 +620,12 @@ private fun S24FigmaMapCanvas(
             }
         }
 
-        // Park circles inside Park 1 (y=206..287) & Park 2 (y=307..382)
         drawCircle(color = parkDotColor, radius = 9.dp.toPx(), center = Offset(132f * sx, 240f * sy))
         drawCircle(color = parkDotColor, radius = 6.dp.toPx(), center = Offset(164f * sx, 238f * sy))
         drawCircle(color = parkDotColor, radius = 8.dp.toPx(), center = Offset(316f * sx, 338f * sy))
         drawCircle(color = parkDotColor, radius = 10.dp.toPx(), center = Offset(348f * sx, 358f * sy))
         drawCircle(color = parkDotColor, radius = 5.dp.toPx(), center = Offset(372f * sx, 334f * sy))
 
-        // Dashed L-route along the white roads matching S24_light.png
         val startPt = Offset(98f * sx, 297f * sy)
         val elbowPt = Offset(277f * sx, 297f * sy)
         val endPt = Offset(277f * sx, 196f * sy)
@@ -446,12 +633,10 @@ private fun S24FigmaMapCanvas(
         drawLine(color = routeColor, start = startPt, end = elbowPt, strokeWidth = 3.5.dp.toPx(), pathEffect = dash)
         drawLine(color = routeColor, start = elbowPt, end = endPt, strokeWidth = 3.5.dp.toPx(), pathEffect = dash)
 
-        // Origin circle marker
         drawCircle(color = routeColor.copy(alpha = 0.14f), radius = 18.dp.toPx(), center = startPt)
         drawCircle(color = routeColor, radius = 12.dp.toPx(), center = startPt)
         drawCircle(color = innerMarkerColor, radius = 7.dp.toPx(), center = startPt)
 
-        // Destination rounded square beacon marker
         val boxSide = 34.dp.toPx()
         drawRoundRect(
             color = routeColor,
@@ -473,21 +658,27 @@ private fun S24FigmaMapCanvas(
 @Composable
 private fun ActiveLocationSheetContent(
     session: LocationShareSession,
+    nowMillis: Long,
     busy: Boolean,
     isDark: Boolean,
     isEasy: Boolean,
     onSheetBg: Color,
     feedbackRes: Int?,
-    onUpdatePoint: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onActionNotConnected: () -> Unit,
     onStopSharing: () -> Unit,
 ) {
     val extended = GlueckTheme.colors
-    val cardBorderColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE4E7EC)
-    val recipientCardBg = if (isDark) Color(0xFF242426) else Color(0xFFF9FAFB)
+    val cardBorderColor = extended.cardBorder
+    val recipientCardBg = extended.raisedSurface
     val mins = session.ttl.durationMinutes
+    val remainingSec = ((session.expiresAtEpochMillis - nowMillis) / 1_000L).coerceAtLeast(0L)
+    val remMins = (remainingSec / 60L).toInt().coerceAtMost(99)
+    val remSecs = (remainingSec % 60L).toInt()
+    val remMinsStr = remMins.toString().padStart(2, '0')
+    val remSecsStr = remSecs.toString().padStart(2, '0')
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Title + Big duration row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -497,13 +688,15 @@ private fun ActiveLocationSheetContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.g5_s24_active_title),
+                    text = stringResource(
+                        if (session.isEmergencySos) R.string.g5_s24_notif_title_sos else R.string.g5_s24_active_title,
+                    ),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = if (isEasy) 26.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.36).sp,
                     ),
-                    color = onSheetBg,
+                    color = if (session.isEmergencySos) extended.danger else onSheetBg,
                     modifier = Modifier.semantics { heading() },
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -514,6 +707,24 @@ private fun ActiveLocationSheetContent(
                         letterSpacing = (-0.39).sp,
                     ),
                     color = extended.textMuted,
+                )
+                val latestPoint = session.latestPoint
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (latestPoint != null) {
+                        stringResource(
+                            R.string.g5_s24_coords,
+                            latestPoint.latitude,
+                            latestPoint.longitude,
+                            latestPoint.accuracyMeters.toInt(),
+                        )
+                    } else {
+                        stringResource(R.string.g5_s24_no_point_yet)
+                    },
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
@@ -548,7 +759,6 @@ private fun ActiveLocationSheetContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Driver / Caregiver Card (heightIn = 76.dp, r = 22.dp)
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = recipientCardBg,
@@ -586,7 +796,7 @@ private fun ActiveLocationSheetContent(
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
-                            tint = Color(0xFFF59E0B),
+                            tint = extended.warning,
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
@@ -620,7 +830,11 @@ private fun ActiveLocationSheetContent(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.g5_s24_one_person),
+                                text = if (session.viewerCount > 0) {
+                                    stringResource(R.string.g5_s24_viewers_count, session.viewerCount)
+                                } else {
+                                    stringResource(R.string.g5_s24_one_person)
+                                },
                                 style = GlueckTextStyles.badge11Bold.scaledForEasyMode().copy(
                                     fontSize = 12.sp,
                                     letterSpacing = 0.35.sp,
@@ -635,16 +849,14 @@ private fun ActiveLocationSheetContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Countdown Box (heightIn = 66.dp, r = 20.dp, 4 digit boxes 32x40.dp)
+        // Live TTL Countdown Box
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = Color.Transparent,
             border = BorderStroke(1.dp, cardBorderColor),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 66.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(enabled = !busy, onClick = onUpdatePoint),
+                .heightIn(min = 66.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -671,90 +883,81 @@ private fun ActiveLocationSheetContent(
                         color = extended.textMuted,
                     )
                 }
-                val minsStr = mins.toString().padStart(2, '0')
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    CountdownDigitBox(minsStr[0].toString(), isDark = isDark)
-                    CountdownDigitBox(minsStr[1].toString(), isDark = isDark)
+                    CountdownDigitBox(remMinsStr[0].toString(), isDark = isDark)
+                    CountdownDigitBox(remMinsStr[1].toString(), isDark = isDark)
                     Text(
                         text = ":",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFF8BE2E3) else Color(0xFF005556),
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                    CountdownDigitBox("0", isDark = isDark)
-                    CountdownDigitBox("0", isDark = isDark)
+                    CountdownDigitBox(remSecsStr[0].toString(), isDark = isDark)
+                    CountdownDigitBox(remSecsStr[1].toString(), isDark = isDark)
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 4 Quick Action Buttons (Gọi / Nhắn tin / Chia sẻ / Dừng)
+        // 4 Quick Action Buttons (Gọi / Nhắn tin / Chỉ đường / Dừng)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 21.dp),
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             S24QuickAction(
                 icon = Icons.Outlined.Call,
                 label = stringResource(R.string.g5_s24_btn_call),
-                circleBg = if (isDark) Color(0xFF29292C) else Color(0xFFF1F3F7),
+                circleBg = extended.raisedSurface,
                 tint = onSheetBg,
-                labelColor = if (isDark) Color(0xFFE4E4E7) else Color(0xFF344054),
-                onClick = onUpdatePoint,
+                labelColor = extended.textSecondary,
+                onClick = onActionNotConnected,
             )
             S24QuickAction(
                 icon = Icons.Outlined.ChatBubbleOutline,
                 label = stringResource(R.string.g5_s24_btn_message),
-                circleBg = if (isDark) Color(0xFF29292C) else Color(0xFFF1F3F7),
+                circleBg = extended.raisedSurface,
                 tint = onSheetBg,
-                labelColor = if (isDark) Color(0xFFE4E4E7) else Color(0xFF344054),
-                onClick = onUpdatePoint,
+                labelColor = extended.textSecondary,
+                onClick = onActionNotConnected,
             )
             S24QuickAction(
-                icon = Icons.Outlined.Share,
-                label = stringResource(R.string.g5_s24_btn_share),
-                circleBg = if (isDark) Color(0xFF29292C) else Color(0xFFF1F3F7),
-                tint = onSheetBg,
-                labelColor = if (isDark) Color(0xFFE4E4E7) else Color(0xFF344054),
-                onClick = onUpdatePoint,
+                icon = Icons.Outlined.Directions,
+                label = stringResource(R.string.g5_s24_btn_directions),
+                circleBg = extended.brandSoft,
+                tint = extended.onBrandSoft,
+                labelColor = extended.textSecondary,
+                enabled = session.latestPoint != null,
+                onClick = onOpenNavigation,
             )
             S24QuickAction(
                 icon = Icons.Rounded.Close,
                 label = stringResource(R.string.g5_s24_btn_stop),
-                circleBg = if (isDark) Color(0xFF3C2222) else Color(0xFFFEF2F1),
-                tint = if (isDark) Color(0xFFFDA29B) else Color(0xFFD92D20),
-                labelColor = if (isDark) Color(0xFFE4E4E7) else Color(0xFF344054),
+                circleBg = extended.dangerContainer,
+                tint = extended.danger,
+                labelColor = extended.textSecondary,
                 onClick = onStopSharing,
             )
         }
 
         Spacer(modifier = Modifier.height(19.dp))
 
-        // Bottom CTA (h=54.dp, r=27.dp)
-        Surface(
+        GlueckButton(
+            text = stringResource(R.string.g5_s24_stop_cta),
+            onClick = onStopSharing,
+            variant = if (session.isEmergencySos) GlueckButtonVariant.Danger else GlueckButtonVariant.Inverse,
+            enabled = !busy,
+            loading = busy,
             shape = RoundedCornerShape(27.dp),
-            color = if (isDark) Color(0xFF006B6D) else Color(0xFF101828),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 54.dp)
-                .clip(RoundedCornerShape(27.dp))
-                .clickable(enabled = !busy, onClick = onStopSharing),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.g5_s24_stop_cta),
-                    style = GlueckTextStyles.title16Medium.scaledForEasyMode().copy(
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Color.White,
-                )
-            }
-        }
+                .heightIn(min = 54.dp),
+        )
     }
 }
 
@@ -762,6 +965,9 @@ private fun ActiveLocationSheetContent(
 private fun InactiveLocationSheetContent(
     selectedMode: LocationShareMode,
     selectedTtl: LocationShareTtl,
+    isEmergencySos: Boolean,
+    hasLocationPermission: Boolean,
+    isGpsEnabled: Boolean,
     busy: Boolean,
     isDark: Boolean,
     isEasy: Boolean,
@@ -770,10 +976,14 @@ private fun InactiveLocationSheetContent(
     isErrorMessage: Boolean,
     onSelectMode: (LocationShareMode) -> Unit,
     onSelectTtl: (LocationShareTtl) -> Unit,
+    onToggleSos: (Boolean) -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
     onStartSharing: () -> Unit,
 ) {
     val extended = GlueckTheme.colors
-    val recipientCardBg = if (isDark) Color(0xFF242426) else Color(0xFFF9FAFB)
+    val recipientCardBg = extended.raisedSurface
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -790,6 +1000,28 @@ private fun InactiveLocationSheetContent(
             style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
             color = extended.textMuted,
         )
+
+        // Compact Permission Missing State
+        if (!hasLocationPermission) {
+            LocationRequirementCard(
+                title = stringResource(R.string.g5_s24_perm_title),
+                body = stringResource(R.string.g5_s24_perm_body),
+                primaryLabel = stringResource(R.string.g5_s24_perm_grant),
+                secondaryLabel = stringResource(R.string.g5_s24_perm_settings),
+                onPrimaryClick = onRequestPermission,
+                onSecondaryClick = onOpenAppSettings,
+            )
+        } else if (!isGpsEnabled) {
+            // Compact GPS Disabled State
+            LocationRequirementCard(
+                title = stringResource(R.string.g5_s24_gps_off_title),
+                body = stringResource(R.string.g5_s24_gps_off_body),
+                primaryLabel = stringResource(R.string.g5_s24_gps_enable),
+                secondaryLabel = null,
+                onPrimaryClick = onOpenLocationSettings,
+                onSecondaryClick = null,
+            )
+        }
 
         G5Notice(messageRes, isError = isErrorMessage)
 
@@ -876,25 +1108,108 @@ private fun InactiveLocationSheetContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
+        // Emergency SOS Toggle
         Surface(
-            shape = RoundedCornerShape(27.dp),
-            color = if (isDark) Color(0xFF006B6D) else Color(0xFF101828),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 54.dp)
-                .clip(RoundedCornerShape(27.dp))
-                .clickable(enabled = !busy, onClick = onStartSharing),
+            shape = RoundedCornerShape(16.dp),
+            color = if (isEmergencySos) extended.dangerContainer else recipientCardBg,
+            border = if (isEmergencySos) BorderStroke(1.dp, extended.danger.copy(alpha = 0.4f)) else null,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    text = stringResource(R.string.g5_s24_start_cta),
-                    style = GlueckTextStyles.title16Medium.scaledForEasyMode().copy(
+                    text = stringResource(R.string.g5_s24_sos_toggle),
+                    style = GlueckTextStyles.label14Bold.scaledForEasyMode().copy(
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = Color.White,
+                    color = if (isEmergencySos) extended.danger else onSheetBg,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(modifier = Modifier.size(8.dp))
+                Switch(
+                    checked = isEmergencySos,
+                    onCheckedChange = onToggleSos,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        GlueckButton(
+            text = stringResource(R.string.g5_s24_start_cta),
+            onClick = onStartSharing,
+            variant = if (isEmergencySos) GlueckButtonVariant.Danger else GlueckButtonVariant.Inverse,
+            enabled = !busy,
+            loading = busy,
+            shape = RoundedCornerShape(27.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp),
+        )
+    }
+}
+
+@Composable
+private fun LocationRequirementCard(
+    title: String,
+    body: String,
+    primaryLabel: String,
+    secondaryLabel: String?,
+    onPrimaryClick: () -> Unit,
+    onSecondaryClick: (() -> Unit)?,
+) {
+    val extended = GlueckTheme.colors
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = extended.warningContainer,
+        border = BorderStroke(1.dp, extended.warning.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.LocationOff,
+                    contentDescription = null,
+                    tint = extended.onWarningContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = title,
+                    style = GlueckTextStyles.label14Bold.scaledForEasyMode(),
+                    color = extended.onWarningContainer,
+                )
+            }
+            Text(
+                text = body,
+                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                color = extended.onWarningContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlueckButton(
+                    text = primaryLabel,
+                    onClick = onPrimaryClick,
+                    variant = GlueckButtonVariant.Primary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (secondaryLabel != null && onSecondaryClick != null) {
+                    GlueckButton(
+                        text = secondaryLabel,
+                        onClick = onSecondaryClick,
+                        variant = GlueckButtonVariant.Secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -905,9 +1220,10 @@ private fun CountdownDigitBox(
     digit: String,
     isDark: Boolean,
 ) {
+    val extended = GlueckTheme.colors
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (isDark) Color(0xFF172C2F) else Color(0xFFEAF8F5),
+        color = extended.brandSoft,
         modifier = Modifier.size(width = 32.dp, height = 40.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -915,7 +1231,7 @@ private fun CountdownDigitBox(
                 text = digit,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isDark) Color(0xFF8BE2E3) else Color(0xFF005556),
+                color = if (isDark) extended.onBrandSoft else MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -928,23 +1244,27 @@ private fun S24QuickAction(
     circleBg: Color,
     tint: Color,
     labelColor: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
         Surface(
             shape = CircleShape,
-            color = circleBg,
+            color = circleBg.copy(alpha = if (enabled) 1f else 0.5f),
             modifier = Modifier.size(52.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = tint,
+                    tint = tint.copy(alpha = if (enabled) 1f else 0.5f),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -975,13 +1295,13 @@ private fun LocationSharingScreenPreview() {
                         mode = LocationShareMode.LIVE,
                         ttl = LocationShareTtl.MINUTES_15,
                         status = LocationShareStatus.ACTIVE,
-                        createdAtEpochMillis = 1_760_000_000_000L,
-                        expiresAtEpochMillis = 1_760_000_900_000L,
+                        createdAtEpochMillis = System.currentTimeMillis() - 60_000L,
+                        expiresAtEpochMillis = System.currentTimeMillis() + 14 * 60_000L,
                         latestPoint = LocationPoint(
                             latitude = 10.7626,
                             longitude = 106.6602,
                             accuracyMeters = 12f,
-                            capturedAtEpochMillis = 1_760_000_000_000L,
+                            capturedAtEpochMillis = System.currentTimeMillis(),
                             sequence = 1L,
                         ),
                     ),
