@@ -29,3 +29,6 @@ export {
 
 // T02b FCM Push Event Router (G4, #81).
 export { dispatchPushEvent } from "./g4_push/dispatchPushEvent";
+
+// C22 Remote Device Revocation (G4, #114).
+export { revokeDevice } from "./g4_devices/revokeDevice";

@@ -22,6 +22,10 @@ import {
   handleDispatchPushHttp,
   type DispatchHttpDeps,
 } from "./dispatchPushEvent";
+import {
+  handleRevokeDeviceHttp,
+  type DeviceRevokeHttpDeps,
+} from "../g4_devices/revokeDevice";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 
@@ -39,6 +43,8 @@ export interface StandaloneServerOptions {
   cors?: CorsOptions;
   /** Optional custom ID token verifier (defaults to deps.verifyIdToken or Firebase Admin Auth). */
   verifyIdToken?: VerifyIdTokenFn;
+  /** Optional C22 device revocation dependency overrides for unit/emulator testing. */
+  deviceRevokeDeps?: DeviceRevokeHttpDeps;
 }
 
 /**
@@ -171,6 +177,10 @@ export function createStandalonePushServer(
     await handleDispatchPushHttp(authedReq, authedRes, deps);
   }, verifyToken);
 
+  const revokeDeviceRouteHandler = withFirebaseAuth(async (authedReq, authedRes) => {
+    await handleRevokeDeviceHttp(authedReq, authedRes, options?.deviceRevokeDeps);
+  }, verifyToken);
+
   return createServer(async (req, res) => {
     const wrapped = wrapResponse(res);
     try {
@@ -189,7 +199,7 @@ export function createStandalonePushServer(
         ok: true,
         service: "glueck-backend",
         mode: "spark-free-tier",
-        routes: ["/healthz", "/dispatchPushEvent", ...extraRoutes.map((r) => r.path)],
+        routes: ["/healthz", "/dispatchPushEvent", "/devices/revoke", ...extraRoutes.map((r) => r.path)],
         timestampUtc: new Date().toISOString(),
       });
       return;
@@ -223,6 +233,29 @@ export function createStandalonePushServer(
       }
 
       await dispatchRouteHandler(
+        { method: req.method, url: urlPath, headers: req.headers, body },
+        wrapped,
+      );
+      return;
+    }
+
+    if (urlPath === "/devices/revoke") {
+      if (req.method !== "POST") {
+        sendJsonError(wrapped, 405, "METHOD_NOT_ALLOWED", "Only POST is allowed on /devices/revoke.");
+        return;
+      }
+      let body: unknown = {};
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
+          sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds 64KB limit.");
+          return;
+        }
+        sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
+        return;
+      }
+      await revokeDeviceRouteHandler(
         { method: req.method, url: urlPath, headers: req.headers, body },
         wrapped,
       );

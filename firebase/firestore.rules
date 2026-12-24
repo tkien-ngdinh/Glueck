@@ -221,6 +221,19 @@ service cloud.firestore {
             || (next.sourceRevision == old.sourceRevision && !old.withdrawn && next.withdrawn));
     }
 
+    // C22 (#114): Single-use QR device pairing tokens & paired care devices
+    function devicePairTokenPath(householdId, tokenId) {
+      return /databases/$(database)/documents/households/$(householdId)/device_pair_tokens/$(tokenId);
+    }
+
+    function householdDevicePath(householdId, deviceId) {
+      return /databases/$(database)/documents/households/$(householdId)/devices/$(deviceId);
+    }
+
+    function isSafeDocId(val) {
+      return val is string && val.size() > 0 && val.size() <= 128 && !val.matches('.*/.*');
+    }
+
     // C10 (#109): Engagement, shift, two-party side & per-user/per-day lock helpers
     function engagementPath(profileId, engagementId) {
       return /databases/$(database)/documents/profiles/$(profileId)/engagements/$(engagementId);
@@ -1437,6 +1450,68 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // G4 C23 (#114): Shift replacement requests with optimistic revisioning,
+      // strict OFFER_RECEIVED -> REPLACED gating, and C02 engagement isolation.
+      match /shift_replacements/{requestId} {
+        allow get: if isProfileOwner(profileId)
+          || (resource != null && hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId))
+          || (resource == null && hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'READ'));
+        allow list: if isProfileOwner(profileId)
+          || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId);
+
+        allow create: if 'engagementId' in request.resource.data
+          && (request.resource.data.engagementId == null || request.resource.data.engagementId is string)
+          && (
+            isProfileOwner(profileId)
+            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.engagementId)
+          )
+          && request.resource.data.requestId == requestId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.shiftId is string && request.resource.data.shiftId.size() > 0
+          && request.resource.data.shiftTimeLabel is string && request.resource.data.shiftTimeLabel.size() > 0
+          && request.resource.data.originalHelperName is string && request.resource.data.originalHelperName.size() > 0
+          && request.resource.data.reason is string
+          && request.resource.data.handoffNote is string
+          && request.resource.data.scopePreview is string
+          && request.resource.data.pendingTasksCount is int && request.resource.data.pendingTasksCount >= 0
+          && request.resource.data.status == 'OPEN'
+          && request.resource.data.revision == 1
+          && request.resource.data.candidates is list
+          && request.resource.data.get('confirmedReplacementName', null) == null
+          && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if (
+            isProfileOwner(profileId)
+            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', resource.data.engagementId)
+          )
+          && resource.data.status in ['OPEN', 'OFFER_RECEIVED', 'UNFILLED']
+          && request.resource.data.requestId == resource.data.requestId
+          && request.resource.data.profileId == resource.data.profileId
+          && request.resource.data.engagementId == resource.data.engagementId
+          && request.resource.data.shiftId == resource.data.shiftId
+          && request.resource.data.originalHelperName == resource.data.originalHelperName
+          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.revision == resource.data.revision + 1
+          && request.resource.data.candidates is list
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              request.resource.data.status in ['OPEN', 'OFFER_RECEIVED', 'UNFILLED', 'CANCELED']
+              && request.resource.data.get('confirmedReplacementName', null) == null
+            ) || (
+              resource.data.status == 'OFFER_RECEIVED'
+              && request.resource.data.status == 'REPLACED'
+              && request.resource.data.confirmedReplacementName is string
+              && request.resource.data.confirmedReplacementName.size() > 0
+            )
+          );
+
+        allow delete: if false;
+      }
+
       // G5: Emergency Card (C12) & Location Sharing (C24)
       match /emergency_card/{cardId} {
         allow read: if isProfileOwner(profileId)
@@ -1543,6 +1618,113 @@ service cloud.firestore {
           || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ');
         allow create, update: if isHouseholdOwner(householdId)
           || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE');
+        allow delete: if false;
+      }
+
+      // G4 C22 (#114): Single-use expiring QR pairing tokens (ACTIVE -> USED | REVOKED).
+      match /device_pair_tokens/{tokenId} {
+        allow get: if isHouseholdOwner(householdId)
+          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
+          || (isSignedIn() && resource != null
+              && (resource.data.status == 'ACTIVE' || resource.data.consumedByAccountId == currentUid()));
+        allow list: if isHouseholdOwner(householdId)
+          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+
+        allow create: if (isHouseholdOwner(householdId)
+            || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+          && request.resource.data.tokenId == tokenId
+          && request.resource.data.householdId == householdId
+          && request.resource.data.createdByAccountId == currentUid()
+          && request.resource.data.pairCode is string
+          && request.resource.data.pairCode.size() >= 6
+          && request.resource.data.pairCode.size() <= 64
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.get('consumedByAccountId', null) == null
+          && request.resource.data.get('consumedDeviceId', null) == null;
+
+        allow update: if resource.data.status == 'ACTIVE'
+          && request.resource.data.tokenId == resource.data.tokenId
+          && request.resource.data.householdId == resource.data.householdId
+          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
+          && request.resource.data.pairCode == resource.data.pairCode
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.expiresAt == resource.data.expiresAt
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              // Revoke unused token by owner / authorized writer
+              (isHouseholdOwner(householdId)
+                || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+              && request.resource.data.status == 'REVOKED'
+              && request.resource.data.get('consumedByAccountId', null) == null
+              && request.resource.data.get('consumedDeviceId', null) == null
+            ) || (
+              // Consume once during QR pairing, atomically paired with devices/{deviceId} creation
+              isSignedIn()
+              && request.time < resource.data.expiresAt
+              && request.resource.data.status == 'USED'
+              && request.resource.data.consumedByAccountId == currentUid()
+              && isSafeDocId(request.resource.data.consumedDeviceId)
+              && getAfter(householdDevicePath(householdId, request.resource.data.consumedDeviceId)).data.pairTokenId == tokenId
+              && getAfter(householdDevicePath(householdId, request.resource.data.consumedDeviceId)).data.pairedAccountId == currentUid()
+              && getAfter(householdDevicePath(householdId, request.resource.data.consumedDeviceId)).data.status == 'ACTIVE'
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // G4 C22 (#114): Paired care devices. Creation requires atomic single-use token consumption;
+      // revocation is one-way (ACTIVE -> REVOKED) by household owner or the paired account itself.
+      match /devices/{deviceId} {
+        allow get: if isHouseholdOwner(householdId)
+          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
+          || (isSignedIn() && resource != null && resource.data.pairedAccountId == currentUid());
+        allow list: if isHouseholdOwner(householdId)
+          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
+          || (isSignedIn() && resource.data.pairedAccountId == currentUid());
+
+        allow create: if isSignedIn()
+          && exists(householdPath(householdId))
+          && request.resource.data.deviceId == deviceId
+          && request.resource.data.householdId == householdId
+          && request.resource.data.ownerAccountId == get(householdPath(householdId)).data.ownerAccountId
+          && request.resource.data.deviceName is string
+          && request.resource.data.deviceName.size() > 0
+          && request.resource.data.deviceName.size() <= 80
+          && request.resource.data.platform == 'android'
+          && request.resource.data.pairedAccountId == currentUid()
+          && request.resource.data.pairedDisplayName is string
+          && request.resource.data.pairedDisplayName.size() > 0
+          && request.resource.data.pairedDisplayName.size() <= 80
+          && isSafeDocId(request.resource.data.pairTokenId)
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.pairedAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.get('revokedAt', null) == null
+          && request.resource.data.get('revokedByAccountId', null) == null
+          && exists(devicePairTokenPath(householdId, request.resource.data.pairTokenId))
+          && get(devicePairTokenPath(householdId, request.resource.data.pairTokenId)).data.status == 'ACTIVE'
+          && request.time < get(devicePairTokenPath(householdId, request.resource.data.pairTokenId)).data.expiresAt
+          && getAfter(devicePairTokenPath(householdId, request.resource.data.pairTokenId)).data.status == 'USED'
+          && getAfter(devicePairTokenPath(householdId, request.resource.data.pairTokenId)).data.consumedByAccountId == currentUid()
+          && getAfter(devicePairTokenPath(householdId, request.resource.data.pairTokenId)).data.consumedDeviceId == deviceId;
+
+        allow update: if isSignedIn()
+          && resource.data.status == 'ACTIVE'
+          && request.resource.data.status == 'REVOKED'
+          && (isHouseholdOwner(householdId) || resource.data.pairedAccountId == currentUid())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'revokedAt', 'revokedByAccountId', 'revocationReason', 'updatedAt'
+          ])
+          && request.resource.data.revokedAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.revokedByAccountId == currentUid();
+
         allow delete: if false;
       }
     }
