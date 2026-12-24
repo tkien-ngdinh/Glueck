@@ -55,6 +55,8 @@ internal data class MaternalChildRecord(
 
 internal data class TrackingSnapshot<T>(val records: List<T>, val fromCache: Boolean)
 
+internal data class SymptomEvent(val id: String, val description: String, val occurredAt: Long)
+
 internal data class MaternalRecordSnapshot(val records: List<MaternalChildRecord>, val fromCache: Boolean)
 
 internal fun MaternalChildPayload.isValid(): Boolean =

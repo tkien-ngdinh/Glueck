@@ -91,6 +91,19 @@ class FirebasePushEventRouter @Inject constructor(
             PushEventType.HELP_REQUEST_UNCLAIMED,
                 -> routeHelpRequest(session.uid, payload, now)
             PushEventType.CHAT_MESSAGE_NEW -> routeChatMessage(session.uid, payload, now)
+            PushEventType.HEALTH_THRESHOLD_EXCEEDED -> accessChecker.checkAccess(
+                actorId = session.uid,
+                profileId = payload.targetRouteId,
+                scope = CareScope.HEALTH_TRACKING,
+                action = CareAction.READ,
+                serverNowEpochMillis = now,
+            ).map {
+                buildResult(
+                    payload = payload,
+                    deepLinkRoute = GlueckScreen.S07HealthTracking.createRoute(payload.targetRouteId),
+                    directive = PushRouteDirective.NAVIGATE,
+                )
+            }
             PushEventType.ACCESS_CHANGED -> Result.success(
                 buildResult(
                     payload = payload,

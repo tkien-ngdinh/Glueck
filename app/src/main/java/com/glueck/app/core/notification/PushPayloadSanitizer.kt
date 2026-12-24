@@ -134,12 +134,18 @@ object PushPayloadSanitizer {
         PushEventType.HELP_REQUEST_UNCLAIMED,
             -> titleKey == PushGenericTitleKey.HELP_REQUEST
         PushEventType.CHAT_MESSAGE_NEW -> titleKey == PushGenericTitleKey.CHAT_MESSAGE
+        PushEventType.HEALTH_THRESHOLD_EXCEEDED -> titleKey == PushGenericTitleKey.HEALTH_THRESHOLD
         PushEventType.ACCESS_CHANGED -> titleKey == PushGenericTitleKey.ACCESS_CHANGED
         PushEventType.SYNC_HINT -> titleKey == PushGenericTitleKey.SYNC_HINT
     }
 
     private fun validateRequiredContextFields(payload: PushEventPayload): Result<Unit> =
         when (payload.type) {
+            PushEventType.HEALTH_THRESHOLD_EXCEEDED -> if (
+                payload.profileId != null && payload.targetRouteId == payload.profileId &&
+                payload.engagementId == null && payload.senderAccountId == null
+            ) Result.success(Unit) else Result.failure(ContractError.Forbidden("Invalid threshold push context"))
+
             PushEventType.CALL_INCOMING,
             PushEventType.CALL_MISSED,
                 -> if (payload.senderAccountId == null) {

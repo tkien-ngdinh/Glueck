@@ -76,13 +76,20 @@ internal fun LiveJournalRoute(
     profileName: String?,
     vm: G3LiveViewModel = hiltViewModel(),
 ) {
+    androidx.compose.runtime.LaunchedEffect(target) { vm.tracking.retryThresholdPushes(target) }
     var reload by remember { mutableIntStateOf(0) }
     var showingHistory by rememberSaveable { mutableStateOf(false) }
     var showingSteps by rememberSaveable { mutableStateOf(false) }
+    var showingSymptoms by rememberSaveable { mutableStateOf(false) }
     var historyMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
     var manualMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
 
     when {
+        showingSymptoms -> {
+            val symptoms by remember(target) { vm.tracking.symptoms(target) }
+                .collectAsStateWithLifecycle(initialValue = UiState.Loading)
+            JournalSymptoms(symptoms, { showingSymptoms = false }) { vm.tracking.recordSymptom(target, it) }
+        }
         showingSteps -> JournalSteps(target, { showingSteps = false }, {
             showingSteps = false
             historyMetric = HealthMetric.Steps
@@ -95,7 +102,12 @@ internal fun LiveJournalRoute(
         }
         manualMetric != null -> {
             val selected = requireNotNull(manualMetric)
-            JournalManualReading(selected, { manualMetric = null }, { manualMetric = null; historyMetric = selected; showingHistory = true }) {
+            JournalManualReading(selected, { manualMetric = null },
+                { manualMetric = null; historyMetric = selected; showingHistory = true },
+                saveSleep = { start, end ->
+                    vm.tracking.addJournal(target, selected, (end - start) / 3_600_000.0, end, start)
+                },
+            ) {
                 vm.tracking.addJournal(target, selected, it)
             }
         }
@@ -105,6 +117,7 @@ internal fun LiveJournalRoute(
             onSteps = { showingSteps = true },
             profileName = profileName,
             onMeasure = { manualMetric = it },
+            onSymptoms = { showingSymptoms = true },
         ) { systolic, diastolic, at ->
             vm.tracking.addBloodPressure(target, systolic, diastolic, at)
         }

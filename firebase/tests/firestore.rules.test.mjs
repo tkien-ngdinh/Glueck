@@ -88,6 +88,75 @@ async function seedHousehold(householdId, ownerUid) {
   });
 }
 
+describe("G3 goals and symptom events", () => {
+  it("allows immutable authored versions and protects health records by profile", async () => {
+    await seedProfile("goal-profile", "goal-owner");
+    const owner = testEnv.authenticatedContext("goal-owner").firestore();
+    const other = testEnv.authenticatedContext("goal-other").firestore();
+    const goal = (db, id = "steps") => doc(db, "profiles", "goal-profile", "goals", id);
+    const version = {
+      metric: "Steps", dailyTarget: 4500, effectiveDay: Math.floor(Date.now() / 86400000),
+      status: "ACTIVE", phaseChange: true, recordedByAccountId: "goal-owner", createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(goal(owner), version));
+    await assertFails(updateDoc(goal(owner), { dailyTarget: 6000 }));
+    await assertFails(setDoc(goal(owner, "invalid"), { ...version, dailyTarget: 0 }));
+    await assertFails(setDoc(goal(owner, "past"), { ...version, effectiveDay: version.effectiveDay - 7 }));
+    await assertFails(getDoc(goal(other)));
+    const event = (db) => doc(db, "profiles", "goal-profile", "symptom_events", "event");
+    await assertSucceeds(setDoc(event(owner), {
+      description: "Test entry", occurredAtEpochMillis: Date.now() - 1000,
+      recordedByAccountId: "goal-owner", recordedAt: serverTimestamp(),
+    }));
+    await assertFails(getDoc(event(other)));
+  });
+});
+
+describe("C25 channel membership", () => {
+  it("bounds source history by membership and revokes access without client writes", async () => {
+    const channel = (db) => doc(db, "care_chat_channels", "family");
+    const member = (db) => doc(db, "care_chat_channels", "family", "members", "member");
+    const source = (db) => doc(db, "care_chat_channels", "family", "published_sources", "CHAT_MESSAGE:source");
+    const joinedAt = Date.now() - 1000;
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(channel(db), { type: "FAMILY" });
+      await setDoc(member(db), { role: "MEMBER", joinedAtEpochMillis: joinedAt });
+      await setDoc(source(db), { createdByAccountId: "sender", sentAtEpochMillis: joinedAt - 1 });
+    });
+    const authorized = testEnv.authenticatedContext("member").firestore();
+    const outsider = testEnv.authenticatedContext("outsider").firestore();
+    await assertSucceeds(getDoc(channel(authorized)));
+    await assertFails(getDoc(channel(outsider)));
+    await assertFails(getDoc(source(authorized)));
+    await assertFails(updateDoc(member(authorized), { joinedAtEpochMillis: 1 }));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(source(ctx.firestore()), { sentAtEpochMillis: joinedAt });
+    });
+    await assertSucceeds(getDoc(source(authorized)));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(member(ctx.firestore()), { removedAtEpochMillis: Date.now() });
+    });
+    await assertFails(getDoc(channel(authorized)));
+  });
+});
+
+describe("C08 child profile links", () => {
+  it("requires ownership at both ends and creates no access for a third party", async () => {
+    await seedProfile("parent-profile", "parent");
+    await seedProfile("child-profile", "parent");
+    await seedProfile("unrelated-profile", "unrelated");
+    const parent = testEnv.authenticatedContext("parent").firestore();
+    const outsider = testEnv.authenticatedContext("unrelated").firestore();
+    const link = (db, childId) => doc(db, "profiles", "parent-profile", "child_profile_links", childId);
+    const record = { birthDay: 20000, recordedByAccountId: "parent", createdAt: serverTimestamp() };
+    await assertSucceeds(setDoc(link(parent, "child-profile"), record));
+    await assertFails(setDoc(link(parent, "unrelated-profile"), record));
+    await assertFails(getDoc(link(outsider, "child-profile")));
+    await assertFails(getDoc(doc(outsider, "profiles", "child-profile")));
+  });
+});
+
 describe("C07 user thresholds", () => {
   it("keeps profile scope and rejects invalid bounds and spoofed authors", async () => {
     await seedProfile("threshold-profile", "threshold-owner");

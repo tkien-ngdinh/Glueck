@@ -155,25 +155,37 @@ internal fun JournalManualReading(
     metric: HealthMetric,
     back: () -> Unit,
     onSaved: () -> Unit,
+    saveSleep: (suspend (Long, Long) -> Result<Unit>)? = null,
     save: suspend (Double) -> Result<Unit>,
 ) {
     var value by rememberSaveable { mutableStateOf("") }
+    var started by rememberSaveable { mutableStateOf("") }
+    var ended by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<Int?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val exit = { if (!working) back() }
     BackHandler(onBack = exit)
     val steps = metric == HealthMetric.Steps
+    val sleepInterval = metric == HealthMetric.Sleep && saveSleep != null
     val label = stringResource(if (steps) R.string.g3_step_number else metric.label)
     JournalPage(header = { JournalBack(exit, stringResource(R.string.showcase_s07_title), enabled = !working) }, footer = {
         JournalAction(stringResource(if (working) R.string.g3_saving else R.string.g3_save), {
-            val reading = value.trim().replace(',', '.').toDoubleOrNull()
-            if (reading == null || !validReading(metric, reading) || (steps && reading != reading.toInt().toDouble())) {
+            val zone = java.util.TimeZone.getDefault()
+            val startAt = if (sleepInterval) parseJournalDate(started, "yyyy-MM-dd HH:mm", zone) else null
+            val endAt = if (sleepInterval) parseJournalDate(ended, "yyyy-MM-dd HH:mm", zone) else null
+            val interval = if (startAt == null || endAt == null) null else endAt - startAt
+            val reading = if (sleepInterval) interval?.takeIf { it > 0 }?.div(3_600_000.0)
+                else value.trim().replace(',', '.').toDoubleOrNull()
+            if (reading == null || !validReading(metric, reading) || (endAt != null && endAt > System.currentTimeMillis())) {
                 error = R.string.g3_invalid_reading
             } else {
                 working = true
                 scope.launch {
-                    save(reading).onSuccess { onSaved() }.onFailure { error = g3LiveError(it) }
+                    val result = if (sleepInterval && saveSleep != null && startAt != null && endAt != null) {
+                        saveSleep(startAt, endAt)
+                    } else save(reading)
+                    result.onSuccess { onSaved() }.onFailure { error = g3LiveError(it) }
                     working = false
                 }
             }
@@ -183,7 +195,11 @@ internal fun JournalManualReading(
         JournalHeading(stringResource(if (steps) R.string.g3_step_manual_title else R.string.g3_add_reading),
             if (steps) stringResource(R.string.g3_step_manual_detail) else null, gap = 4)
         JournalCard(modifier = Modifier.heightIn(min = if (steps) 158.dp else 0.dp), padding = 20, tinted = steps) {
-            JournalField(label, value, { value = it; error = null }, suffix = if (steps) null else stringResource(metric.unit),
+            if (sleepInterval) {
+                JournalField(stringResource(R.string.g3_sleep_started_at), started, { started = it; error = null }, enabled = !working)
+                JournalField(stringResource(R.string.g3_sleep_ended_at), ended, { ended = it; error = null },
+                    enabled = !working, hint = error?.let { stringResource(it) }, isError = error != null)
+            } else JournalField(label, value, { value = it; error = null }, suffix = if (steps) null else stringResource(metric.unit),
                 hint = error?.let { stringResource(it) } ?: if (steps) stringResource(R.string.g3_step_input_hint) else null,
                 isError = error != null, enabled = !working, pill = steps, labelGap = if (steps) 12 else 4,
                 hintGap = if (steps) 12 else 4,

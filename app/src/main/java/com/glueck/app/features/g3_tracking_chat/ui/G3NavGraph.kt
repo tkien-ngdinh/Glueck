@@ -83,6 +83,9 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                             ScreenId.S08 -> LiveMaternalScreen(target, back, g3ProfileName(target), openVaccination = {
                                 navController.navigateToScreen(GlueckScreen.S21VaccinationLog, target.profileId)
                             })
+                            ScreenId.S20 -> GoalsRoute(back, target, recordReading = {
+                                navController.navigateToScreen(GlueckScreen.S07HealthTracking, target.profileId)
+                            })
                             ScreenId.S25 -> LiveChatRoute(target, back)
                             else -> error("Unexpected live G3 screen: ${screen.screenId}")
                         }
@@ -107,7 +110,11 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                     }
                     ScreenId.S07 -> ProfileDemoRoute(arg, destination, back) { HealthJournalRoute(back) }
                     ScreenId.S08 -> ProfileDemoRoute(arg, destination, back) { MaternalChildRoute(back) }
-                    ScreenId.S20 -> ProfileDemoRoute(arg, destination, back) { GoalsRoute(back) }
+                    ScreenId.S20 -> ProfileDemoRoute(arg, destination, back) {
+                        GoalsRoute(back, recordReading = {
+                            navController.navigateToScreen(GlueckScreen.S07HealthTracking, G3_DEMO_PROFILE)
+                        })
+                    }
                     ScreenId.S25 -> ChatRoute(arg, back)
                     else -> error("Unexpected G3 screen: ${screen.screenId}")
                 }
@@ -124,7 +131,7 @@ private fun ProfileDemoRoute(arg: String, destination: G3Destination, back: () -
 }
 
 private val ScreenId.supportsLive: Boolean
-    get() = this == ScreenId.S06 || this == ScreenId.S07 || this == ScreenId.S08 || this == ScreenId.S25
+    get() = this == ScreenId.S06 || this == ScreenId.S07 || this == ScreenId.S08 || this == ScreenId.S20 || this == ScreenId.S25
 
 @Composable
 private fun G3SessionGate(

@@ -9,10 +9,14 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.HealthTimelineEntry
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.HealthTimelineSnapshot
+import com.glueck.app.core.contracts.PushEventPayload
+import com.glueck.app.core.contracts.PushEventType
+import com.glueck.app.core.contracts.PushGenericTitleKey
 import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
+import com.glueck.app.features.g4_care_coordination.data.GlueckBackendPushDispatcher
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.SetOptions
@@ -31,6 +35,7 @@ internal class LiveTrackingRepository @Inject constructor(
     private val firebase: G4FirebaseClients,
     private val access: G3Access,
     private val database: G3TrackingDatabase,
+    private val push: GlueckBackendPushDispatcher,
     cleanup: SessionCleanupRegistry,
     @param:ApplicationContext private val context: Context,
 ) : HealthTimelineQuery {
@@ -57,7 +62,7 @@ internal class LiveTrackingRepository @Inject constructor(
             else cacheJournal(target, snapshot.documents)
             UiState.Success(TrackingSnapshot(rows.mapNotNull { row ->
                 HealthMetric.entries.firstOrNull { it.name == row.metric }?.let { metric ->
-                    HealthReading(metric, row.value, row.occurredAt, row.source != "SENSOR")
+                    HealthReading(metric, row.value, row.occurredAt, row.source != "SENSOR", row.id, row.startedAt)
                 }
             }, fromCache = snapshot == null))
         }
@@ -173,45 +178,25 @@ internal class LiveTrackingRepository @Inject constructor(
     suspend fun recordStepSession(target: G3Target, sessionId: UUID, steps: Int, endedAt: Long): Result<Unit> =
         g3Result {
             if (steps !in 1..100_000 || endedAt < 0) throw ContractError.Conflict(message = "Invalid step session")
-            val ref = collection(target, "health_logs").document("steps-$sessionId")
-            access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
-            firebase.firestore.runTransaction { transaction ->
-                access.assertCurrent(target)
-                val previous = transaction.get(ref)
-                if (previous.exists()) {
-                    if (previous.get("metric") != HealthMetric.Steps.name || previous.get("source") != "SENSOR" ||
-                        (previous.get("value") as? Number)?.toInt() != steps ||
-                        previous.getLong("occurredAtEpochMillis") != endedAt ||
-                        previous.getString("recordedByAccountId") != target.accountId
-                    ) throw ContractError.Conflict(message = "Step session already recorded")
-                } else transaction.set(ref, mapOf(
-                    "metric" to HealthMetric.Steps.name,
-                    "value" to steps,
-                    "occurredAtEpochMillis" to endedAt,
-                    "source" to "SENSOR",
-                    "recordedByAccountId" to target.accountId,
-                    "recordedAt" to FieldValue.serverTimestamp(),
-                ))
-            }.await()
-            access.assertCurrent(target)
+            storeReadings(target, listOf(HealthReading(HealthMetric.Steps, steps.toDouble(), endedAt, id = "steps-$sessionId")))
         }
-
     suspend fun addJournal(
         target: G3Target,
         metric: HealthMetric,
         value: Double,
         occurredAtEpochMillis: Long = System.currentTimeMillis(),
+        startedAtEpochMillis: Long? = null,
     ): Result<Unit> =
         g3Result {
             if (!validReading(metric, value)) throw ContractError.Conflict(message = "Invalid health reading")
-            add(target, CareScope.HEALTH_TRACKING, "health_logs", mapOf(
-                "metric" to metric.name,
-                "value" to value,
-                "occurredAtEpochMillis" to occurredAtEpochMillis,
-                "source" to "MANUAL",
+            if (startedAtEpochMillis != null &&
+                (metric != HealthMetric.Sleep || startedAtEpochMillis !in 1 until occurredAtEpochMillis ||
+                    occurredAtEpochMillis - startedAtEpochMillis != kotlin.math.round(value * 3_600_000).toLong())
+            ) throw ContractError.Conflict(message = "Invalid sleep interval")
+            storeReadings(target, listOf(
+                HealthReading(metric, value, occurredAtEpochMillis, true, UUID.randomUUID().toString(), startedAtEpochMillis),
             ))
         }
-
     suspend fun addBloodPressure(
         target: G3Target,
         systolic: Int,
@@ -221,19 +206,45 @@ internal class LiveTrackingRepository @Inject constructor(
         if (!validReading(HealthMetric.BloodPressureSystolic, systolic.toDouble()) ||
             !validReading(HealthMetric.BloodPressureDiastolic, diastolic.toDouble())
         ) throw ContractError.Conflict(message = "Invalid blood pressure reading")
+        storeReadings(target, listOf(
+            HealthReading(HealthMetric.BloodPressureSystolic, systolic.toDouble(), occurredAtEpochMillis, true, UUID.randomUUID().toString()),
+            HealthReading(HealthMetric.BloodPressureDiastolic, diastolic.toDouble(), occurredAtEpochMillis, true, UUID.randomUUID().toString()),
+        ))
+    }
+    fun symptoms(target: G3Target) = access.observe(target, CareScope.HEALTH_TRACKING) {
+        collection(target, "symptom_events").orderBy("occurredAtEpochMillis").serverSnapshots().map { snapshot ->
+            if (snapshot == null) return@map UiState.Loading
+            UiState.Success(snapshot.documents.mapNotNull { doc ->
+                val description = doc.getString("description") ?: return@mapNotNull null
+                val occurredAt = doc.getLong("occurredAtEpochMillis") ?: return@mapNotNull null
+                SymptomEvent(doc.id, description, occurredAt)
+            })
+        }
+    }
+
+    suspend fun recordSymptom(target: G3Target, event: SymptomEvent): Result<Unit> = g3Result {
+        val description = event.description.trim()
+        if (description.isEmpty() || description.length > 500 ||
+            event.occurredAt !in 1..System.currentTimeMillis() ||
+            event.id.isBlank() || '/' in event.id
+        ) throw ContractError.Conflict(message = "Invalid symptom")
         access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
-        val records = collection(target, "health_logs")
-        val common = mapOf("occurredAtEpochMillis" to occurredAtEpochMillis, "source" to "MANUAL")
-        val batch = firebase.firestore.batch()
-        batch.set(records.document(UUID.randomUUID().toString()), common + mapOf(
-            "metric" to HealthMetric.BloodPressureSystolic.name,
-            "value" to systolic,
-        ))
-        batch.set(records.document(UUID.randomUUID().toString()), common + mapOf(
-            "metric" to HealthMetric.BloodPressureDiastolic.name,
-            "value" to diastolic,
-        ))
-        batch.commit().await()
+        val reference = collection(target, "symptom_events").document(event.id)
+        firebase.firestore.runTransaction { transaction ->
+            access.assertCurrent(target)
+            val existing = transaction.get(reference)
+            if (!existing.exists()) {
+                transaction.set(reference, mapOf(
+                    "description" to description,
+                    "occurredAtEpochMillis" to event.occurredAt,
+                    "recordedByAccountId" to target.accountId,
+                    "recordedAt" to FieldValue.serverTimestamp(),
+                ))
+            } else if (existing.getString("description") != description ||
+                existing.getLong("occurredAtEpochMillis") != event.occurredAt ||
+                existing.getString("recordedByAccountId") != target.accountId
+            ) throw ContractError.Conflict(message = "Symptom ID already used")
+        }.await()
         access.assertCurrent(target)
     }
 
@@ -243,19 +254,80 @@ internal class LiveTrackingRepository @Inject constructor(
         mutateMaternalRecord(target, UUID.randomUUID().toString(), null, payload)
     }
 
-    private suspend fun add(target: G3Target, scope: CareScope, collection: String, values: Map<String, Any?>) {
-        val reference = collection(target, collection).document(UUID.randomUUID().toString())
-        access.require(target, scope, CareAction.WRITE)
-        firebase.firestore.runTransaction { transaction ->
+    private suspend fun storeReadings(target: G3Target, readings: List<HealthReading>) {
+        access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
+        val logs = collection(target, "health_logs")
+        val thresholds = collection(target, "health_thresholds")
+        val pending = firebase.firestore.runTransaction { transaction ->
             access.assertCurrent(target)
-            transaction.set(reference, values + mapOf(
-                "recordedByAccountId" to target.accountId,
-                "recordedAt" to FieldValue.serverTimestamp(),
-            ))
+            val writes = readings.mapNotNull { reading ->
+                val id = requireNotNull(reading.id)
+                val reference = logs.document(id)
+                val current = transaction.get(reference)
+                val source = if (reading.manuallyAdded) "MANUAL" else "SENSOR"
+                if (current.exists()) {
+                    if (current.getString("metric") != reading.metric.name ||
+                        current.getString("source") != source ||
+                        (current.get("value") as? Number)?.toDouble() != reading.value ||
+                        current.getLong("occurredAtEpochMillis") != reading.at ||
+                        current.getLong("startedAtEpochMillis") != reading.startedAt ||
+                        current.getString("recordedByAccountId") != target.accountId
+                    ) throw ContractError.Conflict(message = "Health reading ID already used")
+                    return@mapNotNull null
+                }
+                val threshold = transaction.get(thresholds.document(reading.metric.name))
+                val exceeds = thresholdRow(target, threshold.id, threshold.data.orEmpty())
+                    ?.toThreshold()?.exceededBy(reading) == true
+                reference to (mapOf(
+                    "metric" to reading.metric.name,
+                    "value" to reading.value,
+                    "occurredAtEpochMillis" to reading.at,
+                    "source" to source,
+                    "recordedByAccountId" to target.accountId,
+                    "recordedAt" to FieldValue.serverTimestamp(),
+                    "thresholdPushPending" to exceeds,
+                ) + listOfNotNull(reading.startedAt?.let { "startedAtEpochMillis" to it }).toMap())
+            }
+            writes.forEach { (reference, fields) -> transaction.set(reference, fields) }
+            writes.filter { (_, fields) -> fields["thresholdPushPending"] == true }.map { (reference, _) -> reference.id }
         }.await()
         access.assertCurrent(target)
+        pending.forEach { id -> sendThresholdPush(target, id) }
     }
 
+    suspend fun retryThresholdPushes(target: G3Target): Result<Unit> = g3Result {
+        access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
+        val pending = collection(target, "health_logs").whereEqualTo("thresholdPushPending", true)
+            .get(Source.SERVER).await()
+        pending.documents.filter { it.getString("recordedByAccountId") == target.accountId }
+            .forEach { sendThresholdPush(target, it.id) }
+    }
+
+    private suspend fun sendThresholdPush(target: G3Target, id: String) {
+        g3Result {
+            access.assertCurrent(target)
+            val log = collection(target, "health_logs").document(id).get(Source.SERVER).await()
+            if (log.getBoolean("thresholdPushPending") != true ||
+                log.getString("recordedByAccountId") != target.accountId
+            ) return@g3Result
+            val recordedAt = log.getTimestamp("recordedAt") ?: return@g3Result
+            val delivery = push.dispatchPushEvent(
+                listOf(target.accountId),
+                PushEventPayload(
+                    eventId = "c07-${log.id}",
+                    type = PushEventType.HEALTH_THRESHOLD_EXCEEDED,
+                    targetRouteId = target.profileId,
+                    genericTitleKey = PushGenericTitleKey.HEALTH_THRESHOLD,
+                    occurredAtEpochMillis = recordedAt.toDate().time,
+                    profileId = target.profileId,
+                ),
+            ).getOrThrow()
+            access.assertCurrent(target)
+            if (delivery.fcmSentCount > 0 || delivery.deduplicatedCount > 0) {
+                log.reference.update("thresholdPushPending", false).await()
+            }
+        }
+    }
     override suspend fun healthTimeline(
         profileId: String,
         fromInclusiveEpochMillis: Long,
@@ -285,7 +357,10 @@ internal class LiveTrackingRepository @Inject constructor(
             val recordedAt = (doc.get("recordedAt") as? com.google.firebase.Timestamp)?.toDate()?.time
                 ?: return@mapNotNull null
             val source = if (doc.get("source") == "SENSOR") "SENSOR" else "MANUAL"
-            JournalRow(target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt, source)
+            JournalRow(
+                target.accountId, target.profileId, doc.id, metric.name, value, at, recordedAt, source,
+                doc.getLong("startedAtEpochMillis")?.takeIf { metric == HealthMetric.Sleep && it in 1 until at },
+            )
         }
 
     private suspend fun cacheJournal(target: G3Target, documents: List<DocumentSnapshot>): List<JournalRow> {
@@ -319,6 +394,7 @@ internal fun validReading(metric: HealthMetric, value: Double): Boolean = when (
     HealthMetric.Weight -> value in 0.1..500.0
     HealthMetric.Steps -> value in 0.0..100_000.0 && value % 1.0 == 0.0
     HealthMetric.Sleep -> value in 0.0..24.0
+    HealthMetric.Water -> value in 1.0..20_000.0 && value % 1.0 == 0.0
     HealthMetric.BloodPressureSystolic -> value in 40.0..250.0 && value % 1.0 == 0.0
     HealthMetric.BloodPressureDiastolic -> value in 20.0..150.0 && value % 1.0 == 0.0
 }

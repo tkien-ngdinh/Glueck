@@ -8,6 +8,7 @@ import com.glueck.app.features.g3_tracking_chat.data.FakeG3DataSource
 import com.glueck.app.features.g3_tracking_chat.data.GoalWeek
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
+import com.glueck.app.features.g3_tracking_chat.data.SymptomEvent
 import com.glueck.app.features.g3_tracking_chat.data.validReading
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -25,6 +26,12 @@ internal data class TrackingState(
 
 @HiltViewModel
 class HealthJournalViewModel @Inject constructor(private val data: FakeG3DataSource) : ViewModel() {
+    internal val symptoms = data.symptoms
+
+    internal fun addSymptom(event: SymptomEvent): Result<Unit> {
+        data.addSymptom(event)
+        return Result.success(Unit)
+    }
     private val metric = MutableStateFlow(HealthMetric.Weight)
     private val period = MutableStateFlow(7)
     internal val state = combine(metric, period, data.health, ::filtered)
