@@ -4,14 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,64 +22,76 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import com.glueck.app.core.designsystem.Slate900
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.Charcoal750
+import com.glueck.app.core.designsystem.Charcoal800
+import com.glueck.app.core.designsystem.Cyan700
 import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.MintTintDark
+import com.glueck.app.core.designsystem.Red200
+import com.glueck.app.core.designsystem.Red25
+import com.glueck.app.core.designsystem.Red350
+import com.glueck.app.core.designsystem.Red700
+import com.glueck.app.core.designsystem.Red750
+import com.glueck.app.core.designsystem.Slate200
+import com.glueck.app.core.designsystem.Slate50
+import com.glueck.app.core.designsystem.Teal300
+import com.glueck.app.core.designsystem.Teal50
 import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckBadgeTone
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
-import com.glueck.app.core.ui.GlueckCard
 import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTealIconBox
-import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g4_care_coordination.data.AssetReservationSlot
+import com.glueck.app.features.g4_care_coordination.data.C22QrCodec
 import com.glueck.app.features.g4_care_coordination.data.CareAssetItem
 import com.glueck.app.features.g4_care_coordination.data.CareAssetStatus
+import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenItem
+import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenStatus
+import com.glueck.app.features.g4_care_coordination.data.PairedDeviceItem
+import com.glueck.app.features.g4_care_coordination.data.PairedDeviceStatus
 
 /**
- * S22 · Mượn thiết bị bằng QR (Figma 2062:8151 Light / 2062:8459 Dark).
- * Combines the Figma QR custody pass with full reservation, QR check-in/return, and condition lock flows.
+ * S22 · Mượn thiết bị & ghép cặp bằng QR thật (Figma `2062:8151`/`8459`, `S22 · SCANNER · C22`,
+ * and `S22 · SHEET · C22`).
+ *
+ * Displays a scannable ZXing QR pass on the main screen, launches CameraX + ML Kit barcode
+ * scanning from "Quét mã", and exposes paired device management + remote revocation inside the
+ * "Chi tiết bàn giao" modal sheet.
  */
 @Composable
 fun S22SharedAssetsScreen(
@@ -99,10 +110,13 @@ fun S22SharedAssetsScreen(
         onReportBroken = { viewModel.returnByQr(needsCheck = false, outOfService = true) },
         onReserve = { assetId, start, end -> viewModel.reserveAsset(assetId, "Quỳnh", start, end) },
         modifier = modifier,
+        onGeneratePairToken = viewModel::generatePairToken,
+        onScanCodeSubmitted = viewModel::handleScannedOrManualCode,
+        onRevokeDevice = { deviceId -> viewModel.revokeDevice(deviceId) },
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun S22SharedAssetsContent(
     state: S22UiState,
@@ -114,17 +128,28 @@ fun S22SharedAssetsContent(
     onReportBroken: () -> Unit,
     onReserve: (String, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onGeneratePairToken: () -> Unit = {},
+    onScanCodeSubmitted: (String) -> Unit = { code ->
+        onQrChanged(code)
+        onCheckInQr()
+    },
+    onRevokeDevice: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
     var showHandoverSheet by rememberSaveable { mutableStateOf(false) }
+    var showQrScanner by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var copiedNotice by remember { mutableStateOf(false) }
 
-    val assetCodeDisplay = stringResource(R.string.g4_figma_s22_code_default)
-    val borrowRecordDisplay = stringResource(R.string.g4_figma_s22_record_default)
     val primaryAsset = state.assets.firstOrNull()
+    val activePairToken = state.activePairToken
+    val qrPayloadToDisplay = activePairToken?.qrPayload
+        ?: primaryAsset?.qrCode
+        ?: "GLUECK-ASSET-BP01"
+    val assetCodeDisplay = activePairToken?.pairCode ?: stringResource(R.string.g4_figma_s22_code_default)
+    val borrowRecordDisplay = stringResource(R.string.g4_figma_s22_record_default)
 
     fun copyToClipboard(label: String, text: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -162,6 +187,7 @@ fun S22SharedAssetsContent(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
                     onClick = { showHandoverSheet = true },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) {
@@ -178,7 +204,7 @@ fun S22SharedAssetsContent(
                 }
             }
 
-            // Centered Title & Subtitle matching Figma 2062:8151
+            // Centered Title & Subtitle matching Figma 2062:8151 / 2062:8459
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -197,13 +223,17 @@ fun S22SharedAssetsContent(
                 )
             }
 
-            if (copiedNotice) {
+            if (state.isCurrentDeviceRevoked) {
+                G4FeedbackBanner(
+                    G4FeedbackMessage(R.string.g4_c22_banner_self_revoked, isError = true),
+                )
+            } else if (copiedNotice) {
                 G4FeedbackBanner(G4FeedbackMessage(R.string.g4_figma_s22_copied_msg))
             } else {
                 G4FeedbackBanner(state.feedback)
             }
 
-            // QR Display Card matching Figma
+            // Real Scannable ZXing QR Display Card matching Figma S22
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -227,12 +257,15 @@ fun S22SharedAssetsContent(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(14.dp),
                         ) {
-                            S22QrCodeMatrix(modifier = Modifier.fillMaxSize())
+                            C22QrCodeCanvas(
+                                payload = qrPayloadToDisplay,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             GlueckTealIconBox(
                                 iconRes = R.drawable.ic_nav_tracking,
-                                sizeDp = 46,
-                                iconSizeDp = 24,
-                                cornerRadiusDp = 14.dp,
+                                sizeDp = 42,
+                                iconSizeDp = 22,
+                                cornerRadiusDp = 12.dp,
                                 useBrandMark = true,
                             )
                         }
@@ -256,7 +289,7 @@ fun S22SharedAssetsContent(
                 }
             }
 
-            // Asset Metadata Card (3 rows matching Figma)
+            // Asset & Pairing Metadata Card (3 rows matching Figma)
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -269,7 +302,7 @@ fun S22SharedAssetsContent(
                     S22MetaCopyRow(
                         label = stringResource(R.string.g4_figma_s22_row_code),
                         value = assetCodeDisplay,
-                        onCopy = { copyToClipboard("asset_code", primaryAsset?.qrCode ?: assetCodeDisplay) },
+                        onCopy = { copyToClipboard("glueck_qr_code", qrPayloadToDisplay) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     S22MetaCopyRow(
@@ -291,9 +324,17 @@ fun S22SharedAssetsContent(
                             color = extended.textMuted,
                         )
                         Text(
-                            text = stringResource(R.string.g4_figma_s22_status_waiting),
+                            text = if (state.isCurrentDeviceRevoked) {
+                                stringResource(R.string.g4_c22_badge_revoked)
+                            } else {
+                                stringResource(R.string.g4_figma_s22_status_waiting)
+                            },
                             style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (state.isCurrentDeviceRevoked) {
+                                extended.danger
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                         )
                     }
                 }
@@ -313,11 +354,7 @@ fun S22SharedAssetsContent(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
-                onClick = {
-                    val code = state.qrInput.ifBlank { primaryAsset?.qrCode ?: "GLUECK-ASSET-BP01" }
-                    onQrChanged(code)
-                    onCheckInQr()
-                },
+                onClick = { showQrScanner = true },
                 modifier = Modifier
                     .weight(0.42f)
                     .heightIn(min = 54.dp),
@@ -332,7 +369,7 @@ fun S22SharedAssetsContent(
             }
 
             Button(
-                onClick = { copyToClipboard("asset_qr", primaryAsset?.qrCode ?: assetCodeDisplay) },
+                onClick = { copyToClipboard("glueck_pair_qr", qrPayloadToDisplay) },
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = extended.saveCtaSurface,
@@ -362,116 +399,365 @@ fun S22SharedAssetsContent(
         }
     }
 
+    if (showQrScanner) {
+        C22QrScannerDialog(
+            initialManualCode = state.qrInput,
+            onDismiss = { showQrScanner = false },
+            onCodeDetected = { raw ->
+                showQrScanner = false
+                copiedNotice = false
+                onScanCodeSubmitted(raw)
+            },
+        )
+    }
+
     if (showHandoverSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val headerPillBg = if (isDark) MintTintDark else Teal50
+        val headerPillText = if (isDark) Teal300 else Cyan700
+        val rowBg = if (isDark) Charcoal800 else Slate50
+        val cardStroke = if (isDark) Charcoal750 else Slate200
+
         ModalBottomSheet(
             onDismissRequest = { showHandoverSheet = false },
+            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            modifier = Modifier.fillMaxHeight(0.90f),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    .padding(horizontal = spacing.screenPadding, vertical = spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-
-            GlueckCard(border = null) {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                // Header: "Quản lý thiết bị & bàn giao" + "Tạo mã mới" pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = stringResource(R.string.g4_s22_qr_card_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        text = stringResource(R.string.g4_c22_sheet_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
-                    GlueckTextField(
-                        value = state.qrInput,
-                        onValueChange = onQrChanged,
-                        label = stringResource(R.string.g4_s22_qr_input_label),
-                        placeholder = stringResource(R.string.g4_s22_qr_input_placeholder),
-                    )
-                    GlueckTextField(
-                        value = state.conditionNoteInput,
-                        onValueChange = onConditionChanged,
-                        label = stringResource(R.string.g4_s22_condition_label),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = headerPillBg,
+                        onClick = onGeneratePairToken,
+                        modifier = Modifier.heightIn(min = 36.dp),
                     ) {
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s22_btn_checkin),
-                            onClick = onCheckInQr,
-                            leadingIcon = Icons.Rounded.QrCodeScanner,
-                        )
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s22_btn_return_ok),
-                            onClick = onReturnGood,
-                            variant = GlueckButtonVariant.Secondary,
-                        )
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s22_btn_report_broken),
-                            onClick = onReportBroken,
-                            variant = GlueckButtonVariant.Danger,
-                            leadingIcon = Icons.Rounded.ReportProblem,
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.g4_s22_assets_section, state.assets.size),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            state.assets.forEach { asset ->
-                GlueckCard(border = null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Text(
-                                text = asset.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                            )
-                            GlueckStatusBadge(
-                                text = careAssetStatusLabel(asset.status),
-                                tone = when (asset.status) {
-                                    CareAssetStatus.AVAILABLE -> GlueckBadgeTone.Success
-                                    CareAssetStatus.RESERVED -> GlueckBadgeTone.Info
-                                    CareAssetStatus.IN_USE, CareAssetStatus.NEEDS_CHECK -> GlueckBadgeTone.Warning
-                                    CareAssetStatus.OUT_OF_SERVICE -> GlueckBadgeTone.Danger
-                                },
-                            )
-                        }
-                        Text(
-                            text = "QR: ${asset.qrCode} · ${asset.conditionNote}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = extended.textMuted,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                        ) {
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s22_btn_reserve_slot),
-                                onClick = { onReserve(asset.assetId, 10, 12) },
-                                variant = GlueckButtonVariant.Secondary,
-                            )
-                            GlueckButton(
-                                text = stringResource(R.string.g4_s22_btn_reserve_conflict),
-                                onClick = { onReserve(asset.assetId, 9, 11) },
-                                variant = GlueckButtonVariant.Secondary,
+                                text = stringResource(R.string.g4_c22_btn_new_pair_code),
+                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                color = headerPillText,
                             )
                         }
                     }
                 }
-            }
+
+                // Block 1: Active single-use QR pairing token
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = rowBg,
+                    border = BorderStroke(1.dp, cardStroke),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (activePairToken != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.g4_c22_pair_token_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GlueckStatusBadge(
+                                    text = stringResource(R.string.g4_c22_pair_token_active),
+                                    tone = GlueckBadgeTone.Success,
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.g4_c22_pair_token_meta,
+                                    activePairToken.pairCode,
+                                    activePairToken.expiresAtLabel,
+                                ),
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.g4_c22_pair_token_empty),
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Block 2: Paired care devices list with remote revocation
+                Text(
+                    text = stringResource(R.string.g4_c22_devices_section, state.pairedDevices.size),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                if (state.pairedDevices.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.g4_c22_devices_empty),
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                        color = extended.textMuted,
+                    )
+                } else {
+                    state.pairedDevices.forEach { device ->
+                        S22PairedDeviceRow(
+                            device = device,
+                            onRevoke = { onRevokeDevice(device.deviceId) },
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = cardStroke)
+
+                // Block 3: Shared Care Assets
+                Text(
+                    text = stringResource(R.string.g4_c22_assets_section_clean, state.assets.size),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                state.assets.forEach { asset ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, cardStroke),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = asset.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GlueckStatusBadge(
+                                    text = careAssetStatusLabel(asset.status),
+                                    tone = when (asset.status) {
+                                        CareAssetStatus.AVAILABLE -> GlueckBadgeTone.Success
+                                        CareAssetStatus.RESERVED -> GlueckBadgeTone.Info
+                                        CareAssetStatus.IN_USE, CareAssetStatus.NEEDS_CHECK -> GlueckBadgeTone.Warning
+                                        CareAssetStatus.OUT_OF_SERVICE -> GlueckBadgeTone.Danger
+                                    },
+                                )
+                            }
+                            Text(
+                                text = "${asset.qrCode} · ${asset.conditionNote}",
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                G4TealOutlinedPillButton(
+                                    text = stringResource(R.string.g4_c22_btn_reserve_clean),
+                                    onClick = { onReserve(asset.assetId, 10, 12) },
+                                    modifier = Modifier.weight(1.15f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isDark) Color(0xFF2C1B1B) else Red25,
+                                    border = BorderStroke(1.dp, if (isDark) Color(0xFF6B3533) else Red200),
+                                    onClick = {
+                                        onQrChanged(asset.qrCode)
+                                        onReportBroken()
+                                    },
+                                    modifier = Modifier
+                                        .weight(0.85f)
+                                        .heightIn(min = spacing.minTouchTarget),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = stringResource(R.string.g4_s22_btn_report_broken),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isDark) Red350 else Red750,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Block 4: Quick Handover by Code
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, cardStroke),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_c22_quick_handover_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        G4FilledInputBox(
+                            value = state.qrInput,
+                            onValueChange = onQrChanged,
+                            placeholder = stringResource(R.string.g4_c22_scanner_manual_hint),
+                        )
+                        G4FilledInputBox(
+                            value = state.conditionNoteInput,
+                            onValueChange = onConditionChanged,
+                            placeholder = stringResource(R.string.g4_c22_condition_hint_clean),
+                        )
+                        G4TealPrimaryPillButton(
+                            text = stringResource(R.string.g4_c22_btn_checkin_clean),
+                            onClick = {
+                                val target = state.qrInput.ifBlank { primaryAsset?.qrCode.orEmpty() }
+                                onScanCodeSubmitted(target)
+                            },
+                        )
+                        G4TealOutlinedPillButton(
+                            text = stringResource(R.string.g4_c22_btn_return_ok_clean),
+                            onClick = {
+                                if (state.qrInput.isBlank() && primaryAsset != null) {
+                                    onQrChanged(primaryAsset.qrCode)
+                                }
+                                onReturnGood()
+                            },
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(spacing.lg))
+            }
+        }
+    }
+}
+
+@Composable
+private fun S22PairedDeviceRow(
+    device: PairedDeviceItem,
+    onRevoke: () -> Unit,
+) {
+    val isDark = GlueckTheme.isDark
+    val extended = GlueckTheme.colors
+    val isActive = device.status == PairedDeviceStatus.ACTIVE
+    val rowBg = if (isDark) Charcoal800 else Slate50
+    val dotOuter = when {
+        isActive && isDark -> MintTintDark
+        isActive -> Teal50
+        isDark -> Color(0xFF2E2E32)
+        else -> Slate200
+    }
+    val dotInner = when {
+        isActive && isDark -> Teal300
+        isActive -> Cyan700
+        else -> extended.textMuted
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = rowBg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(dotOuter),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotInner),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${device.deviceName} · ${device.pairedDisplayName}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isActive) {
+                        stringResource(R.string.g4_c22_device_active_meta, device.pairedAtLabel)
+                    } else {
+                        stringResource(R.string.g4_c22_device_revoked_meta, device.revokedAtLabel ?: device.pairedAtLabel)
+                    },
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (isActive) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isDark) Red750 else Red700,
+                    onClick = onRevoke,
+                    modifier = Modifier.heightIn(min = 34.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_c22_btn_revoke_device),
+                            style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                            color = Color.White,
+                        )
+                    }
+                }
+            } else {
+                GlueckStatusBadge(
+                    text = stringResource(R.string.g4_c22_badge_revoked),
+                    tone = GlueckBadgeTone.Danger,
+                )
             }
         }
     }
@@ -524,68 +810,40 @@ private fun S22MetaCopyRow(
     }
 }
 
-/**
- * Renders a deterministic 21×21 QR finder/data pattern matching the Figma S22 visual matrix.
- */
-@Composable
-private fun S22QrCodeMatrix(modifier: Modifier = Modifier) {
-    val ink = Slate900
-    Canvas(modifier = modifier) {
-        val cells = 21
-        val cell = size.minDimension / cells
-
-        fun drawFinder(ox: Int, oy: Int) {
-            val stroke = cell
-            val half = stroke / 2f
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset(ox * cell + half, oy * cell + half),
-                size = Size(7f * cell - stroke, 7f * cell - stroke),
-                cornerRadius = CornerRadius(cell * 1.35f, cell * 1.35f),
-                style = Stroke(width = stroke),
-            )
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset((ox + 2f) * cell, (oy + 2f) * cell),
-                size = Size(3f * cell, 3f * cell),
-                cornerRadius = CornerRadius(cell * 0.55f, cell * 0.55f),
-            )
-        }
-
-        drawFinder(0, 0)
-        drawFinder(cells - 7, 0)
-        drawFinder(0, cells - 7)
-
-        for (y in 0 until cells) {
-            for (x in 0 until cells) {
-                val inFinder = (x < 8 && y < 8) || (x >= cells - 8 && y < 8) || (x < 8 && y >= cells - 8)
-                val inCenterLogo = x in 8..12 && y in 8..12
-                if (inFinder || inCenterLogo) continue
-                val hash = (x * 31 + y * 17 + x * y * 7) % 11
-                if (hash in setOf(0, 2, 3, 5, 7, 9)) {
-                    drawRect(
-                        color = ink,
-                        topLeft = Offset(x * cell, y * cell),
-                        size = Size(cell * 0.96f, cell * 0.96f),
-                    )
-                }
-            }
-        }
-    }
-}
-
 private const val S22_PREVIEW_DEVICE = "spec:width=412dp,height=915dp,dpi=420"
 
 private fun previewS22State(): S22UiState = S22UiState(
+    activePairToken = DevicePairTokenItem(
+        tokenId = "tok-preview",
+        householdId = "household-demo-001",
+        pairCode = "GLK-PAIR-8492",
+        qrPayload = C22QrCodec.encodePairPayload("household-demo-001", "tok-preview", "GLK-PAIR-8492"),
+        status = DevicePairTokenStatus.ACTIVE,
+        expiresAtEpochMillis = System.currentTimeMillis() + 900_000L,
+        expiresAtLabel = "14:45",
+    ),
+    pairedDevices = listOf(
+        PairedDeviceItem(
+            deviceId = "dev-1",
+            householdId = "household-demo-001",
+            ownerAccountId = "owner",
+            deviceName = "Pixel 8",
+            pairedAccountId = "helper",
+            pairedDisplayName = "Cô Mai",
+            pairTokenId = "tok-0",
+            status = PairedDeviceStatus.ACTIVE,
+            pairedAtLabel = "14:20",
+        ),
+    ),
     assets = listOf(
         CareAssetItem(
             assetId = "a-1",
             householdId = "household-demo-001",
-            name = "Omron HEM-7120",
+            name = "Máy đo huyết áp Omron",
             qrCode = "GLUECK-ASSET-BP01",
             currentHolderName = "Phòng Ông Nội",
             status = CareAssetStatus.AVAILABLE,
-            conditionNote = "OK · Battery 100%",
+            conditionNote = "Pin 100%",
             reservations = listOf(AssetReservationSlot("r-1", "Chị Lan", 8, 10)),
         ),
     ),

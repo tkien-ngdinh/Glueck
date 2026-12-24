@@ -1753,4 +1753,66 @@ trước khi chuyển ca.</string>
     <string name="g4_c10_btn_post_event">Đăng sự kiện cộng đồng</string>
     <string name="g4_c10_msg_event_posted">Đã ghi nhận sự kiện vào bảng điều phối.</string>
     <string name="g4_c10_err_blank_event">Vui lòng nhập tiêu đề sự kiện trước khi đăng.</string>
+
+    <!-- C22 QR Scanner, Device Pairing & Remote Revocation (#114) -->
+    <string name="g4_c22_scanner_title">Quét mã QR</string>
+    <string name="g4_c22_scanner_guide_line1">Đưa mã QR ghép thiết bị hoặc mã dụng cụ</string>
+    <string name="g4_c22_scanner_guide_line2">vào giữa khung hình để tự động nhận diện</string>
+    <string name="g4_c22_scanner_status_live">Tự động nhận diện mã QR</string>
+    <string name="g4_c22_scanner_perm_title">Cần quyền camera để quét mã QR</string>
+    <string name="g4_c22_scanner_perm_btn">Cấp quyền camera</string>
+    <string name="g4_c22_scanner_manual_title">Hoặc nhập mã thủ công</string>
+    <string name="g4_c22_scanner_manual_sub">Dùng khi không quét được bằng camera hoặc nhận mã qua tin nhắn.</string>
+    <string name="g4_c22_scanner_manual_hint">Nhập mã ghép thiết bị hoặc mã dụng cụ</string>
+    <string name="g4_c22_scanner_confirm_btn">Xác nhận mã</string>
+    <string name="g4_c22_scanner_scope_note">Hỗ trợ mã ghép cặp thiết bị chăm sóc có hạn dùng và mã QR mượn/trả dụng cụ dùng chung của gia đình.</string>
+    <string name="g4_c22_scanner_flash_desc">Bật hoặc tắt đèn pin</string>
+    <string name="g4_c22_sheet_title">Quản lý thiết bị &amp; bàn giao</string>
+    <string name="g4_c22_btn_new_pair_code">Tạo mã mới</string>
+    <string name="g4_c22_pair_token_title">Mã ghép thiết bị · Hiệu lực 15 phút</string>
+    <string name="g4_c22_pair_token_active">Đang mở</string>
+    <string name="g4_c22_pair_token_meta">Mã: %1$s · Hết hạn lúc %2$s</string>
+    <string name="g4_c22_pair_token_empty">Chưa có mã ghép cặp đang mở. Bấm Tạo mã mới để tạo mã QR dùng 1 lần.</string>
+    <string name="g4_c22_devices_section">Thiết bị đang ghép cặp (%1$d)</string>
+    <string name="g4_c22_devices_empty">Chưa có thiết bị nào được ghép cặp vào hộ gia đình.</string>
+    <string name="g4_c22_device_active_meta">Đã ghép %1$s · Đang hoạt động</string>
+    <string name="g4_c22_device_revoked_meta">Đã thu hồi lúc %1$s</string>
+    <string name="g4_c22_btn_revoke_device">Thu hồi</string>
+    <string name="g4_c22_badge_revoked">Đã thu hồi</string>
+    <string name="g4_c22_assets_section_clean">Dụng cụ chăm sóc (%1$d)</string>
+    <string name="g4_c22_quick_handover_title">Bàn giao nhanh theo mã</string>
+    <string name="g4_c22_condition_hint_clean">Ghi chú tình trạng thiết bị (tùy chọn)</string>
+    <string name="g4_c22_btn_checkin_clean">Xác nhận nhận thiết bị</string>
+    <string name="g4_c22_btn_return_ok_clean">Xác nhận trả tốt</string>
+    <string name="g4_c22_btn_reserve_clean">Đặt lịch 10:00 - 12:00</string>
+    <string name="g4_c22_msg_token_created">Đã tạo mã QR ghép thiết bị mới (hiệu lực 15 phút).</string>
+    <string name="g4_c22_msg_device_paired">Đã ghép cặp thiết bị chăm sóc thành công.</string>
+    <string name="g4_c22_msg_device_revoked">Đã thu hồi quyền truy cập của thiết bị từ xa.</string>
+    <string name="g4_c22_err_invalid_qr">Mã QR không hợp lệ hoặc bị trống.</string>
+    <string name="g4_c22_err_token_expired">Mã ghép thiết bị đã hết hạn. Hãy tạo mã QR mới.</string>
+    <string name="g4_c22_err_token_used">Mã ghép thiết bị đã được sử dụng hoặc bị thu hồi.</string>
+    <string name="g4_c22_banner_self_revoked">Thiết bị này đã bị thu hồi quyền truy cập từ xa. Liên hệ chủ hộ để ghép cặp lại.</string>
+
+    <!-- C23 Shift Replacement Detail & Decline (#114) -->
+    <string name="g4_c23_status_open">Chờ đề nghị</string>
+    <string name="g4_c23_status_pending_confirm">Chờ xác nhận</string>
+    <string name="g4_c23_status_replaced">Đã thay ca</string>
+    <string name="g4_c23_status_unfilled">Chưa có người</string>
+    <string name="g4_c23_status_canceled">Đã hủy</string>
+    <string name="g4_c23_giver_meta">Người giao: %1$s · %2$s</string>
+    <string name="g4_c23_handoff_sync_label">Ghi chú bàn giao (đồng bộ sang Bàn giao)</string>
+    <string name="g4_c23_handoff_sync_empty">Chưa có ghi chú bàn giao đính kèm cho ca này.</string>
+    <string name="g4_c23_candidates_section">Ứng viên thay ca (%1$d)</string>
+    <string name="g4_c23_badge_offered_short">Đã đề nghị</string>
+    <string name="g4_c23_badge_conflict_short">Trùng lịch ca</string>
+    <string name="g4_c23_cand_offered_sub">Sẵn sàng nhận ca thay · Không trùng lịch</string>
+    <string name="g4_c23_cand_available_sub">Thành viên hỗ trợ · Trống lịch ca này</string>
+    <string name="g4_c23_cand_conflict_sub">Đang nhận ca khác cùng khung giờ · Không thể gửi đề nghị.</string>
+    <string name="g4_c23_btn_accept">Chấp nhận</string>
+    <string name="g4_c23_btn_decline">Từ chối</string>
+    <string name="g4_c23_btn_send_offer">Gửi đề nghị thay ca</string>
+    <string name="g4_c23_btn_unfilled_short">Chưa có người nhận</string>
+    <string name="g4_c23_msg_offer_declined">Đã từ chối đề nghị thay ca của ứng viên.</string>
+    <string name="g4_c23_history_empty">Chưa có yêu cầu chuyển giao ca nào.</string>
+
 </resources>

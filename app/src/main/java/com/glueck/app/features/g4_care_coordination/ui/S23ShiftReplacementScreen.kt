@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,9 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,14 +56,25 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.Charcoal700
+import com.glueck.app.core.designsystem.Charcoal750
+import com.glueck.app.core.designsystem.Charcoal800
+import com.glueck.app.core.designsystem.Charcoal850
+import com.glueck.app.core.designsystem.Cyan700
 import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.Red700
+import com.glueck.app.core.designsystem.Red750
+import com.glueck.app.core.designsystem.Slate100
+import com.glueck.app.core.designsystem.Slate200
+import com.glueck.app.core.designsystem.Slate300
+import com.glueck.app.core.designsystem.Slate50
+import com.glueck.app.core.designsystem.Slate700
+import com.glueck.app.core.designsystem.Teal300
+import com.glueck.app.core.designsystem.Zinc150
 import com.glueck.app.core.designsystem.scaledForEasyMode
 import com.glueck.app.core.ui.GlueckAvatar
 import com.glueck.app.core.ui.GlueckBadgeTone
-import com.glueck.app.core.ui.GlueckButton
-import com.glueck.app.core.ui.GlueckButtonVariant
-import com.glueck.app.core.ui.GlueckCard
 import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.glueckBrandMarkMesh
@@ -76,10 +84,11 @@ import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
 
 /**
- * S23 · Chuyển giao ca hỗ trợ (Figma 2062:8771 Light / 2062:8902 Dark).
- * Binds helper selection strictly to real [ReplacementCandidate.candidateId] values,
- * keeps offer submission separate from final replacement confirmation, and disables the CTA
- * whenever no eligible candidate is selected.
+ * S23 · Chuyển giao ca hỗ trợ (Figma `2062:8771`/`8902` & `S23 · DETAIL · C23 · Sáng / Tối`).
+ *
+ * Keeps the `Thay ca` tab aligned with the main Figma hero card while rendering the real Firestore
+ * shift replacement detail, candidate offer/accept/decline workflow, and synced S09 handoff note
+ * cleanly on the `Ca trực` and `Lịch sử` tabs.
  */
 @Composable
 fun S23ShiftReplacementScreen(
@@ -101,6 +110,7 @@ fun S23ShiftReplacementScreen(
         onMarkUnfilled = viewModel::markUnfilled,
         onCancel = viewModel::cancelReplacement,
         modifier = modifier,
+        onDeclineOffer = viewModel::declineCandidateOffer,
     )
 }
 
@@ -117,10 +127,11 @@ fun S23ShiftReplacementContent(
     onMarkUnfilled: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    onDeclineOffer: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
 
     var selectedTopMode by rememberSaveable { mutableIntStateOf(1) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -194,7 +205,7 @@ fun S23ShiftReplacementContent(
                 }
             }
 
-            // Title matching Figma 2062:8771
+            // Title matching Figma 2062:8771 / 2062:8902
             Text(
                 text = stringResource(R.string.g4_figma_s23_title),
                 style = MaterialTheme.typography.displaySmall.copy(letterSpacing = (-0.96).sp),
@@ -203,404 +214,563 @@ fun S23ShiftReplacementContent(
 
             G4FeedbackBanner(state.feedback)
 
-            // Search + Real Candidate Avatars Card
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+            if (selectedTopMode == 1) {
+                // ============================================================
+                // Tab "Thay ca" — Figma S23 Main Frame (2062:8771 / 2062:8902)
+                // ============================================================
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = null,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = extended.raisedSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Row(
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = extended.raisedSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                .heightIn(min = 48.dp),
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                                tint = extended.textMuted,
-                                modifier = Modifier.size(18.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_search),
+                                    contentDescription = null,
+                                    tint = extended.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.g4_figma_s23_search_hint),
+                                            style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
+                                            color = extended.textMuted,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        singleLine = true,
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        textStyle = GlueckTextStyles.body15Regular.scaledForEasyMode().copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (filteredCandidates.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.g4_s23_no_matching_candidates),
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
                             )
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                filteredCandidates.forEachIndexed { idx, candidate ->
+                                    val avatarRes = when (idx % 3) {
+                                        0 -> R.drawable.avatar_ha
+                                        1 -> R.drawable.avatar_me
+                                        else -> R.drawable.avatar_minh_anh
+                                    }
+                                    S23HelperAvatar(
+                                        label = candidate.displayName,
+                                        avatarRes = avatarRes,
+                                        initials = initialsOf(candidate.displayName),
+                                        selected = candidate.candidateId == state.selectedCandidateId,
+                                        hasConflict = candidate.hasOverlapConflict,
+                                        onClick = { onSelectCandidate(candidate.candidateId) },
+                                    )
+                                }
+                                S23AddHelperAvatar(
+                                    label = stringResource(R.string.g4_figma_s02_avatar_add),
+                                    onClick = onOpenInviteHelper,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Shift #18 Summary + Handoff Note Card matching Figma
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_figma_s23_receiver_prefix, activeReceiverName),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+
+                        if (selectedCandidate?.hasOverlapConflict == true) {
+                            GlueckStatusBadge(
+                                text = stringResource(R.string.g4_c23_badge_conflict_short),
+                                tone = GlueckBadgeTone.Danger,
+                            )
+                        } else if (selectedCandidate?.offered == true) {
+                            GlueckStatusBadge(
+                                text = stringResource(R.string.g4_c23_badge_offered_short),
+                                tone = GlueckBadgeTone.Success,
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "#",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                                color = extended.textMuted,
+                            )
+                            Text(
+                                text = "18",
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = 48.sp,
+                                    lineHeight = 50.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.g4_figma_s23_handoff_time_label),
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                            )
+                            Text(
+                                text = "18:00",
+                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.g4_figma_s23_handoff_day),
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = extended.textMuted,
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, extended.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            ) {
+                                if (state.handoffNoteInput.isEmpty()) {
                                     Text(
-                                        text = stringResource(R.string.g4_figma_s23_search_hint),
+                                        text = stringResource(R.string.g4_figma_s23_note_placeholder),
                                         style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
-                                        color = extended.textMuted,
+                                        color = extended.textSecondary,
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                                 BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
+                                    value = state.handoffNoteInput,
+                                    onValueChange = onHandoffNoteChanged,
                                     singleLine = true,
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                     textStyle = GlueckTextStyles.body15Regular.scaledForEasyMode().copy(
                                         color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
                                     ),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
                     }
-
-                    if (filteredCandidates.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.g4_s23_no_matching_candidates),
-                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                            color = extended.textMuted,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center,
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            filteredCandidates.forEachIndexed { idx, candidate ->
-                                val avatarRes = when (idx % 3) {
-                                    0 -> R.drawable.avatar_ha
-                                    1 -> R.drawable.avatar_me
-                                    else -> R.drawable.avatar_minh_anh
-                                }
-                                S23HelperAvatar(
-                                    label = candidate.displayName,
-                                    avatarRes = avatarRes,
-                                    initials = initialsOf(candidate.displayName),
-                                    selected = candidate.candidateId == state.selectedCandidateId,
-                                    hasConflict = candidate.hasOverlapConflict,
-                                    onClick = { onSelectCandidate(candidate.candidateId) },
-                                )
-                            }
-                            S23AddHelperAvatar(
-                                label = stringResource(R.string.g4_figma_s02_avatar_add),
-                                onClick = onOpenInviteHelper,
-                            )
-                        }
-                    }
                 }
-            }
 
-            // Shift #18 Summary + Handoff Note Card matching Figma
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                // Profile Confirmation Info Banner matching Figma
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = extended.navPillBorder.copy(alpha = if (isDark) 0.45f else 0.85f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.g4_figma_s23_receiver_prefix, activeReceiverName),
-                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                        color = extended.textMuted,
-                    )
-
-                    if (selectedCandidate?.hasOverlapConflict == true) {
-                        GlueckStatusBadge(
-                            text = stringResource(R.string.g4_s23_candidate_overlap),
-                            tone = GlueckBadgeTone.Danger,
-                        )
-                    } else if (selectedCandidate?.offered == true) {
-                        GlueckStatusBadge(
-                            text = stringResource(R.string.g4_s23_candidate_offered),
-                            tone = GlueckBadgeTone.Success,
-                        )
-                    }
-
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "#",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-                            color = extended.textMuted,
-                        )
-                        Text(
-                            text = "18",
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 48.sp,
-                                lineHeight = 50.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.g4_figma_s23_handoff_time_label),
-                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                            color = extended.textMuted,
-                        )
-                        Text(
-                            text = "18:00",
-                            style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.g4_figma_s23_handoff_day),
-                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                            color = extended.textMuted,
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, extended.cardBorder),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 42.dp),
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .glueckBrandMarkMesh(cornerRadius = 20.dp),
                         ) {
-                            if (state.handoffNoteInput.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.g4_figma_s23_note_placeholder),
-                                    style = GlueckTextStyles.body15Regular.scaledForEasyMode(),
-                                    color = extended.textSecondary,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                            BasicTextField(
-                                value = state.handoffNoteInput,
-                                onValueChange = onHandoffNoteChanged,
-                                singleLine = true,
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                textStyle = GlueckTextStyles.body15Regular.scaledForEasyMode().copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sparkle),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                    }
-                }
-            }
-
-            // Profile Confirmation Info Banner matching Figma
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = if (isDark) extended.statTintPrimary else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = extended.navPillBorder.copy(alpha = if (isDark) 0.45f else 0.85f),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .glueckBrandMarkMesh(cornerRadius = 20.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sparkle),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.g4_figma_s23_info_title),
-                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = when {
-                                selectedCandidate?.hasOverlapConflict == true ->
-                                    stringResource(R.string.g4_s23_selected_conflict_hint)
-                                selectedCandidate?.offered == true ->
-                                    stringResource(R.string.g4_s23_selected_offered_hint)
-                                else -> stringResource(R.string.g4_figma_s23_info_sub)
-                            },
-                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                            color = extended.textSecondary,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, extended.cardBorder),
-                        onClick = { selectedTopMode = 0 },
-                        modifier = Modifier.heightIn(min = 36.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.g4_figma_s23_view_shift),
-                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                text = stringResource(R.string.g4_figma_s23_info_title),
+                                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                        }
-                    }
-                }
-            }
-
-            // Candidate offer, explicit confirmation & cancel controls shown on "Ca trực" / "Lịch sử" tabs or via "Xem ca"
-            if (selectedTopMode != 1 && req != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                if (req.handoffNote.isNotBlank()) {
-                    GlueckCard(border = null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = stringResource(R.string.g4_figma_s23_note_placeholder),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = req.handoffNote,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = when {
+                                    selectedCandidate?.hasOverlapConflict == true ->
+                                        stringResource(R.string.g4_s23_selected_conflict_hint)
+                                    selectedCandidate?.offered == true ->
+                                        stringResource(R.string.g4_s23_selected_offered_hint)
+                                    else -> stringResource(R.string.g4_figma_s23_info_sub)
+                                },
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = extended.textSecondary,
                             )
                         }
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.g4_s23_candidates_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                req.candidates.forEach { cand ->
-                    val badgeText = when {
-                        cand.hasOverlapConflict -> stringResource(R.string.g4_s23_candidate_overlap)
-                        cand.offered -> stringResource(R.string.g4_s23_candidate_offered)
-                        else -> stringResource(R.string.g4_s23_candidate_available)
-                    }
-                    val isFinalized = req.status == ReplacementStatus.REPLACED || req.status == ReplacementStatus.CANCELED
-                    GlueckCard(border = null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, extended.cardBorder),
+                            onClick = { selectedTopMode = 0 },
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 Text(
-                                    text = cand.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
+                                    text = stringResource(R.string.g4_figma_s23_view_shift),
+                                    style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                GlueckStatusBadge(
-                                    text = badgeText,
-                                    tone = when {
-                                        cand.hasOverlapConflict -> GlueckBadgeTone.Danger
-                                        cand.offered -> GlueckBadgeTone.Success
-                                        else -> GlueckBadgeTone.Neutral
-                                    },
-                                )
-                            }
-                            if (!isFinalized) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                ) {
-                                    GlueckButton(
-                                        text = stringResource(R.string.g4_s23_btn_record_offer),
-                                        onClick = { onRecordOffer(cand.candidateId) },
-                                        enabled = !cand.hasOverlapConflict && !cand.offered,
-                                        variant = GlueckButtonVariant.Secondary,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    GlueckButton(
-                                        text = stringResource(R.string.g4_s23_btn_confirm_replace),
-                                        onClick = { onConfirmReplace(cand.candidateId, req.revision) },
-                                        enabled = !cand.hasOverlapConflict && cand.offered,
-                                        leadingIcon = Icons.Rounded.Check,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
                             }
                         }
                     }
                 }
-                if (req.status != ReplacementStatus.REPLACED && req.status != ReplacementStatus.CANCELED) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s23_btn_mark_unfilled),
-                            onClick = onMarkUnfilled,
-                            variant = GlueckButtonVariant.Secondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlueckButton(
-                            text = stringResource(R.string.g4_s23_btn_cancel),
-                            onClick = onCancel,
-                            variant = GlueckButtonVariant.Danger,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+            } else if (req != null) {
+                // ============================================================
+                // Tabs "Ca trực" & "Lịch sử" — Figma S23 · DETAIL · C23 (Sáng/Tối)
+                // ============================================================
+                S23ReplacementDetailView(
+                    req = req,
+                    onRecordOffer = onRecordOffer,
+                    onAccept = { candId -> onConfirmReplace(candId, req.revision) },
+                    onDecline = onDeclineOffer,
+                    onMarkUnfilled = onMarkUnfilled,
+                    onCancel = onCancel,
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_c23_history_empty),
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                        color = extended.textMuted,
+                        modifier = Modifier.padding(18.dp),
+                    )
                 }
             }
 
             Box(modifier = Modifier.height(1.dp).testTag("scroll_bottom_anchor"))
         }
 
-        // Bottom pinned CTA: sends offer strictly for the selected eligible candidate (never auto-confirms)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
-        ) {
-            Button(
-                onClick = onSendOfferForSelected,
-                enabled = state.canSubmitReplacementOffer,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = extended.saveCtaSurface,
-                    contentColor = extended.onSaveCta,
-                ),
+        // Bottom pinned CTA only on the "Thay ca" tab matching Figma S23
+        if (selectedTopMode == 1) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 54.dp),
+                    .padding(start = spacing.screenPadding, end = spacing.screenPadding, top = spacing.sm, bottom = 30.dp),
+            ) {
+                Button(
+                    onClick = onSendOfferForSelected,
+                    enabled = state.canSubmitReplacementOffer,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = extended.saveCtaSurface,
+                        contentColor = extended.onSaveCta,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_figma_s23_cta),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extended.onSaveCta,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun S23ReplacementDetailView(
+    req: ShiftReplacementItem,
+    onRecordOffer: (String) -> Unit,
+    onAccept: (String) -> Unit,
+    onDecline: (String) -> Unit,
+    onMarkUnfilled: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val isDark = GlueckTheme.isDark
+    val extended = GlueckTheme.colors
+    val spacing = GlueckTheme.spacing
+    val cardBorder = if (isDark) BorderStroke(1.dp, Charcoal750) else null
+    val inputBg = if (isDark) Charcoal800 else Slate100
+    val inputStroke = if (isDark) Charcoal750 else Slate200
+    val subRowBg = if (isDark) Charcoal800 else Slate50
+    val accentTeal = if (isDark) Teal300 else Cyan700
+    val isFinalized = req.status == ReplacementStatus.REPLACED || req.status == ReplacementStatus.CANCELED
+
+    val (statusLabelRes, statusTone) = when (req.status) {
+        ReplacementStatus.OPEN -> R.string.g4_c23_status_open to GlueckBadgeTone.Info
+        ReplacementStatus.OFFER_RECEIVED -> R.string.g4_c23_status_pending_confirm to GlueckBadgeTone.Warning
+        ReplacementStatus.REPLACED -> R.string.g4_c23_status_replaced to GlueckBadgeTone.Success
+        ReplacementStatus.UNFILLED -> R.string.g4_c23_status_unfilled to GlueckBadgeTone.Warning
+        ReplacementStatus.CANCELED -> R.string.g4_c23_status_canceled to GlueckBadgeTone.Danger
+    }
+
+    // Card 1: Shift replacement summary & synced S09 handoff note
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = cardBorder,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.g4_figma_s23_cta),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extended.onSaveCta,
+                    text = req.shiftTimeLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
+                GlueckStatusBadge(
+                    text = stringResource(statusLabelRes),
+                    tone = statusTone,
+                )
+            }
+            Text(
+                text = stringResource(R.string.g4_c23_giver_meta, req.originalHelperName, req.reason),
+                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                color = extended.textMuted,
+            )
+            if (!req.confirmedReplacementName.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.g4_s23_confirmed_by, req.confirmedReplacementName),
+                    style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                    color = accentTeal,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = inputBg,
+                border = BorderStroke(1.dp, inputStroke),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_c23_handoff_sync_label),
+                        style = GlueckTextStyles.body12Regular.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                        color = accentTeal,
+                    )
+                    Text(
+                        text = req.handoffNote.ifBlank { stringResource(R.string.g4_c23_handoff_sync_empty) },
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                        color = if (req.handoffNote.isBlank()) extended.textMuted else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+
+    // Card 2: Candidates inside one unified card matching Figma S23 · DETAIL · C23
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = cardBorder,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.g4_c23_candidates_section, req.candidates.size),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            req.candidates.forEach { cand ->
+                val (badgeRes, badgeTone) = when {
+                    cand.hasOverlapConflict -> R.string.g4_c23_badge_conflict_short to GlueckBadgeTone.Danger
+                    cand.offered -> R.string.g4_c23_badge_offered_short to GlueckBadgeTone.Success
+                    else -> R.string.g4_s23_candidate_available to GlueckBadgeTone.Neutral
+                }
+                val subtitleRes = when {
+                    cand.hasOverlapConflict -> R.string.g4_c23_cand_conflict_sub
+                    cand.offered -> R.string.g4_c23_cand_offered_sub
+                    else -> R.string.g4_c23_cand_available_sub
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = subRowBg,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = cand.displayName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlueckStatusBadge(
+                                text = stringResource(badgeRes),
+                                tone = badgeTone,
+                            )
+                        }
+                        Text(
+                            text = stringResource(subtitleRes),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                            color = if (cand.hasOverlapConflict) extended.danger else extended.textMuted,
+                        )
+
+                        if (!isFinalized && !cand.hasOverlapConflict) {
+                            if (cand.offered) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    G4TealPrimaryPillButton(
+                                        text = stringResource(R.string.g4_c23_btn_accept),
+                                        onClick = { onAccept(cand.candidateId) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isDark) Charcoal850 else Color.White,
+                                        border = BorderStroke(1.dp, if (isDark) Charcoal700 else Slate300),
+                                        onClick = { onDecline(cand.candidateId) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = spacing.minTouchTarget),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = stringResource(R.string.g4_c23_btn_decline),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isDark) Zinc150 else Slate700,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                G4TealOutlinedPillButton(
+                                    text = stringResource(R.string.g4_c23_btn_send_offer),
+                                    onClick = { onRecordOffer(cand.candidateId) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bottom Management Row ("Chưa có người nhận" | "Hủy yêu cầu")
+    if (!isFinalized) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            G4TealOutlinedPillButton(
+                text = stringResource(R.string.g4_c23_btn_unfilled_short),
+                onClick = onMarkUnfilled,
+                modifier = Modifier.weight(1.08f),
+            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isDark) Red750 else Red700,
+                onClick = onCancel,
+                modifier = Modifier
+                    .weight(0.92f)
+                    .heightIn(min = spacing.minTouchTarget),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = stringResource(R.string.g4_s23_btn_cancel),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }
@@ -706,15 +876,16 @@ private fun previewS23State(): S23UiState = S23UiState(
     replacement = ShiftReplacementItem(
         requestId = "shift-req-01",
         shiftId = "shift-01",
-        shiftTimeLabel = "2026-12-16 · 18:00",
+        shiftTimeLabel = "Ca chiều · 14:00 - 18:00",
         originalHelperName = "Cô Mai",
         reason = "Bận việc gia đình",
-        scopePreview = "MEDICATION + CARE_TASKS_HANDOFF",
+        handoffNote = "Nhớ đo huyết áp trước 16:00 và xác nhận liều thuốc tối.",
+        scopePreview = "Hỗ trợ theo ca và bàn giao chăm sóc",
         pendingTasksCount = 2,
         revision = 1L,
-        status = ReplacementStatus.OPEN,
+        status = ReplacementStatus.OFFER_RECEIVED,
         candidates = listOf(
-            ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false, offered = false),
+            ReplacementCandidate("cand-01", "Chị Hoa", hasOverlapConflict = false, offered = true),
             ReplacementCandidate("cand-02", "Anh Tuấn", hasOverlapConflict = true),
             ReplacementCandidate("cand-03", "Nguyễn Thu Hà", hasOverlapConflict = false, offered = false),
         ),
