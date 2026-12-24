@@ -137,7 +137,7 @@ class FirebasePushEventRouter @Inject constructor(
                 ContractError.Forbidden("${payload.type.name} push missing senderAccountId"),
             )
 
-        return accessChecker.canCall(
+        return accessChecker.canReceiveCall(
             callerAccountId = callerUid,
             calleeAccountId = calleeUid,
             context = CallContextRef(

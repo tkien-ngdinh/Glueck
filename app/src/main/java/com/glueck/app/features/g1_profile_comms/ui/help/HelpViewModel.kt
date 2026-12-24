@@ -127,6 +127,11 @@ class HelpViewModel @Inject constructor(
             _message.value = R.string.g1_s18_need_recipient
             return
         }
+        // T02b routes the push by profile, so the server refuses a request without one.
+        if (auth.currentSession.value.activeProfileId == null) {
+            _message.value = R.string.g1_s18_need_profile
+            return
+        }
         val requestId = current.requestId ?: "help-${UUID.randomUUID()}"
         _form.value = current.copy(sending = true, requestId = requestId)
         viewModelScope.launch {

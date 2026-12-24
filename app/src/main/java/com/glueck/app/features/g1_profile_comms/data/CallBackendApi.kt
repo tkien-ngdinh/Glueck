@@ -12,11 +12,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * C11 over HTTP (#112, Phương án 2): `POST /calls/...` on the Render server, authenticated with the
+ * C11 and C18 over HTTP (#112, Phương án 2): `POST /calls/...` and `/help/...` on the Render server, authenticated with the
  * signed-in user's Firebase ID token. In EMULATOR mode [GlueckBackendConfig] points at the local
  * standalone server instead of Render, so an emulator token never reaches production.
  *
@@ -113,18 +114,22 @@ class CallBackendApi internal constructor(
         map.forEach { (key, value) ->
             when (value) {
                 null -> Unit
+                // Android's JSONObject would write a collection as its toString().
+                is Collection<*> -> json.put(key, JSONArray(value.toList()))
                 is Map<*, *> -> json.put(key, toJson(value.entries.associate { it.key.toString() to it.value }))
                 else -> json.put(key, value)
             }
         }
     }
 
-    private fun toMap(json: JSONObject): Map<String, Any?> = json.keys().asSequence().associateWith { key ->
-        when (val value = json.get(key)) {
-            is JSONObject -> toMap(value)
-            JSONObject.NULL -> null
-            else -> value
-        }
+    private fun toMap(json: JSONObject): Map<String, Any?> =
+        json.keys().asSequence().associateWith { fromJson(json.get(it)) }
+
+    private fun fromJson(value: Any?): Any? = when (value) {
+        is JSONObject -> toMap(value)
+        is JSONArray -> List(value.length()) { fromJson(value.get(it)) }
+        JSONObject.NULL -> null
+        else -> value
     }
 
     internal companion object {

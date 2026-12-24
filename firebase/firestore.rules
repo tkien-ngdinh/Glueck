@@ -583,53 +583,6 @@ service cloud.firestore {
                 })));
     }
 
-    // C18 help request creation (#112).
-    function g1HelpCreation(data) {
-      return data.keys().hasOnly(['requesterAccountId', 'recipientAccountIds', 'participants', 'profileId', 'reason', 'note',
-          'status', 'claim', 'createdAtEpochMillis', 'respondByEpochMillis', 'revision'])
-        && data.keys().hasAll(['requesterAccountId', 'recipientAccountIds', 'participants', 'reason', 'note',
-          'status', 'createdAtEpochMillis', 'respondByEpochMillis', 'revision'])
-        && data.requesterAccountId == currentUid()
-        && data.recipientAccountIds is list && data.recipientAccountIds.size() >= 1 && data.recipientAccountIds.size() <= 10
-        && !(currentUid() in data.recipientAccountIds)
-        && data.participants is list && data.participants.size() == data.recipientAccountIds.size() + 1
-        && currentUid() in data.participants && data.participants.hasAll(data.recipientAccountIds)
-        // The profile routes the push, so the requester must really work on it (same scopes T02b asks of the sender).
-        && (data.get('profileId', null) == null
-            || (data.profileId is string && (isProfileOwner(data.profileId)
-                || hasProfileScopeAction(data.profileId, 'PROFILE_CORE', 'WRITE')
-                || hasProfileScopeAction(data.profileId, 'CARE_TASKS_HANDOFF', 'WRITE')
-                || hasProfileScopeAction(data.profileId, 'SUPPORT_SHIFTS', 'WRITE'))))
-        && data.reason in ['PICK_UP_ITEMS', 'TRANSPORT', 'KEEP_COMPANY', 'OTHER']
-        && data.note is string && data.note.size() <= 500
-        && data.status == 'WAITING' && data.get('claim', null) == null
-        && data.createdAtEpochMillis is int && data.respondByEpochMillis is int
-        && data.respondByEpochMillis > data.createdAtEpochMillis
-        && data.revision == 1;
-    }
-
-    // C18 help request changes (#112): claim, cancel, complete. Everything else is immutable.
-    function g1HelpTransition(before, after) {
-      return after.diff(before).affectedKeys().hasOnly(['status', 'claim', 'revision'])
-        && after.revision == before.revision + 1
-        && (
-          // Claim: only a recipient, only while nobody has, and the claim is the caller's own.
-          (before.status == 'WAITING' && after.status == 'CLAIMED'
-            && currentUid() in before.recipientAccountIds
-            && after.claim is map && after.claim.keys().hasOnly(['accountId', 'claimedAtEpochMillis'])
-            && after.claim.accountId == currentUid() && after.claim.claimedAtEpochMillis is int)
-          // Cancel: the requester, and the claim stays as it was.
-          || (before.status in ['WAITING', 'CLAIMED'] && after.status == 'CANCELLED'
-            && currentUid() == before.requesterAccountId
-            && after.get('claim', null) == before.get('claim', null))
-          // Complete: the requester or the person who claimed.
-          || (before.status in ['WAITING', 'CLAIMED'] && after.status == 'COMPLETED'
-            && (currentUid() == before.requesterAccountId
-                || (before.get('claim', null) != null && before.claim.accountId == currentUid()))
-            && after.get('claim', null) == before.get('claim', null))
-        );
-    }
-
     // C17 (#113): the record of one applied ChangeSet. Its doses change in the same commit under the C04 rules.
     function g2TransitionCreation(data) {
       return data.keys().hasOnly(['g2Kind', 'digest', 'sourceIds', 'prescribedAt', 'appliedAt', 'appliedBy', 'lines'])
@@ -1711,19 +1664,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // C18 help requests (G1 #112). The requester and the chosen recipients read the request; the app
-    // writes it directly, so these rules are the whole state machine:
-    //   create  : requester only (and of the profile it names), WAITING, revision 1, 1-10 other recipients
-    //   claim   : a recipient, WAITING -> CLAIMED, the claim names the caller
-    //   cancel  : requester only, WAITING/CLAIMED -> CANCELLED
-    //   complete: requester or the claimer, WAITING/CLAIMED -> COMPLETED
-    // Rules cannot query C02, so the relationship check (canCall) is made by the app before create and
-    // claim; T02b refuses the push to anyone C02 does not allow, so a forged request alerts nobody.
+    // C18 help requests (G1 #112). The requester and the chosen recipients read the request. Only the
+    // server writes (`POST /help/*`): it checks C02 and saves the T02b event in the same transaction,
+    // which rules cannot do. `help_events` is the server's list of pushes still owed.
     match /help_requests/{requestId} {
       allow read: if isSignedIn() && currentUid() in resource.data.participants;
-      allow create: if isSignedIn() && g1HelpCreation(request.resource.data);
-      allow update: if isSignedIn() && g1HelpTransition(resource.data, request.resource.data);
-      allow delete: if false;
+      allow write: if false;
+    }
+
+    match /help_events/{eventId} {
+      allow read, write: if false;
     }
 
     // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.

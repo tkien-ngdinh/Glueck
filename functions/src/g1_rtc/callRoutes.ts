@@ -8,9 +8,12 @@
  * rebuilds into a Kotlin `ContractError` (same names as the callable `details.contractError`).
  *
  * Render has no Firestore triggers or Cloud Scheduler, so `onCallPolicyChanged` and the scheduled
- * sweep become `startCallSweeper`: once a minute it ends unanswered rings (MISSED) and re-checks C02
- * of every running call, closing the rooms of those no longer allowed. Every media report and token
+ * sweep become `startCallSweeper`: once a minute it ends unanswered rings (MISSED), re-checks C02
+ * of every running call and retries rooms that could not be closed. Every media report and token
  * request re-checks C02 as well, and a ring also times out lazily on its next read (`expireRing`).
+ *
+ * Render Free Tier sleeps without requests, so during a call the app repeats its media report every
+ * 20 seconds: that keeps the server awake and bounds how long a revoked call stays connected.
  */
 
 import { randomUUID } from "crypto";
@@ -20,10 +23,10 @@ import {
   CallError,
   acceptCall,
   authorizeToken,
+  cleanupPath,
   createCall,
   endCall,
-  forbidden,
-  conflict,
+  rejectCall,
   reportMedia,
   sweepRinging,
   sweepRunning,
@@ -61,11 +64,17 @@ const HTTP_STATUS: Record<CallError["code"], number> = {
   "not-found": 404,
 };
 
+/** Closes the room and, only once LiveKit confirms, drops it from the retry list. */
+async function closeAndForget(deps: CallRouteDeps, room: RoomCleanup): Promise<void> {
+  const cfg = deps.livekit();
+  if (!cfg || !(await deps.closeRoom(cfg, room.roomName))) return;
+  await deps.calls.store.run(async (tx) => tx.set(cleanupPath(room.callId), { ...room, pending: false }));
+}
+
 /** The room of a call that just ended must not stay open (revocation, hang-up, failure). */
 async function closeIfEnded(deps: CallRouteDeps, call: CallDoc): Promise<void> {
   if (call.status !== "ENDED") return;
-  const cfg = deps.livekit();
-  if (cfg) await deps.closeRoom(cfg, call.roomName);
+  await closeAndForget(deps, { callId: call.callId, roomName: call.roomName });
 }
 
 function sendCall(res: HttpLikeResponse, call: CallDoc): void {
@@ -76,7 +85,7 @@ function sendCall(res: HttpLikeResponse, call: CallDoc): void {
  * Runs [work] and turns domain errors into the JSON error body. Anything else is logged by class
  * only (no call data) and reported as a retryable 503.
  */
-function guarded(work: AuthenticatedHttpHandler): AuthenticatedHttpHandler {
+export function guarded(work: AuthenticatedHttpHandler): AuthenticatedHttpHandler {
   return async (req, res) => {
     try {
       await work(req, res);
@@ -101,7 +110,7 @@ function guarded(work: AuthenticatedHttpHandler): AuthenticatedHttpHandler {
   };
 }
 
-function bodyOf(req: { body: unknown }): Record<string, unknown> {
+export function bodyOf(req: { body: unknown }): Record<string, unknown> {
   const body = req.body;
   return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
 }
@@ -140,16 +149,10 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
       sendCall(res, call);
     }),
 
-    // The callee turns a ringing call down. `/calls/end` also does this for a callee, but a reject
-    // must never hang up or cancel anything else, so it is checked here.
+    // `/calls/end` also turns a ringing call down for a callee, but a reject must never hang up or
+    // cancel anything else.
     route("/calls/reject", async (req, res) => {
-      const callId = bodyOf(req).callId;
-      if (!validId(callId)) throw forbidden();
-      const call = await readCall(deps.calls, callId);
-      if (!call || !call.participants.includes(req.auth.uid)) throw forbidden();
-      if (call.calleeAccountId !== req.auth.uid) throw forbidden("Only the callee can reject");
-      if (call.status !== "RINGING" && call.status !== "ENDED") throw conflict("Only a ringing call can be rejected");
-      const ended = await endCall(deps.calls, req.auth.uid, callId);
+      const ended = await rejectCall(deps.calls, req.auth.uid, bodyOf(req).callId);
       await closeIfEnded(deps, ended);
       sendCall(res, ended);
     }),
@@ -193,15 +196,26 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
 
 export const SWEEP_INTERVAL_MS = 60_000;
 
+/** A room still to be closed (`call_cleanup/{callId}`). */
+export interface RoomCleanup {
+  callId: string;
+  roomName: string;
+}
+
 /** The calls a sweep looks at. */
 export interface CallLists {
   ringing: () => Promise<CallDoc[]>;
   running: () => Promise<CallDoc[]>;
+  cleanup: () => Promise<RoomCleanup[]>;
 }
 
 /** Ends unanswered rings and calls C02 no longer allows, and closes their rooms. Returns how many ended. */
 export async function sweepCalls(deps: CallRouteDeps, lists: CallLists): Promise<number> {
   const missed = await sweepRinging(deps.calls, await lists.ringing());
+  // Rings that just timed out, and rooms an earlier close left open.
+  await Promise.all(
+    (await lists.cleanup()).map(({ callId, roomName }) => closeAndForget(deps, { callId, roomName })),
+  );
   // A policy that expires by the clock changes no document: end those calls and close their rooms.
   const ended = await sweepRunning(deps.calls, await lists.running());
   await Promise.all(ended.map((call) => closeIfEnded(deps, call)));
@@ -215,16 +229,20 @@ const firestoreCallLists = (): CallLists => ({
     (
       await getFirestore().collection("calls").where("status", "in", ["CONNECTING", "IN_CALL", "RECONNECTING"]).get()
     ).docs.map((d) => d.data() as CallDoc),
+  cleanup: async () =>
+    (await getFirestore().collection("call_cleanup").where("pending", "==", true).get()).docs.map(
+      (d) => d.data() as RoomCleanup,
+    ),
 });
 
-/** Runs [sweepCalls] every [SWEEP_INTERVAL_MS]. A failed sweep is logged by class only and retried next time. */
+/** Runs [sweepCalls] at start-up (after a sleep) and every [SWEEP_INTERVAL_MS]. A failed sweep is logged by class only and retried next time. */
 export function startCallSweeper(
   deps: CallRouteDeps = defaultCallRouteDeps(),
   lists: CallLists = firestoreCallLists(),
   intervalMs = SWEEP_INTERVAL_MS,
 ): () => void {
   let running = false;
-  const timer = setInterval(() => {
+  const sweep = () => {
     if (running) return;
     running = true;
     sweepCalls(deps, lists)
@@ -232,7 +250,9 @@ export function startCallSweeper(
       .finally(() => {
         running = false;
       });
-  }, intervalMs);
+  };
+  sweep();
+  const timer = setInterval(sweep, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
 }
@@ -241,7 +261,7 @@ export function startCallSweeper(
 
 const RATE_LIMITER = new InMemorySlidingWindowRateLimiter(30, 60_000);
 
-function defaultPushDeps(): PushDispatchDeps {
+export function defaultPushDeps(): PushDispatchDeps {
   return { store: firestorePushStore(), transport: selectRuntimePushTransport(), now: Date.now, rateLimiter: RATE_LIMITER };
 }
 

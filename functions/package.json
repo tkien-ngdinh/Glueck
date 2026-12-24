@@ -6,7 +6,7 @@
     "build": "tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
     "lint": "tsc --noEmit",
-    "test": "tsc && node --test lib/g1_rtc/callCore.test.js lib/g1_rtc/callRoutes.test.js lib/g4_push/pushCore.test.js lib/g4_push/standaloneServer.test.js",
+    "test": "tsc && node --test lib/g1_rtc/callCore.test.js lib/g1_rtc/callRoutes.test.js lib/g1_help/helpRoutes.test.js lib/g4_push/pushCore.test.js lib/g4_push/standaloneServer.test.js",
     "test:emulator": "npm run build && node --test src/g4_push/pushEmulator.e2e.mjs",
     "serve:standalone": "npm run build && node lib/g4_push/standaloneServer.js",
     "start": "node lib/g4_push/standaloneServer.js"

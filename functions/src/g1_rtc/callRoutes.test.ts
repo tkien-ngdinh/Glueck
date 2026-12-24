@@ -61,6 +61,10 @@ function setup(options: { livekit?: LiveKitConfig | null; policy?: PolicyResult 
   const lists: CallLists = {
     ringing: inCollection("RINGING"),
     running: inCollection("CONNECTING", "IN_CALL", "RECONNECTING"),
+    cleanup: async () =>
+      [...store.docs]
+        .filter(([path, d]) => path.startsWith("call_cleanup/") && d.pending === true)
+        .map(([, d]) => d as unknown as { callId: string; roomName: string }),
   };
   return { server, state, rung, closed, deps, lists, tick: (ms: number) => (clock += ms) };
 }
@@ -342,9 +346,10 @@ describe("C11 sweep on the Render server", () => {
       assert.equal(await sweepCalls(deps, lists), 0, "a fresh ring is left alone");
       tick(60_000);
       assert.equal(await sweepCalls(deps, lists), 1);
-      assert.equal((await post("/calls/end", "alice", { callId })).json.call.endReason, "MISSED");
       assert.deepEqual(closed, [`call-${callId}`]);
       assert.equal(await sweepCalls(deps, lists), 0, "nothing left to sweep");
+      assert.deepEqual(closed, [`call-${callId}`], "a closed room is not closed again by the sweep");
+      assert.equal((await post("/calls/end", "alice", { callId })).json.call.endReason, "MISSED");
     });
   });
 
@@ -358,6 +363,64 @@ describe("C11 sweep on the Render server", () => {
       assert.equal(await sweepCalls(deps, lists), 1);
       assert.deepEqual(closed, [`call-${callId}`]);
       assert.equal((await post("/calls/end", "bob", { callId })).json.call.endReason, "PERMISSION_REVOKED");
+    });
+  });
+
+  it("retries a room that could not be closed until LiveKit confirms", async () => {
+    const { server, state, deps, lists } = setup();
+    const attempts: string[] = [];
+    let livekitUp = false;
+    deps.closeRoom = async (_cfg, room) => (attempts.push(room), livekitUp);
+    await withServer(server, async (post) => {
+      const callId = (await post("/calls/start", "alice", start())).json.call.callId;
+      await post("/calls/accept", "bob", { callId });
+      state.policy = { ok: false, reason: "forbidden" };
+      assert.equal(await sweepCalls(deps, lists), 1);
+      assert.equal(attempts.length, 1);
+      assert.equal(await sweepCalls(deps, lists), 0);
+      assert.equal(attempts.length, 2, "tried again while LiveKit is down");
+      livekitUp = true;
+      await sweepCalls(deps, lists);
+      await sweepCalls(deps, lists);
+      assert.equal(attempts.length, 3, "nothing left once the room is closed");
+    });
+  });
+});
+
+describe("C11 reject racing accept", () => {
+  it("answers Conflict and keeps the call when accept commits first", async () => {
+    const { server, deps } = setup();
+    await withServer(server, async (post) => {
+      const callId = (await post("/calls/start", "alice", start())).json.call.callId;
+      // The other device's accept lands just before the reject's first transaction.
+      const run = deps.calls.store.run;
+      let racing = true;
+      deps.calls.store.run = async (fn) => {
+        if (racing) {
+          racing = false;
+          assert.equal((await post("/calls/accept", "bob", { callId })).status, 200);
+        }
+        return run(fn);
+      };
+      const rejected = await post("/calls/reject", "bob", { callId });
+      assert.equal(rejected.status, 409);
+      assert.equal(rejected.json.contractError, "Conflict");
+      assert.equal((await post("/calls/token", "bob", { callId })).status, 200);
+    });
+  });
+});
+
+describe("C11 media heartbeat", () => {
+  it("re-checks C02 without bumping the revision while nothing changes", async () => {
+    const { server } = setup();
+    await withServer(server, async (post) => {
+      const callId = (await post("/calls/start", "alice", start())).json.call.callId;
+      await post("/calls/accept", "bob", { callId });
+      await post("/calls/media", "alice", { callId, state: "CONNECTED" });
+      const up = await post("/calls/media", "bob", { callId, state: "CONNECTED" });
+      const beat = await post("/calls/media", "alice", { callId, state: "CONNECTED" });
+      assert.equal(beat.json.call.status, "IN_CALL");
+      assert.equal(beat.json.call.revision, up.json.call.revision);
     });
   });
 });

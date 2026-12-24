@@ -147,14 +147,16 @@ App không còn gọi Callable: mỗi thao tác là `POST` JSON tới server Ren
 |---|---|---|
 | `POST /calls/start` | `{requestId, calleeAccountId, mediaType, context?}` → tạo cuộc gọi, gửi `T02b` `CALL_INCOMING` cho người nhận | `createCall` |
 | `POST /calls/accept` | `{callId}` (chỉ người nhận) | `acceptCall` |
-| `POST /calls/reject` | `{callId}` (chỉ người nhận, chỉ khi đang `RINGING`) → `ENDED` / `REJECTED` | `endCall` của người nhận |
+| `POST /calls/reject` | `{callId}` (chỉ người nhận, chỉ khi đang `RINGING`, kiểm và ghi trong một transaction; `accept` thắng thì `Conflict`) → `ENDED` / `REJECTED` | `endCall` của người nhận |
 | `POST /calls/end` | `{callId}` → hủy, từ chối hoặc cúp máy tùy người gọi và thời điểm | `endCall` |
 | `POST /calls/media` | `{callId, state}` (`CONNECTED` / `RECONNECTING` / `FAILED`) | `reportCallMedia` |
 | `POST /calls/token` | `{callId}` → `{url, token, expiresInMillis}` (JWT LiveKit Cloud) | `getCallToken` |
 
 - **Trả lời:** thành công `{"ok":true,"call":{...}}` (hoặc `{"ok":true,"url","token","expiresInMillis"}`). Lỗi `{"ok":false,"error","contractError","message"}`; `contractError` là tên `ContractError` app dựng lại (`Forbidden`, `Expired`, `Conflict`, `Busy`, `NotFound`, `Retryable`, `Unauthenticated`). HTTP: `401` `403` `404` `409` (Conflict) `412` (Expired) `429` (Busy) `503` (tạm lỗi).
 - **Idempotency và C02:** như trước (`requestId`, kiểm C02 lúc tạo, nhận, xin token, báo media).
-- **Không có trigger/Scheduler trên Render:** `startCallSweeper` chạy mỗi 60 giây trong server, kết thúc cuộc gọi không ai nghe (`MISSED`) và kiểm lại C02 của mọi cuộc gọi đang chạy, đóng phòng LiveKit của cuộc gọi không còn được phép. Thay cho `onCallPolicyChanged`: thu hồi giữa cuộc gọi được chặn trong tối đa một phút (hoặc ngay ở lần báo media / xin token kế tiếp). Render Free Tier ngủ khi không có request, nên bộ quét chỉ chạy khi server đang thức.
+- **Không có trigger/Scheduler trên Render:** `startCallSweeper` chạy mỗi 60 giây trong server, kết thúc cuộc gọi không ai nghe (`MISSED`) và kiểm lại C02 của mọi cuộc gọi đang chạy, đóng phòng LiveKit của cuộc gọi không còn được phép. Thay cho `onCallPolicyChanged`.
+- **Thu hồi giữa cuộc gọi:** Render Free Tier ngủ khi không có request, nên trong lúc nối media app gửi lại `/calls/media` mỗi 20 giây (và ngay khi policy hết hạn), không cần người dùng thao tác. Mỗi nhịp kiểm lại C02 và giữ server thức; không còn quyền thì server kết thúc cuộc gọi và đóng phòng, ngắt cả hai bên trong khoảng 20 giây cộng độ trễ mạng. Trạng thái không đổi thì `revision` giữ nguyên.
+- **Đóng phòng:** kết thúc cuộc gọi ghi `call_cleanup/{callId}` cùng transaction; chỉ bỏ khi LiveKit xác nhận đã đóng hoặc phòng không tồn tại, nếu không bộ quét thử lại. Token đã cấp còn hạn tối đa 10 phút: một client bị sửa đổi có thể dùng nó vào lại phòng cùng tên sau khi phòng đóng.
 - **Push `CALL_INCOMING`:** server gọi thẳng `dispatchPushEventCore` với danh tính người gọi (cùng kiểm C02 và giới hạn tốc độ như `/dispatchPushEvent`). Gửi hỏng không làm hỏng cuộc gọi: S11 vẫn nghe Firestore.
 - **Client:** `CallBackendApi` (retry 502/503/504 khi Render đang thức dậy). `EMULATOR` tự trỏ về `http://<FIREBASE_EMULATOR_HOST>:8081` (`cd functions && npm run serve:standalone`), `FIREBASE` bắt buộc HTTPS. Lắng nghe `calls/{callId}` vẫn qua Firestore.
 - **Code:** `functions/src/g1_rtc/callRoutes.ts` (+ `callRoutes.test.ts`), `features/g1_profile_comms/data/CallBackendApi.kt`.

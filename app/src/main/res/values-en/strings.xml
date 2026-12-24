@@ -410,6 +410,7 @@
     <string name="g1_s18_send">Send request</string>
     <string name="g1_s18_sent">Sent. That does not mean someone is helping yet.</string>
     <string name="g1_s18_need_recipient">Choose at least one recipient.</string>
+    <string name="g1_s18_need_profile">Choose a profile before sending a request.</string>
     <string name="g1_s18_no_contacts">This account has no contacts to ask.</string>
     <string name="g1_s18_sent_to">Sent to: %1$s</string>
     <string name="g1_s18_helper">Helper: %1$s · %2$s</string>

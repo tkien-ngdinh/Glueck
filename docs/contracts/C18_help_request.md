@@ -27,21 +27,34 @@ Một người trong nhóm chăm sóc nhờ người khác giúp việc (đi mua
 | `status`, `claim {accountId, claimedAtEpochMillis}`, `revision` | trạng thái |
 | `createdAtEpochMillis`, `respondByEpochMillis` | hạn phản hồi 15 phút; sau đó S18 nhắc người gửi liên hệ người khác |
 
-- **Rules (`firestore.rules`, `g1HelpCreation`, `g1HelpTransition`)** là máy trạng thái: chỉ người gửi tạo (`WAITING`, `revision` 1), và nếu có `profileId` thì người gửi phải là chủ hồ sơ đó hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS` (cùng điều kiện T02b đòi ở người gửi, nên không thể gắn push vào hồ sơ của người khác); chỉ người nhận nhận việc, đúng tên mình, khi còn `WAITING`; chỉ người gửi hủy; người gửi hoặc người nhận việc đánh dấu xong; mọi trường khác bất biến; không xóa. Người ngoài không đọc được.
-- **C02:** rules không truy vấn được `call_policies`, nên app kiểm `AccessChecker.canCall` trước khi tạo (từng người nhận) và trước khi nhận việc. Một client giả mạo vẫn tạo được tài liệu cho người bất kỳ trong phạm vi hồ sơ của mình, nhưng `T02b` từ chối giao push cho ai C02 không cho phép, nên không ai bị báo.
-- **Idempotency:** `requestId` do app sinh. Gửi lại cùng nội dung trả về yêu cầu đã lưu và không push lại; nội dung khác trên cùng ID là `Conflict`.
-- **Giao dịch:** mỗi thay đổi là một `runTransaction` (đọc, quyết định, ghi), nên hai người nhận cùng bấm chỉ một người thắng.
+## 4. Ghi qua server (`POST /help/*`)
 
-## 4. Push `T02b`
+App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi lệnh ghi từ client. Mỗi thay đổi là một route trên server Render (Bearer Firebase ID Token), chạy trong một transaction Firestore.
+
+| Route | Body | Điều kiện |
+|---|---|---|
+| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` cho phép người gửi → từng người nhận |
+| `/help/claim` | `requestId`, `baseRevision` | là người nhận, C02 người gửi → người nhận còn hiệu lực, còn `WAITING` đúng `revision` |
+| `/help/cancel` | `requestId` | chỉ người gửi |
+| `/help/complete` | `requestId` | người gửi, hoặc người nhận việc khi C02 còn hiệu lực |
+
+- **Trả lời:** `{"ok":true,"request":{...}}`; lỗi dùng cùng dạng và mã như `/calls/*` (C11 mục 6.1).
+- **C02:** đọc trong cùng transaction với lệnh ghi, nên quyền thu hồi sau lúc gửi chặn được việc nhận và hoàn tất.
+- **Idempotency:** `requestId` do app sinh. Gửi lại cùng nội dung trả về yêu cầu đã lưu; nội dung khác trên cùng ID là `Conflict`. Nhận lại hoặc đóng lại việc của chính mình trả về kết quả cũ.
+
+## 5. Push `T02b`
 
 | Sự kiện | Gửi cho | Khi |
 |---|---|---|
-| `HELP_REQUEST_CREATED` | các người nhận | sau khi tạo mới (không gửi lại khi retry) |
-| `HELP_REQUEST_CLAIMED` | người gửi | sau khi có người nhận việc |
+| `HELP_REQUEST_CREATED` | các người nhận | tạo mới |
+| `HELP_REQUEST_CLAIMED` | người gửi | có người nhận việc |
 
-Payload chỉ có ID mờ (`eventId`, `targetRouteId` = `requestId`, `profileId`), không có ghi chú hay tên. Server `/dispatchPushEvent` kiểm quyền `WRITE` của người gọi và `READ PROFILE_CORE` của người nhận theo C02. Push là best effort: gửi hỏng không làm hỏng thay đổi, S18 vẫn đọc Firestore. `HELP_REQUEST_UNCLAIMED` chưa dùng.
+- Server lưu `help_events/{eventId}` (`help-created-{requestId}`, `help-claimed-{requestId}`) **cùng transaction** với thay đổi rồi gửi ngay. Gửi hỏng hoặc server dừng giữa chừng thì bộ quét (30 giây, và lúc khởi động) gửi lại cho tới khi mọi người nhận đã có hoặc bị C02 từ chối, tối đa 24 giờ. `eventId` ổn định nên `push_inbox` chống giao trùng.
+- Payload chỉ có ID mờ (`eventId`, `targetRouteId` = `requestId`, `profileId`), không có ghi chú hay tên. Quyền kiểm như `/dispatchPushEvent`: người gây sự kiện cần `WRITE`, người nhận cần `READ PROFILE_CORE`. Người nhận việc không có `WRITE` trên hồ sơ thì người gửi không nhận được push, chỉ thấy trạng thái trên S18.
+- `HELP_REQUEST_UNCLAIMED` chưa dùng.
 
-## 5. Code và kiểm thử
+## 6. Code và kiểm thử
 
-- App: `features/g1_profile_comms/data/FirestoreHelpRequestRepository.kt` (kèm `HelpRequestStore`, `HelpPushNotifier` để test không cần Firebase). `UnavailableHelpRequestRepository` đã bỏ.
-- Test: `FirestoreHelpRequestRepositoryTest` (logic + push), `firebase/tests/help.rules.test.mjs` (rules, cần Firestore Emulator).
+- Server: `functions/src/g1_help/` (`helpCore.ts`, `helpRoutes.ts`, test `helpRoutes.test.ts`).
+- App: `features/g1_profile_comms/data/FirestoreHelpRequestRepository.kt` (đọc Firestore, ghi qua `CallBackendApi`).
+- Test: `FirestoreHelpRequestRepositoryTest`, `firebase/tests/help.rules.test.mjs` (rules, cần Firestore Emulator).
