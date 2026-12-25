@@ -131,7 +131,7 @@ Thông báo của lượt C04 có nút **Đã uống** và **Hoãn**. Mỗi nút
 Giới hạn đã biết:
 
 - Kiểm kê sau lần ghi nhầm rồi mới sửa thì kho bị cộng dư. Ví dụ tồn 10, ghi nhầm còn 9, kiểm kê đúng 10, sửa thành 11. Cần kiểm kê lại sau khi sửa.
-- S04 chỉ hiện lượt đã xác nhận trong ngày, nên lượt ghi nhầm từ hôm trước chưa sửa được trên màn. Lệnh và Rules không giới hạn ngày.
+- S04 cho mở lại lượt đã xác nhận trong 7 ngày trước hôm nay (#139), ở thẻ riêng của tab **Đã qua**, lần ghi mới nhất nằm trên. Các lượt này không tính vào danh sách và số đếm trong ngày. Khi sửa xong, lượt mở lại và nằm trong danh sách của ngày như mọi lượt chưa uống. Lượt cũ hơn 7 ngày chưa sửa được trên màn; lệnh và Rules không giới hạn ngày.
 
 Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.
 

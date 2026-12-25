@@ -65,7 +65,12 @@ internal data class G2Today(
     val rows: List<DayIntake>,
     val prescriptions: List<SavedPrescription> = emptyList(),
     val reminderError: Boolean = false,
+    /** Doses recorded in the [EARLIER_DAYS] days before today, newest record first. None of them is in [rows]. */
+    val earlier: List<DayIntake> = emptyList(),
 )
+
+/** How far back S04 offers a recorded dose for correction (#139). The command and the rules have no limit. */
+internal const val EARLIER_DAYS = 7
 
 internal data class G2Vaccinations(
     val demoLog: VaccinationLog = VaccinationLog(emptyList(), emptyList()),
@@ -91,7 +96,9 @@ internal class FakeG2Repository @Inject constructor(
     }
 
     override suspend fun today(profileId: String): G2Today =
-        G2Today(medications.today(profileId, scheduler))
+        medications.today(profileId, scheduler).let { rows ->
+            G2Today(rows, earlier = medications.earlier(profileId, rows.map { it.occurrence.occurrenceId }.toSet()))
+        }
 
     override suspend fun confirm(profileId: String, occurrenceId: String, version: Long) {
         access.require(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE)
@@ -279,10 +286,8 @@ internal class FirestoreG2Repository @Inject constructor(
         val rows = intakes.filter {
             it.occurrence.status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED) ||
                 it.changedAt >= today
-        }.sortedBy { it.occurrence.dueAtEpochMillis }.map { intake ->
-            DayIntake(intake.occurrence, intake.stockDeducted, intake.stockPosting, intake.corrections, intake.allocation?.householdId)
-        }
-        return G2Today(rows, prescriptions, reminderError)
+        }.sortedBy { it.occurrence.dueAtEpochMillis }.map(SavedIntake::row)
+        return G2Today(rows, prescriptions, reminderError, intakes.recordedBefore(today).map(SavedIntake::row))
     }
 
     override suspend fun vaccinations(profileId: String): G2Vaccinations {

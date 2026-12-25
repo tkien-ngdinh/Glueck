@@ -92,6 +92,16 @@ internal fun SavedIntake.nextMovementId(version: Long): String =
 internal val SavedIntake.heldMovementId: String?
     get() = corrections.heldMovementId
 
+internal fun SavedIntake.row() =
+    DayIntake(occurrence, stockDeducted, stockPosting, corrections, allocation?.householdId)
+
+/** Doses recorded in the [EARLIER_DAYS] days before [today], the start of a day. Newest record first. */
+internal fun List<SavedIntake>.recordedBefore(today: Long): List<SavedIntake> {
+    val start = demoDay(today, -EARLIER_DAYS).timeInMillis
+    return filter { it.occurrence.status == MedicationOccurrenceStatus.RECORDED && it.changedAt in start until today }
+        .sortedByDescending { it.changedAt }
+}
+
 internal val List<IntakeCorrection>.heldMovementId: String?
     get() = lastOrNull()?.takeIf { it.reversal == StockReversal.PENDING }?.movementId
 

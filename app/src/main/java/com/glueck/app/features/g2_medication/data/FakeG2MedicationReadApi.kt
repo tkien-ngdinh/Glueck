@@ -89,6 +89,11 @@ class FakeG2MedicationReadApi internal constructor(
         )
     }
 
+    /** Lets a review go to another day without losing what was recorded. */
+    internal fun moveVisualReviewTo(now: Long) {
+        clock = { now }
+    }
+
     /** The six S04 rows printed in the frame: three to come, three from yesterday. [now] is 19:18. */
     internal fun resetForFrameReview(now: Long) {
         resetForVisualReview(now, 6)
@@ -292,11 +297,35 @@ class FakeG2MedicationReadApi internal constructor(
                         }
                 }
             }
-        eligible.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
+        eligible.filter { it.shownBetween(start, end) }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
-            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId],
-                corrections = fixtures.corrections[it.occurrenceId].orEmpty(), stockHouseholdId = fixtures.allocations[it.occurrenceId]?.householdId) }
+            .map { it.row(medications) }
     }
+
+    /** Doses recorded in the [EARLIER_DAYS] days before today, without those already [shown]. */
+    internal suspend fun earlier(profileId: String, shown: Set<String>): List<DayIntake> = mutex.withLock {
+        read(profileId, fixtures.medicationGrants, activeProfileRequired = true) { now ->
+            val snapshot = fixtures
+            val profile = snapshot.profiles[profileId]
+            val medications = profile?.activeMedications.orEmpty().associateBy(ActiveMedication::medicationId)
+            val days = demoDay(now, -EARLIER_DAYS).timeInMillis until demoDay(now).timeInMillis
+            fun recordedAt(dose: FakeG2MedicationOccurrence) = snapshot.records[dose.occurrenceId]?.recordedAt ?: dose.dueAtEpochMillis
+            profile?.occurrences.orEmpty().filter {
+                it.status == MedicationOccurrenceStatus.RECORDED && it.medicationId in medications &&
+                    it.occurrenceId !in shown && recordedAt(it) in days
+            }.sortedByDescending(::recordedAt).map { it.row(medications) }
+        }.getOrThrow()
+    }
+
+    /** A corrected dose of an earlier day is open again, so it stays on the list like every open dose in Firestore. */
+    private fun FakeG2MedicationOccurrence.shownBetween(start: Long, end: Long) =
+        scheduledAtEpochMillis in start until end || dueAtEpochMillis in start until end ||
+            (dueAtEpochMillis < start && occurrenceId in fixtures.corrections &&
+                status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED))
+
+    private fun FakeG2MedicationOccurrence.row(medications: Map<String, ActiveMedication>) =
+        DayIntake(toContract(medications.getValue(medicationId)), fixtures.recordedMovements[occurrenceId],
+            corrections = fixtures.corrections[occurrenceId].orEmpty(), stockHouseholdId = fixtures.allocations[occurrenceId]?.householdId)
 
     private suspend fun todayWithLocalReminders(
         profileId: String,
@@ -340,10 +369,9 @@ class FakeG2MedicationReadApi internal constructor(
                 }
             }
         }
-        return rows.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
+        return rows.filter { it.shownBetween(start, end) }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
-            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId],
-                corrections = fixtures.corrections[it.occurrenceId].orEmpty(), stockHouseholdId = fixtures.allocations[it.occurrenceId]?.householdId) }
+            .map { it.row(medications) }
     }
 
     internal suspend fun confirm(

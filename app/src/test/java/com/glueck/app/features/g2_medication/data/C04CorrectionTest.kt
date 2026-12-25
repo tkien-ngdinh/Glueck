@@ -88,6 +88,48 @@ class C04CorrectionTest {
         assertEquals(now + SNOOZE_MILLIS, scheduler.scheduledReminders.value.single().reminder.triggerAtEpochMillis)
     }
 
+    /** #139: the dose of the day before is offered again, corrected once and then open like any other dose. */
+    @Test fun aDoseRecordedOnAnEarlierDayCanStillBeCorrected() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val dose = confirm()
+        assertTrue("Today's list already has it", earlier().isEmpty())
+        now += DAY
+
+        assertTrue(source.today(DEMO_PROFILE_ID, scheduler).isEmpty())
+        val old = earlier().single()
+        assertEquals(dose, old)
+        assertTrue("Never twice", earlier(setOf(dose.occurrence.occurrenceId)).isEmpty())
+        repeat(2) { correct(old.occurrence.scheduleVersion, "Bấm nhầm hôm qua") }
+
+        assertEquals(BigDecimal(3), lot().quantity)
+        assertTrue(earlier().isEmpty())
+        val open = row()
+        assertEquals(MedicationOccurrenceStatus.SCHEDULED, open.occurrence.status)
+        assertEquals("Bấm nhầm hôm qua", open.corrections.single().reason)
+        assertEquals(1, source.stockHistory(DEMO_HOUSEHOLD_ID, DEMO_LOT_ID).getOrThrow().count { it.reversal })
+        confirm()
+        assertEquals(BigDecimal(2), lot().quantity)
+    }
+
+    @Test fun earlierDosesEndAfterSevenDays() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        confirm()
+        now += EARLIER_DAYS * DAY
+        assertEquals(1, earlier().size)
+        now += DAY
+        assertTrue(earlier().isEmpty())
+    }
+
+    @Test fun savedDosesAreSplitAtTheStartOfTheDay() {
+        val today = demoDay(now).timeInMillis
+        val first = demoDay(now, -EARLIER_DAYS).timeInMillis
+        fun at(changedAt: Long, status: MedicationOccurrenceStatus = MedicationOccurrenceStatus.RECORDED) =
+            saved().let { it.copy(occurrence = it.occurrence.copy(status = status), changedAt = changedAt) }
+        val doses = listOf(first - 1, first, today - 1, today).map { at(it) } +
+            listOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED, MedicationOccurrenceStatus.CANCELED).map { at(today - 1, it) }
+        assertEquals(listOf(today - 1, first), doses.recordedBefore(today).map { it.changedAt })
+    }
+
     @Test fun aDoseThatComesDueWhileSavingIsStillCorrected() = runTest {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
         val dose = confirm().occurrence
@@ -146,6 +188,8 @@ class C04CorrectionTest {
     private suspend fun row() = source.today(DEMO_PROFILE_ID, scheduler).single()
     private fun lot() = source.lots(DEMO_HOUSEHOLD_ID).getOrThrow().single { it.lotId == DEMO_LOT_ID }
 
+    private suspend fun earlier(shown: Set<String> = emptySet()) = source.earlier(DEMO_PROFILE_ID, shown)
+
     private suspend fun confirm(): DayIntake {
         val dose = row().occurrence
         source.confirm(DEMO_PROFILE_ID, dose.occurrenceId, dose.scheduleVersion, scheduler)
@@ -154,4 +198,6 @@ class C04CorrectionTest {
 
     private suspend fun correct(version: Long, reason: String) =
         source.correct(DEMO_PROFILE_ID, G2WriteCommand.Correction("occurrence-demo-001", version, reason), scheduler)
+
+    private companion object { const val DAY = 86_400_000L }
 }

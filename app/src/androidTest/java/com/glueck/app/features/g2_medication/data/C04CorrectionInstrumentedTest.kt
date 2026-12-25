@@ -21,6 +21,7 @@ import com.google.firebase.firestore.FieldValue
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.math.BigDecimal
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -179,6 +181,61 @@ class C04CorrectionInstrumentedTest {
         }
         println("issue126 race retries: $retries")
         entry.auth().signOut().getOrThrow()
+    }
+
+    /** #139: only the doses of the last seven days are offered, and a corrected one is open again with its history. */
+    @Test
+    fun aDoseRecordedThreeDaysAgoIsOfferedAndCorrectedOnce() = runBlocking<Unit> {
+        requirePhase("earlier")
+        val (profile, household) = signInOwner()
+        val store = entry.store()
+        val repository = entry.repository()
+        val product = MedicationProduct("Thuốc mẫu 139", null, null, null)
+        store.saveImport(MedicationImport("bill", profile, ImportKind.RECEIPT, product, null, null, false, household))
+        store.postPurchase(household, "bill", BigDecimal(10), "viên", System.currentTimeMillis() + 90 * DAY, "L139")
+        store.saveImport(MedicationImport("rx", profile, ImportKind.PRESCRIPTION, product, null, null, false))
+        val (recent, old, new) = listOf("recent", "old", "new").map { it + "-" + UUID.randomUUID() }
+        listOf(recent, old, new).forEach {
+            store.createIntake(profile, ScheduleInput(it, "rx", System.currentTimeMillis() + DAY, null,
+                IntakeAllocation(household, "lot-bill", BigDecimal.ONE, "viên")))
+            store.confirm(profile, it, 1L)
+        }
+        backdate(profile, recent, 3)
+        backdate(profile, old, EARLIER_DAYS + 1)
+        fun List<DayIntake>.ids() = map { it.occurrence.occurrenceId }
+
+        val before = repository.today(profile)
+        assertEquals(listOf(new), before.rows.ids())
+        assertEquals(listOf(recent), before.earlier.ids())
+        assertStock(household, "7")
+
+        repeat(2) { repository.correct(profile, G2WriteCommand.Correction(recent, 2L, "Bấm nhầm hôm trước")) }
+        val after = repository.today(profile)
+        assertTrue(after.earlier.isEmpty())
+        assertEquals(setOf(new, recent), after.rows.ids().toSet())
+        val open = after.rows.single { it.occurrence.occurrenceId == recent }
+        assertEquals(MedicationOccurrenceStatus.SCHEDULED, open.occurrence.status)
+        assertEquals("Bấm nhầm hôm trước", open.corrections.single().reason)
+        assertStock(household, "8")
+        assertEquals(1, store.stockHistory(household, "lot-bill").count { it.reversal })
+        entry.auth().signOut().getOrThrow()
+    }
+
+    /** Moves a saved record [days] back through the admin endpoint of the emulator; the app has no way to do it. */
+    private suspend fun backdate(profile: String, dose: String, days: Int) = withContext(Dispatchers.IO) {
+        val database = "projects/${entry.firestore().app.options.projectId}/databases/(default)"
+        val at = JSONObject().put("integerValue", (System.currentTimeMillis() - days * DAY).toString())
+        val write = JSONObject()
+            .put("update", JSONObject().put("name", "$database/documents/profiles/$profile/medication_intakes/$dose")
+                .put("fields", JSONObject().put("changedAt", at).put("recordedAt", at)))
+            .put("updateMask", JSONObject().put("fieldPaths", JSONArray(listOf("changedAt", "recordedAt"))))
+        val connection = URL("http://${BuildConfig.FIREBASE_EMULATOR_HOST}:8080/v1/$database/documents:commit").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer owner")
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(JSONObject().put("writes", JSONArray(listOf(write))).toString().toByteArray()) }
+        assertEquals(200, connection.responseCode)
     }
 
     private suspend fun assertStock(household: String, quantity: String) {
