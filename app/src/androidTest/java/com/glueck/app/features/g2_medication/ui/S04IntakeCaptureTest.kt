@@ -207,7 +207,9 @@ class S04IntakeCaptureTest {
         // The next day, S04 opened again.
         reviewTime = NOW + DAY
         fixture.moveVisualReviewTo(NOW + DAY)
-        compose.runOnIdle { nav.popBackStack(); nav.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), "profile-self-001") }
+        compose.runOnIdle { nav.popBackStack() }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), "profile-self-001") }
         waitFor(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction())
         compose.waitForIdle()
         compose.onNode(section).assertDoesNotExist()
