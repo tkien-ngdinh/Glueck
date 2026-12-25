@@ -56,7 +56,6 @@ import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
 import com.glueck.app.features.g3_tracking_chat.data.g3LiveError
 import com.glueck.app.features.g3_tracking_chat.data.validReading
-import com.glueck.app.features.g3_tracking_chat.viewmodel.GoalsViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.HealthJournalViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.MaternalChildViewModel
 import com.glueck.app.features.g3_tracking_chat.viewmodel.TrackingState
@@ -70,7 +69,22 @@ import kotlinx.coroutines.launch
 internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showingHistory by rememberSaveable { mutableStateOf(false) }
-    if (showingHistory) {
+    var showingSymptoms by rememberSaveable { mutableStateOf(false) }
+    var manualMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
+    if (showingSymptoms) {
+        val symptoms by vm.symptoms.collectAsStateWithLifecycle()
+        JournalSymptoms(com.glueck.app.core.ui.UiState.Success(symptoms), { showingSymptoms = false }, vm::addSymptom)
+    } else if (manualMetric != null) {
+        val metric = requireNotNull(manualMetric)
+        JournalManualReading(metric, { manualMetric = null }, {
+            manualMetric = null
+            vm.select(metric)
+            showingHistory = true
+        }) { value ->
+            if (vm.add(metric, value)) Result.success(Unit)
+            else Result.failure(IllegalArgumentException("Invalid health reading"))
+        }
+    } else if (showingHistory) {
         HealthJournalContent(state, { showingHistory = false }, vm::select, vm::setPeriod) { metric, value ->
             if (vm.add(metric, value)) Result.success(Unit)
             else Result.failure(IllegalArgumentException("Invalid health reading"))
@@ -82,6 +96,9 @@ internal fun HealthJournalRoute(back: () -> Unit, vm: HealthJournalViewModel = h
                 vm.select(HealthMetric.BloodPressureSystolic)
                 showingHistory = true
             },
+            onSteps = { manualMetric = HealthMetric.Steps },
+            onMeasure = { manualMetric = it },
+            onSymptoms = { showingSymptoms = true },
         ) { systolic, diastolic, at ->
             if (vm.addBloodPressure(systolic, diastolic, at)) Result.success(Unit)
             else Result.failure(IllegalArgumentException("Invalid blood pressure"))
@@ -96,6 +113,7 @@ internal fun HealthJournalEntryForm(
     onSteps: (() -> Unit)? = null,
     profileName: String? = null,
     onMeasure: ((HealthMetric) -> Unit)? = null,
+    onSymptoms: (() -> Unit)? = null,
     save: suspend (systolic: Int, diastolic: Int, at: Long) -> Result<Unit>,
 ) {
     val scope = rememberCoroutineScope()
@@ -106,11 +124,16 @@ internal fun HealthJournalEntryForm(
             .map { choice ->
                 stringResource(choice.label) to { if (choice == HealthMetric.Steps) onSteps() else onMeasure(choice) }
             }
+    val defaultDate = remember {
+        SimpleDateFormat("dd/MM", Locale.getDefault()).apply { timeZone = TimeZone.getDefault() }
+            .format(java.util.Date())
+    }
     ShowcaseS07HealthLogForm(
         onBack = back,
         onHistory = onHistory,
-        metricActions = otherMetrics,
+        metricActions = otherMetrics + listOfNotNull(onSymptoms?.let { stringResource(R.string.g3_symptoms) to it }),
         profileName = profileName,
+        initialDateText = defaultDate,
         saveEnabled = !saving,
         errorMessage = error?.let { stringResource(it) },
         onSaveValues = { systolic, diastolic, date, timeSlot ->
@@ -417,186 +440,6 @@ internal fun MaternalChildRoute(back: () -> Unit, vm: MaternalChildViewModel = h
                 })
             },
             dismissButton = { TextButton(onClick = { showRecorder = false }) { Text(stringResource(R.string.action_close)) } },
-        )
-    }
-}
-
-@Composable
-internal fun GoalsRoute(back: () -> Unit, vm: GoalsViewModel = hiltViewModel()) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    val spacing = GlueckTheme.spacing
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var recording by rememberSaveable { mutableStateOf(false) }
-    var showDetails by rememberSaveable { mutableStateOf(false) }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    val thisWeek = state.week
-    val completedDays = thisWeek.days.count { it.steps != null && it.steps >= thisWeek.version.target }
-    val activity = stringResource(R.string.g3_activity)
-    val endDate = G3DateNumeric(thisWeek.days.last().day * DAY_MILLIS, compact = true, utc = true)
-    val locale = LocalConfiguration.current.locales[0]
-    val weekNumber = java.util.Calendar.getInstance(locale).apply {
-        timeInMillis = thisWeek.days.first().day * DAY_MILLIS
-    }.get(java.util.Calendar.WEEK_OF_YEAR)
-    val weekdayLabels = if (locale.language == "vi") {
-        listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
-    } else {
-        listOf("M", "T", "W", "T", "F", "S", "S")
-    }
-    val referenceHeights = listOf(36.5, 59.5, 28.8, 70.0, 48.0, 70.0, 42.2)
-    val targetBaseline = thisWeek.version.target.toDouble().coerceAtLeast(1.0)
-    val bars = thisWeek.days.mapIndexed { index, day ->
-        day.steps?.let { (it / targetBaseline) * 52.0 } ?: referenceHeights[index]
-    }
-    val selectedBar = 5
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .glueckPageBackground(showBottomGlow = true)
-            .statusBarsPadding()
-            .padding(top = 11.dp),
-    ) {
-        G3DashboardHeader(
-            title = stringResource(R.string.g3_goals),
-            onBack = back,
-            actionLabel = stringResource(R.string.g3_settings),
-            actionIcon = Icons.Rounded.Settings,
-            onAction = { editing = true },
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(Modifier.height(17.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.g3_weekly_progress),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            letterSpacing = (-0.51).sp,
-                        ),
-                    )
-                    Text(
-                        text = "$completedDays/${thisWeek.days.size}",
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 36.sp,
-                            lineHeight = 44.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.38).sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                G3StatusPillBadge(stringResource(R.string.g3_in_progress))
-            }
-            Spacer(Modifier.height(16.dp))
-            G3BrandCard(
-                middleIconRes = R.drawable.ic_check,
-                primaryValue = stringResource(R.string.g3_week_number, weekNumber),
-                badge = stringResource(R.string.g3_goal_version),
-                firstLabel = stringResource(R.string.g3_goal_objective),
-                firstValue = activity,
-                secondLabel = stringResource(R.string.g3_goal_end),
-                secondValue = endDate,
-            )
-            Spacer(Modifier.height(16.dp))
-            G3QuickActionsCard {
-                G3QuickAction(stringResource(R.string.g3_record_progress), Icons.Outlined.Lock, primary = true) { recording = true }
-                G3QuickAction(stringResource(R.string.g3_growth_details), Icons.Outlined.Visibility) { showDetails = !showDetails }
-                G3QuickAction(stringResource(R.string.g3_growth_history_action), Icons.AutoMirrored.Outlined.ReceiptLong) { showHistory = !showHistory }
-                G3QuickAction(stringResource(R.string.g3_change_goal), Icons.Outlined.AccountBalance) { editing = true }
-            }
-            Spacer(Modifier.height(16.dp))
-            G3BarsCard(
-                title = stringResource(R.string.g3_week_completion),
-                value = stringResource(R.string.g3_days_count, thisWeek.days.count { it.steps != null }),
-                bars = bars,
-                labels = weekdayLabels,
-                selectedIndex = selectedBar,
-                footnote = stringResource(R.string.g3_goal_version_note),
-            )
-            if (showDetails) {
-                Spacer(Modifier.height(16.dp))
-                G3Section(stringResource(R.string.g3_step_goal)) {
-                    Text(stringResource(R.string.g3_goal_value, G3Number(thisWeek.version.target)), style = MaterialTheme.typography.titleMedium)
-                    G3Note(stringResource(R.string.g3_goal_effective, G3DateNumeric(thisWeek.version.effectiveWeek * DAY_MILLIS, compact = true, utc = true)))
-                    G3Note(stringResource(R.string.g3_goal_summary, completedDays, thisWeek.days.count { it.steps != null }))
-                }
-            }
-            if (showHistory) {
-                Spacer(Modifier.height(16.dp))
-                G3Section(stringResource(R.string.g3_daily_progress)) {
-                    thisWeek.days.forEach { day ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(Modifier.fillMaxWidth().padding(vertical = spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(G3DateNumeric(day.day * DAY_MILLIS, compact = true, utc = true))
-                            Text(day.steps?.let { stringResource(R.string.g3_value_unit, G3Number(it), stringResource(R.string.g3_unit_steps)) }
-                                ?: stringResource(R.string.g3_no_record))
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-    if (editing) {
-        var target by rememberSaveable { mutableStateOf("") }
-        val valid = target.toIntOrNull()?.takeIf { it in 1..100_000 }
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text(stringResource(R.string.g3_change_goal)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
-                    G3Note(stringResource(R.string.g3_goal_preview_note, G3Date(state.nextWeek * DAY_MILLIS)))
-                    GlueckTextField(
-                        target, { target = it }, stringResource(R.string.g3_goal_target),
-                        errorMessage = if (target.isNotEmpty() && valid == null) {
-                            stringResource(R.string.g3_invalid_goal, G3Number(100_000))
-                        } else null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    valid?.let { Text(stringResource(R.string.g3_goal_value, G3Number(it)), style = MaterialTheme.typography.titleMedium) }
-                }
-            },
-            confirmButton = {
-                GlueckButton(stringResource(R.string.g3_save), {
-                    valid?.let(vm::scheduleTarget)
-                    editing = false
-                }, enabled = valid != null)
-            },
-            dismissButton = {
-                TextButton(onClick = { editing = false }) { Text(stringResource(R.string.action_close)) }
-            },
-        )
-    }
-    if (recording) {
-        var stepsDraft by rememberSaveable { mutableStateOf("") }
-        val steps = stepsDraft.toIntOrNull()?.takeIf { it in 1..100_000 }
-        AlertDialog(
-            onDismissRequest = { recording = false },
-            title = { Text(stringResource(R.string.g3_record_progress)) },
-            text = {
-                GlueckTextField(
-                    stepsDraft, { stepsDraft = it }, stringResource(R.string.g3_goal_target),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-            },
-            confirmButton = {
-                GlueckButton(stringResource(R.string.g3_save), {
-                    steps?.let(vm::recordSteps)
-                    recording = false
-                }, enabled = steps != null)
-            },
-            dismissButton = { TextButton(onClick = { recording = false }) { Text(stringResource(R.string.action_close)) } },
         )
     }
 }

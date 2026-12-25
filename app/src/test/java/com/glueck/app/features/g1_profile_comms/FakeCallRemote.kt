@@ -25,6 +25,7 @@ class FakeCallRemote(
 
     override suspend fun create(request: CreateCallRequest) = answer("create:${request.requestId}")
     override suspend fun accept(callId: String) = answer("accept:$callId")
+    override suspend fun reject(callId: String) = answer("reject:$callId")
     override suspend fun end(callId: String) = answer("end:$callId")
     override suspend fun reportMedia(callId: String, state: MediaReport) = answer("media:$callId:$state")
     override suspend fun token(callId: String): CallToken {

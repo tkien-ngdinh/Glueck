@@ -149,6 +149,23 @@ class FakeCallLauncherTest {
     }
 
     @Test
+    fun rejectDeclinesARingingCallButNeverHangsUpAnAcceptedOne() = runTest {
+        val calls = fixture().calls
+        signIn(CareRole.OWNER)
+        val accepted = calls.simulateIncomingCall(FAMILY, CallMediaType.AUDIO).getOrThrow()
+        calls.acceptCall(accepted.callId).getOrThrow()
+        assertFailure<ContractError.Conflict>(calls.rejectCall(accepted.callId))
+        assertEquals(CallStatus.CONNECTING, calls.observeCallState(accepted.callId).first().status)
+        calls.endCall(accepted.callId).getOrThrow()
+
+        val ringing = calls.simulateIncomingCall(FAMILY, CallMediaType.AUDIO).getOrThrow()
+        assertEquals(CallEndReason.REJECTED, calls.rejectCall(ringing.callId).getOrThrow().endReason)
+
+        val outgoing = calls.createCall(request(FAMILY)).getOrThrow()
+        assertFailure<ContractError.Forbidden>(calls.rejectCall(outgoing.callId))
+    }
+
+    @Test
     fun callerCannotAcceptAndOutsidersCannotSeeTheCall() = runTest {
         val calls = fixture().calls
         signIn(CareRole.OWNER)

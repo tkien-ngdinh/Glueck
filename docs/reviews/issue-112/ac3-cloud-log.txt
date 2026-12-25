@@ -1,0 +1,16 @@
+15:44:45.702  backend=https://glueck.onrender.com project=glueck-app-60a0d
+15:44:50.372  user_directory/B written by the app
+15:44:53.846  /calls/start -> 200 (1407 ms)
+15:44:53.846  callId=ec6f7a49-9a9d-4882-b6a9-2a86e7e82a23 callerDisplayName=PR123 Thu Hà (test)
+15:44:56.733  /calls/token -> 200 (220 ms)
+15:44:56.733  /calls/token url=wss://<project>.livekit.cloud tokenLength=440
+15:44:58.549  /calls/media -> 200 (311 ms)
+15:44:58.647  A's room=call-ec6f7a49-9a9d-4882-b6a9-2a86e7e82a23 sees zxhe1q audioTracks=1
+15:44:58.648  status=IN_CALL
+15:45:00.228  call_policy isRevoked=true
+15:45:19.241  ENDED after 19410 ms reason=PERMISSION_REVOKED
+15:45:19.262  A's room disconnected: ROOM_DELETED
+15:45:20.639  call_policy isRevoked=false
+15:45:21.341  /help/create -> 200 (638 ms)
+15:45:23.553  help help-pr123-f77a0f3c-95ec-472b-aad0-4a08ade2a357 -> CLAIMED revision=2 (claimed on S18)
+15:45:25.290  help help-pr123-f77a0f3c-95ec-472b-aad0-4a08ade2a357 -> COMPLETED revision=3 (completed on S18)

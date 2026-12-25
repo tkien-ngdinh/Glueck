@@ -1,5 +1,11 @@
 package com.glueck.app.features.g4_care_coordination
 
+import com.glueck.app.features.g4_care_coordination.data.FirebasePushEventRouter
+import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.auth.UserSession
+import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChangeReason
 import com.glueck.app.core.contracts.AccessChangedEvent
@@ -547,6 +553,43 @@ class FirestoreAccessCheckerTest {
         revision = 1L,
         updatedAtEpochMillis = BASE_SERVER_NOW,
     )
+
+    @Test
+    fun `incoming call push opens S11 on the callee's session`() = runTest {
+        remote.putPolicy(
+            CallPolicyRecord(
+                callerAccountId = "uid-a",
+                calleeAccountId = "uid-b",
+                profileId = "profile-1",
+                policy = CallPolicy(
+                    policyId = "policy-ab", allowedAudio = true, allowedVideo = true, canInitiate = true,
+                    canReceive = true, effectiveFromEpochMillis = BASE_SERVER_NOW - 1_000L,
+                ),
+                updatedAtEpochMillis = BASE_SERVER_NOW,
+            ),
+        )
+        sessionProvider.setUid("uid-b")
+        val auth = FakeAuthRepository(SessionCleanupRegistry())
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val session = object : AuthRepository by auth {
+            override val currentSession = MutableStateFlow(UserSession(uid = "uid-b", displayName = "B", email = "b@example.invalid", isSignedIn = true))
+        }
+        val router = FirebasePushEventRouter(session, checker, ServerTimeProvider { serverNow })
+        val push = mapOf(
+            "eventId" to "call-incoming-c1", "eventType" to "CALL_INCOMING", "targetRouteId" to "c1",
+            "genericTitleKey" to "push_title_call_incoming", "occurredAtEpochMillis" to "$BASE_SERVER_NOW",
+            "senderAccountId" to "uid-a", "recipientAccountId" to "uid-b",
+        )
+
+        assertEquals(
+            GlueckScreen.S11TwoWayCall.createRoute("c1"),
+            router.routeRawData(push).getOrThrow().deepLinkRoute,
+        )
+        // canCall stays a caller-side question, and only the caller -> callee direction is granted.
+        assertTrue(checker.canCall("uid-a", "uid-b").exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(checker.canReceiveCall("uid-b", "uid-a").exceptionOrNull() is ContractError.Forbidden)
+        assertTrue(router.routeRawData(push + ("senderAccountId" to "uid-x")).isFailure)
+    }
 
     private class FakeSessionProvider(initialUid: String?) : AuthenticatedSessionProvider {
         private val uidFlow = MutableStateFlow(initialUid)

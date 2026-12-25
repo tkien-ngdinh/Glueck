@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +59,7 @@ class FirebaseAuthRepository internal constructor(
     private val cleanupRegistry: SessionCleanupRegistry,
     private val demoSignInAllowed: Boolean,
     scope: CoroutineScope,
+    private val publishName: suspend (uid: String, displayName: String) -> Unit = { _, _ -> },
 ) : AuthRepository {
 
     @Inject
@@ -64,11 +67,13 @@ class FirebaseAuthRepository internal constructor(
         gateway: AuthGateway,
         cleanupRegistry: SessionCleanupRegistry,
         mode: DataSourceMode,
+        directory: FirestoreUserDirectory,
     ) : this(
         gateway,
         cleanupRegistry,
         demoSignInAllowed = mode == DataSourceMode.EMULATOR,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        publishName = directory::publish,
     )
 
     private val signedOut = UserSession(
@@ -91,6 +96,13 @@ class FirebaseAuthRepository internal constructor(
     val lastCleanup: StateFlow<CleanupReport?> = _lastCleanup.asStateFlow()
 
     init {
+        // Covers sign-in, registration and a session restored at start-up alike.
+        scope.launch {
+            _currentSession
+                .map { if (it.isSignedIn) it.uid to it.displayName else null }
+                .distinctUntilChanged()
+                .collect { named -> named?.let { (uid, name) -> publishName(uid, name) } }
+        }
         scope.launch {
             try {
                 gateway.observeUser().collect { onExternalChange() }

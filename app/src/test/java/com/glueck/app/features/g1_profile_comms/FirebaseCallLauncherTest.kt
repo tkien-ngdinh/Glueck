@@ -47,6 +47,9 @@ class FirebaseCallLauncherTest {
         val calls = FirebaseCallLauncher(auth, remote, NoopCallMedia, cleanup)
         assertEquals(CallStatus.RINGING, calls.createCall(request()).getOrThrow().status)
         assertEquals(listOf("create:r1"), remote.asked)
+        // Rejecting has its own route: `/calls/end` would hang up a call accepted elsewhere.
+        calls.rejectCall("c1").getOrThrow()
+        assertEquals("reject:c1", remote.asked.last())
 
         remote.failure = ContractError.Busy()
         assertTrue(calls.createCall(request()).exceptionOrNull() is ContractError.Busy)

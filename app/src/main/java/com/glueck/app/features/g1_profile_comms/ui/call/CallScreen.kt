@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
@@ -149,7 +151,12 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content.contacts.forEach { contact ->
                 FigmaCard {
-                    Text(accountName(contact.accountId), style = figmaText(15, FontWeight.SemiBold, -0.35f))
+                    Text(
+                        accountName(contact.accountId, contact.displayName),
+                        style = figmaText(15, FontWeight.SemiBold, -0.35f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Gap(12)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton(
@@ -252,7 +259,13 @@ private fun CallSessionScreen(
                     )
                 }
                 Gap(13)
-                Text(accountName(content.peerAccountId), style = figmaText(30, FontWeight.SemiBold, -0.76f), color = Color.White)
+                Text(
+                    accountName(content.peerAccountId, content.peerName),
+                    style = figmaText(30, FontWeight.SemiBold, -0.76f),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Gap(1)
                 Text(
                     stringResource(R.string.g1f_s11_title),
@@ -266,7 +279,7 @@ private fun CallSessionScreen(
                 if (isVideo && video.room != null && !ended) {
                     CallVideoView(video, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp))
                 } else {
-                    CallArtwork()
+                    CallArtwork(call.status)
                 }
                 // Laid over the artwork, so a message never moves the cards or controls.
                 Column(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 24.dp)) {
@@ -343,7 +356,7 @@ private fun CallSessionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (ringingIn) {
-                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::end)
+                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::reject)
                         MainCallButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), viewModel::accept)
                     } else {
                         SideButton(
@@ -421,20 +434,32 @@ private fun CallNote(text: String) {
     Text(text, style = figmaText(12, FontWeight.Normal, -0.4f), color = Color.White.copy(alpha = 0.55f))
 }
 
-/** The breathing orb and the wave line, shrunk on short screens. */
+/**
+ * The breathing orb and the wave line, shrunk on short screens. They move while the call is alive
+ * and rest when it ends or when the system's animations are off.
+ */
 @Composable
-private fun CallArtwork() {
+private fun CallArtwork(status: CallStatus) {
+    val motion = rememberCallMotion(status)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val orb = min(197.dp, max(0.dp, maxHeight - 100.dp))
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(orb), Alignment.Center) {
-                Box(Modifier.fillMaxSize().orbHalo())
-                Box(Modifier.fillMaxSize().orbRing())
-                Box(Modifier.size(orb * 0.873f).orbSphere())
+                Box(Modifier.fillMaxSize().orbHalo(motion.haloAlpha))
+                Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = motion.ringDegrees() }.orbRing())
+                Box(
+                    Modifier
+                        .size(orb * 0.873f)
+                        .graphicsLayer {
+                            scaleX = motion.orbScale()
+                            scaleY = motion.orbScale()
+                        }
+                        .orbSphere(),
+                )
             }
             Spacer(Modifier.height(7.5.dp))
-            Box(Modifier.fillMaxWidth().height(80.dp).callWaves())
+            Box(Modifier.fillMaxWidth().height(80.dp).callWaves(motion))
             Gap(16)
         }
     }

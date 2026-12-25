@@ -28,6 +28,13 @@ interface CallLauncher {
     suspend fun acceptCall(callId: String): Result<CallSessionSummary>
 
     /**
+     * Declines a ringing call; callee only, ending it as [CallEndReason.REJECTED]. Unlike [endCall]
+     * it never hangs up: a call already accepted (also on another device of the callee) fails with
+     * [ContractError.Conflict] and stays up. A finished call is returned unchanged.
+     */
+    suspend fun rejectCall(callId: String): Result<CallSessionSummary>
+
+    /**
      * Cancels, rejects or hangs up, depending on who calls it and when. Ending an ended call
      * returns it unchanged.
      */
@@ -103,6 +110,9 @@ data class CallSessionSummary(
     val revision: Long,
     /** True for fake sessions; no media is carried. */
     val isSimulated: Boolean = false,
+    /** Names the server saved with the call, so a ringing callee sees who it is. */
+    val callerDisplayName: String? = null,
+    val calleeDisplayName: String? = null,
 ) {
     /** Talk time of a finished call; 0 if it never connected or is still running. */
     val durationMillis: Long

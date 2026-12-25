@@ -1255,17 +1255,34 @@ service cloud.firestore {
       }
 
       match /health_logs/{logId} {
+        function validTrackingLog() {
+          let log = request.resource.data;
+          return log.recordedByAccountId == currentUid() && log.recordedAt == request.time
+            && log.occurredAtEpochMillis is int && log.occurredAtEpochMillis > 0
+            && log.thresholdPushPending is bool && log.source in ['MANUAL', 'SENSOR']
+            && log.metric in ['Weight', 'Steps', 'Sleep', 'Water', 'BloodPressureSystolic', 'BloodPressureDiastolic']
+            && (log.metric != 'Water' || (log.value is number && log.value >= 1 && log.value <= 20000 && log.value == int(log.value)))
+            && (!log.keys().hasAny(['startedAtEpochMillis'])
+              || (log.metric == 'Sleep' && log.startedAtEpochMillis is int
+                && log.startedAtEpochMillis > 0 && log.occurredAtEpochMillis > log.startedAtEpochMillis
+                && log.occurredAtEpochMillis - log.startedAtEpochMillis <= 86400000));
+        }
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
-        allow create, update: if isProfileOwner(profileId)
-          || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE');
+        allow create: if (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE'))
+          && (!request.resource.data.keys().hasAny(['thresholdPushPending', 'startedAtEpochMillis']) || validTrackingLog());
+        allow update: if (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE'))
+          && ((!resource.data.keys().hasAny(['thresholdPushPending']) && !request.resource.data.keys().hasAny(['thresholdPushPending']))
+            || (resource.data.recordedByAccountId == currentUid()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['thresholdPushPending'])
+              && resource.data.thresholdPushPending == true && request.resource.data.thresholdPushPending == false));
         allow delete: if false;
       }
 
       match /health_thresholds/{metric} {
         function validThreshold() {
           let threshold = request.resource.data;
-          return metric in ['Weight', 'Steps', 'Sleep', 'BloodPressureSystolic', 'BloodPressureDiastolic']
+          return metric in ['Weight', 'Steps', 'Sleep', 'Water', 'BloodPressureSystolic', 'BloodPressureDiastolic']
             && threshold.keys().hasOnly(['lower', 'upper', 'effectiveAtEpochMillis', 'setByAccountId', 'recordedAt'])
             && (threshold.lower == null || threshold.lower is number)
             && (threshold.upper == null || threshold.upper is number)
@@ -1282,11 +1299,76 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /goals/{versionId} {
+        function validGoalVersion() {
+          let version = request.resource.data;
+          let utcDay = request.time.toMillis() / 86400000.0;
+          return version.keys().hasOnly(['metric', 'dailyTarget', 'effectiveDay', 'status', 'phaseChange', 'recordedByAccountId', 'createdAt'])
+            && version.metric in ['Steps', 'Water', 'Sleep']
+            && version.dailyTarget is number && version.dailyTarget > 0
+            && ((version.metric == 'Steps' && version.dailyTarget <= 100000 && version.dailyTarget == int(version.dailyTarget))
+              || (version.metric == 'Water' && version.dailyTarget <= 20000 && version.dailyTarget == int(version.dailyTarget))
+              || (version.metric == 'Sleep' && version.dailyTarget <= 24))
+            && version.effectiveDay is int
+            && version.effectiveDay >= int(utcDay - 0.5) && version.effectiveDay <= int(utcDay + 8)
+            && version.status in ['ACTIVE', 'PAUSED', 'ENDED']
+            && version.phaseChange is bool
+            && version.recordedByAccountId == currentUid() && version.createdAt == request.time;
+        }
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
+        allow create: if (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE'))
+          && validGoalVersion();
+        allow update, delete: if false;
+      }
+
+      match /symptom_events/{eventId} {
+        function validSymptom() {
+          let event = request.resource.data;
+          return event.keys().hasOnly(['description', 'occurredAtEpochMillis', 'recordedByAccountId', 'recordedAt'])
+            && event.description is string && event.description.size() > 0 && event.description.size() <= 500
+            && event.occurredAtEpochMillis is int && event.occurredAtEpochMillis > 0
+            && event.occurredAtEpochMillis <= request.time.toMillis() + 60000
+            && event.recordedByAccountId == currentUid() && event.recordedAt == request.time;
+        }
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');
+        allow create: if (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'WRITE'))
+          && validSymptom();
+        allow update, delete: if false;
+      }
+
       match /maternal_child/{recordId} {
         allow read: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'READ');
         allow create, update: if isProfileOwner(profileId)
           || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'WRITE');
+        allow delete: if false;
+      }
+
+      match /child_profile_links/{childId} {
+        // A link never creates a C02 grant on either profile.
+        allow get: if (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'READ'))
+          && (isProfileOwner(childId) || hasProfileScopeAction(childId, 'PROFILE_CORE', 'READ'));
+        allow list: if isProfileOwner(profileId);
+        allow create: if childId != profileId && isProfileOwner(profileId)
+          && getAfter(profilePath(childId)).data.ownerAccountId == currentUid()
+          && request.resource.data.keys().hasOnly(['birthDay', 'recordedByAccountId', 'createdAt'])
+          && request.resource.data.birthDay is int
+          && request.resource.data.birthDay >= -36525
+          && request.resource.data.birthDay <= int(request.time.toMillis() / 86400000.0 + 1)
+          && request.resource.data.recordedByAccountId == currentUid()
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /pregnancy_settings/{settingsId} {
+        allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'READ');
+        allow create, update: if settingsId == 'current'
+          && (isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'MATERNAL_CHILD', 'WRITE'))
+          && request.resource.data.keys().hasOnly(['dueDay', 'recordedByAccountId', 'updatedAt'])
+          && request.resource.data.dueDay is int
+          && request.resource.data.dueDay >= -36525 && request.resource.data.dueDay <= 100000
+          && request.resource.data.recordedByAccountId == currentUid()
+          && request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
 
@@ -1712,6 +1794,50 @@ service cloud.firestore {
 
     // --- 4. Strictly Personal User Space (C16 Private Notes, T03 Sync Receipts & Clock Probe) ---
 
+    // C25 membership and publication are provisioned by a trusted service.
+    // Client-side membership checks must always go to the server.
+    match /care_chat_channels/{channelId} {
+      function channelPath() {
+        return /databases/$(database)/documents/care_chat_channels/$(channelId);
+      }
+
+      function memberPath() {
+        return /databases/$(database)/documents/care_chat_channels/$(channelId)/members/$(currentUid());
+      }
+
+      function activeChannelMember() {
+        let channel = get(channelPath()).data;
+        let member = get(memberPath()).data;
+        return isSignedIn()
+          && channel.type in ['FAMILY', 'DIRECT_1ON1', 'CARE_ENGAGEMENT']
+          && channel.get('closed', false) == false
+          && member.role in ['READER', 'MEMBER', 'ADMIN']
+          && member.joinedAtEpochMillis is int
+          && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
+          && member.get('removedAtEpochMillis', null) == null
+          && (channel.type != 'CARE_ENGAGEMENT'
+            || (channel.expiresAtEpochMillis is int && channel.expiresAtEpochMillis > request.time.toMillis()
+              && get(engagementPath(channel.profileId, channel.engagementId)).data.status in ['AGREED', 'ACTIVE']
+              && (isProfileOwner(channel.profileId)
+                || hasDocumentAccess(channel.profileId, 'CARE_CHAT', 'READ', channel.engagementId))));
+      }
+
+      allow get: if isSignedIn() && activeChannelMember();
+      allow list, write: if false;
+
+      match /members/{accountId} {
+        allow get: if isSignedIn() && currentUid() == accountId && activeChannelMember();
+        allow list, write: if false;
+      }
+
+      match /published_sources/{sourceId} {
+        allow get: if isSignedIn() && activeChannelMember()
+          && (resource == null || resource.data.createdByAccountId == currentUid()
+            || resource.data.sentAtEpochMillis >= get(memberPath()).data.joinedAtEpochMillis);
+        allow list, write: if false;
+      }
+    }
+
     match /users/{uid}/private_notes/{noteId} {
       allow read, write: if isSignedIn() && currentUid() == uid;
     }
@@ -1806,6 +1932,32 @@ service cloud.firestore {
     match /calls/{callId} {
       allow read: if isSignedIn() && currentUid() in resource.data.participants;
       allow write: if false;
+    }
+
+    // C18 help requests (G1 #112). The requester and the chosen recipients read the request. Only the
+    // server writes (`POST /help/*`): it checks C02 and saves the T02b event in the same transaction,
+    // which rules cannot do. `help_events` is the server's list of pushes still owed.
+    match /help_requests/{requestId} {
+      allow read: if isSignedIn() && currentUid() in resource.data.participants;
+      allow write: if false;
+    }
+
+    match /help_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // T01 (#112): the name an account shows to others, so S11/S18 never print an account ID. Read one
+    // by ID, never listed; the owner writes only the name and the server time.
+    match /user_directory/{uid} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isSignedIn() && currentUid() == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.

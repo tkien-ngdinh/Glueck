@@ -1,0 +1,18 @@
+12-25 12:53:18.726 I/PR123   (26263): signed in as callee
+12-25 12:53:29.278 I/PR123   (26430): /calls/start -> 200 
+12-25 12:53:32.040 I/PR123   (26430): case reject: ENDED/REJECTED
+12-25 12:53:33.580 I/PR123   (26430): /calls/start -> 200 
+12-25 12:53:35.095 I/PR123   (26430): case accept: CONNECTING/null
+12-25 12:53:37.236 I/PR123   (26430): /calls/end -> 200 
+12-25 12:53:38.584 I/PR123   (26430): /calls/start -> 200 
+12-25 12:53:39.058 I/PR123   (26430): /calls/accept -> 200 
+12-25 12:53:39.058 I/PR123   (26430): case race: other session accept -> 200
+12-25 12:53:40.417 I/PR123   (26430): case race: after Reject on this screen the call is CONNECTING/null
+12-25 12:53:40.518 I/PR123   (26430): /calls/end -> 200 
+12-25 12:53:51.411 I/PR123   (26643): S18 notice: Hãy chọn một hồ sơ trước khi gửi yêu cầu.
+12-25 12:54:01.879 I/PR123   (26784): S18 notice: Hãy chọn một hồ sơ trước khi gửi yêu cầu.
+12-25 12:54:24.695 I/PR123   (26936): S18 notice: Choose a profile before sending a request.
+12-25 12:54:35.247 I/PR123   (27076): S18 notice: Choose a profile before sending a request.
+12-25 12:54:53.094 I/PR123   (27357): pid=27357 routed to calls/call-pr123
+12-25 12:54:56.186 I/PR123   (27468): pid=27468 routed to calls/call-pr123
+12-25 12:54:59.431 I/PR123   (27572): pid=27572 routed to calls/call-pr123

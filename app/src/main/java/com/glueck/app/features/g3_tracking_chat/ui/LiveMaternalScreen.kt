@@ -135,6 +135,7 @@ private fun MaternalRecords(
             { JournalAction(stringResource(R.string.g3_baby_add), { start(BabyCareKind.FEEDING) }, leading = Icons.Outlined.Add) }
         } else null,
     ) {
+        if (pregnancy && snapshot != null && !snapshot.fromCache) MaternalProfileActions(target)
         val state = records
         when {
             snapshot == null -> when (state) {
