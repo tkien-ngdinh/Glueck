@@ -2,6 +2,7 @@ package com.glueck.app.features.g2_medication.data
 
 import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.MedicationOccurrence
+import com.glueck.app.core.contracts.MedicationOccurrenceStatus
 import com.glueck.app.core.contracts.MedicationProduct
 import java.math.BigDecimal
 

@@ -98,7 +98,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class G2ViewModelTest {
-    private val now = 1_800_000_000_000L
+    private var now = 1_800_000_000_000L
     private val dispatcher = StandardTestDispatcher()
     private val cleanup = SessionCleanupRegistry()
     private val auth = FakeAuthRepository(cleanup)

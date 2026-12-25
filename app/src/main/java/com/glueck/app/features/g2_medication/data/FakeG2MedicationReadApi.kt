@@ -317,9 +317,10 @@ class FakeG2MedicationReadApi internal constructor(
         }.getOrThrow()
     }
 
-    /** A corrected dose of an earlier day is open again, so it stays on the list like every open dose in Firestore. */
+    /** A corrected dose of an earlier day is open again, so it stays on the list, as does one recorded today. Same as Firestore. */
     private fun FakeG2MedicationOccurrence.shownBetween(start: Long, end: Long) =
         scheduledAtEpochMillis in start until end || dueAtEpochMillis in start until end ||
+            fixtures.records[occurrenceId]?.let { it.recordedAt in start until end } == true ||
             (dueAtEpochMillis < start && occurrenceId in fixtures.corrections &&
                 status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED))
 
