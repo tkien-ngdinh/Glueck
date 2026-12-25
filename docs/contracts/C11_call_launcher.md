@@ -14,7 +14,7 @@
 - Chỉ gọi 1–1. Nhóm chat chọn một người để gọi.
 - Kết quả cuộc gọi chỉ là metadata, **không chứng minh việc chăm sóc đã hoàn thành**.
 - **Không hứa nhận được cuộc gọi đến khi app bị force-stop** (hệ thống không giao FCM cho app đã bị buộc dừng).
-- Ngoài phạm vi v1: UI `S11` (#49), báo cuộc gọi đến qua `T02b`, lịch sử/gọi lại.
+- Ngoài phạm vi v1: UI `S11` (#49), lịch sử/gọi lại. Báo cuộc gọi đến qua `T02b` do server Render gửi từ #112 (mục 6.1).
 
 ## 2. Kotlin Interface & DTO
 
@@ -22,6 +22,7 @@
 interface CallLauncher {
     suspend fun createCall(request: CreateCallRequest): Result<CallSessionSummary>
     suspend fun acceptCall(callId: String): Result<CallSessionSummary>
+    suspend fun rejectCall(callId: String): Result<CallSessionSummary>   // chỉ người nhận, chỉ khi đang đổ chuông
     suspend fun endCall(callId: String): Result<CallSessionSummary>
     fun observeCallState(callId: String): Flow<CallSessionSummary>
 }
@@ -34,7 +35,7 @@ data class CreateCallRequest(
 )
 ```
 
-`CallSessionSummary`: `callId`, `callerAccountId`, `calleeAccountId`, `mediaType`, `context`, `status`, `endReason`, `createdAtEpochMillis`, `connectedAtEpochMillis`, `endedAtEpochMillis`, `durationMillis`, `revision`, `isSimulated`.
+`CallSessionSummary`: `callId`, `callerAccountId`, `calleeAccountId`, `mediaType`, `context`, `status`, `endReason`, `createdAtEpochMillis`, `connectedAtEpochMillis`, `endedAtEpochMillis`, `durationMillis`, `revision`, `isSimulated`, `callerDisplayName`, `calleeDisplayName` (có thể `null`; server tra Firebase Auth lúc tạo cuộc gọi: tên tài khoản, nếu chưa có thì phần trước `@` của email, tối đa 80 ký tự; không nhận tên do client gửi).
 
 ### Trạng thái
 
@@ -62,6 +63,7 @@ data class CreateCallRequest(
 - **Thu hồi giữa cuộc gọi:** cuộc gọi chuyển `ENDED` / `PERMISSION_REVOKED`. Bản thật (#55) phải ngắt participant/room ở máy chủ và từ chối cấp lại token, không chỉ đóng UI.
 - Chỉ hai người trong cuộc gọi được đọc, nhận hoặc kết thúc. `callId` lạ và người ngoài cùng nhận `Forbidden`.
 - `requestId`: gọi lại cùng yêu cầu trả về phiên đã tạo; dùng lại cho yêu cầu khác là `Conflict`.
+- Nút **Từ chối** dùng `rejectCall`, không dùng `endCall`: nếu cuộc gọi đã được nhận (kể cả trên thiết bị khác của người nhận) thì `rejectCall` trả `Conflict` và cuộc gọi vẫn giữ.
 - `endCall` trên phiên đã kết thúc trả về nguyên kết quả cũ. `endCall` không đòi còn quyền gọi.
 - Đăng xuất / đổi tài khoản kết thúc cuộc gọi đang chạy của tài khoản đó. Từ lúc C11 đã dọn tới khi T01 đổi phiên, tài khoản cũ không tạo hay đổi được cuộc gọi (`Unauthenticated`). Việc chặn kết thúc cùng thao tác chuyển phiên, kể cả khi lỗi hoặc bị hủy; nếu T01 còn giữ tài khoản cũ thì tài khoản đó gọi lại được. Bản T01 thật phải chạy mỗi lần chuyển phiên (cleanup và đổi phiên) trong `coroutineScope` riêng.
 - Hai người gọi nhau cùng lúc: phiên tạo trước được giữ; `createCall` còn lại nhận `Busy`.
@@ -108,7 +110,7 @@ callLauncher.observeCallState(callId)
 
 ## 6. Bản thật (EMULATOR / FIREBASE, #82)
 
-Máy chủ quyết định mọi thứ; app chỉ gọi Cloud Functions (`asia-southeast1`) và đọc `calls/{callId}`.
+Máy chủ quyết định mọi thứ; app chỉ gọi server (Render từ #112, mục 6.1; trước đó Cloud Functions `asia-southeast1`) và đọc `calls/{callId}`.
 
 | Thành phần | Vị trí |
 |---|---|
@@ -123,7 +125,7 @@ Máy chủ quyết định mọi thứ; app chỉ gọi Cloud Functions (`asia-s
 - **Thu hồi giữa cuộc gọi:** trigger `onCallPolicyChanged` kiểm lại các cuộc gọi chưa xong của cặp đó, kết thúc cuộc gọi không còn được phép và đóng phòng LiveKit (ngắt cả hai participant). Hết hạn theo đồng hồ không đổi document nào nên được chặn ở ba chỗ: TTL token không vượt `expiresAt`; app báo lại máy chủ đúng lúc hết hạn và `reportCallMedia` kiểm lại C02; `sweepRingingCalls` mỗi phút kiểm lại các cuộc gọi đang chạy. TTL token chỉ chặn lần nối mới, không tự ngắt người đã ở trong phòng.
 - **`IN_CALL`:** mỗi bên gọi `reportCallMedia` (`CONNECTED` / `RECONNECTING` / `FAILED`) sau khi nối LiveKit; máy chủ chỉ sang `IN_CALL` khi cả hai đã `CONNECTED`.
 - **Đổ chuông:** 45 giây. Quá hạn thì `accept` trả `Conflict` và cuộc gọi là `MISSED`; bản quét mỗi phút chốt các cuộc gọi không ai mở.
-- **Cuộc gọi đến:** `T02b` ngoài phạm vi, nên S11 tự nghe `calls` có `calleeAccountId` là mình và `RINGING` khi đang mở.
+- **Cuộc gọi đến:** khi mở app, S11 tự nghe `calls` có `calleeAccountId` là mình và `RINGING`. Từ #112 server còn gửi `T02b` `CALL_INCOMING` cho máy đang đóng app.
 - **Đăng xuất / đổi tài khoản:** `FirebaseCallLauncher` đăng ký cleanup `c11-active-calls`: rời phòng, kết thúc các cuộc gọi đang chạy, và từ lúc đó tới khi T01 đổi phiên thì trả `Unauthenticated`.
 - **Quyền hệ thống:** `RECORD_AUDIO` bắt buộc (từ chối thì cuộc gọi kết thúc), `CAMERA` tùy chọn (từ chối thì chỉ có tiếng).
 
@@ -132,12 +134,34 @@ Máy chủ quyết định mọi thứ; app chỉ gọi Cloud Functions (`asia-s
 ```bash
 cd functions
 cp .env.example .env   # LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET
-npm install && npm test   # 12 test máy trạng thái, không cần LiveKit
+npm install && npm test   # máy trạng thái, route /calls/*, bộ quét; không cần LiveKit
 ```
 
-Production: đặt ba biến trên cho Functions (`firebase functions:secrets` hoặc `.env` của project). Thiếu cấu hình thì `getCallToken` trả `NotFound`. `sweepRingingCalls` cần gói Blaze (Cloud Scheduler); không có nó thì vẫn đúng nhờ kiểm hạn lúc `accept`, chỉ cuộc gọi không ai mở nằm `RINGING` lâu hơn.
+Production (Render, #112): đặt `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` trong Environment của dịch vụ Render (không commit). Thiếu cấu hình thì `/calls/token` trả `NotFound`. Bản Cloud Functions ở `calls.ts` giữ lại để chạy trên Emulator hoặc nếu sau này nâng Blaze.
 
 Spike một người (`spikeToken.ts`) giữ lại để thử LiveKit thủ công.
+
+### 6.1. Chuyển sang HTTP trên Render (#112, Phương án 2 · Zero-Blaze)
+
+App không còn gọi Callable: mỗi thao tác là `POST` JSON tới server Render, kèm `Authorization: Bearer <Firebase ID Token>` (middleware `#109`). Máy trạng thái `callCore.ts` giữ nguyên; chỉ lớp vận chuyển đổi.
+
+| Route | Thao tác | Thay cho |
+|---|---|---|
+| `POST /calls/start` | `{requestId, calleeAccountId, mediaType, context?}` → tạo cuộc gọi, gửi `T02b` `CALL_INCOMING` cho người nhận | `createCall` |
+| `POST /calls/accept` | `{callId}` (chỉ người nhận) | `acceptCall` |
+| `POST /calls/reject` | `{callId}` (chỉ người nhận, chỉ khi đang `RINGING`, kiểm và ghi trong một transaction; `accept` thắng thì `Conflict`) → `ENDED` / `REJECTED` | `endCall` của người nhận |
+| `POST /calls/end` | `{callId}` → hủy, từ chối hoặc cúp máy tùy người gọi và thời điểm | `endCall` |
+| `POST /calls/media` | `{callId, state}` (`CONNECTED` / `RECONNECTING` / `FAILED`) | `reportCallMedia` |
+| `POST /calls/token` | `{callId}` → `{url, token, expiresInMillis}` (JWT LiveKit Cloud) | `getCallToken` |
+
+- **Trả lời:** thành công `{"ok":true,"call":{...}}` (hoặc `{"ok":true,"url","token","expiresInMillis"}`). Lỗi `{"ok":false,"error","contractError","message"}`; `contractError` là tên `ContractError` app dựng lại (`Forbidden`, `Expired`, `Conflict`, `Busy`, `NotFound`, `Retryable`, `Unauthenticated`). HTTP: `401` `403` `404` `409` (Conflict) `412` (Expired) `429` (Busy) `503` (tạm lỗi).
+- **Idempotency và C02:** như trước (`requestId`, kiểm C02 lúc tạo, nhận, xin token, báo media).
+- **Không có trigger/Scheduler trên Render:** `startCallSweeper` chạy mỗi 60 giây trong server, kết thúc cuộc gọi không ai nghe (`MISSED`) và kiểm lại C02 của mọi cuộc gọi đang chạy, đóng phòng LiveKit của cuộc gọi không còn được phép. Thay cho `onCallPolicyChanged`.
+- **Thu hồi giữa cuộc gọi:** Render Free Tier ngủ khi không có request, nên trong lúc nối media app gửi lại `/calls/media` mỗi 20 giây (và ngay khi policy hết hạn), không cần người dùng thao tác. Mỗi nhịp kiểm lại C02 và giữ server thức; không còn quyền thì server kết thúc cuộc gọi và đóng phòng, ngắt cả hai bên trong khoảng 20 giây cộng độ trễ mạng. Trạng thái không đổi thì `revision` giữ nguyên.
+- **Đóng phòng:** kết thúc cuộc gọi ghi `call_cleanup/{callId}` cùng transaction; chỉ bỏ khi LiveKit xác nhận đã đóng hoặc phòng không tồn tại, nếu không bộ quét thử lại. Token đã cấp còn hạn tối đa 10 phút: một client bị sửa đổi có thể dùng nó vào lại phòng cùng tên sau khi phòng đóng.
+- **Push `CALL_INCOMING`:** server gọi thẳng `dispatchPushEventCore` với danh tính người gọi (cùng kiểm C02 và giới hạn tốc độ như `/dispatchPushEvent`). Gửi hỏng không làm hỏng cuộc gọi: S11 vẫn nghe Firestore.
+- **Client:** `CallBackendApi` (retry 502/503/504 khi Render đang thức dậy). `EMULATOR` tự trỏ về `http://<FIREBASE_EMULATOR_HOST>:8081` (`cd functions && npm run serve:standalone`), `FIREBASE` bắt buộc HTTPS. Lắng nghe `calls/{callId}` vẫn qua Firestore.
+- **Code:** `functions/src/g1_rtc/callRoutes.ts` (+ `callRoutes.test.ts`), `features/g1_profile_comms/data/CallBackendApi.kt`.
 
 ## 7. Ký duyệt giữa Provider & Consumers
 

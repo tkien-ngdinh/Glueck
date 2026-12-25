@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Simulate incoming</string>
     <string name="g1_s11_waiting_video">Waiting for the other video…</string>
     <string name="g1_s11_mic_denied">The microphone is needed to call. The call was ended.</string>
+    <string name="g1_s11_answered_elsewhere">This call was already answered in another session.</string>
+    <string name="g1_care_member">Care member · #%1$s</string>
     <string name="g1_s11_sim_accept">They accept</string>
     <string name="g1_s11_sim_timeout">Ring timeout</string>
     <string name="g1_s11_sim_end">They hang up</string>
@@ -410,6 +412,7 @@
     <string name="g1_s18_send">Send request</string>
     <string name="g1_s18_sent">Sent. That does not mean someone is helping yet.</string>
     <string name="g1_s18_need_recipient">Choose at least one recipient.</string>
+    <string name="g1_s18_need_profile">Choose a profile before sending a request.</string>
     <string name="g1_s18_no_contacts">This account has no contacts to ask.</string>
     <string name="g1_s18_sent_to">Sent to: %1$s</string>
     <string name="g1_s18_helper">Helper: %1$s · %2$s</string>
@@ -654,6 +657,8 @@
     <string name="g3_goal_version_note">Goal version history is kept</string>
     <string name="g3_goal_preview_note">The new goal starts on %1$s. Earlier weeks keep their original goal.</string>
     <string name="g3_goal_target">Steps per day</string>
+    <string name="g3_water">Water</string>
+    <string name="g3_unit_ml">ml</string>
     <string name="g3_family_channel">Family</string>
     <string name="g3_care_channel">Care team</string>
     <string name="g3_chat_contact">Mai</string>
@@ -1733,6 +1738,7 @@ before shift transfer.</string>
     <string name="push_title_call_missed">Missed call</string>
     <string name="push_title_help_request">New help request</string>
     <string name="push_title_chat_message">New family message</string>
+    <string name="push_title_health_threshold">New update in Glueck</string>
     <string name="push_title_access_changed">Profile access updated</string>
     <string name="push_title_sync_hint">Data sync update</string>
     <string name="g1a_google_failed">Google sign-in failed. Please try again.</string>
@@ -1891,4 +1897,32 @@ before shift transfer.</string>
     <string name="g4_c23_msg_replaced_handoff_warning">Shift replaced, but this account lacks CARE_TASKS_HANDOFF permission to write the S09 handoff log.</string>
     <string name="g4_c23_err_no_replacement_candidates">No other authorized helpers are available to invite for shift replacement.</string>
     <string name="g4_c23_err_request_not_found">Requested shift replacement was not found.</string>
+    <string name="g3_loading">Loading…</string>
+    <string name="g3_sleep_started_at">Sleep started (YYYY-MM-DD HH:mm)</string>
+    <string name="g3_sleep_ended_at">Woke up (YYYY-MM-DD HH:mm)</string>
+    <string name="g3_refresh">Try again</string>
+    <string name="g3_previous_week">Previous week</string>
+    <string name="g3_save_failed">Couldn’t save. Try again.</string>
+    <string name="g3_pause_goal">Pause goal</string>
+    <string name="g3_resume_goal">Resume goal</string>
+    <string name="g3_end_goal">End goal</string>
+    <string name="g3_goal_paused">Paused</string>
+    <string name="g3_goal_ended">Ended</string>
+    <string name="g3_goal_manual_source">Manual</string>
+    <string name="g3_goal_sensor_source">Sensor</string>
+    <string name="g3_symptoms">Symptoms</string>
+    <string name="g3_symptom_description">Symptom description</string>
+    <string name="g3_no_symptoms">No symptoms recorded</string>
+    <string name="g3_due_date">Estimated due date</string>
+    <string name="g3_due_preview">Preview due date change</string>
+    <string name="g3_due_reference">Estimated start of pregnancy</string>
+    <string name="g3_date_format">Date (YYYY-MM-DD)</string>
+    <string name="g3_link_child">Link child profile</string>
+    <string name="g3_birth_date">Birth date (YYYY-MM-DD)</string>
+    <string name="g3_no_child_profile">No child profile available to link</string>
+    <string name="g3_child_display_name">Child profile name</string>
+    <string name="g3_create_child_profile">Create child profile</string>
+    <string name="g3_link_child_explanation">The child profile has its own sharing permissions.</string>
+    <string name="g3_linked_children">Linked child profiles</string>
+    <string name="g3_goal_paused_edit_note">This goal is paused; the new target will apply once you resume the goal.</string>
 </resources>

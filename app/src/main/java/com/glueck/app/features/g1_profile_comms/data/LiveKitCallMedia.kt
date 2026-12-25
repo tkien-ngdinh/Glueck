@@ -50,6 +50,7 @@ class LiveKitCallMedia @Inject constructor(
     private var micOn = true
     private var cameraOn = true
     private var speakerOn = true
+    private var reconnecting = false
 
     private val _video = MutableStateFlow(CallVideo())
     override val video: StateFlow<CallVideo> = _video
@@ -80,10 +81,9 @@ class LiveKitCallMedia @Inject constructor(
             if (call.mediaType == CallMediaType.VIDEO) target.localParticipant.setCameraEnabled(cameraOn)
             publishLocal(target)
             reportConnected(call.callId)
-            token.expiresInMillis?.let { left ->
-                // The server ends the call if C02 no longer allows it at this point.
-                delay(left.coerceAtLeast(0) + EXPIRY_MARGIN_MILLIS)
-                reportConnected(call.callId)
+            // Each beat makes the server re-check C02, and keeps a sleeping Render server awake.
+            mediaHeartbeat(token.expiresInMillis) {
+                report(call.callId, if (reconnecting) MediaReport.RECONNECTING else MediaReport.CONNECTED)
             }
         } catch (e: CancellationException) {
             throw e
@@ -153,8 +153,14 @@ class LiveKitCallMedia @Inject constructor(
                         if (event.track is VideoTrack) _video.value = _video.value.copy(remote = event.track as VideoTrack)
                     is RoomEvent.TrackUnsubscribed ->
                         if (event.track is VideoTrack) _video.value = _video.value.copy(remote = null)
-                    is RoomEvent.Reconnecting -> scope.launch { report(callId, MediaReport.RECONNECTING) }
-                    is RoomEvent.Reconnected -> jobs += scope.launch { reportConnected(callId) }
+                    is RoomEvent.Reconnecting -> {
+                        reconnecting = true
+                        scope.launch { report(callId, MediaReport.RECONNECTING) }
+                    }
+                    is RoomEvent.Reconnected -> {
+                        reconnecting = false
+                        jobs += scope.launch { reportConnected(callId) }
+                    }
                     // Our own disconnect cancels this collector first, so these are real losses.
                     is RoomEvent.FailedToConnect, is RoomEvent.Disconnected -> fail(callId)
                     else -> Unit
@@ -202,6 +208,7 @@ class LiveKitCallMedia @Inject constructor(
         val old = room
         room = null
         joinedCallId = null
+        reconnecting = false
         _video.value = CallVideo()
         val running = jobs.toList()
         jobs.clear()
@@ -219,6 +226,22 @@ class LiveKitCallMedia @Inject constructor(
 
     private companion object {
         const val REPORT_ATTEMPTS = 5
-        const val EXPIRY_MARGIN_MILLIS = 1_000L
+    }
+}
+
+internal const val HEARTBEAT_MILLIS = 20_000L
+private const val EXPIRY_MARGIN_MILLIS = 1_000L
+
+/**
+ * Calls [beat] every [HEARTBEAT_MILLIS] until cancelled, and once right after the C02 policy of
+ * the call runs out ([expiresInMillis] from now, null when it has no end).
+ */
+internal suspend fun mediaHeartbeat(expiresInMillis: Long?, beat: suspend () -> Unit) {
+    var untilExpiry = expiresInMillis?.let { it.coerceAtLeast(0) + EXPIRY_MARGIN_MILLIS }
+    while (true) {
+        val wait = minOf(HEARTBEAT_MILLIS, untilExpiry ?: HEARTBEAT_MILLIS)
+        delay(wait)
+        beat()
+        untilExpiry = untilExpiry?.minus(wait)?.takeIf { it > 0 }
     }
 }

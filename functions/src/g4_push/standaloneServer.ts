@@ -18,6 +18,8 @@ import {
   type HttpLikeResponse,
   type VerifyIdTokenFn,
 } from "../shared/httpAuthMiddleware";
+import { createCallRoutes, startCallSweeper } from "../g1_rtc/callRoutes";
+import { createHelpRoutes, defaultHelpRouteDeps, startHelpEventSweeper } from "../g1_help/helpRoutes";
 import {
   handleDispatchPushHttp,
   type DispatchHttpDeps,
@@ -359,7 +361,18 @@ export function startStandalonePushServer(): Server {
   const port = Number(process.env.PORT ?? "8081");
   const defaultHost = process.env.RENDER ? "0.0.0.0" : "127.0.0.1";
   const host = process.env.HOST ?? defaultHost;
-  const server = createStandalonePushServer();
+  // #112: C11 calls (`/calls/*`) and C18 help requests (`/help/*`) share this server, its CORS and
+  // its ID-token middleware.
+  const help = defaultHelpRouteDeps();
+  const server = createStandalonePushServer(undefined, {
+    extraRoutes: [...createCallRoutes(), ...createHelpRoutes(help)],
+  });
+  const stopCalls = startCallSweeper();
+  const stopHelp = startHelpEventSweeper(help);
+  server.on("close", () => {
+    stopCalls();
+    stopHelp();
+  });
   server.listen(port, host, () => {
     console.log(`Glueck backend server listening on http://${host}:${port}`);
   });

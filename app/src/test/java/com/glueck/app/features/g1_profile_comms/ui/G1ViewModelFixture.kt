@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.DocumentRepository
@@ -61,6 +62,13 @@ abstract class G1ViewModelFixture {
     protected val contacts = FakeContactDirectory(auth, access)
     protected val activeCall = ActiveCallHolder()
 
+    /** Empty unless a test adds names, like demo accounts. */
+    protected val names = mutableMapOf<String, String>()
+    private val directory = object : UserDirectory {
+        override suspend fun publish(uid: String, displayName: String) = Unit
+        override suspend fun displayName(uid: String) = names[uid]
+    }
+
     @Before
     fun setMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -105,12 +113,13 @@ abstract class G1ViewModelFixture {
         SavedStateHandle(mapOf("callId" to callId)), auth, calls, contacts, simulator, activeCall,
         com.glueck.app.features.g1_profile_comms.data.NoopCallMedia,
         incoming,
+        directory,
     )
 
     protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace)
 
     protected fun helpViewModel(requestId: String = "help-01") = HelpViewModel(
-        SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator,
+        SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator, directory,
     )
 
     protected fun offlineViewModel(profileId: String? = null, sources: DocumentRepository = store) =

@@ -3,6 +3,7 @@ package com.glueck.app.features.g3_tracking_chat.data
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.AccessDecision
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -47,10 +48,11 @@ internal class G3Access @Inject constructor(
         if (currentTarget(target.profileId) != target) throw ContractError.Unauthenticated()
     }
 
-    suspend fun require(target: G3Target, scope: CareScope, action: CareAction) {
+    suspend fun require(target: G3Target, scope: CareScope, action: CareAction): AccessDecision {
         assertCurrent(target)
-        checker.checkAccess(target.accountId, target.profileId, scope, action).getOrThrow()
+        val decision = checker.checkAccess(target.accountId, target.profileId, scope, action).getOrThrow()
         assertCurrent(target)
+        return decision
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.ContractError
@@ -21,6 +22,9 @@ import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +41,8 @@ data class HelpContent(
     /** The request named by the route first, then newest first. */
     val requests: List<HelpRequest>,
     val contacts: List<Contact>,
+    /** Account ID to name, for everyone the requests and contacts mention. */
+    val names: Map<String, String> = emptyMap(),
 )
 
 data class HelpForm(
@@ -57,6 +63,7 @@ class HelpViewModel @Inject constructor(
     private val contacts: ContactDirectory,
     private val calls: CallLauncher,
     private val simulator: G1Simulator,
+    private val directory: UserDirectory,
 ) : ViewModel() {
 
     private val routeRequestId: String? = savedState["requestId"]
@@ -125,6 +132,11 @@ class HelpViewModel @Inject constructor(
         if (current.sending) return
         if (current.recipients.isEmpty()) {
             _message.value = R.string.g1_s18_need_recipient
+            return
+        }
+        // T02b routes the push by profile, so the server refuses a request without one.
+        if (auth.currentSession.value.activeProfileId == null) {
+            _message.value = R.string.g1_s18_need_profile
             return
         }
         val requestId = current.requestId ?: "help-${UUID.randomUUID()}"
@@ -202,10 +214,24 @@ class HelpViewModel @Inject constructor(
             .catch { _state.value = UiState.Error(errorMessageRes(it)) }
             .collect { requests ->
                 val ordered = requests.sortedByDescending { it.requestId == routeRequestId }
-                _state.value = if (ordered.isEmpty() && callable.isEmpty()) {
-                    UiState.Empty
-                } else {
-                    UiState.Success(HelpContent(uid, ordered, callable))
+                if (ordered.isEmpty() && callable.isEmpty()) {
+                    _state.value = UiState.Empty
+                    return@collect
+                }
+                val known = callable.mapNotNull { c -> c.displayName?.let { c.accountId to it } }.toMap()
+                _state.value = UiState.Success(HelpContent(uid, ordered, callable, known))
+                val unknown = ordered
+                    .flatMap { listOfNotNull(it.requesterAccountId, it.claim?.accountId) + it.recipientAccountIds }
+                    .distinct()
+                    .filter { it != uid && it !in known }
+                // The list is shown first; names that need a read are filled in afterwards.
+                val read = coroutineScope {
+                    unknown.map { id -> async { id to directory.displayName(id) } }.awaitAll()
+                }.mapNotNull { (id, name) -> name?.let { id to it } }
+                val own = auth.currentSession.value.displayName.takeIf { it.isNotBlank() }?.let { uid to it }
+                val extra = read + listOfNotNull(own)
+                if (extra.isNotEmpty()) {
+                    _state.value = UiState.Success(HelpContent(uid, ordered, callable, known + extra))
                 }
             }
     }

@@ -68,6 +68,13 @@ class FirestoreLocationSourceTest {
             serverNowEpochMillis: Long?,
         ): Result<CallDecision> = Result.failure(ContractError.Forbidden("Not used"))
 
+        override suspend fun canReceiveCall(
+            callerAccountId: String,
+            calleeAccountId: String,
+            context: CallContextRef?,
+            serverNowEpochMillis: Long?,
+        ): Result<CallDecision> = Result.failure(ContractError.Forbidden("Not used"))
+
         override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> = emptyFlow()
     }
 

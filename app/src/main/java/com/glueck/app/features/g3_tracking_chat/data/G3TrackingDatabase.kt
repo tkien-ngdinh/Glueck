@@ -20,6 +20,20 @@ internal data class JournalRow(
     val occurredAt: Long,
     val recordedAt: Long,
     @ColumnInfo(defaultValue = "'MANUAL'") val source: String = "MANUAL",
+    val startedAt: Long? = null,
+)
+
+@Entity(tableName = "goal_versions", primaryKeys = ["accountId", "profileId", "id"])
+internal data class GoalVersionRow(
+    val accountId: String,
+    val profileId: String,
+    val id: String,
+    val metric: String,
+    val dailyTarget: Double,
+    val effectiveDay: Long,
+    val createdAt: Long,
+    val status: String,
+    val phaseChange: Boolean,
 )
 
 @Entity(tableName = "growth", primaryKeys = ["accountId", "profileId", "id"])
@@ -74,6 +88,17 @@ internal data class MaternalRecordRow(
 
 @Dao
 internal interface G3TrackingDao {
+    @Query("SELECT * FROM goal_versions WHERE accountId = :accountId AND profileId = :profileId")
+    suspend fun goalVersions(accountId: String, profileId: String): List<GoalVersionRow>
+
+    @Insert suspend fun insertGoalVersions(rows: List<GoalVersionRow>)
+
+    @Query("DELETE FROM goal_versions WHERE accountId = :accountId AND profileId = :profileId")
+    suspend fun clearGoalVersions(accountId: String, profileId: String)
+
+    @Query("DELETE FROM goal_versions")
+    suspend fun clearAllGoalVersions()
+
     @Query("SELECT * FROM journal WHERE accountId = :accountId AND profileId = :profileId ORDER BY occurredAt, id")
     suspend fun journal(accountId: String, profileId: String): List<JournalRow>
 
@@ -110,8 +135,8 @@ internal interface G3TrackingDao {
 }
 
 @Database(
-    entities = [JournalRow::class, GrowthRow::class, ThresholdRow::class, MaternalRecordRow::class],
-    version = 3,
+    entities = [JournalRow::class, GrowthRow::class, ThresholdRow::class, MaternalRecordRow::class, GoalVersionRow::class],
+    version = 4,
     exportSchema = false,
 )
 internal abstract class G3TrackingDatabase : RoomDatabase() {
@@ -149,5 +174,21 @@ internal val G3_TRACKING_MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("ALTER TABLE maternal_records ADD COLUMN note TEXT")
         db.execSQL("ALTER TABLE maternal_records ADD COLUMN diaperCondition TEXT")
         db.execSQL("ALTER TABLE maternal_records ADD COLUMN measurementTime INTEGER")
+    }
+}
+
+internal val G3_TRACKING_MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE journal ADD COLUMN startedAt INTEGER")
+        db.execSQL(
+            """
+            CREATE TABLE goal_versions (
+                accountId TEXT NOT NULL, profileId TEXT NOT NULL, id TEXT NOT NULL,
+                metric TEXT NOT NULL, dailyTarget REAL NOT NULL, effectiveDay INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL, status TEXT NOT NULL, phaseChange INTEGER NOT NULL,
+                PRIMARY KEY(accountId, profileId, id)
+            )
+            """.trimIndent(),
+        )
     }
 }
