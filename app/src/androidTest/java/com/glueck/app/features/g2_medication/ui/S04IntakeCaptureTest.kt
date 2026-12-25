@@ -213,7 +213,7 @@ class S04IntakeCaptureTest {
         waitFor(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction())
         compose.waitForIdle()
         compose.onNode(section).assertDoesNotExist()
-        compose.onNode(hasText(text(R.string.showcase_s04_view_full)) and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction()).performScrollTo().performClick()
         waitFor(section)
         save("S04-EARLIER", suffix)
         compose.onNode(first).performScrollTo().performClick()
