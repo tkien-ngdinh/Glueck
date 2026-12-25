@@ -38,3 +38,18 @@ AVD API 34, giao diện Tối, tiếng Việt; Firebase Emulator và server stan
 - `r5-s11-ringing.png`: tên người gọi lưu trong `calls/{callId}`, animation đang chạy.
 - `r5-s11-ended.png`: cuộc gọi kết thúc, animation đứng yên.
 - Hai ảnh chụp cách nhau 0,7 giây: khác nhau khi đang đổ chuông; giống nhau khi đã kết thúc, và khi đặt `animator_duration_scale = 0`.
+
+## AC #3: chế độ FIREBASE trên Firebase và Render thật (25/12/2026)
+
+Render `https://glueck.onrender.com` và `firestore.rules` do PM deploy tại `649d43a`; app build `USE_FIREBASE_CLOUD=true` chạy trên AVD API 34. Log: `ac3-cloud-log.txt`, ảnh: `ac3-*.png`.
+
+- Người nhận (B) dùng app thật. Người gọi (A) là tài khoản test gọi API Render và vào phòng LiveKit bằng token do Render cấp, trong cùng tiến trình test.
+- C11: gọi, nhận trên S11, `IN_CALL`, A nhận được audio track của B; thu hồi CallPolicy → `ENDED` / `PERMISSION_REVOKED` sau 19,4 giây, phòng đóng (`ROOM_DELETED`).
+- C18: A tạo qua `/help/create`; B bấm nhận và hoàn tất trên S18 (revision 2, 3).
+- Tên đọc từ `user_directory` và `callerDisplayName`; thông báo đẩy cuộc gọi và trợ giúp đã hiện trên máy B.
+
+Giới hạn:
+
+- Chưa thử hai máy thật (QA-02). A không bật micro ở lượt đạt, nên chỉ kiểm chiều âm thanh B → A; chất lượng âm thanh và video chưa kiểm.
+- Ở một lượt trước, A bật micro trong cùng tiến trình với B thì WebRTC crash (`SIGABRT` ở `AudioRecordJava`, hai phòng cùng thu âm). App thật chỉ có một phòng.
+- B không gửi yêu cầu mới từ S18 vì tài khoản test dùng email không xác thực được.
