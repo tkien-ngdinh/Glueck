@@ -262,16 +262,21 @@ fun TextDialog(title: String, lines: List<String>, onDismiss: () -> Unit) {
     )
 }
 
-/** Demo accounts are shown by role; anything else by its ID. */
-@Composable
-fun accountName(accountId: String): String = when (accountId) {
-    "fake-owner-001" -> stringResource(R.string.g1_account_owner)
-    "fake-care_recipient-001" -> stringResource(R.string.g1_account_care_recipient)
-    "fake-family_caregiver-001" -> stringResource(R.string.g1_account_family_caregiver)
-    "fake-external_helper-001" -> stringResource(R.string.g1_account_external_helper)
-    "fake-view_only-001" -> stringResource(R.string.g1_account_view_only)
-    else -> accountId
+private fun demoAccountRes(accountId: String): Int? = when (accountId) {
+    "fake-owner-001" -> R.string.g1_account_owner
+    "fake-care_recipient-001" -> R.string.g1_account_care_recipient
+    "fake-family_caregiver-001" -> R.string.g1_account_family_caregiver
+    "fake-external_helper-001" -> R.string.g1_account_external_helper
+    "fake-view_only-001" -> R.string.g1_account_view_only
+    else -> null
 }
+
+/** Demo accounts are shown by role, others by name. An account ID is never printed in full. */
+@Composable
+fun accountName(accountId: String, displayName: String? = null): String =
+    demoAccountRes(accountId)?.let { stringResource(it) }
+        ?: displayName?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.g1_care_member, accountId.takeLast(4))
 
 @Composable
 fun formatTime(epochMillis: Long): String {
@@ -281,7 +286,5 @@ fun formatTime(epochMillis: Long): String {
 
 /** Demo accounts are named by role in the current language; a real account keeps its own name. */
 @Composable
-fun ownerName(session: UserSession): String {
-    val roleName = accountName(session.uid)
-    return if (roleName != session.uid) roleName else session.displayName
-}
+fun ownerName(session: UserSession): String =
+    demoAccountRes(session.uid)?.let { stringResource(it) } ?: session.displayName

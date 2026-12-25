@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Giả lập gọi đến</string>
     <string name="g1_s11_waiting_video">Đang chờ hình từ bên kia…</string>
     <string name="g1_s11_mic_denied">Cần quyền micro để gọi. Cuộc gọi đã kết thúc.</string>
+    <string name="g1_s11_answered_elsewhere">Cuộc gọi đã được nhận ở phiên khác.</string>
+    <string name="g1_care_member">Thành viên chăm sóc · #%1$s</string>
     <string name="g1_s11_sim_accept">Bên kia nhận</string>
     <string name="g1_s11_sim_timeout">Hết chuông</string>
     <string name="g1_s11_sim_end">Bên kia tắt</string>
@@ -410,6 +412,7 @@
     <string name="g1_s18_send">Gửi yêu cầu</string>
     <string name="g1_s18_sent">Đã gửi. Gửi được chưa có nghĩa là đã có người giúp.</string>
     <string name="g1_s18_need_recipient">Chọn ít nhất một người nhận.</string>
+    <string name="g1_s18_need_profile">Hãy chọn một hồ sơ trước khi gửi yêu cầu.</string>
     <string name="g1_s18_no_contacts">Tài khoản này chưa có người liên hệ để gửi yêu cầu.</string>
     <string name="g1_s18_sent_to">Đã gửi tới: %1$s</string>
     <string name="g1_s18_helper">Người nhận trách nhiệm: %1$s · %2$s</string>
@@ -588,6 +591,8 @@
     <string name="g3_growth_details">Chi tiết</string>
     <string name="g3_recent_growth">Số đo gần đây</string>
     <string name="g3_goals">Mục tiêu sinh hoạt</string>
+    <string name="g3_water">Nước uống</string>
+    <string name="g3_unit_ml">ml</string>
     <string name="g3_goals_hint">Theo dõi số bước theo tuần</string>
     <string name="g3_chat">Trò chuyện gia đình</string>
     <string name="g3_chat_hint">Mở các kênh của gia đình và nhóm chăm sóc</string>
@@ -1739,6 +1744,7 @@ trước khi chuyển ca.</string>
     <string name="push_title_call_missed">Bạn có cuộc gọi nhỡ</string>
     <string name="push_title_help_request">Có yêu cầu trợ giúp mới</string>
     <string name="push_title_chat_message">Có tin nhắn gia đình mới</string>
+    <string name="push_title_health_threshold">Có cập nhật mới trong Glueck</string>
     <string name="push_title_access_changed">Quyền chia sẻ hồ sơ đã cập nhật</string>
     <string name="push_title_sync_hint">Cập nhật đồng bộ dữ liệu</string>
     <string name="g1a_google_failed">Không thể đăng nhập với Google. Vui lòng thử lại.</string>
@@ -1864,4 +1870,32 @@ trước khi chuyển ca.</string>
     <string name="g4_c10_btn_post_event">Đăng sự kiện cộng đồng</string>
     <string name="g4_c10_msg_event_posted">Đã ghi nhận sự kiện vào bảng điều phối.</string>
     <string name="g4_c10_err_blank_event">Vui lòng nhập tiêu đề sự kiện trước khi đăng.</string>
+    <string name="g3_loading">Đang tải…</string>
+    <string name="g3_sleep_started_at">Bắt đầu ngủ (YYYY-MM-DD HH:mm)</string>
+    <string name="g3_sleep_ended_at">Thức dậy (YYYY-MM-DD HH:mm)</string>
+    <string name="g3_refresh">Thử lại</string>
+    <string name="g3_previous_week">Tuần trước</string>
+    <string name="g3_save_failed">Không lưu được. Thử lại.</string>
+    <string name="g3_pause_goal">Tạm dừng mục tiêu</string>
+    <string name="g3_resume_goal">Tiếp tục mục tiêu</string>
+    <string name="g3_end_goal">Kết thúc mục tiêu</string>
+    <string name="g3_goal_paused">Tạm dừng</string>
+    <string name="g3_goal_ended">Đã kết thúc</string>
+    <string name="g3_goal_manual_source">Nhập tay</string>
+    <string name="g3_goal_sensor_source">Cảm biến</string>
+    <string name="g3_symptoms">Triệu chứng</string>
+    <string name="g3_symptom_description">Mô tả triệu chứng</string>
+    <string name="g3_no_symptoms">Chưa ghi triệu chứng</string>
+    <string name="g3_due_date">Ngày dự sinh</string>
+    <string name="g3_due_preview">Xem trước thay đổi ngày dự sinh</string>
+    <string name="g3_due_reference">Mốc bắt đầu thai kỳ ước tính</string>
+    <string name="g3_date_format">Ngày (YYYY-MM-DD)</string>
+    <string name="g3_link_child">Liên kết hồ sơ bé</string>
+    <string name="g3_birth_date">Ngày sinh (YYYY-MM-DD)</string>
+    <string name="g3_no_child_profile">Chưa có hồ sơ bé có thể liên kết</string>
+    <string name="g3_child_display_name">Tên hồ sơ bé</string>
+    <string name="g3_create_child_profile">Tạo hồ sơ bé</string>
+    <string name="g3_link_child_explanation">Hồ sơ bé có quyền chia sẻ riêng.</string>
+    <string name="g3_linked_children">Hồ sơ bé đã liên kết</string>
+    <string name="g3_goal_paused_edit_note">Mục tiêu đang tạm dừng; mức mới sẽ áp dụng khi bạn tiếp tục mục tiêu.</string>
 </resources>

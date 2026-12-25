@@ -73,6 +73,15 @@ Tên khuyến nghị: `C16-notes`, `C19-offline`, `T03-room`.
 - Sự kiện đổi phiên từ SDK được xét theo trạng thái FirebaseAuth hiện tại trong vùng khóa, nên sự kiện đến muộn không mở lại phiên đã đóng.
 - Đổi tài khoản: cleanup `ACCOUNT_SWITCH` chạy **trước** khi đăng nhập tài khoản mới. Đăng xuất: cleanup tuần tự theo thứ tự đăng ký, không hủy giữa chừng, phiên luôn đóng. Thay đổi từ bên ngoài (token bị thu hồi...) cũng chạy cleanup. `lastCleanup` giữ `CleanupReport` gần nhất làm bằng chứng.
 
+## 4c. `user_directory` (#112)
+
+Để S11/S18 hiện tên thay cho mã UID, `FirebaseAuthRepository` ghi `user_directory/{uid}` mỗi khi có phiên đăng nhập (đăng nhập, đăng ký, khôi phục phiên) hoặc tên đổi.
+
+- Trường: `displayName` (tên trong phiên, tối đa 80 ký tự), `updatedAt` (giờ server). **Không** lưu email đầy đủ hay dữ liệu sức khỏe.
+- Rules: tài khoản đã đăng nhập được `get` theo ID, không được `list`; chỉ chủ `uid` được ghi.
+- Đọc qua `UserDirectory.displayName(uid)` (chờ tối đa 2 giây, lỗi thì `null`). `FAKE` dùng `NoUserDirectory`.
+- Không có tên thì UI hiện "Thành viên chăm sóc · #<4 ký tự cuối>", không in UID.
+
 ## 5. Ký duyệt giữa Provider & Consumers
 - [ ] Provider đã mở PR kèm unit test cho Fake implementation
 - [ ] Các Consumer chính (C16, C19, T03) đã comment xác nhận chữ ký đủ cho màn hình của mình

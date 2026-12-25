@@ -48,6 +48,8 @@ class FirebaseCallLauncher @Inject constructor(
 
     override suspend fun acceptCall(callId: String) = attempt { remote.accept(callId) }
 
+    override suspend fun rejectCall(callId: String) = attempt { remote.reject(callId) }
+
     override suspend fun endCall(callId: String) = attempt { remote.end(callId) }
 
     override fun observeCallState(callId: String): Flow<CallSessionSummary> = flow {
@@ -76,11 +78,11 @@ class FirebaseCallLauncher @Inject constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(mapCallableError(e))
+        Result.failure(mapCallError(e))
     }
 }
 
-/** Calls that ring for the signed-in account. Push (T02b) is out of scope, so S11 listens itself. */
+/** Calls that ring for the signed-in account. The server also sends T02b CALL_INCOMING; S11 listens to Firestore itself so it works with the app open. */
 fun interface IncomingCallSource {
     fun observeIncoming(): Flow<CallSessionSummary?>
 }

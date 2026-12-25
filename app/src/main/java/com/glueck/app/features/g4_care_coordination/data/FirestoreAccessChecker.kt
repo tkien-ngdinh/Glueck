@@ -217,16 +217,34 @@ class FirestoreAccessChecker @Inject constructor(
         calleeAccountId: String,
         context: CallContextRef?,
         serverNowEpochMillis: Long?,
+    ): Result<CallDecision> =
+        decideCall(callerAccountId, callerAccountId, calleeAccountId, context, serverNowEpochMillis)
+
+    override suspend fun canReceiveCall(
+        callerAccountId: String,
+        calleeAccountId: String,
+        context: CallContextRef?,
+        serverNowEpochMillis: Long?,
+    ): Result<CallDecision> =
+        decideCall(calleeAccountId, callerAccountId, calleeAccountId, context, serverNowEpochMillis)
+
+    /** [actorId] is the side asking; it must be the signed-in account. */
+    private suspend fun decideCall(
+        actorId: String,
+        callerAccountId: String,
+        calleeAccountId: String,
+        context: CallContextRef?,
+        serverNowEpochMillis: Long?,
     ): Result<CallDecision> {
-        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
-        if (calleeAccountId.isBlank() || callerAccountId == calleeAccountId) {
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
+        if (callerAccountId.isBlank() || calleeAccountId.isBlank() || callerAccountId == calleeAccountId) {
             return Result.failure(ContractError.Forbidden("Invalid callee account"))
         }
 
         val policies = remoteSource.findCallPolicies(callerAccountId, calleeAccountId).getOrElse { err ->
             return Result.failure(err)
         }
-        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
 
         val filtered = policies.filter { record ->
             (context?.profileId == null || record.profileId == context.profileId) &&
@@ -240,9 +258,9 @@ class FirestoreAccessChecker @Inject constructor(
             )
         }
 
-        val now = resolveVerifiedServerNow(callerAccountId, serverNowEpochMillis)
+        val now = resolveVerifiedServerNow(actorId, serverNowEpochMillis)
             .getOrElse { return Result.failure(it) }
-        validateSessionActor(callerAccountId)?.let { return Result.failure(it) }
+        validateSessionActor(actorId)?.let { return Result.failure(it) }
 
         var sawExpired = false
         for (record in filtered) {

@@ -75,14 +75,45 @@ internal fun LiveJournalRoute(
     back: () -> Unit,
     profileName: String?,
     vm: G3LiveViewModel = hiltViewModel(),
+    evidenceId: String? = null,
 ) {
+    androidx.compose.runtime.LaunchedEffect(target) { vm.tracking.retryThresholdPushes(target) }
     var reload by remember { mutableIntStateOf(0) }
     var showingHistory by rememberSaveable { mutableStateOf(false) }
     var showingSteps by rememberSaveable { mutableStateOf(false) }
+    var showingSymptoms by rememberSaveable { mutableStateOf(false) }
     var historyMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
     var manualMetric by rememberSaveable { mutableStateOf<HealthMetric?>(null) }
 
     when {
+        evidenceId != null -> {
+            val snapshot by remember(target) { vm.tracking.journal(target) }
+                .collectAsStateWithLifecycle(initialValue = UiState.Loading)
+            val item = (snapshot as? UiState.Success)?.data?.records?.firstOrNull { it.id == evidenceId }
+            val label = item?.let { stringResource(it.metric.label) } ?: stringResource(R.string.g3_goal_journal_source)
+            JournalPage(header = { JournalBack(back, label) }) {
+                when (val state = snapshot) {
+                    is UiState.Error -> G3Note(stringResource(state.messageResId ?: R.string.g3_permission))
+                    is UiState.Success -> if (item == null) G3Note(stringResource(R.string.g3_no_record))
+                    else JournalCard(padding = 16) {
+                        JournalText(stringResource(R.string.g3_value_unit, G3Number(item.value), stringResource(item.metric.unit)))
+                        G3Note(G3DateNumeric(item.at))
+                        G3Note(stringResource(if (item.manuallyAdded) R.string.g3_goal_manual_source else R.string.g3_goal_sensor_source))
+                    }
+                    else -> G3Note(stringResource(R.string.g3_loading))
+                }
+            }
+        }
+        showingSymptoms -> {
+            val symptoms by remember(target) { vm.tracking.symptoms(target) }
+                .collectAsStateWithLifecycle(initialValue = UiState.Loading)
+            JournalSymptoms(
+                state = symptoms,
+                back = { showingSymptoms = false },
+                save = { vm.tracking.recordSymptom(target, it) },
+                nowEpochMillis = { vm.tracking.currentSymptomTimeMillis(target) },
+            )
+        }
         showingSteps -> JournalSteps(target, { showingSteps = false }, {
             showingSteps = false
             historyMetric = HealthMetric.Steps
@@ -95,7 +126,12 @@ internal fun LiveJournalRoute(
         }
         manualMetric != null -> {
             val selected = requireNotNull(manualMetric)
-            JournalManualReading(selected, { manualMetric = null }, { manualMetric = null; historyMetric = selected; showingHistory = true }) {
+            JournalManualReading(selected, { manualMetric = null },
+                { manualMetric = null; historyMetric = selected; showingHistory = true },
+                saveSleep = { start, end ->
+                    vm.tracking.addJournal(target, selected, (end - start) / 3_600_000.0, end, start)
+                },
+            ) {
                 vm.tracking.addJournal(target, selected, it)
             }
         }
@@ -105,6 +141,7 @@ internal fun LiveJournalRoute(
             onSteps = { showingSteps = true },
             profileName = profileName,
             onMeasure = { manualMetric = it },
+            onSymptoms = { showingSymptoms = true },
         ) { systolic, diastolic, at ->
             vm.tracking.addBloodPressure(target, systolic, diastolic, at)
         }

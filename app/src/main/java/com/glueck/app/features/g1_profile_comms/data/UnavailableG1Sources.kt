@@ -5,9 +5,7 @@ import com.glueck.app.core.contracts.CallSessionSummary
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
 import com.glueck.app.features.g1_profile_comms.model.G1Simulator
-import com.glueck.app.features.g1_profile_comms.model.HelpDraft
 import com.glueck.app.features.g1_profile_comms.model.HelpRequest
-import com.glueck.app.features.g1_profile_comms.model.HelpRequestRepository
 import com.glueck.app.features.g1_profile_comms.model.Mood
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
 import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
@@ -32,14 +30,6 @@ internal object UnavailablePrivateSpaceRepository : PrivateSpaceRepository {
     override suspend fun deleteAll() = unavailable<Unit>()
     override suspend fun aiConsent() = unavailable<Boolean>()
     override suspend fun setAiConsent(granted: Boolean) = unavailable<Unit>()
-}
-
-internal object UnavailableHelpRequestRepository : HelpRequestRepository {
-    override fun observeRequests(): Flow<List<HelpRequest>> = flow { throw error() }
-    override suspend fun create(draft: HelpDraft) = unavailable<HelpRequest>()
-    override suspend fun claim(requestId: String, baseRevision: Long) = unavailable<HelpRequest>()
-    override suspend fun cancel(requestId: String) = unavailable<HelpRequest>()
-    override suspend fun complete(requestId: String) = unavailable<HelpRequest>()
 }
 
 internal object UnavailableOfflinePackRepository : OfflinePackRepository {
