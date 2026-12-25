@@ -1847,4 +1847,17 @@ trước khi chuyển ca.</string>
     <string name="g5_s15_restore_topic_action">Hiện lại</string>
     <string name="g5_s15_hidden_topic_banner">Đang ẩn chủ đề: %1$s</string>
     <string name="g5_s15_recommend_reason">Gợi ý theo chủ đề chăm sóc gia đình</string>
+    <string name="g5_s24_external_share_warning_title">Mở hoặc chia sẻ vị trí ngoài app?</string>
+    <string name="g5_s24_external_share_warning_body">Đây là điểm vị trí tĩnh tại thời điểm hiện tại (không theo dõi trực tiếp). Khi mở trên Google Maps hoặc gửi liên kết ra ngoài Glueck, ứng dụng không thể thu hồi hoặc giới hạn thời hạn liên kết đó.</string>
+    <string name="g5_s24_external_share_confirm">Mở Google Maps</string>
+    <string name="g5_s24_external_share_send_link">Chia sẻ liên kết</string>
+    <string name="g5_s24_external_share_cancel">Hủy</string>
+    <string name="g5_s13_sync_card_title">Đồng bộ dữ liệu (T03)</string>
+    <string name="g5_s13_sync_card_synced">Đã đồng bộ với máy chủ</string>
+    <string name="g5_s13_sync_card_pending">Còn %1$d thay đổi đang chờ đẩy</string>
+    <string name="g5_s13_sync_card_conflicts">Có %1$d xung đột phiên bản cần rà soát</string>
+    <string name="g5_s13_sync_action_review">Rà soát</string>
+    <string name="g5_s13_sync_action_check">Kiểm tra</string>
+    <string name="g5_s13_conflict_still_open">Máy chủ tiếp tục có phiên bản mới hơn, vui lòng rà soát lại.</string>
+    <string name="g5_s13_conflict_queued_retry">Đang ngoại tuyến — đã lưu lựa chọn và sẽ tự đồng bộ lại.</string>
 </resources>

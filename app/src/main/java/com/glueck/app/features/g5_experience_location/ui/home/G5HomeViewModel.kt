@@ -183,6 +183,36 @@ class G5HomeViewModel internal constructor(
         onSetEasyMode(enabled)
     }
 
+    fun syncNow() {
+        val current = auth.currentSession.value
+        if (!current.isSignedIn || current.uid.isBlank()) {
+            _message.value = R.string.g5_error_signed_out
+            return
+        }
+        viewModelScope.launch {
+            syncEngine.syncPending(current.uid)
+                .onSuccess { batch ->
+                    when {
+                        batch.conflictCount > 0 || _conflicts.value.isNotEmpty() -> {
+                            _showConflictDialog.value = true
+                        }
+                        batch.forbiddenCount > 0 -> {
+                            _message.value = R.string.g5_error_forbidden
+                        }
+                        batch.retryableCount > 0 -> {
+                            _message.value = R.string.g5_s13_conflict_queued_retry
+                        }
+                        else -> {
+                            _message.value = R.string.g5_s13_sync_card_synced
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _message.value = g5ErrorMessageRes(err)
+                }
+        }
+    }
+
     fun simulateSyncConflict() {
         val current = auth.currentSession.value
         if (!current.isSignedIn || current.uid.isBlank()) {
@@ -198,7 +228,7 @@ class G5HomeViewModel internal constructor(
                     accountId = current.uid,
                     profileId = profileId,
                     entityType = FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE,
-                    entityId = profileId,
+                    entityId = SYNC_CONFLICT_ENTITY_ID,
                     baseRevision = 0L,
                     payloadJson = "Nhóm máu O+, Dị ứng Penicillin, Hải sản",
                     createdAtEpochMs = System.currentTimeMillis().coerceAtLeast(1L),
@@ -229,13 +259,41 @@ class G5HomeViewModel internal constructor(
             syncEngine.resolveConflict(operationId, resolution)
                 .onSuccess {
                     if (resolution == SyncConflictResolution.KEEP_LOCAL) {
-                        syncEngine.syncPending(current.uid)
+                        val batchResult = syncEngine.syncPending(current.uid)
+                        batchResult.onSuccess { batch ->
+                            when {
+                                batch.conflictCount > 0 -> {
+                                    _showConflictDialog.value = true
+                                    _message.value = R.string.g5_s13_conflict_still_open
+                                }
+                                batch.forbiddenCount > 0 -> {
+                                    _showConflictDialog.value = false
+                                    _message.value = R.string.g5_error_forbidden
+                                }
+                                batch.retryableCount > 0 -> {
+                                    _showConflictDialog.value = false
+                                    _message.value = R.string.g5_s13_conflict_queued_retry
+                                }
+                                else -> {
+                                    _showConflictDialog.value = false
+                                    _message.value = R.string.g5_s13_conflict_resolved
+                                }
+                            }
+                        }.onFailure { err ->
+                            _showConflictDialog.value = false
+                            _message.value = g5ErrorMessageRes(err)
+                        }
+                    } else {
+                        _showConflictDialog.value = false
+                        _message.value = R.string.g5_s13_conflict_resolved
                     }
-                    _showConflictDialog.value = false
-                    _message.value = R.string.g5_s13_conflict_resolved
                 }
                 .onFailure { _message.value = g5ErrorMessageRes(it) }
             _resolvingAction.value = null
         }
+    }
+
+    companion object {
+        const val SYNC_CONFLICT_ENTITY_ID = "ice-card-sync"
     }
 }

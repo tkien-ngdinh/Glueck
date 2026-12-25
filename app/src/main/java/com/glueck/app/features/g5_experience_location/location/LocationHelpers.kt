@@ -91,6 +91,13 @@ object LocationHelpers {
         }
     }
 
+    /** Returns true only when coordinates are finite and within valid WGS-84 bounds. */
+    fun isValidCoordinates(latitude: Double, longitude: Double): Boolean =
+        latitude.isFinite() &&
+            longitude.isFinite() &&
+            latitude in -90.0..90.0 &&
+            longitude in -180.0..180.0
+
     /**
      * Opens turn-by-turn navigation in an external maps app via Google Maps URI Intent
      * (no paid Google Maps SDK key required), falling back to a browser URI if no app handles `geo:`.
@@ -101,6 +108,7 @@ object LocationHelpers {
         longitude: Double,
         label: String? = null,
     ): Boolean {
+        if (!isValidCoordinates(latitude, longitude)) return false
         val encodedLabel = Uri.encode(label?.takeIf { it.isNotBlank() } ?: "Glueck")
         val geoUri = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude($encodedLabel)")
         val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
@@ -121,6 +129,31 @@ object LocationHelpers {
                 true
             }.getOrDefault(false)
         }
+    }
+
+    /**
+     * Shares a static Google Maps URL via the Android Sharesheet (not a live Glueck session).
+     */
+    fun shareExternalLocationLink(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        label: String? = null,
+    ): Boolean {
+        if (!isValidCoordinates(latitude, longitude)) return false
+        val url = "https://www.google.com/maps/search/?api=1&query=$latitude,$longitude"
+        val shareBody = if (!label.isNullOrBlank()) "$label: $url" else url
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareBody)
+        }
+        val chooser = Intent.createChooser(intent, label?.takeIf { it.isNotBlank() } ?: "Glueck").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
     fun openLocationSettings(context: Context) {

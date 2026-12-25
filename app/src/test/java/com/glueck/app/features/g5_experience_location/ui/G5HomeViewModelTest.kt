@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -208,6 +209,7 @@ class G5HomeViewModelTest {
         vm.simulateSyncConflict()
         assertEquals(1, pushCount)
         assertEquals(1, vm.conflicts.value.size)
+        assertEquals(G5HomeViewModel.SYNC_CONFLICT_ENTITY_ID, vm.conflicts.value.first().entityId)
         assertTrue(vm.showConflictDialog.value)
 
         val opId = vm.conflicts.value.first().operationId
@@ -216,6 +218,156 @@ class G5HomeViewModelTest {
         assertTrue(vm.conflicts.value.isEmpty())
         assertFalse(vm.showConflictDialog.value)
         assertEquals(R.string.g5_s13_conflict_resolved, vm.message.value)
+    }
+
+    @Test
+    fun resolveConflictKeepsDialogOpenOnReConflictAndReportsRetryableWhenOffline() = runTest(dispatcher) {
+        val auth = FakeHomeAuthRepository(
+            initial = UserSession(
+                uid = "uid-sync-2",
+                displayName = "Sync User",
+                email = "sync2@glueck.local",
+                isSignedIn = true,
+                activeProfileId = "profile-1",
+                defaultRole = CareRole.OWNER,
+            ),
+        )
+        var mode = "CONFLICT"
+        val adapter = object : SyncAdapter {
+            override val entityType: String = FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE
+            override suspend fun push(operation: SyncOperation): SyncResult = when (mode) {
+                "RETRY" -> SyncResult.Retryable("offline")
+                else -> SyncResult.Conflict("base", operation.payloadJson, "server-v3", 3L)
+            }
+        }
+        val engine = FakeSyncEngine(
+            store = InMemorySyncOutboxStore(),
+            adapters = mapOf(adapter.entityType to adapter),
+        )
+        val homeRepo = object : FamilyHomeRepository {
+            override suspend fun loadHomeSnapshot(
+                actorId: String,
+                profileId: String,
+                pendingSyncCount: Int,
+                conflictCount: Int,
+            ) = Result.success(
+                FamilyHomeSnapshot(
+                    profileId = profileId,
+                    profileName = "Sync User",
+                    queue = emptyList(),
+                    widget = WidgetPreviewData("Sync User", null, null, pendingSyncCount, conflictCount, 0),
+                ),
+            )
+        }
+        val vm = G5HomeViewModel(
+            auth = auth,
+            overrideEasyMode = easyModeState,
+            onSetEasyMode = { easyModeState.value = it },
+            syncEngine = engine,
+            repository = homeRepo,
+            accessChecker = FakeHomeAccessChecker(accessChanges),
+        )
+
+        vm.simulateSyncConflict()
+        val opId = vm.conflicts.value.first().operationId
+
+        // Re-conflict keeps dialog open
+        vm.resolveConflict(opId, SyncConflictResolution.KEEP_LOCAL)
+        assertTrue(vm.showConflictDialog.value)
+        assertEquals(R.string.g5_s13_conflict_still_open, vm.message.value)
+
+        // Retryable closes dialog and reports queued retry
+        mode = "RETRY"
+        vm.resolveConflict(opId, SyncConflictResolution.KEEP_LOCAL)
+        assertFalse(vm.showConflictDialog.value)
+        assertEquals(R.string.g5_s13_conflict_queued_retry, vm.message.value)
+
+        // New conflict resolved with KEEP_SERVER succeeds without re-pushing
+        mode = "CONFLICT"
+        vm.simulateSyncConflict()
+        val opId2 = vm.conflicts.value.first().operationId
+        vm.resolveConflict(opId2, SyncConflictResolution.KEEP_SERVER)
+        assertFalse(vm.showConflictDialog.value)
+        assertEquals(R.string.g5_s13_conflict_resolved, vm.message.value)
+    }
+
+    @Test
+    fun syncNowFlushesPendingOpsWithoutInjectingSyntheticPayloads() = runTest(dispatcher) {
+        val auth = FakeHomeAuthRepository(
+            initial = UserSession(
+                uid = "uid-sync-3",
+                displayName = "Sync User",
+                email = "sync3@glueck.local",
+                isSignedIn = true,
+                activeProfileId = "profile-1",
+                defaultRole = CareRole.OWNER,
+            ),
+        )
+        val store = InMemorySyncOutboxStore()
+        var returnConflict = false
+        val adapter = object : SyncAdapter {
+            override val entityType: String = FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE
+            override suspend fun push(operation: SyncOperation): SyncResult =
+                if (returnConflict) {
+                    SyncResult.Conflict("base", operation.payloadJson, "server-v2", 2L)
+                } else {
+                    SyncResult.Accepted(1L)
+                }
+        }
+        val engine = FakeSyncEngine(
+            store = store,
+            adapters = mapOf(adapter.entityType to adapter),
+        )
+        val homeRepo = object : FamilyHomeRepository {
+            override suspend fun loadHomeSnapshot(
+                actorId: String,
+                profileId: String,
+                pendingSyncCount: Int,
+                conflictCount: Int,
+            ) = Result.success(
+                FamilyHomeSnapshot(
+                    profileId = profileId,
+                    profileName = "Sync User",
+                    queue = emptyList(),
+                    widget = WidgetPreviewData("Sync User", null, null, pendingSyncCount, conflictCount, 0),
+                ),
+            )
+        }
+        val vm = G5HomeViewModel(
+            auth = auth,
+            overrideEasyMode = easyModeState,
+            onSetEasyMode = { easyModeState.value = it },
+            syncEngine = engine,
+            repository = homeRepo,
+            accessChecker = FakeHomeAccessChecker(accessChanges),
+        )
+
+        // Clean queue: reports synced and enqueues zero synthetic operations
+        vm.syncNow()
+        assertFalse(vm.showConflictDialog.value)
+        assertEquals(R.string.g5_s13_sync_card_synced, vm.message.value)
+        assertTrue(store.observeByAccount("uid-sync-3").first().isEmpty())
+        assertTrue(vm.conflicts.value.isEmpty())
+
+        // Enqueue a real pending op that hits a server conflict -> syncNow opens conflict dialog
+        returnConflict = true
+        engine.enqueue(
+            SyncOperation(
+                operationId = "real-op-1",
+                accountId = "uid-sync-3",
+                profileId = "profile-1",
+                entityType = FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE,
+                entityId = "real-entity-1",
+                baseRevision = 1L,
+                payloadJson = "real-payload",
+                createdAtEpochMs = 1_000L,
+            ),
+        ).getOrThrow()
+
+        vm.syncNow()
+        assertTrue(vm.showConflictDialog.value)
+        assertEquals(1, vm.conflicts.value.size)
+        assertEquals("real-entity-1", vm.conflicts.value.first().entityId)
     }
 
     private class FakeHomeAuthRepository(

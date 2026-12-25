@@ -1846,4 +1846,17 @@ before shift transfer.</string>
     <string name="g5_s15_restore_topic_action">Show again</string>
     <string name="g5_s15_hidden_topic_banner">Hidden topic: %1$s</string>
     <string name="g5_s15_recommend_reason">Suggested by family care topic</string>
+    <string name="g5_s24_external_share_warning_title">Open or share location outside app?</string>
+    <string name="g5_s24_external_share_warning_body">This is a static snapshot of the current point (not live tracking). Once opened in Google Maps or shared outside Glueck, Glueck cannot revoke or expire that external link.</string>
+    <string name="g5_s24_external_share_confirm">Open Google Maps</string>
+    <string name="g5_s24_external_share_send_link">Share link</string>
+    <string name="g5_s24_external_share_cancel">Cancel</string>
+    <string name="g5_s13_sync_card_title">Cloud sync (T03)</string>
+    <string name="g5_s13_sync_card_synced">Up to date with server</string>
+    <string name="g5_s13_sync_card_pending">%1$d changes pending upload</string>
+    <string name="g5_s13_sync_card_conflicts">%1$d version conflicts need review</string>
+    <string name="g5_s13_sync_action_review">Review</string>
+    <string name="g5_s13_sync_action_check">Check</string>
+    <string name="g5_s13_conflict_still_open">The server has a newer revision again; please review.</string>
+    <string name="g5_s13_conflict_queued_retry">Offline — your choice is saved and will retry automatically.</string>
 </resources>

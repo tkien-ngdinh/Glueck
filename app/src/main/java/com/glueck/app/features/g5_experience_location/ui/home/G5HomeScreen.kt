@@ -135,11 +135,11 @@ fun G5HomeRoute(
             viewModel.resolveConflict(conflict.operationId, resolution)
         },
         onSimulateDemoConflict = viewModel::simulateSyncConflict,
+        onSyncNow = viewModel::syncNow,
         onSelectProfile = viewModel::selectProfile,
     )
 }
 
-@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun G5HomeScreen(
@@ -159,6 +159,7 @@ fun G5HomeScreen(
     onDismissConflictDialog: () -> Unit,
     onResolveConflict: (SyncConflictItem, SyncConflictResolution) -> Unit,
     onSimulateDemoConflict: () -> Unit,
+    onSyncNow: () -> Unit = {},
     onSelectProfile: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
@@ -1228,6 +1229,56 @@ fun G5HomeScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+                    }
+                }
+            }
+
+            // Compact T03 sync status card below the initial Figma fold
+            if (session.isSignedIn) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val pendingSync = snapshot.widget.pendingSyncCount
+                val conflictCount = conflicts.size.coerceAtLeast(snapshot.widget.conflictCount)
+                val statusText = when {
+                    conflictCount > 0 -> stringResource(R.string.g5_s13_sync_card_conflicts, conflictCount)
+                    pendingSync > 0 -> stringResource(R.string.g5_s13_sync_card_pending, pendingSync)
+                    else -> stringResource(R.string.g5_s13_sync_card_synced)
+                }
+                GlueckCard(
+                    onClick = {
+                        if (conflictCount > 0) onOpenConflictDialog() else onSyncNow()
+                    },
+                    border = if (conflictCount > 0) BorderStroke(1.dp, extended.danger) else null,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SyncProblem,
+                            contentDescription = null,
+                            tint = if (conflictCount > 0) extended.danger else extended.onBrandSoft,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.g5_s13_sync_card_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (conflictCount > 0) extended.danger else extended.textMuted,
+                            )
+                        }
+                        GlueckStatusBadge(
+                            text = stringResource(
+                                if (conflictCount > 0) R.string.g5_s13_sync_action_review
+                                else R.string.g5_s13_sync_action_check,
+                            ),
+                            tone = if (conflictCount > 0) GlueckBadgeTone.Danger else GlueckBadgeTone.Teal,
+                        )
                     }
                 }
             }
