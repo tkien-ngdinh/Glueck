@@ -1855,4 +1855,5 @@ trước khi chuyển ca.</string>
     <string name="g3_create_child_profile">Tạo hồ sơ bé</string>
     <string name="g3_link_child_explanation">Hồ sơ bé có quyền chia sẻ riêng.</string>
     <string name="g3_linked_children">Hồ sơ bé đã liên kết</string>
+    <string name="g3_goal_paused_edit_note">Mục tiêu đang tạm dừng; mức mới sẽ áp dụng khi bạn tiếp tục mục tiêu.</string>
 </resources>

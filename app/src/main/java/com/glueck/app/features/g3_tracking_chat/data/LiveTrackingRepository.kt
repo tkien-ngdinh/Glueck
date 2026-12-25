@@ -17,6 +17,7 @@ import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.glueck.app.features.g4_care_coordination.data.GlueckBackendPushDispatcher
+import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.SetOptions
@@ -36,6 +37,7 @@ internal class LiveTrackingRepository @Inject constructor(
     private val access: G3Access,
     private val database: G3TrackingDatabase,
     private val push: GlueckBackendPushDispatcher,
+    private val serverTime: ServerTimeProvider,
     cleanup: SessionCleanupRegistry,
     @param:ApplicationContext private val context: Context,
 ) : HealthTimelineQuery {
@@ -222,12 +224,13 @@ internal class LiveTrackingRepository @Inject constructor(
         }
     }
 
+    suspend fun currentSymptomTimeMillis(target: G3Target): Long =
+        (serverTime.currentServerTimeMillis(target.accountId) ?: System.currentTimeMillis()).coerceAtLeast(1L)
+
     suspend fun recordSymptom(target: G3Target, event: SymptomEvent): Result<Unit> = g3Result {
         val description = event.description.trim()
-        if (description.isEmpty() || description.length > 500 ||
-            event.occurredAt !in 1..System.currentTimeMillis() ||
-            event.id.isBlank() || '/' in event.id
-        ) throw ContractError.Conflict(message = "Invalid symptom")
+        val referenceNow = currentSymptomTimeMillis(target)
+        if (!isValidSymptomEvent(event, referenceNow)) throw ContractError.Conflict(message = "Invalid symptom")
         access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
         val reference = collection(target, "symptom_events").document(event.id)
         firebase.firestore.runTransaction { transaction ->
@@ -388,6 +391,19 @@ internal class LiveTrackingRepository @Inject constructor(
     private fun GrowthRow.measurement() = GrowthMeasurement(
         birthDay, measuredDay, sex?.let(GrowthSex::valueOf), weightKg, lengthOrHeightCm, position?.let(MeasurementPosition::valueOf),
     )
+}
+
+internal const val SYMPTOM_CLOCK_SKEW_MILLIS = 60_000L
+
+internal fun isValidSymptomEvent(event: SymptomEvent, nowEpochMillis: Long): Boolean {
+    val description = event.description.trim()
+    return description.isNotEmpty() &&
+        description.length <= 500 &&
+        event.id.isNotBlank() &&
+        '/' !in event.id &&
+        event.id != "." &&
+        event.id != ".." &&
+        event.occurredAt in 1..(nowEpochMillis + SYMPTOM_CLOCK_SKEW_MILLIS)
 }
 
 internal fun validReading(metric: HealthMetric, value: Double): Boolean = when (metric) {

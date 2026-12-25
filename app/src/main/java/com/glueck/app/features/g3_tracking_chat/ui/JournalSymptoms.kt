@@ -3,6 +3,7 @@ package com.glueck.app.features.g3_tracking_chat.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,10 +21,11 @@ internal fun JournalSymptoms(
     state: UiState<List<SymptomEvent>>,
     back: () -> Unit,
     save: suspend (SymptomEvent) -> Result<Unit>,
+    nowEpochMillis: suspend () -> Long = { System.currentTimeMillis() },
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var draftId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
-    var at by rememberSaveable { mutableStateOf(0L) }
+    var at by rememberSaveable { mutableLongStateOf(0L) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -34,12 +36,12 @@ internal fun JournalSymptoms(
         header = { JournalBack(exit, title, enabled = !working) },
         footer = {
             JournalAction(stringResource(if (working) R.string.g3_saving else R.string.g3_save), {
-                if (at == 0L) at = System.currentTimeMillis()
-                val draft = SymptomEvent(draftId, text.trim(), at)
                 working = true
                 error = false
                 scope.launch {
                     try {
+                        if (at == 0L) at = nowEpochMillis()
+                        val draft = SymptomEvent(draftId, text.trim(), at)
                         save(draft).onSuccess {
                             text = ""
                             at = 0L

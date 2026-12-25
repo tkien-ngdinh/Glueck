@@ -1223,7 +1223,7 @@ service cloud.firestore {
           return event.keys().hasOnly(['description', 'occurredAtEpochMillis', 'recordedByAccountId', 'recordedAt'])
             && event.description is string && event.description.size() > 0 && event.description.size() <= 500
             && event.occurredAtEpochMillis is int && event.occurredAtEpochMillis > 0
-            && event.occurredAtEpochMillis <= request.time.toMillis()
+            && event.occurredAtEpochMillis <= request.time.toMillis() + 60000
             && event.recordedByAccountId == currentUid() && event.recordedAt == request.time;
         }
         allow read: if isProfileOwner(profileId) || hasProfileScopeAction(profileId, 'HEALTH_TRACKING', 'READ');

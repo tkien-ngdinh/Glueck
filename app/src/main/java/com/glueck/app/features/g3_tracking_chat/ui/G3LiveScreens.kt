@@ -107,7 +107,12 @@ internal fun LiveJournalRoute(
         showingSymptoms -> {
             val symptoms by remember(target) { vm.tracking.symptoms(target) }
                 .collectAsStateWithLifecycle(initialValue = UiState.Loading)
-            JournalSymptoms(symptoms, { showingSymptoms = false }) { vm.tracking.recordSymptom(target, it) }
+            JournalSymptoms(
+                state = symptoms,
+                back = { showingSymptoms = false },
+                save = { vm.tracking.recordSymptom(target, it) },
+                nowEpochMillis = { vm.tracking.currentSymptomTimeMillis(target) },
+            )
         }
         showingSteps -> JournalSteps(target, { showingSteps = false }, {
             showingSteps = false

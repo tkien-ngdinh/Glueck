@@ -53,6 +53,8 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
     val links by remember(target, linkRefresh) { vm.repository.links(target) }
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var profiles by remember(target) { mutableStateOf<List<Profile>>(emptyList()) }
+    var ownedIds by remember(target) { mutableStateOf<Set<String>>(emptySet()) }
+    var canEditDueDate by remember(target) { mutableStateOf(false) }
     var linkedProfiles by remember(target) { mutableStateOf<Map<String, Profile>>(emptyMap()) }
     var resolvingLinks by remember(target) { mutableStateOf(false) }
     val linked = (links as? UiState.Success)?.data.orEmpty()
@@ -60,7 +62,11 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(target, dueDate) {
+        canEditDueDate = vm.repository.canEditDueDate(target)
+    }
     LaunchedEffect(target, linked, dialog) {
+        ownedIds = vm.repository.ownedProfileIds(target)
         profiles = vm.profiles.visibleProfiles().getOrDefault(emptyList())
     }
     LaunchedEffect(target, linked) {
@@ -79,7 +85,7 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         }
     }
     val original = (dueDate as? UiState.Success)?.data
-    fun launchSave(action: suspend () -> Result<Unit>) {
+    fun launchSave(onConflict: () -> Unit = {}, action: suspend () -> Result<Unit>) {
         saving = true
         failed = false
         scope.launch {
@@ -87,14 +93,17 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
                 action().onSuccess {
                     if (dialog == "child") linkRefresh++
                     dialog = null
-                }.onFailure { failed = true }
+                }.onFailure { err ->
+                    if (err is com.glueck.app.core.contracts.ContractError.Conflict) onConflict()
+                    failed = true
+                }
             } finally { saving = false }
         }
     }
     JournalCard(padding = 16) {
         JournalText(stringResource(R.string.g3_due_date))
         if (original != null) G3Note(G3DateNumeric(original * DAY_MILLIS, utc = true))
-        if (dueDate is UiState.Success || dueDate is UiState.Empty) {
+        if (canEditDueDate && (dueDate is UiState.Success || dueDate is UiState.Empty)) {
             TextButton(onClick = { failed = false; dialog = "due" }) { Text(stringResource(R.string.g3_due_preview)) }
         }
         if (linked.isNotEmpty()) {
@@ -122,7 +131,10 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
             title = { Text(stringResource(R.string.g3_due_preview)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JournalField(stringResource(R.string.g3_date_format), date, { date = it }, enabled = !saving)
+                    JournalField(stringResource(R.string.g3_date_format), date, {
+                        date = it
+                        if (failed) failed = false
+                    }, enabled = !saving)
                     if (preview != null) {
                         G3Note(stringResource(R.string.g3_due_date))
                         G3Note(dateChange(preview.original, preview.proposed))
@@ -144,9 +156,21 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         var date by rememberSaveable { mutableStateOf("") }
         var name by rememberSaveable { mutableStateOf("") }
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
-        val operation = remember { UUID.randomUUID() }
+        var operationId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+        var attemptedPayload by rememberSaveable { mutableStateOf<String?>(null) }
+        fun resetOperationAfterError() {
+            if (failed) {
+                failed = false
+                operationId = UUID.randomUUID().toString()
+                attemptedPayload = null
+            }
+        }
         val birth = parseJournalDate(date, "yyyy-MM-dd", TimeZone.getTimeZone("UTC"))?.div(DAY_MILLIS)
-        val choices = profiles.filter { profile -> profile.profileId != target.profileId && linked.none { it.childProfileId == profile.profileId } }
+        val choices = profiles.filter { profile ->
+            profile.profileId != target.profileId &&
+                profile.profileId in ownedIds &&
+                linked.none { it.childProfileId == profile.profileId }
+        }
         AlertDialog(
             onDismissRequest = { if (!saving) dialog = null },
             title = { Text(stringResource(R.string.g3_link_child)) },
@@ -154,13 +178,27 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     G3Note(stringResource(R.string.g3_link_child_explanation))
                     if (choices.isNotEmpty()) {
-                        G3Choices(choices, { it.profileId == selected }, { it.displayName }) { if (!saving) selected = it.profileId }
-                        TextButton(onClick = { selected = null }, enabled = !saving) { Text(stringResource(R.string.g3_create_child_profile)) }
+                        G3Choices(choices, { it.profileId == selected }, { it.displayName }) {
+                            if (!saving) {
+                                selected = it.profileId
+                                resetOperationAfterError()
+                            }
+                        }
+                        TextButton(onClick = {
+                            selected = null
+                            resetOperationAfterError()
+                        }, enabled = !saving) { Text(stringResource(R.string.g3_create_child_profile)) }
                     }
                     if (selected == null) JournalField(stringResource(R.string.g3_child_display_name), name, {
-                        if (it.length <= 80) name = it
+                        if (it.length <= 80) {
+                            name = it
+                            resetOperationAfterError()
+                        }
                     }, enabled = !saving)
-                    JournalField(stringResource(R.string.g3_birth_date), date, { date = it }, enabled = !saving)
+                    JournalField(stringResource(R.string.g3_birth_date), date, {
+                        date = it
+                        resetOperationAfterError()
+                    }, enabled = !saving)
                     if (failed) G3Note(stringResource(R.string.g3_save_failed))
                 }
             },
@@ -168,8 +206,16 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
                 GlueckButton(stringResource(R.string.g3_save), {
                     if (birth != null) {
                         val id = selected
-                        launchSave {
-                            if (id == null) vm.repository.createAndLink(target, operation, name, birth)
+                        val payloadKey = "${id.orEmpty()}|${name.trim()}|$birth"
+                        val resolvedId = resolveAttemptOperationId(operationId, attemptedPayload, payloadKey)
+                        operationId = resolvedId
+                        attemptedPayload = payloadKey
+                        val requestId = UUID.fromString(resolvedId)
+                        launchSave(onConflict = {
+                            operationId = UUID.randomUUID().toString()
+                            attemptedPayload = null
+                        }) {
+                            if (id == null) vm.repository.createAndLink(target, requestId, name, birth)
                             else vm.repository.linkExisting(target, ProfileLink(id, birth))
                         }
                     }

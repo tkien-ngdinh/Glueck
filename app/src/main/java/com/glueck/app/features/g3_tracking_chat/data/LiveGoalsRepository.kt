@@ -14,6 +14,7 @@ import java.util.TimeZone
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -53,7 +54,7 @@ internal fun goalProgress(
         val dailySources = sources.filter { reading ->
             val beganAt = reading.startedAt
             if (metric == HealthMetric.Sleep && beganAt != null) {
-                beganAt < end && reading.at > start
+                beganAt in 1 until reading.at && beganAt < end && reading.at > start
             } else {
                 reading.at in start until end
             }
@@ -65,8 +66,8 @@ internal fun goalProgress(
         } else dailySources
         val amount = evidence.takeIf { it.isNotEmpty() }?.sumOf { reading ->
             val beganAt = reading.startedAt
-            if (metric == HealthMetric.Sleep && beganAt != null) {
-                (minOf(reading.at, end) - maxOf(beganAt, start)) / 3_600_000.0
+            if (metric == HealthMetric.Sleep && beganAt != null && beganAt in 1 until reading.at) {
+                ((minOf(reading.at, end) - maxOf(beganAt, start)) / 3_600_000.0).coerceAtLeast(0.0)
             } else reading.value
         }
         GoalProgressDay(day, effectiveGoal(versions, day), amount, evidence)
@@ -94,44 +95,52 @@ internal fun startOfGoalDay(day: Long, zone: TimeZone): Long {
 internal fun localGoalDay(at: Long, zone: TimeZone): Long =
     Math.floorDiv(at + zone.getOffset(at), DAY_MILLIS)
 
+internal interface GoalVersionCache {
+    suspend fun goalVersions(accountId: String, profileId: String): List<GoalVersionRow>
+    suspend fun replaceGoalVersions(target: G3Target, rows: List<GoalVersionRow>)
+    suspend fun clearGoalVersions(accountId: String, profileId: String)
+    suspend fun clearAllGoalVersions()
+}
+
+internal interface GoalRemoteSource {
+    fun observeServerVersions(target: G3Target): Flow<List<GoalVersionRow>?>
+    suspend fun saveVersion(target: G3Target, id: String, version: Map<String, Any>)
+}
+
 @Singleton
-internal class LiveGoalsRepository @Inject constructor(
-    private val firebase: G4FirebaseClients,
+internal class LiveGoalsRepository internal constructor(
     private val access: G3Access,
-    private val database: G3TrackingDatabase,
     cleanup: SessionCleanupRegistry,
+    private val cache: GoalVersionCache,
+    private val remote: GoalRemoteSource,
 ) {
-    private val dao = database.records()
+    @Inject
+    constructor(
+        firebase: G4FirebaseClients,
+        access: G3Access,
+        database: G3TrackingDatabase,
+        cleanup: SessionCleanupRegistry,
+    ) : this(
+        access = access,
+        cleanup = cleanup,
+        cache = RoomGoalVersionCache(database, access),
+        remote = FirestoreGoalRemoteSource(firebase, access),
+    )
 
     init {
-        cleanup.register("g3-goals-room") { dao.clearAllGoalVersions() }
+        cleanup.register("g3-goals-room") { cache.clearAllGoalVersions() }
     }
 
     fun versions(target: G3Target) = access.observe(
         target, CareScope.HEALTH_TRACKING,
-        onReadDenied = { dao.clearGoalVersions(target.accountId, target.profileId) },
+        onReadDenied = { cache.clearGoalVersions(target.accountId, target.profileId) },
     ) {
-        goals(target).serverSnapshots().map { snapshot ->
-            val rows = if (snapshot == null) {
-                dao.goalVersions(target.accountId, target.profileId)
-            } else database.withTransaction {
-                access.assertCurrent(target)
-                val confirmed = snapshot.documents.mapNotNull { doc ->
-                    val metric = goalMetrics.firstOrNull { it.name == doc.get("metric") } ?: return@mapNotNull null
-                    val dailyTarget = (doc.get("dailyTarget") as? Number)?.toDouble() ?: return@mapNotNull null
-                    val effectiveDay = doc.getLong("effectiveDay") ?: return@mapNotNull null
-                    val status = GoalStatus.entries.firstOrNull { it.name == doc.get("status") } ?: return@mapNotNull null
-                    val createdAt = doc.getTimestamp("createdAt")?.toDate()?.time ?: return@mapNotNull null
-                    if (dailyTarget <= 0 || !validReading(metric, dailyTarget)) return@mapNotNull null
-                    val phaseChange = doc.getBoolean("phaseChange") ?: return@mapNotNull null
-                    GoalVersionRow(
-                        target.accountId, target.profileId, doc.id, metric.name, dailyTarget, effectiveDay,
-                        createdAt, status.name, phaseChange,
-                    )
-                }
-                dao.clearGoalVersions(target.accountId, target.profileId)
-                dao.insertGoalVersions(confirmed)
-                confirmed
+        remote.observeServerVersions(target).map { serverRows ->
+            val rows = if (serverRows == null) {
+                cache.goalVersions(target.accountId, target.profileId)
+            } else {
+                cache.replaceGoalVersions(target, serverRows)
+                serverRows
             }
             UiState.Success(rows.map { row ->
                 SelfCareGoal(
@@ -156,8 +165,7 @@ internal class LiveGoalsRepository @Inject constructor(
             effectiveDay !in today..(today + 7)
         ) throw ContractError.Conflict(message = "Invalid goal version")
         access.require(target, CareScope.HEALTH_TRACKING, CareAction.WRITE)
-        val reference = goals(target).document(operationId.toString())
-        val version = mapOf(
+        val version: Map<String, Any> = mapOf(
             "metric" to metric.name,
             "dailyTarget" to dailyTarget,
             "effectiveDay" to effectiveDay,
@@ -165,6 +173,60 @@ internal class LiveGoalsRepository @Inject constructor(
             "phaseChange" to (effectiveDay == today),
             "recordedByAccountId" to target.accountId,
         )
+        remote.saveVersion(target, operationId.toString(), version)
+        access.assertCurrent(target)
+    }
+}
+
+private class RoomGoalVersionCache(
+    private val database: G3TrackingDatabase,
+    private val access: G3Access,
+) : GoalVersionCache {
+    private val dao = database.records()
+
+    override suspend fun goalVersions(accountId: String, profileId: String): List<GoalVersionRow> =
+        dao.goalVersions(accountId, profileId)
+
+    override suspend fun replaceGoalVersions(target: G3Target, rows: List<GoalVersionRow>) {
+        database.withTransaction {
+            access.assertCurrent(target)
+            dao.clearGoalVersions(target.accountId, target.profileId)
+            dao.insertGoalVersions(rows)
+        }
+    }
+
+    override suspend fun clearGoalVersions(accountId: String, profileId: String) {
+        dao.clearGoalVersions(accountId, profileId)
+    }
+
+    override suspend fun clearAllGoalVersions() {
+        dao.clearAllGoalVersions()
+    }
+}
+
+private class FirestoreGoalRemoteSource(
+    private val firebase: G4FirebaseClients,
+    private val access: G3Access,
+) : GoalRemoteSource {
+    override fun observeServerVersions(target: G3Target): Flow<List<GoalVersionRow>?> =
+        goals(target).serverSnapshots().map { snapshot ->
+            snapshot?.documents?.mapNotNull { doc ->
+                val metric = goalMetrics.firstOrNull { it.name == doc.get("metric") } ?: return@mapNotNull null
+                val dailyTarget = (doc.get("dailyTarget") as? Number)?.toDouble() ?: return@mapNotNull null
+                val effectiveDay = doc.getLong("effectiveDay") ?: return@mapNotNull null
+                val status = GoalStatus.entries.firstOrNull { it.name == doc.get("status") } ?: return@mapNotNull null
+                val createdAt = doc.getTimestamp("createdAt")?.toDate()?.time ?: return@mapNotNull null
+                if (dailyTarget <= 0 || !validReading(metric, dailyTarget)) return@mapNotNull null
+                val phaseChange = doc.getBoolean("phaseChange") ?: return@mapNotNull null
+                GoalVersionRow(
+                    target.accountId, target.profileId, doc.id, metric.name, dailyTarget, effectiveDay,
+                    createdAt, status.name, phaseChange,
+                )
+            }
+        }
+
+    override suspend fun saveVersion(target: G3Target, id: String, version: Map<String, Any>) {
+        val reference = goals(target).document(id)
         firebase.firestore.runTransaction { transaction ->
             access.assertCurrent(target)
             val existing = transaction.get(reference)
@@ -176,7 +238,6 @@ internal class LiveGoalsRepository @Inject constructor(
                 }
             ) throw ContractError.Conflict(message = "Goal version ID already used")
         }.await()
-        access.assertCurrent(target)
     }
 
     private fun goals(target: G3Target) =

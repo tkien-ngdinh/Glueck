@@ -109,6 +109,14 @@ describe("G3 goals and symptom events", () => {
       recordedByAccountId: "goal-owner", recordedAt: serverTimestamp(),
     }));
     await assertFails(getDoc(event(other)));
+    await assertSucceeds(setDoc(doc(owner, "profiles", "goal-profile", "symptom_events", "minor-skew"), {
+      description: "Clock slightly ahead", occurredAtEpochMillis: Date.now() + 30_000,
+      recordedByAccountId: "goal-owner", recordedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(owner, "profiles", "goal-profile", "symptom_events", "far-future"), {
+      description: "Clock too far ahead", occurredAtEpochMillis: Date.now() + 120_000,
+      recordedByAccountId: "goal-owner", recordedAt: serverTimestamp(),
+    }));
   });
 });
 
@@ -197,6 +205,36 @@ describe("C08 child profile links", () => {
     batch.set(link, { birthDay: 20400, recordedByAccountId: "new-parent", createdAt: serverTimestamp() });
     await assertSucceeds(batch.commit());
     await assertSucceeds(getDoc(link));
+  });
+
+  it("lets a MATERNAL_CHILD caregiver edit pregnancy settings while keeping child_profile_links owner-only", async () => {
+    await seedProfile("mom-profile", "mom-owner");
+    await seedProfile("baby-profile", "mom-owner");
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const admin = ctx.firestore();
+      await setDoc(doc(admin, "profile_grants", "PROFILE__mom-profile__caregiver"), {
+        targetType: "PROFILE",
+        profileId: "mom-profile",
+        ownerAccountId: "mom-owner",
+        granteeAccountId: "caregiver",
+        role: "FAMILY_CAREGIVER",
+        status: "ACTIVE",
+        scopes: { MATERNAL_CHILD: ["READ", "WRITE"] },
+        effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+        updatedAt: serverTimestamp(),
+        revision: 1,
+      });
+    });
+    const caregiver = testEnv.authenticatedContext("caregiver").firestore();
+    const dueRef = doc(caregiver, "profiles", "mom-profile", "pregnancy_settings", "current");
+    await assertSucceeds(setDoc(dueRef, {
+      dueDay: 20_950, recordedByAccountId: "caregiver", updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(getDoc(dueRef));
+    await assertFails(getDocs(collection(caregiver, "profiles", "mom-profile", "child_profile_links")));
+    await assertFails(setDoc(doc(caregiver, "profiles", "mom-profile", "child_profile_links", "baby-profile"), {
+      birthDay: 20_400, recordedByAccountId: "caregiver", createdAt: serverTimestamp(),
+    }));
   });
 });
 

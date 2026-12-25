@@ -244,14 +244,23 @@ private fun GoalDashboard(
         var input by rememberSaveable(metric) { mutableStateOf("") }
         val value = input.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && validReading(metric, it) }
         val effectiveDay = if (current == null || current.status == GoalStatus.ENDED) today else thisWeek + 7
-        val operationId = remember { UUID.randomUUID() }
+        var operationId by rememberSaveable(metric) { mutableStateOf(UUID.randomUUID().toString()) }
+        var attemptedPayload by rememberSaveable(metric) { mutableStateOf<String?>(null) }
         fun submit(target: Double, day: Long, status: GoalStatus) {
             if (saving) return
+            val payloadKey = "${metric.name}|$target|$day|${status.name}"
+            val resolvedId = resolveAttemptOperationId(operationId, attemptedPayload, payloadKey)
+            operationId = resolvedId
+            attemptedPayload = payloadKey
             saving = true
             error = false
             scope.launch {
                 try {
-                    val outcome = save(operationId, metric, target, day, status)
+                    val outcome = save(UUID.fromString(resolvedId), metric, target, day, status)
+                    if (outcome.exceptionOrNull() is com.glueck.app.core.contracts.ContractError.Conflict) {
+                        operationId = UUID.randomUUID().toString()
+                        attemptedPayload = null
+                    }
                     editing = outcome.isFailure
                     error = outcome.isFailure
                     if (outcome.isSuccess && day > today) shift = 1
@@ -268,7 +277,17 @@ private fun GoalDashboard(
                     if (effectiveDay > today) G3Note(
                         stringResource(R.string.g3_goal_preview_note, G3DateNumeric(effectiveDay * DAY_MILLIS, utc = true)),
                     )
-                    GlueckTextField(input, { input = it }, unit, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    if (current?.status == GoalStatus.PAUSED) {
+                        G3Note(stringResource(R.string.g3_goal_paused_edit_note))
+                    }
+                    GlueckTextField(input, {
+                        input = it
+                        if (error) {
+                            error = false
+                            operationId = UUID.randomUUID().toString()
+                            attemptedPayload = null
+                        }
+                    }, unit, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     if (error) G3Note(stringResource(R.string.g3_save_failed))
                     if (current != null && current.status != GoalStatus.ENDED) {
                         val next = if (current.status == GoalStatus.ACTIVE) GoalStatus.PAUSED else GoalStatus.ACTIVE
@@ -289,6 +308,13 @@ private fun GoalDashboard(
         )
     }
 }
+
+internal fun resolveAttemptOperationId(
+    currentId: String,
+    previousPayloadKey: String?,
+    nextPayloadKey: String,
+    newId: () -> String = { UUID.randomUUID().toString() },
+): String = if (previousPayloadKey == null || previousPayloadKey == nextPayloadKey) currentId else newId()
 
 private fun GoalStatus?.label(): Int = when (this) {
     GoalStatus.ACTIVE -> R.string.g3_in_progress

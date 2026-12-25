@@ -9,11 +9,15 @@ import com.glueck.app.features.g3_tracking_chat.data.ChannelMembershipRole
 import com.glueck.app.features.g3_tracking_chat.data.GoalStatus
 import com.glueck.app.features.g3_tracking_chat.data.HealthMetric
 import com.glueck.app.features.g3_tracking_chat.data.HealthReading
+import com.glueck.app.features.g3_tracking_chat.data.SYMPTOM_CLOCK_SKEW_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.SelfCareGoal
+import com.glueck.app.features.g3_tracking_chat.data.SymptomEvent
 import com.glueck.app.features.g3_tracking_chat.data.channelItemAllowed
 import com.glueck.app.features.g3_tracking_chat.data.effectiveGoal
 import com.glueck.app.features.g3_tracking_chat.data.goalProgress
+import com.glueck.app.features.g3_tracking_chat.data.isValidSymptomEvent
 import com.glueck.app.features.g3_tracking_chat.data.previewDueDate
+import com.glueck.app.features.g3_tracking_chat.ui.resolveAttemptOperationId
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
@@ -91,5 +95,46 @@ class GoalProgressTest {
         val preview = previewDueDate(monday.toEpochDay(), proposed.toEpochDay())
         assertEquals(monday.minusWeeks(40).toEpochDay(), preview.originalPregnancyStart)
         assertEquals(proposed.minusWeeks(40).toEpochDay(), preview.proposedPregnancyStart)
+    }
+
+    @Test
+    fun malformedSleepIntervalWithStartAtOrAfterEndIsIgnoredWithoutNegativeProgress() {
+        val noon = monday.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val sameStart = HealthReading(HealthMetric.Sleep, 0.0, noon, true, "same", noon)
+        val reversed = HealthReading(HealthMetric.Sleep, 2.0, noon, true, "reversed", noon + 3_600_000L)
+        val zeroStart = HealthReading(HealthMetric.Sleep, 3.0, noon, true, "zero", 0L)
+        val legacy = HealthReading(HealthMetric.Sleep, 6.5, noon, true, "legacy", null)
+
+        val badOnly = goalProgress(HealthMetric.Sleep, monday.toEpochDay(), emptyList(), listOf(sameStart, reversed, zeroStart), trackingZone)
+        assertNull(badOnly[0].amount)
+        assertTrue(badOnly[0].evidence.isEmpty())
+
+        val withLegacy = goalProgress(HealthMetric.Sleep, monday.toEpochDay(), emptyList(), listOf(sameStart, reversed, zeroStart, legacy), trackingZone)
+        assertEquals(6.5, withLegacy[0].amount ?: error("Legacy sleep missing"), 0.0)
+        assertEquals(listOf(legacy), withLegacy[0].evidence)
+    }
+
+    @Test
+    fun operationIdStaysStableOnIdenticalRetryAndRotatesWhenPayloadChanges() {
+        val first = resolveAttemptOperationId("op-1", null, "Steps|5000|20812|ACTIVE") { "op-2" }
+        val retry = resolveAttemptOperationId(first, "Steps|5000|20812|ACTIVE", "Steps|5000|20812|ACTIVE") { "op-3" }
+        val changed = resolveAttemptOperationId(retry, "Steps|5000|20812|ACTIVE", "Steps|5000|20812|PAUSED") { "op-4" }
+
+        assertEquals("op-1", first)
+        assertEquals("op-1", retry)
+        assertEquals("op-4", changed)
+    }
+
+    @Test
+    fun symptomValidatorAllowsMinorClockSkewAndRejectsFarFutureOrMalformedEntries() {
+        val now = 1_798_000_000_000L
+        assertTrue(isValidSymptomEvent(SymptomEvent("s-1", "Mild cough", now + 30_000L), now))
+        assertTrue(isValidSymptomEvent(SymptomEvent("s-2", "Mild cough", now + SYMPTOM_CLOCK_SKEW_MILLIS), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("s-3", "Mild cough", now + SYMPTOM_CLOCK_SKEW_MILLIS + 1L), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("s-4", "Mild cough", 0L), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("s-5", "   ", now), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("s-6", "x".repeat(501), now), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("a/b", "Valid", now), now))
+        assertFalse(isValidSymptomEvent(SymptomEvent("..", "Valid", now), now))
     }
 }
