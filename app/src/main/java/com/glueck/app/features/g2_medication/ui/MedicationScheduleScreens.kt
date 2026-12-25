@@ -204,7 +204,7 @@ private fun CorrectionPage(row: DayIntake, returnsStock: Boolean, action: G2Acti
                 returnsStock -> R.string.g2_correction_stock_returned
                 else -> R.string.g2_correction_stock_waiting
             }),
-            stringResource(R.string.g2_correction_kept),
+            stringResource(if (row.tookStock() && returnsStock) R.string.g2_correction_kept_counted else R.string.g2_correction_kept),
         )
         action.errorRes?.let {
             Gap(16)
@@ -238,6 +238,7 @@ private fun CorrectionHistory(corrections: List<IntakeCorrection>, zone: String)
                     when (correction.reversal) {
                         StockReversal.POSTED -> FrameBadge(stringResource(R.string.g2_correction_returned), FrameTone.SUCCESS)
                         StockReversal.PENDING -> FrameBadge(stringResource(R.string.g2_correction_waiting), FrameTone.NEUTRAL)
+                        StockReversal.COUNTED -> FrameBadge(stringResource(R.string.g2_correction_counted), FrameTone.NEUTRAL)
                         StockReversal.NONE -> Unit
                     }
                 }

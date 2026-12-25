@@ -23,7 +23,7 @@ Chưa làm hoặc chưa kiểm:
 
 - Frame của S04 và S05 chưa có trong Figma, [bản nháp](../reviews/issue-126/README.md) chưa được reviewer duyệt.
 - Chưa chạy với Firebase cloud và máy thật.
-- Kiểm kê xen giữa lần ghi nhầm và lần sửa làm kho cộng dư, và S04 chưa hiện lượt đã xác nhận từ hôm trước để sửa ([giới hạn đã biết](../contracts/G2_medication_api.md)).
+- S04 chưa hiện lượt đã xác nhận từ hôm trước để sửa ([giới hạn đã biết](../contracts/G2_medication_api.md)).
 
 Chạy lại phần emulator với APK bật `USE_FIREBASE_EMULATOR`. Pha `race` chạy riêng bằng `-e issue126 race`:
 

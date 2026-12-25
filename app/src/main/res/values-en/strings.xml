@@ -1814,6 +1814,8 @@ before shift transfer.</string>
     <string name="g2_correction_history">Corrections</string>
     <string name="g2_correction_original">Earlier record: %1$s</string>
     <string name="g2_correction_returned">Returned</string>
+    <string name="g2_correction_counted">Counted</string>
+    <string name="g2_correction_kept_counted">If the lot was counted after this record, its balance stays as counted. The old record stays in the dose history.</string>
     <string name="g2_correction_waiting">Waiting</string>
     <string name="g2_stock_supply">Lasts (selected profile)</string>
     <string name="g2_stock_supply_unknown">Not enough data</string>
