@@ -4,8 +4,10 @@ import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.MedicationSummaryProvider
+import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.database.IceCardDao
 import com.glueck.app.core.database.IceCardEntity
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
@@ -164,6 +166,7 @@ class FirestoreIceCardRepository internal constructor(
     private val medicationProvider: MedicationSummaryProvider,
     private val healthTimelineQuery: HealthTimelineQuery,
     private val clock: () -> Long,
+    private val profileRepository: ProfileRepository? = null,
 ) : EmergencyCardRepository {
 
     @Inject
@@ -173,6 +176,7 @@ class FirestoreIceCardRepository internal constructor(
         remote: IceCardRemoteGateway,
         medicationProvider: MedicationSummaryProvider,
         healthTimelineQuery: HealthTimelineQuery,
+        profileRepository: ProfileRepository,
     ) : this(
         accessChecker = accessChecker,
         iceCardDao = iceCardDao,
@@ -180,6 +184,7 @@ class FirestoreIceCardRepository internal constructor(
         medicationProvider = medicationProvider,
         healthTimelineQuery = healthTimelineQuery,
         clock = { System.currentTimeMillis() },
+        profileRepository = profileRepository,
     )
 
     override suspend fun loadEmergencyCard(
@@ -199,8 +204,11 @@ class FirestoreIceCardRepository internal constructor(
 
         val now = clock()
         val cached = iceCardDao.getByProfileId(profileId)
-        val activeMeds = loadActiveMedications(profileId, cached)
-        val latestVitals = loadLatestVitals(profileId, now, cached)
+        val (activeMeds, medsUpdatedAt) = loadActiveMedicationsAndUpdatedAt(profileId, cached)
+        val (latestVitals, vitalsUpdatedAt) = loadLatestVitalsAndUpdatedAt(profileId, now, cached)
+        val historyEntries = profileRepository?.healthHistory(profileId)?.getOrNull().orEmpty()
+        val historyUpdatedAt = historyEntries.maxOfOrNull { it.recordedAtEpochMillis }
+        val latestUpstreamChangeAt = listOfNotNull(medsUpdatedAt, historyUpdatedAt, vitalsUpdatedAt).maxOrNull()
 
         val remoteResult = remote.fetchCard(profileId)
         if (remoteResult.isSuccess) {
@@ -220,25 +228,36 @@ class FirestoreIceCardRepository internal constructor(
                     cachedAtEpochMs = now,
                 )
                 iceCardDao.upsert(entity)
-                return Result.success(entity.toSnapshot(now, simulateStale))
+                return Result.success(entity.toSnapshot(now, simulateStale, latestUpstreamChangeAt))
             }
 
             if (cached != null) {
-                return Result.success(cached.toSnapshot(now, simulateStale))
+                return Result.success(cached.toSnapshot(now, simulateStale, latestUpstreamChangeAt))
             }
+
+            // Prefill an uninitialized emergency card from C01 profile core & active health history.
+            val profileName = profileRepository?.profile(profileId)?.getOrNull()?.displayName.orEmpty()
+            val prefillAllergies = historyEntries
+                .filter { it.draft.isActive && it.draft.kind == HealthHistoryKind.ALLERGY }
+                .map { it.draft.text }
+                .distinct()
+            val prefillConditions = historyEntries
+                .filter { it.draft.isActive && it.draft.kind == HealthHistoryKind.CONDITION }
+                .map { it.draft.text }
+                .distinct()
 
             return Result.success(
                 EmergencyCardSnapshot(
                     profileId = profileId,
-                    displayName = "",
+                    displayName = profileName,
                     bloodType = "",
-                    allergies = emptyList(),
-                    conditions = emptyList(),
+                    allergies = prefillAllergies,
+                    conditions = prefillConditions,
                     activeMedications = activeMeds,
                     latestVitalsSummary = latestVitals,
                     contacts = emptyList(),
                     sourceUpdatedAtEpochMillis = now,
-                    isStaleSource = simulateStale,
+                    isStaleSource = simulateStale || (latestUpstreamChangeAt != null && latestUpstreamChangeAt > now),
                     lockScreenShareEnabled = false,
                 ),
             )
@@ -273,7 +292,7 @@ class FirestoreIceCardRepository internal constructor(
 
         val now = clock()
         val existing = iceCardDao.getByProfileId(update.profileId)
-        val activeMeds = loadActiveMedications(update.profileId, existing)
+        val (activeMeds, _) = loadActiveMedicationsAndUpdatedAt(update.profileId, existing)
         val latestVitals = loadLatestVitals(update.profileId, now, existing)
 
         val entity = IceCardEntity(
@@ -383,33 +402,60 @@ class FirestoreIceCardRepository internal constructor(
         return Result.success(entity.toSnapshot(now, simulateStale = !synced))
     }
 
-    private suspend fun loadActiveMedications(profileId: String, cached: IceCardEntity?): List<String> {
-        val meds = medicationProvider.currentMedications(profileId).getOrNull()?.items.orEmpty()
+    private suspend fun loadActiveMedicationsAndUpdatedAt(
+        profileId: String,
+        cached: IceCardEntity?,
+    ): Pair<List<String>, Long?> {
+        val snapshot = medicationProvider.currentMedications(profileId).getOrNull()
+        val meds = snapshot?.items.orEmpty()
+        val latestUpdatedAt = listOfNotNull(
+            snapshot?.updatedAtEpochMillis,
+            meds.maxOfOrNull { it.source.updatedAtEpochMillis },
+        ).maxOrNull()
         if (meds.isNotEmpty()) {
-            return meds.map { med ->
+            val formatted = meds.map { med ->
                 val strength = med.product.strengthText?.let { " $it" }.orEmpty()
                 val dose = med.doseText?.let { " - $it" }.orEmpty()
                 "${med.product.displayName}$strength$dose"
             }
+            return formatted to latestUpdatedAt
         }
-        return cached?.let { decodeStringList(it.activeMedicationsJson) }.orEmpty()
+        return cached?.let { decodeStringList(it.activeMedicationsJson) }.orEmpty() to latestUpdatedAt
     }
 
-    private suspend fun loadLatestVitals(profileId: String, now: Long, cached: IceCardEntity?): String? {
-        val entry = healthTimelineQuery.healthTimeline(
+    private suspend fun loadLatestVitalsAndUpdatedAt(
+        profileId: String,
+        now: Long,
+        cached: IceCardEntity?,
+    ): Pair<String?, Long?> {
+        val snapshot = healthTimelineQuery.healthTimeline(
             profileId = profileId,
             fromInclusiveEpochMillis = now - SEVEN_DAYS_MILLIS,
             untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
-        ).getOrNull()?.entries?.firstOrNull()
+        ).getOrNull()
+        val entry = snapshot?.entries?.firstOrNull()
+        val updatedAt = listOfNotNull(
+            snapshot?.updatedAtEpochMillis,
+            entry?.recordedAtEpochMillis,
+        ).maxOrNull()
         if (entry != null) {
             val unit = entry.unit?.let { " $it" }.orEmpty()
-            return "${entry.label}: ${entry.recordedValue}$unit"
+            return "${entry.label}: ${entry.recordedValue}$unit" to updatedAt
         }
-        return cached?.latestVitalsSummary
+        return cached?.latestVitalsSummary to updatedAt
     }
 
-    private fun IceCardEntity.toSnapshot(now: Long, simulateStale: Boolean): EmergencyCardSnapshot {
-        val isStale = simulateStale || (now - sourceUpdatedAtEpochMs > TWENTY_FOUR_HOURS_MILLIS)
+    private suspend fun loadLatestVitals(profileId: String, now: Long, cached: IceCardEntity?): String? =
+        loadLatestVitalsAndUpdatedAt(profileId, now, cached).first
+
+    private fun IceCardEntity.toSnapshot(
+        now: Long,
+        simulateStale: Boolean,
+        latestUpstreamChangeAtEpochMs: Long? = null,
+    ): EmergencyCardSnapshot {
+        val isUpstreamNewer = latestUpstreamChangeAtEpochMs != null &&
+            latestUpstreamChangeAtEpochMs > sourceUpdatedAtEpochMs
+        val isStale = simulateStale || isUpstreamNewer || (now - sourceUpdatedAtEpochMs > TWENTY_FOUR_HOURS_MILLIS)
         return EmergencyCardSnapshot(
             profileId = profileId,
             displayName = displayName,

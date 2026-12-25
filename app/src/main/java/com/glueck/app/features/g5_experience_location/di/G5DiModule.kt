@@ -135,6 +135,7 @@ abstract class G5DiModule {
         @Provides
         @Singleton
         fun provideEmergencyCardRepository(
+            @ApplicationContext context: Context,
             mode: DataSourceMode,
             fake: Provider<FakeEmergencyCardRepository>,
             live: Provider<FirestoreIceCardRepository>,
@@ -145,6 +146,7 @@ abstract class G5DiModule {
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
                 cleanupRegistry.get().register("g5_ice_cards_cache") {
                     iceCardDao.get().deleteAll()
+                    java.io.File(context.cacheDir, "c12-reports").deleteRecursively()
                 }
                 live.get()
             }

@@ -5,6 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.RenderedPdfReport
+import com.glueck.app.core.contracts.ShortReportLine
+import com.glueck.app.core.contracts.ShortReportPurpose
+import com.glueck.app.core.contracts.ShortReportRenderer
+import com.glueck.app.core.contracts.ShortReportRequest
+import com.glueck.app.core.contracts.ShortReportSection
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapshot
@@ -29,10 +38,13 @@ class EmergencyCardViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val auth: AuthRepository,
     private val repository: EmergencyCardRepository,
+    private val shortReportRenderer: ShortReportRenderer,
+    private val accessChecker: AccessChecker,
 ) : ViewModel() {
 
     private val requestedProfileId: String? = savedState["profileId"]
     private val reload = MutableStateFlow(0)
+    private var lastSessionKey: Pair<String, String?>? = null
 
     private val _simulateStale = MutableStateFlow(false)
     val simulateStale: StateFlow<Boolean> = _simulateStale.asStateFlow()
@@ -64,6 +76,12 @@ class EmergencyCardViewModel @Inject constructor(
     private val _shortCardPreview = MutableStateFlow<ShortEmergencyCard?>(null)
     val shortCardPreview: StateFlow<ShortEmergencyCard?> = _shortCardPreview.asStateFlow()
 
+    private val _renderedPdf = MutableStateFlow<RenderedPdfReport?>(null)
+    val renderedPdf: StateFlow<RenderedPdfReport?> = _renderedPdf.asStateFlow()
+
+    private val _isExportingPdf = MutableStateFlow(false)
+    val isExportingPdf: StateFlow<Boolean> = _isExportingPdf.asStateFlow()
+
     init {
         viewModelScope.launch {
             combine(
@@ -72,7 +90,25 @@ class EmergencyCardViewModel @Inject constructor(
                 reload,
             ) { session, stale, _ -> session to stale }.collectLatest { (session, stale) ->
                 val (signedIn, uid, activeProfile) = session
+                val nextKey = if (signedIn && uid.isNotBlank()) uid to activeProfile else null
+                if (nextKey != lastSessionKey) {
+                    lastSessionKey = nextKey
+                    _shortCardPreview.value = null
+                    _renderedPdf.value = null
+                    _showSourceDialog.value = false
+                    _showEditDialog.value = false
+                    _message.value = null
+                    _state.value = if (signedIn && uid.isNotBlank()) {
+                        UiState.Loading
+                    } else {
+                        UiState.Error(R.string.g5_error_signed_out)
+                    }
+                }
                 if (!signedIn || uid.isBlank()) {
+                    _shortCardPreview.value = null
+                    _renderedPdf.value = null
+                    _showSourceDialog.value = false
+                    _showEditDialog.value = false
                     _state.value = UiState.Error(R.string.g5_error_signed_out)
                     return@collectLatest
                 }
@@ -196,41 +232,211 @@ class EmergencyCardViewModel @Inject constructor(
     }
 
     /**
-     * Generates and opens a fixture short emergency card (C12) while waiting for #76's renderer.
+     * Generates a compact emergency card PDF (C12) via shared [ShortReportRenderer]
+     * using strictly scoped sections and opens the preview/share sheet.
      */
     fun exportAndOpenShortCard() {
+        val session = auth.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            _message.value = R.string.g5_error_signed_out
+            return
+        }
         val snapshot = (_state.value as? UiState.Success)?.data ?: return
-        val lines = buildList {
-            add("Họ tên: ${snapshot.displayName}")
-            add("Nhóm máu: ${snapshot.bloodType}")
-            if (_allergiesShared.value && snapshot.allergies.isNotEmpty()) {
-                add("Dị ứng: ${snapshot.allergies.joinToString(", ")}")
-            }
-            if (!_minimalShare.value && snapshot.conditions.isNotEmpty()) {
-                add("Bệnh nền: ${snapshot.conditions.joinToString(", ")}")
-            }
-            if (_medsShared.value && snapshot.activeMedications.isNotEmpty()) {
-                add("Thuốc đang dùng: ${snapshot.activeMedications.joinToString("; ")}")
-            }
-            if (!_minimalShare.value && !snapshot.latestVitalsSummary.isNullOrBlank()) {
-                add("Chỉ số gần nhất: ${snapshot.latestVitalsSummary}")
-            }
-            snapshot.contacts.firstOrNull()?.let { contact ->
-                add("Liên hệ khẩn cấp: ${contact.name} (${contact.phone})")
+        if (_isExportingPdf.value) return
+        val minimal = _minimalShare.value
+        val includeAllergies = _allergiesShared.value
+        val includeMeds = _medsShared.value
+        val displayName = snapshot.displayName.ifBlank { session.displayName.ifBlank { snapshot.profileId } }
+        val now = System.currentTimeMillis()
+
+        _isExportingPdf.value = true
+        viewModelScope.launch {
+            try {
+                // Keep T01 activeProfileId aligned so G3ShortReportRenderer authorizes the profile.
+                if (session.activeProfileId != snapshot.profileId) {
+                    val synced = auth.setActiveProfileFor(session.uid, snapshot.profileId)
+                    if (synced.isFailure) {
+                        _message.value = g5ErrorMessageRes(synced.exceptionOrNull() ?: IllegalStateException())
+                        return@launch
+                    }
+                }
+
+                val canReadCore = accessChecker.checkAccess(
+                    actorId = session.uid,
+                    profileId = snapshot.profileId,
+                    scope = CareScope.PROFILE_CORE,
+                    action = CareAction.READ,
+                ).isSuccess
+                val canReadMeds = includeMeds && accessChecker.checkAccess(
+                    actorId = session.uid,
+                    profileId = snapshot.profileId,
+                    scope = CareScope.MEDICATION,
+                    action = CareAction.READ,
+                ).isSuccess
+                val canReadTracking = !minimal && !snapshot.latestVitalsSummary.isNullOrBlank() &&
+                    accessChecker.checkAccess(
+                        actorId = session.uid,
+                        profileId = snapshot.profileId,
+                        scope = CareScope.HEALTH_TRACKING,
+                        action = CareAction.READ,
+                    ).isSuccess
+
+                val lines = buildList {
+                    add("Họ tên: $displayName")
+                    if (snapshot.bloodType.isNotBlank()) {
+                        add("Nhóm máu: ${snapshot.bloodType}")
+                    }
+                    if (canReadCore && includeAllergies && snapshot.allergies.isNotEmpty()) {
+                        add("Dị ứng: ${snapshot.allergies.joinToString(", ")}")
+                    }
+                    if (canReadCore && !minimal && snapshot.conditions.isNotEmpty()) {
+                        add("Bệnh nền: ${snapshot.conditions.joinToString(", ")}")
+                    }
+                    if (canReadMeds && snapshot.activeMedications.isNotEmpty()) {
+                        add("Thuốc đang dùng: ${snapshot.activeMedications.joinToString("; ")}")
+                    }
+                    if (canReadTracking && !snapshot.latestVitalsSummary.isNullOrBlank()) {
+                        add("Chỉ số gần nhất: ${snapshot.latestVitalsSummary}")
+                    }
+                    snapshot.contacts.firstOrNull()?.let { contact ->
+                        add("Liên hệ khẩn cấp: ${contact.name} (${contact.phone})")
+                    }
+                }
+
+                val sections = buildList {
+                    if (canReadCore) {
+                        val coreLines = buildList {
+                            add(ShortReportLine("Họ tên", displayName, sourceScope = CareScope.PROFILE_CORE))
+                            if (snapshot.bloodType.isNotBlank()) {
+                                add(ShortReportLine("Nhóm máu", snapshot.bloodType, sourceScope = CareScope.PROFILE_CORE))
+                            }
+                            if (includeAllergies) {
+                                snapshot.allergies.forEach { allergy ->
+                                    add(ShortReportLine("Dị ứng", allergy, sourceScope = CareScope.PROFILE_CORE))
+                                }
+                            }
+                            if (!minimal) {
+                                snapshot.conditions.forEach { condition ->
+                                    add(ShortReportLine("Bệnh nền", condition, sourceScope = CareScope.PROFILE_CORE))
+                                }
+                            }
+                        }
+                        add(
+                            ShortReportSection(
+                                heading = "Thông tin hồ sơ & dị ứng",
+                                scope = CareScope.PROFILE_CORE,
+                                lines = coreLines,
+                                emptyPlaceholder = "Chưa khai báo dị ứng (không có nghĩa là không có).",
+                            ),
+                        )
+                    }
+                    if (canReadMeds) {
+                        add(
+                            ShortReportSection(
+                                heading = "Thuốc đang sử dụng",
+                                scope = CareScope.MEDICATION,
+                                lines = snapshot.activeMedications.map { med ->
+                                    ShortReportLine("Thuốc", med, sourceScope = CareScope.MEDICATION)
+                                },
+                                emptyPlaceholder = "Chưa có thuốc đang dùng được xác nhận.",
+                            ),
+                        )
+                    }
+                    if (canReadTracking && !snapshot.latestVitalsSummary.isNullOrBlank()) {
+                        add(
+                            ShortReportSection(
+                                heading = "Chỉ số gần nhất",
+                                scope = CareScope.HEALTH_TRACKING,
+                                lines = listOf(
+                                    ShortReportLine(
+                                        "Chỉ số",
+                                        snapshot.latestVitalsSummary,
+                                        sourceScope = CareScope.HEALTH_TRACKING,
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
+                    val iceLines = buildList {
+                        if (!canReadCore) {
+                            add(ShortReportLine("Họ tên", displayName, sourceScope = CareScope.EMERGENCY_CARD))
+                            if (snapshot.bloodType.isNotBlank()) {
+                                add(ShortReportLine("Nhóm máu", snapshot.bloodType, sourceScope = CareScope.EMERGENCY_CARD))
+                            }
+                        }
+                        snapshot.contacts.forEach { contact ->
+                            add(
+                                ShortReportLine(
+                                    label = contact.relation.ifBlank { "Liên hệ" },
+                                    value = "${contact.name} (${contact.phone})",
+                                    sourceScope = CareScope.EMERGENCY_CARD,
+                                ),
+                            )
+                        }
+                    }
+                    if (iceLines.isNotEmpty() || isEmpty()) {
+                        add(
+                            ShortReportSection(
+                                heading = "Liên hệ khẩn cấp (ICE)",
+                                scope = CareScope.EMERGENCY_CARD,
+                                lines = iceLines,
+                                emptyPlaceholder = "Chưa khai báo đầu mối liên hệ khẩn cấp.",
+                            ),
+                        )
+                    }
+                }
+
+                val request = ShortReportRequest(
+                    profileId = snapshot.profileId,
+                    purpose = ShortReportPurpose.EMERGENCY_CARD,
+                    title = "Thẻ thông tin khẩn cấp (ICE)",
+                    subtitle = if (minimal) {
+                        "$displayName · Bản chia sẻ tối thiểu"
+                    } else if (snapshot.bloodType.isNotBlank()) {
+                        "$displayName · Nhóm máu ${snapshot.bloodType}"
+                    } else {
+                        displayName
+                    },
+                    generatedAtEpochMillis = now,
+                    reviewedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,
+                    isStaleSource = snapshot.isStaleSource,
+                    staleWarningText = if (snapshot.isStaleSource) {
+                        "Nguồn dữ liệu đã thay đổi hoặc cũ — cần rà lại trước khi sử dụng."
+                    } else {
+                        null
+                    },
+                    sections = sections,
+                    sourceRefs = listOf("ICE-reviewed:${snapshot.sourceUpdatedAtEpochMillis}"),
+                )
+
+                shortReportRenderer.renderCompactPdf(request)
+                    .onSuccess { pdf ->
+                        _renderedPdf.value = pdf
+                        _shortCardPreview.value = ShortEmergencyCard(
+                            profileId = snapshot.profileId,
+                            title = displayName,
+                            subtitle = if (minimal) "Bản chia sẻ tối thiểu (PDF)" else "Bản ngắn thẻ khẩn cấp (PDF)",
+                            summaryLines = lines,
+                            isStaleSource = snapshot.isStaleSource,
+                            sourceUpdatedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,
+                        )
+                    }
+                    .onFailure { err ->
+                        _message.value = g5ErrorMessageRes(err)
+                    }
+            } finally {
+                _isExportingPdf.value = false
             }
         }
-        _shortCardPreview.value = ShortEmergencyCard(
-            profileId = snapshot.profileId,
-            title = snapshot.displayName,
-            subtitle = if (_minimalShare.value) "Bản chia sẻ tối thiểu (fixture C12)" else "Bản ngắn thẻ khẩn cấp (fixture C12)",
-            summaryLines = lines,
-            isStaleSource = snapshot.isStaleSource,
-            sourceUpdatedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,
-        )
+    }
+
+    fun reportSharePdfError() {
+        _message.value = R.string.g5_s12_share_pdf_error
     }
 
     fun closeShortCardPreview() {
         _shortCardPreview.value = null
+        _renderedPdf.value = null
     }
 
     private suspend fun load(uid: String, activeProfileId: String?, simulateStale: Boolean) {

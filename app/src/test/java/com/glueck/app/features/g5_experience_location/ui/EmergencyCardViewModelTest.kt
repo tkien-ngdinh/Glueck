@@ -62,13 +62,54 @@ class EmergencyCardViewModelTest : G5ViewModelFixture() {
 
         val preview = vm.shortCardPreview.value!!
         assertTrue(preview.isStaleSource)
+        assertFalse(preview.subtitle.contains("fixture C12"))
         assertTrue(preview.summaryLines.any { it.contains("Nhóm máu: O+") })
         assertTrue(preview.summaryLines.any { it.contains("Dị ứng:") })
         assertFalse(preview.summaryLines.any { it.contains("Thuốc đang dùng:") })
         assertFalse(preview.summaryLines.any { it.contains("Bệnh nền:") })
 
+        val pdf = vm.renderedPdf.value!!
+        assertEquals("application/pdf", pdf.mimeType)
+        assertTrue(pdf.excludedPrivateNotes)
+        assertTrue(pdf.pdfBytes.isNotEmpty())
+
         vm.closeShortCardPreview()
         assertEquals(null, vm.shortCardPreview.value)
+        assertEquals(null, vm.renderedPdf.value)
+    }
+
+    @Test
+    fun exportOmitsUnauthorizedOptionalMedicationScopeAndClearsPhiOnSignOut() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val denyMedAccess = object : com.glueck.app.core.contracts.AccessChecker by accessChecker {
+            override suspend fun checkAccess(
+                actorId: String,
+                profileId: String,
+                scope: com.glueck.app.core.contracts.CareScope,
+                action: com.glueck.app.core.contracts.CareAction,
+                engagementId: String?,
+                serverNowEpochMillis: Long?,
+            ): Result<com.glueck.app.core.contracts.AccessDecision> =
+                if (scope == com.glueck.app.core.contracts.CareScope.MEDICATION) {
+                    Result.failure(com.glueck.app.core.contracts.ContractError.Forbidden("Medication scope denied"))
+                } else {
+                    accessChecker.checkAccess(actorId, profileId, scope, action, engagementId, serverNowEpochMillis)
+                }
+        }
+        val vm = emergencyViewModel(customAccessChecker = denyMedAccess)
+        vm.setMedsShared(true)
+        vm.exportAndOpenShortCard()
+
+        val pdf = vm.renderedPdf.value!!
+        assertFalse(com.glueck.app.core.contracts.CareScope.MEDICATION in pdf.includedScopes)
+        assertTrue(com.glueck.app.core.contracts.CareScope.PROFILE_CORE in pdf.includedScopes)
+        assertTrue(pdf.excludedPrivateNotes)
+
+        // Sign out immediately clears preview and rendered PDF bytes from memory
+        auth.signOut()
+        assertEquals(null, vm.shortCardPreview.value)
+        assertEquals(null, vm.renderedPdf.value)
+        assertEquals(UiState.Error(R.string.g5_error_signed_out), vm.state.value)
     }
 
     @Test

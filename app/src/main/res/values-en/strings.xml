@@ -1839,4 +1839,6 @@ before shift transfer.</string>
     <string name="g5_s13_cat_health">Health</string>
     <string name="g5_s13_cat_location">Location</string>
     <string name="g5_s13_cat_sync">Sync</string>
+    <string name="g5_s12_exporting_pdf">Creating PDF…</string>
+    <string name="g5_s12_share_pdf_error">Could not export or share the emergency card PDF.</string>
 </resources>

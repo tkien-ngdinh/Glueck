@@ -40,8 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +86,10 @@ import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
 import com.glueck.app.features.g5_experience_location.ui.common.G5Notice
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
 import com.glueck.app.features.g5_experience_location.ui.common.G5WarningCard
+import androidx.core.content.FileProvider
+import com.glueck.app.core.contracts.RenderedPdfReport
 import com.glueck.app.features.g5_experience_location.ui.common.g5FormatTime
+import java.io.File
 
 @Composable
 fun EmergencyCardRoute(
@@ -99,6 +106,8 @@ fun EmergencyCardRoute(
     val showEditDialog by viewModel.showEditDialog.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val shortCardPreview by viewModel.shortCardPreview.collectAsStateWithLifecycle()
+    val renderedPdf by viewModel.renderedPdf.collectAsStateWithLifecycle()
+    val isExportingPdf by viewModel.isExportingPdf.collectAsStateWithLifecycle()
 
     EmergencyCardScreen(
         state = state,
@@ -111,6 +120,8 @@ fun EmergencyCardRoute(
         showEditDialog = showEditDialog,
         isSaving = isSaving,
         shortCardPreview = shortCardPreview,
+        renderedPdf = renderedPdf,
+        isExportingPdf = isExportingPdf,
         onBack = onBack,
         onRetry = viewModel::retry,
         onToggleSimulateStale = viewModel::toggleSimulateStale,
@@ -126,6 +137,7 @@ fun EmergencyCardRoute(
         onCloseSource = viewModel::closeSource,
         onExportShortCard = viewModel::exportAndOpenShortCard,
         onCloseShortCardPreview = viewModel::closeShortCardPreview,
+        onSharePdfFailed = viewModel::reportSharePdfError,
     )
 }
 
@@ -141,6 +153,8 @@ fun EmergencyCardScreen(
     showEditDialog: Boolean = false,
     isSaving: Boolean = false,
     shortCardPreview: ShortEmergencyCard? = null,
+    renderedPdf: RenderedPdfReport? = null,
+    isExportingPdf: Boolean = false,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onToggleSimulateStale: () -> Unit,
@@ -156,11 +170,13 @@ fun EmergencyCardScreen(
     onCloseSource: () -> Unit = {},
     onExportShortCard: () -> Unit = {},
     onCloseShortCardPreview: () -> Unit = {},
+    onSharePdfFailed: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -398,9 +414,11 @@ fun EmergencyCardScreen(
                         onClick = onOpenSource,
                     )
                     G5ChoiceChip(
-                        label = stringResource(R.string.g5_s12_export_short),
-                        selected = shortCardPreview != null,
-                        onClick = onExportShortCard,
+                        label = stringResource(
+                            if (isExportingPdf) R.string.g5_s12_exporting_pdf else R.string.g5_s12_export_short,
+                        ),
+                        selected = shortCardPreview != null || isExportingPdf,
+                        onClick = { if (!isExportingPdf) onExportShortCard() },
                     )
                     G5ChoiceChip(
                         label = stringResource(R.string.g5_s12_toggle_stale),
@@ -535,14 +553,6 @@ fun EmergencyCardScreen(
             if (shortCardPreview != null) {
                 val staleBadgeText = stringResource(R.string.g5_s12_short_card_stale_badge)
                 val exportTitle = stringResource(R.string.g5_s12_short_card_export_open)
-                val shareText = buildString {
-                    appendLine(shortCardPreview.title)
-                    appendLine(shortCardPreview.subtitle)
-                    if (shortCardPreview.isStaleSource) {
-                        appendLine("[!] $staleBadgeText")
-                    }
-                    shortCardPreview.summaryLines.forEach { appendLine("• $it") }
-                }
                 AlertDialog(
                     onDismissRequest = onCloseShortCardPreview,
                     icon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
@@ -563,18 +573,56 @@ fun EmergencyCardScreen(
                     },
                     confirmButton = {
                         TextButton(
+                            enabled = renderedPdf != null,
                             onClick = {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, shortCardPreview.title)
-                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                val pdf = renderedPdf ?: run {
+                                    onSharePdfFailed()
+                                    onCloseShortCardPreview()
+                                    return@TextButton
                                 }
-                                runCatching {
-                                    context.startActivity(
-                                        Intent.createChooser(intent, exportTitle),
-                                    )
+                                val subject = shortCardPreview.title
+                                scope.launch {
+                                    val shareIntent = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val dir = File(context.cacheDir, "c12-reports").apply { mkdirs() }
+                                            // Prune previous exported PDFs to avoid accumulating PHI copies in cache.
+                                            dir.listFiles()?.forEach { old -> old.delete() }
+                                            val safeName = pdf.fileName
+                                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                                .ifBlank { "ice_card.pdf" }
+                                            val pdfFile = File(dir, safeName)
+                                            val canonicalDir = dir.canonicalPath + File.separator
+                                            check(pdfFile.canonicalPath.startsWith(canonicalDir)) {
+                                                "Invalid PDF output path"
+                                            }
+                                            pdfFile.writeBytes(pdf.pdfBytes)
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.c12.report",
+                                                pdfFile,
+                                            )
+                                            Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/pdf"
+                                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                        }.getOrNull()
+                                    }
+                                    if (shareIntent == null) {
+                                        onSharePdfFailed()
+                                    } else {
+                                        val launched = runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, exportTitle),
+                                            )
+                                        }.isSuccess
+                                        if (!launched) {
+                                            onSharePdfFailed()
+                                        }
+                                    }
+                                    onCloseShortCardPreview()
                                 }
-                                onCloseShortCardPreview()
                             },
                         ) {
                             Text(exportTitle)

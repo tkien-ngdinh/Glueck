@@ -1840,4 +1840,6 @@ trước khi chuyển ca.</string>
     <string name="g5_s13_cat_health">Sức khỏe</string>
     <string name="g5_s13_cat_location">Vị trí</string>
     <string name="g5_s13_cat_sync">Đồng bộ</string>
+    <string name="g5_s12_exporting_pdf">Đang tạo PDF…</string>
+    <string name="g5_s12_share_pdf_error">Không thể xuất hoặc mở chia sẻ tệp PDF thẻ khẩn cấp.</string>
 </resources>
