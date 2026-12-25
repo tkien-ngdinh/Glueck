@@ -1825,4 +1825,19 @@ trước khi chuyển ca.</string>
     <string name="g4_c10_btn_post_event">Đăng sự kiện cộng đồng</string>
     <string name="g4_c10_msg_event_posted">Đã ghi nhận sự kiện vào bảng điều phối.</string>
     <string name="g4_c10_err_blank_event">Vui lòng nhập tiêu đề sự kiện trước khi đăng.</string>
+    <string name="g5_s13_active_profile_label">Hồ sơ đang xem: %1$s</string>
+    <string name="g5_s13_switch_profile">Đổi</string>
+    <string name="g5_s13_switch_profile_title">Chọn hồ sơ gia đình</string>
+    <string name="g5_s13_selected_badge">Đang chọn</string>
+    <string name="g5_s13_urgent_badge">Ưu tiên</string>
+    <string name="g5_s13_hero_profile_sub">Hồ sơ %1$s</string>
+    <string name="g5_s13_hero_next_dose">Liều kế tiếp</string>
+    <string name="g5_s13_hero_no_upcoming">Chưa có lịch thuốc sắp tới</string>
+    <string name="g5_s13_hero_no_time">Trống</string>
+    <string name="g5_s13_hero_status_upcoming">Sắp tới</string>
+    <string name="g5_s13_hero_status_clear">Ổn định</string>
+    <string name="g5_s13_cat_med">Thuốc</string>
+    <string name="g5_s13_cat_health">Sức khỏe</string>
+    <string name="g5_s13_cat_location">Vị trí</string>
+    <string name="g5_s13_cat_sync">Đồng bộ</string>
 </resources>

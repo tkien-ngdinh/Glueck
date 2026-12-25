@@ -55,6 +55,14 @@ data class FamilyQueueItem(
     val category: QueueCategory,
     val urgent: Boolean,
     val targetScreen: ScreenId,
+    val priorityReason: String? = null,
+    val priorityOrder: Int = 100,
+    val timeLabel: String? = null,
+)
+
+data class HomeProfileOption(
+    val profileId: String,
+    val displayName: String,
 )
 
 data class WidgetPreviewData(
@@ -71,6 +79,7 @@ data class FamilyHomeSnapshot(
     val profileName: String,
     val queue: List<FamilyQueueItem>,
     val widget: WidgetPreviewData,
+    val availableProfiles: List<HomeProfileOption> = emptyList(),
 )
 
 enum class AssistantActionKind {

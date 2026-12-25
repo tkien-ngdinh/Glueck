@@ -1824,4 +1824,19 @@ before shift transfer.</string>
     <string name="g4_c10_btn_post_event">Post Community Event</string>
     <string name="g4_c10_msg_event_posted">Event recorded on the coordination board.</string>
     <string name="g4_c10_err_blank_event">Please enter an event title before posting.</string>
+    <string name="g5_s13_active_profile_label">Active profile: %1$s</string>
+    <string name="g5_s13_switch_profile">Switch</string>
+    <string name="g5_s13_switch_profile_title">Select family profile</string>
+    <string name="g5_s13_selected_badge">Selected</string>
+    <string name="g5_s13_urgent_badge">Urgent</string>
+    <string name="g5_s13_hero_profile_sub">%1$s profile</string>
+    <string name="g5_s13_hero_next_dose">Next dose</string>
+    <string name="g5_s13_hero_no_upcoming">No upcoming doses</string>
+    <string name="g5_s13_hero_no_time">Clear</string>
+    <string name="g5_s13_hero_status_upcoming">Upcoming</string>
+    <string name="g5_s13_hero_status_clear">On track</string>
+    <string name="g5_s13_cat_med">Meds</string>
+    <string name="g5_s13_cat_health">Health</string>
+    <string name="g5_s13_cat_location">Location</string>
+    <string name="g5_s13_cat_sync">Sync</string>
 </resources>

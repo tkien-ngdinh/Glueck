@@ -25,6 +25,7 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRemot
 import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreLocationShareRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.FirestoreLocationSource
+import com.glueck.app.features.g5_experience_location.data.LiveFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.IceCardRemoteGateway
@@ -33,7 +34,6 @@ import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
-import com.glueck.app.features.g5_experience_location.data.UnavailableFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableVietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
@@ -155,9 +155,10 @@ abstract class G5DiModule {
         fun provideFamilyHomeRepository(
             mode: DataSourceMode,
             fake: Provider<FakeFamilyHomeRepository>,
+            live: Provider<LiveFamilyHomeRepository>,
         ): FamilyHomeRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableFamilyHomeRepository
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
         }
 
         @Provides

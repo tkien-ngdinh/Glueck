@@ -135,6 +135,7 @@ fun G5HomeRoute(
             viewModel.resolveConflict(conflict.operationId, resolution)
         },
         onSimulateDemoConflict = viewModel::simulateSyncConflict,
+        onSelectProfile = viewModel::selectProfile,
     )
 }
 
@@ -158,6 +159,7 @@ fun G5HomeScreen(
     onDismissConflictDialog: () -> Unit,
     onResolveConflict: (SyncConflictItem, SyncConflictResolution) -> Unit,
     onSimulateDemoConflict: () -> Unit,
+    onSelectProfile: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -169,6 +171,7 @@ fun G5HomeScreen(
     val settingsDesc = stringResource(R.string.app_settings_title)
     var showSearchSheet by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -361,9 +364,25 @@ fun G5HomeScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s13_queue_empty) {
+        G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s13_queue_empty) { snapshot ->
+            val heroProfileLabel = snapshot.profileName.ifBlank { session.displayName.ifBlank { snapshot.profileId } }
+            val nextMedTitle = snapshot.widget.nextMedicationTitle?.takeIf { it.isNotBlank() }
+            val nextMedTime = snapshot.widget.nextMedicationTime?.takeIf { it.isNotBlank() }
+            val heroBadgeText = when {
+                conflicts.isNotEmpty() -> stringResource(R.string.g5_s13_urgent_badge)
+                nextMedTitle != null -> stringResource(R.string.g5_s13_hero_status_upcoming)
+                else -> stringResource(R.string.g5_s13_hero_status_clear)
+            }
+            val heroSubtitle = if (heroProfileLabel.isNotBlank()) {
+                stringResource(R.string.g5_s13_hero_profile_sub, heroProfileLabel)
+            } else {
+                stringResource(R.string.showcase_s13_hero_sub)
+            }
+            val heroHeadline = nextMedTitle ?: stringResource(R.string.g5_s13_hero_no_upcoming)
+            val heroTimeText = nextMedTime ?: stringResource(R.string.g5_s13_hero_no_time)
+
             Column {
-            // Hero card matching ShowcaseS13FamilyHome (30dp radius, 181dp fixed height in normal mode)
+            // Hero card matching Figma S13 (30dp radius, 181dp fixed height in normal mode), bound to live snapshot
             val heroShape = RoundedCornerShape(30.dp)
             Surface(
                 shape = heroShape,
@@ -373,7 +392,13 @@ fun G5HomeScreen(
                     .fillMaxWidth()
                     .clip(heroShape)
                     .glueckHeroMesh(cornerRadius = 30.dp)
-                    .clickable { onOpenScreen(GlueckScreen.S04MedicationToday) },
+                    .clickable {
+                        if (conflicts.isNotEmpty()) {
+                            onOpenConflictDialog()
+                        } else {
+                            onOpenScreen(GlueckScreen.S04MedicationToday)
+                        }
+                    },
             ) {
                 if (isEasyMode) {
                     Column(
@@ -382,30 +407,43 @@ fun G5HomeScreen(
                             .padding(horizontal = 18.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(spacing.md),
                     ) {
-                        G5HomeHeroHeader(isDark = isDark)
+                        G5HomeHeroHeader(
+                            isDark = isDark,
+                            title = stringResource(R.string.showcase_s13_hero_title),
+                            subtitle = heroSubtitle,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.showcase_s13_hero_starts_in),
+                                    text = stringResource(
+                                        if (nextMedTitle != null) R.string.g5_s13_hero_next_dose else R.string.showcase_s13_hero_starts_in,
+                                    ),
                                     style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                     color = Color(0xFFCAF0E9),
                                 )
                                 Text(
-                                    text = stringResource(R.string.showcase_s13_hero_countdown),
-                                    style = MaterialTheme.typography.displayLarge,
+                                    text = heroHeadline,
+                                    style = if (nextMedTitle != null) {
+                                        MaterialTheme.typography.headlineMedium
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
                                     color = extended.onHeroGradient,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            Spacer(modifier = Modifier.width(spacing.sm))
                             Column(
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.showcase_s13_hero_window),
+                                    text = heroTimeText,
                                     style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.sp),
                                     color = extended.heroBadgeText,
                                 )
@@ -414,7 +452,7 @@ fun G5HomeScreen(
                                     color = extended.heroBadgeSurface,
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.showcase_s13_hero_confirmed),
+                                        text = heroBadgeText,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = extended.heroBadgeText,
                                         modifier = Modifier.padding(horizontal = spacing.md, vertical = 4.dp),
@@ -432,54 +470,72 @@ fun G5HomeScreen(
                     ) {
                         G5HomeHeroHeader(
                             isDark = isDark,
+                            title = stringResource(R.string.showcase_s13_hero_title),
+                            subtitle = heroSubtitle,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(start = 18.dp, end = 18.dp, top = 18.dp),
                         )
-                        Text(
-                            text = stringResource(R.string.showcase_s13_hero_starts_in),
-                            style = GlueckTextStyles.body13Regular.copy(
-                                letterSpacing = (-0.51).sp,
-                                lineHeight = 16.sp,
-                            ),
-                            color = Color(0xFFCAF0E9),
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(start = 18.dp, top = 74.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.showcase_s13_hero_countdown),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = extended.onHeroGradient,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 18.dp, top = 81.dp),
-                        )
+                                .padding(start = 18.dp, end = 136.dp, top = 74.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (nextMedTitle != null) R.string.g5_s13_hero_next_dose else R.string.showcase_s13_hero_starts_in,
+                                ),
+                                style = GlueckTextStyles.body13Regular.copy(
+                                    letterSpacing = (-0.51).sp,
+                                    lineHeight = 16.sp,
+                                ),
+                                color = Color(0xFFCAF0E9),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = heroHeadline,
+                                style = if (heroHeadline.length <= 10) {
+                                    MaterialTheme.typography.displayLarge
+                                } else {
+                                    MaterialTheme.typography.headlineMedium
+                                },
+                                color = extended.onHeroGradient,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 85.dp, end = 32.dp),
+                                .padding(top = 85.dp, end = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = stringResource(R.string.showcase_s13_hero_window),
+                                text = heroTimeText,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     letterSpacing = 0.sp,
                                     lineHeight = 20.sp,
                                 ),
                                 color = extended.heroBadgeText,
+                                maxLines = 1,
                             )
                             Spacer(modifier = Modifier.height(7.dp))
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = extended.heroBadgeSurface,
-                                modifier = Modifier.size(width = 89.dp, height = 24.dp),
+                                modifier = Modifier.heightIn(min = 24.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                ) {
                                     Text(
-                                        text = stringResource(R.string.showcase_s13_hero_confirmed),
-                                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = (-0.56).sp),
+                                        text = heroBadgeText,
+                                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = (-0.4).sp),
                                         color = extended.heroBadgeText,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -729,51 +785,77 @@ fun G5HomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             GlueckCard(
-                modifier = Modifier.heightIn(min = 244.dp),
+                modifier = Modifier.heightIn(min = 120.dp),
                 shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 border = null,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    G5TimelineItem(
-                        time = "15:18",
-                        title = stringResource(R.string.showcase_s13_tl_1_title),
-                        subtitle = stringResource(R.string.showcase_s13_tl_1_sub),
-                        badge = stringResource(R.string.showcase_s13_tl_1_badge),
-                        tone = GlueckBadgeTone.Teal,
-                        active = true,
-                        showTopLine = false,
-                        showBottomLine = true,
-                        onClick = {
-                            if (conflicts.isNotEmpty()) {
-                                onOpenConflictDialog()
+                    if (snapshot.queue.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.g5_s13_queue_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extended.textMuted,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
+                        )
+                    } else {
+                        snapshot.queue.forEachIndexed { index, item ->
+                            val subtitleWithReason = if (!item.priorityReason.isNullOrBlank()) {
+                                "${item.subtitle}\n${item.priorityReason}"
                             } else {
-                                onOpenScreen(GlueckScreen.S06VisitJourney)
+                                item.subtitle
                             }
-                        },
-                    )
-                    G5TimelineItem(
-                        time = "16:20",
-                        title = stringResource(R.string.showcase_s13_tl_2_title),
-                        subtitle = stringResource(R.string.showcase_s13_tl_2_sub),
-                        badge = stringResource(R.string.showcase_s13_tl_2_badge),
-                        tone = GlueckBadgeTone.Neutral,
-                        active = false,
-                        showTopLine = true,
-                        showBottomLine = true,
-                        onClick = { onOpenScreen(GlueckScreen.S04MedicationToday) },
-                    )
-                    G5TimelineItem(
-                        time = "18:40",
-                        title = stringResource(R.string.showcase_s13_tl_3_title),
-                        subtitle = stringResource(R.string.showcase_s13_tl_3_sub),
-                        badge = stringResource(R.string.showcase_s13_tl_3_badge),
-                        tone = GlueckBadgeTone.Neutral,
-                        active = false,
-                        showTopLine = true,
-                        showBottomLine = false,
-                        onClick = { onOpenScreen(GlueckScreen.S10SupportShifts) },
-                    )
+                            val badgeText = when {
+                                item.urgent -> stringResource(R.string.g5_s13_urgent_badge)
+                                item.category == QueueCategory.MEDICATION -> stringResource(R.string.g5_s13_cat_med)
+                                item.category == QueueCategory.HEALTH -> stringResource(R.string.g5_s13_cat_health)
+                                item.category == QueueCategory.LOCATION -> stringResource(R.string.g5_s13_cat_location)
+                                item.category == QueueCategory.SYNC -> stringResource(R.string.g5_s13_cat_sync)
+                                else -> ""
+                            }
+                            val badgeTone = when {
+                                item.urgent -> GlueckBadgeTone.Danger
+                                index == 0 -> GlueckBadgeTone.Teal
+                                else -> GlueckBadgeTone.Neutral
+                            }
+                            val timeSlot = item.timeLabel?.takeIf { it.isNotBlank() } ?: when (item.category) {
+                                QueueCategory.SYNC -> "T03"
+                                QueueCategory.LOCATION -> "LIVE"
+                                QueueCategory.MEDICATION -> snapshot.widget.nextMedicationTime ?: "--:--"
+                                QueueCategory.HEALTH -> "•"
+                            }
+                            G5TimelineItem(
+                                time = timeSlot,
+                                title = item.title,
+                                subtitle = subtitleWithReason,
+                                badge = badgeText,
+                                tone = badgeTone,
+                                active = index == 0,
+                                showTopLine = index > 0,
+                                showBottomLine = index < snapshot.queue.lastIndex,
+                                onClick = {
+                                    if (item.category == QueueCategory.SYNC && conflicts.isNotEmpty()) {
+                                        onOpenConflictDialog()
+                                    } else {
+                                        val target = when (item.targetScreen) {
+                                            ScreenId.S04 -> GlueckScreen.S04MedicationToday
+                                            ScreenId.S06 -> GlueckScreen.S06VisitJourney
+                                            ScreenId.S07 -> GlueckScreen.S07HealthTracking
+                                            ScreenId.S12 -> GlueckScreen.S12EmergencyCard
+                                            ScreenId.S13 -> GlueckScreen.S13HomeWidget
+                                            ScreenId.S14 -> GlueckScreen.S14VietnameseAssistant
+                                            ScreenId.S15 -> GlueckScreen.S15TrustedReading
+                                            ScreenId.S24 -> GlueckScreen.S24LocationSharing
+                                            else -> null
+                                        }
+                                        if (target != null) {
+                                            onOpenScreen(target)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = MaterialTheme.shapes.small,
@@ -820,86 +902,235 @@ fun G5HomeScreen(
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    text = stringResource(R.string.showcase_s13_edit),
+                    text = if (snapshot.availableProfiles.size > 1) {
+                        stringResource(R.string.g5_s13_switch_profile)
+                    } else {
+                        stringResource(R.string.showcase_s13_edit)
+                    },
                     style = MaterialTheme.typography.labelLarge,
-                    color = extended.textMuted,
-                    modifier = Modifier.clickable { onOpenScreen(GlueckScreen.S01ProfileTimeline) },
+                    color = if (snapshot.availableProfiles.size > 1) MaterialTheme.colorScheme.primary else extended.textMuted,
+                    modifier = Modifier.clickable {
+                        if (snapshot.availableProfiles.size > 1) {
+                            showProfileSheet = true
+                        } else {
+                            onOpenScreen(GlueckScreen.S01ProfileTimeline)
+                        }
+                    },
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlueckCard(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 120.dp)
-                        .semantics { contentDescription = s12Desc },
-                    border = null,
-                    onClick = { onOpenScreen(GlueckScreen.S12EmergencyCard) },
+            if (snapshot.availableProfiles.isNotEmpty()) {
+                val visibleCards = snapshot.availableProfiles.take(2)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = extended.brandSoft,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_briefcase),
-                                contentDescription = null,
-                                tint = extended.onBrandSoft,
-                                modifier = Modifier.size(18.dp),
+                    visibleCards.forEach { option ->
+                        val isSelected = option.profileId == snapshot.profileId
+                        GlueckCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 110.dp),
+                            border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                            onClick = { onSelectProfile(option.profileId) },
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = extended.brandSoft,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_nav_profiles),
+                                        contentDescription = null,
+                                        tint = extended.onBrandSoft,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(spacing.sm))
+                            Text(
+                                text = option.displayName.ifBlank { option.profileId },
+                                style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isSelected) R.string.g5_s13_selected_badge else R.string.g5_s13_switch_profile,
+                                ),
+                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else extended.textMuted,
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = "Minh Anh",
-                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.showcase_s13_profile_1_sub),
-                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                        color = extended.textMuted,
-                    )
+                    if (visibleCards.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
-                GlueckCard(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 120.dp)
-                        .semantics { contentDescription = s24Desc },
-                    border = null,
-                    onClick = { onOpenScreen(GlueckScreen.S24LocationSharing) },
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isDark) Color(0xFF3B2C1B) else Color(0xFFFEF6EE),
-                        modifier = Modifier.size(40.dp),
+                    GlueckCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = s12Desc },
+                        border = null,
+                        onClick = { onOpenScreen(GlueckScreen.S12EmergencyCard) },
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_heart_outline),
-                                contentDescription = null,
-                                tint = if (isDark) Color(0xFFFDB022) else Color(0xFFF79009),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.screen_s12_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = stringResource(R.string.showcase_s13_profile_2_name),
-                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.showcase_s13_profile_2_sub),
-                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                        color = extended.textMuted,
-                    )
+                    GlueckCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = s24Desc },
+                        border = null,
+                        onClick = { onOpenScreen(GlueckScreen.S24LocationSharing) },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.screen_s24_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlueckCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 120.dp)
+                            .semantics { contentDescription = s12Desc },
+                        border = null,
+                        onClick = { onOpenScreen(GlueckScreen.S12EmergencyCard) },
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = extended.brandSoft,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_briefcase),
+                                    contentDescription = null,
+                                    tint = extended.onBrandSoft,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(spacing.sm))
+                        Text(
+                            text = heroProfileLabel.ifBlank { stringResource(R.string.screen_s12_title) },
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s13_profile_1_sub),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+                    }
+                    GlueckCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 120.dp)
+                            .semantics { contentDescription = s24Desc },
+                        border = null,
+                        onClick = { onOpenScreen(GlueckScreen.S24LocationSharing) },
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isDark) Color(0xFF3B2C1B) else Color(0xFFFEF6EE),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_heart_outline),
+                                    contentDescription = null,
+                                    tint = if (isDark) Color(0xFFFDB022) else Color(0xFFF79009),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(spacing.sm))
+                        Text(
+                            text = stringResource(R.string.showcase_s13_profile_2_name),
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s13_profile_2_sub),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+                    }
+                }
+            }
+
+            if (showProfileSheet) {
+                ModalBottomSheet(
+                    onDismissRequest = { showProfileSheet = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.screenPadding, vertical = spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g5_s13_switch_profile_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        snapshot.availableProfiles.forEach { option ->
+                            val isSelected = option.profileId == snapshot.profileId
+                            GlueckCard(
+                                onClick = {
+                                    showProfileSheet = false
+                                    onSelectProfile(option.profileId)
+                                },
+                                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = option.displayName.ifBlank { option.profileId },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (isSelected) {
+                                        GlueckStatusBadge(
+                                            text = stringResource(R.string.g5_s13_selected_badge),
+                                            tone = GlueckBadgeTone.Teal,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(spacing.lg))
+                    }
                 }
             }
 
@@ -1090,6 +1321,8 @@ fun G5HomeScreen(
 @Composable
 private fun G5HomeHeroHeader(
     isDark: Boolean,
+    title: String,
+    subtitle: String,
     modifier: Modifier = Modifier,
 ) {
     val extended = GlueckTheme.colors
@@ -1119,7 +1352,7 @@ private fun G5HomeHeroHeader(
             }
             Column {
                 Text(
-                    text = stringResource(R.string.showcase_s13_hero_title),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         letterSpacing = (-0.37).sp,
                         lineHeight = 20.sp,
@@ -1127,7 +1360,7 @@ private fun G5HomeHeroHeader(
                     color = extended.onHeroGradient,
                 )
                 Text(
-                    text = stringResource(R.string.showcase_s13_hero_sub),
+                    text = subtitle,
                     style = GlueckTextStyles.body13Regular.copy(
                         letterSpacing = (-0.43).sp,
                         lineHeight = 16.sp,

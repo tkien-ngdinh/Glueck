@@ -6,6 +6,7 @@ import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.UserSession
+import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.SyncConflictItem
 import com.glueck.app.core.contracts.SyncConflictResolution
 import com.glueck.app.core.contracts.SyncEngine
@@ -13,7 +14,7 @@ import com.glueck.app.core.contracts.SyncOperation
 import com.glueck.app.core.contracts.SyncOutboxStatus
 import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.ui.UiState
-import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
+import com.glueck.app.features.g5_experience_location.data.FirestoreEmergencyCardSyncAdapter
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
@@ -30,23 +31,44 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class G5HomeViewModel @Inject constructor(
+class G5HomeViewModel internal constructor(
     private val auth: AuthRepository,
-    private val easyModeManager: EasyModeManager,
+    overrideEasyMode: StateFlow<Boolean>,
+    private val onSetEasyMode: (Boolean) -> Unit,
     private val syncEngine: SyncEngine,
     private val repository: FamilyHomeRepository,
+    private val accessChecker: AccessChecker,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        auth: AuthRepository,
+        easyModeManager: EasyModeManager,
+        syncEngine: SyncEngine,
+        repository: FamilyHomeRepository,
+        accessChecker: AccessChecker,
+    ) : this(
+        auth = auth,
+        overrideEasyMode = easyModeManager.easyMode,
+        onSetEasyMode = { easyModeManager.setEasyMode(it) },
+        syncEngine = syncEngine,
+        repository = repository,
+        accessChecker = accessChecker,
+    )
 
     private val seq = AtomicLong(0L)
     private val reload = MutableStateFlow(0)
+    private var lastObservedSessionKey: Pair<String, String?>? = null
+    private var lastFailedProfileSyncKey: Pair<String, String>? = null
 
     val session: StateFlow<UserSession> = auth.currentSession
-    val easyMode: StateFlow<Boolean> = easyModeManager.easyMode
+    val easyMode: StateFlow<Boolean> = overrideEasyMode
 
     private val _state = MutableStateFlow<UiState<FamilyHomeSnapshot>>(UiState.Loading)
     val state: StateFlow<UiState<FamilyHomeSnapshot>> = _state.asStateFlow()
@@ -69,14 +91,30 @@ class G5HomeViewModel @Inject constructor(
                 .map { Triple(it.isSignedIn, it.uid, it.activeProfileId) }
                 .distinctUntilChanged()
                 .flatMapLatest { (signedIn, uid, activeProfile) ->
+                    val nextKey = if (signedIn && uid.isNotBlank()) uid to activeProfile else null
+                    if (nextKey != lastObservedSessionKey) {
+                        lastObservedSessionKey = nextKey
+                        _showConflictDialog.value = false
+                        _message.value = null
+                        _state.value = if (signedIn && uid.isNotBlank()) {
+                            UiState.Loading
+                        } else {
+                            _conflicts.value = emptyList()
+                            UiState.Error(R.string.g5_error_signed_out)
+                        }
+                    }
                     if (!signedIn || uid.isBlank()) {
                         flowOf(Triple(false, "", null as String?) to (0 to emptyList<SyncConflictItem>()))
                     } else {
+                        val accessChanges = accessChecker.observeAccessChanged(uid)
+                            .map { Unit }
+                            .onStart { emit(Unit) }
                         combine(
                             syncEngine.observeOutboxForAccount(uid),
                             syncEngine.observeConflictsForAccount(uid),
+                            accessChanges,
                             reload,
-                        ) { outbox, conflictsList, _ ->
+                        ) { outbox, conflictsList, _, _ ->
                             val activePendingCount = outbox.count {
                                 it.status == SyncOutboxStatus.PENDING || it.status == SyncOutboxStatus.IN_FLIGHT
                             }
@@ -87,21 +125,51 @@ class G5HomeViewModel @Inject constructor(
                 .collectLatest { (sessionTriple, syncInfo) ->
                     val (signedIn, uid, activeProfile) = sessionTriple
                     val (pendingCount, conflictList) = syncInfo
-                    _conflicts.value = conflictList
                     if (!signedIn) {
                         _showConflictDialog.value = false
+                        _conflicts.value = emptyList()
                         _state.value = UiState.Error(R.string.g5_error_signed_out)
                         return@collectLatest
                     }
+                    _conflicts.value = conflictList
                     val profileId = activeProfile ?: "profile-self-001"
                     repository.loadHomeSnapshot(uid, profileId, pendingCount, conflictList.size)
-                        .onSuccess { _state.value = UiState.Success(it) }
+                        .onSuccess { snapshot ->
+                            val resolvedId = snapshot.profileId
+                            val shouldSyncActiveProfile = resolvedId.isNotBlank() &&
+                                resolvedId != activeProfile &&
+                                lastFailedProfileSyncKey != (uid to resolvedId)
+                            if (shouldSyncActiveProfile && snapshot.availableProfiles.any { it.profileId == resolvedId }) {
+                                val syncRes = auth.setActiveProfileFor(uid, resolvedId)
+                                if (syncRes.isSuccess) {
+                                    lastFailedProfileSyncKey = null
+                                    return@onSuccess
+                                }
+                                lastFailedProfileSyncKey = uid to resolvedId
+                            }
+                            _state.value = UiState.Success(snapshot)
+                        }
                         .onFailure { _state.value = UiState.Error(g5ErrorMessageRes(it)) }
                 }
         }
     }
 
     fun retry() = reload.update { it + 1 }
+
+    fun selectProfile(profileId: String) {
+        val current = auth.currentSession.value
+        if (!current.isSignedIn || current.uid.isBlank()) {
+            _message.value = R.string.g5_error_signed_out
+            return
+        }
+        if (profileId.isBlank() || profileId == current.activeProfileId) return
+        _showConflictDialog.value = false
+        _state.value = UiState.Loading
+        viewModelScope.launch {
+            auth.setActiveProfileFor(current.uid, profileId)
+                .onFailure { _message.value = g5ErrorMessageRes(it) }
+        }
+    }
 
     fun signIn(role: CareRole) {
         viewModelScope.launch { auth.signInDemo(role) }
@@ -112,7 +180,7 @@ class G5HomeViewModel @Inject constructor(
     }
 
     fun setEasyMode(enabled: Boolean) {
-        easyModeManager.setEasyMode(enabled)
+        onSetEasyMode(enabled)
     }
 
     fun simulateSyncConflict() {
@@ -122,21 +190,24 @@ class G5HomeViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val opId = "op-demo-conflict-${seq.incrementAndGet()}"
+            val opId = "op-ice-conflict-${System.currentTimeMillis()}-${seq.incrementAndGet()}"
+            val profileId = current.activeProfileId ?: "profile-self-001"
             syncEngine.enqueue(
                 SyncOperation(
                     operationId = opId,
                     accountId = current.uid,
-                    profileId = current.activeProfileId ?: "profile-self-001",
-                    entityType = DemoConflictSyncAdapter.entityType,
-                    entityId = "ice-card-01",
-                    baseRevision = 1L,
+                    profileId = profileId,
+                    entityType = FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE,
+                    entityId = profileId,
+                    baseRevision = 0L,
                     payloadJson = "Nhóm máu O+, Dị ứng Penicillin, Hải sản",
                     createdAtEpochMs = System.currentTimeMillis().coerceAtLeast(1L),
                 ),
             )
-            syncEngine.syncPending(current.uid)
-            _showConflictDialog.value = true
+            val batch = syncEngine.syncPending(current.uid).getOrNull()
+            if ((batch?.conflictCount ?: 0) > 0 || _conflicts.value.isNotEmpty()) {
+                _showConflictDialog.value = true
+            }
         }
     }
 
