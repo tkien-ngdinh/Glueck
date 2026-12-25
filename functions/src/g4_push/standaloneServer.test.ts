@@ -31,6 +31,7 @@ function createMinimalPushDeps(verifyUid = OWNER): {
   let verifyCount = 0;
 
   const store: PushStore = {
+    hasThresholdBreach: async () => false,
     getProfileOwner: async () => OWNER,
     getProfileGrant: async () => null,
     getCallPolicies: async () => [],
@@ -254,6 +255,7 @@ describe("Shared Firebase Auth Middleware & Standalone Render Server (#109)", ()
   it("treats fresh IN_PROGRESS inbox receipts safely without duplicate FCM fan-out (#81 follow-up)", async () => {
     let fcmCalls = 0;
     const store: PushStore = {
+      hasThresholdBreach: async () => false,
       getProfileOwner: async () => OWNER,
       getProfileGrant: async () => null,
       getCallPolicies: async () => [],

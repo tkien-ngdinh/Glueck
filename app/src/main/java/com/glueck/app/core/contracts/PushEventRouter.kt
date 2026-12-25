@@ -83,6 +83,7 @@ enum class PushEventType {
 
     /** C25: New message in a family or care channel (content never included in push). */
     CHAT_MESSAGE_NEW,
+    HEALTH_THRESHOLD_EXCEEDED,
 
     /** C02: Grant or CallPolicy changed/revoked/expired; client must re-evaluate UI & caches. */
     ACCESS_CHANGED,
@@ -101,6 +102,7 @@ enum class PushGenericTitleKey(val wireValue: String) {
     CALL_MISSED("push_title_call_missed"),
     HELP_REQUEST("push_title_help_request"),
     CHAT_MESSAGE("push_title_chat_message"),
+    HEALTH_THRESHOLD("push_title_health_threshold"),
     ACCESS_CHANGED("push_title_access_changed"),
     SYNC_HINT("push_title_sync_hint"),
     ;
@@ -160,4 +162,4 @@ data class PushRouteResult(
     val directive: PushRouteDirective,
     /** True when produced by FakePushEventRouter; never treated as real FCM delivery. */
     val isSimulated: Boolean = false,
-) 
+)

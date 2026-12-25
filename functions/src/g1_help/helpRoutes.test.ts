@@ -58,6 +58,7 @@ function setup() {
       }),
       getCallPolicies: async () => [],
       getCall: async () => null,
+      hasThresholdBreach: async () => false,
       getDeviceTokens: async (uid) => [{ tokenId: uid, token: `fcm_token_of_${uid}_device` }],
       deleteDeviceTokens: async () => undefined,
       claimPushInboxDelivery: async (uid, id) => (delivered.has(`${uid}/${id}`) ? "ALREADY_DELIVERED" : "CLAIMED"),

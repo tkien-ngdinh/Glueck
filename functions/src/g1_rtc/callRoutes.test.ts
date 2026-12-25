@@ -330,6 +330,7 @@ describe("T02b CALL_INCOMING from /calls/start", () => {
           ? [{ id: "p1", callerAccountId: "alice", calleeAccountId: "bob", profileId: "profile-1", engagementId: null, isRevoked: false, effectiveFromMs: 0, expiresAtMs: null, canInitiate: true, allowedAudio: true, allowedVideo: true }]
           : [],
         getCall: async () => null,
+        hasThresholdBreach: async () => false,
         getDeviceTokens: async () => [{ tokenId: "t1", token: "fcm_token_valid_device_001" }],
         deleteDeviceTokens: async () => undefined,
         claimPushInboxDelivery: async () => "CLAIMED",

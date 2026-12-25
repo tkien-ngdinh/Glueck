@@ -1717,6 +1717,7 @@ fun ShowcaseS07HealthLogForm(
     errorMessage: String? = null,
     metricActions: List<Pair<String, () -> Unit>> = emptyList(),
     profileName: String? = null,
+    initialDateText: String = "18/12",
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -1725,7 +1726,7 @@ fun ShowcaseS07HealthLogForm(
     var metric by rememberSaveable(defaultMetric) { mutableStateOf(defaultMetric) }
     var systolic by rememberSaveable { mutableStateOf("120 mmHg") }
     var diastolic by rememberSaveable { mutableStateOf("80 mmHg") }
-    var dateText by rememberSaveable { mutableStateOf("18/12") }
+    var dateText by rememberSaveable(initialDateText) { mutableStateOf(initialDateText) }
     var timeSlot by rememberSaveable { mutableIntStateOf(0) }
     var saveFeedbackCount by rememberSaveable { mutableIntStateOf(0) }
     var inputError by rememberSaveable { mutableStateOf(false) }

@@ -252,6 +252,7 @@ function createMemoryFixture(
   let transportOverride: PushTransport["sendDataMulticast"] | null = null;
 
   const store: PushStore = {
+    hasThresholdBreach: async () => false,
     getProfileOwner: async (profileId) => {
       ownerLookupCount += 1;
       return owners.get(profileId) ?? null;
@@ -320,6 +321,24 @@ function createMemoryFixture(
 }
 
 describe("T02b PushPayloadSanitizer & C02 Dispatch Core (#81)", () => {
+  it("sends a verified threshold alert only to its author and deduplicates the retry", async () => {
+    const fixture = createMemoryFixture();
+    fixture.deps.store.hasThresholdBreach = async (profileId, eventId, author) =>
+      profileId === PROFILE_ID && eventId === "c07-verified" && author === OWNER;
+    const body = {
+      recipientAccountIds: [OWNER], eventId: "c07-verified", eventType: "HEALTH_THRESHOLD_EXCEEDED",
+      targetRouteId: PROFILE_ID, genericTitleKey: "push_title_health_threshold",
+      occurredAtEpochMillis: NOW, profileId: PROFILE_ID,
+    };
+    const first = await dispatchPushEventCore(fixture.deps, OWNER, body);
+    assert.equal(first.ok && first.fcmSentCount, 1);
+    const retry = await dispatchPushEventCore(fixture.deps, OWNER, body);
+    assert.equal(retry.ok && retry.deduplicatedCount, 1);
+    assert.equal((await dispatchPushEventCore(fixture.deps, OWNER, { ...body, recipientAccountIds: [CAREGIVER] })).ok, false);
+    assert.equal((await dispatchPushEventCore(fixture.deps, OWNER, { ...body, eventId: "c07-unknown" })).ok, false);
+    assert.equal(fixture.sentCalls.length, 1);
+  });
+
   it("rejects sensitive PHI/PII keys, client-supplied recipientAccountId, traversal IDs, or missing required context", () => {
     const dirty = validateAndBuildPushPayload({
       recipientAccountIds: [CAREGIVER],
