@@ -17,7 +17,7 @@
 <rect id="Badge" x="172.251" y="292" width="67.498" height="28" rx="14" fill="#ecfdf3"/>
 <text x="206.025" y="310.2" font-family="Google Sans Flex" font-size="12" font-weight="600" letter-spacing="0.05" text-anchor="middle" fill="#067647">Còn hạn</text>
 <rect id="Card" x="16" y="336" width="380" height="212" rx="28" fill="#fff"/>
-<text x="34" y="366.4" font-family="Google Sans Flex" font-size="14" font-weight="400" letter-spacing="0.0" text-anchor="start" fill="#667085">Đủ dùng theo lịch</text>
+<text x="34" y="366.4" font-family="Google Sans Flex" font-size="14" font-weight="400" letter-spacing="0.0" text-anchor="start" fill="#667085">Đủ dùng (hồ sơ đang chọn)</text>
 <text x="378.15" y="366.4" font-family="Google Sans Flex" font-size="14" font-weight="600" letter-spacing="0.15" text-anchor="end" fill="#101828">4 ngày</text>
 <text x="34" y="406.4" font-family="Google Sans Flex" font-size="14" font-weight="400" letter-spacing="0.0" text-anchor="start" fill="#667085">Hạn dùng</text>
 <text x="378.15" y="406.4" font-family="Google Sans Flex" font-size="14" font-weight="600" letter-spacing="0.15" text-anchor="end" fill="#101828">12 thg 8, 2027</text>

@@ -921,11 +921,28 @@ test("C04 a correction without household rights leaves the stock to reconcile an
   await assertSucceeds(correctDose("second", "dose", { useStock: false }));
   assert.equal((await doseRow("dose")).corrections[0].reversal, "PENDING");
   assert.equal(await stockMicros(), amount);
+  // Canceled, the dose could never return its stock.
+  const cancel = version => updateDoc(access("owner", intakePath("dose")), { status: "CANCELED", version, changedAt: Date.now() });
+  await assertFails(cancel(4));
   await assertFails(confirmAgain("caregiver", "dose"));
   await assertSucceeds(confirmAgain("second", "dose", { held: true, movementId: "movement-dose" }));
   assert.equal(await stockMicros(), amount);
   // The record holds the first movement again, so someone with household rights can now give it back.
   await assertSucceeds(correctDose("caregiver", "dose"));
+  assert.equal(await stockMicros(), 2 * amount);
+  await assertSucceeds(cancel(6));
+});
+
+test("C05 a stale correction is denied like a missing right, and works on fresh data", async () => {
+  await seedLastStock(["dose", "other"], { quantity: "2.5", initialQuantity: "2.5", quantityMicros: 2 * amount, initialQuantityMicros: 2 * amount });
+  await confirmFromDifferentClient("caregiver", "dose");
+  await confirmFromDifferentClient("caregiver", "other");
+  // The balance another device has just changed: this is what the app has to tell apart from revoked rights.
+  await assertFails(correctDose("second", "dose", {
+    reversal: { beforeMicros: amount, afterMicros: 2 * amount }, stock: { quantity: "2.5", quantityMicros: 2 * amount },
+  }));
+  await assertSucceeds(correctDose("caregiver", "other"));
+  await assertSucceeds(correctDose("second", "dose"));
   assert.equal(await stockMicros(), 2 * amount);
 });
 

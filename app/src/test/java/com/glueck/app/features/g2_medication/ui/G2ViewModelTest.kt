@@ -65,6 +65,9 @@ import com.glueck.app.features.g2_medication.data.FakeLocalReminderScheduler
 import com.glueck.app.features.g2_medication.data.G2Access
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.ImportKind
+import com.glueck.app.features.g2_medication.data.IntakeCorrection
+import com.glueck.app.features.g2_medication.data.StockPosting
+import com.glueck.app.features.g2_medication.data.StockReversal
 import com.glueck.app.features.g2_medication.data.SNOOZE_MILLIS
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
 import com.glueck.app.features.g2_medication.data.demoVaccinations
@@ -650,6 +653,31 @@ class G2ViewModelTest {
         assertEquals(R.string.g2_s17_dose_due_error, viewModel.action.value.errorRes)
         assertEquals(listOf(added), viewModel.screen.value.data().review?.lines)
         assertEquals(draft, viewModel.drafts.value.of(added))
+    }
+
+    @Test
+    fun aDoseWaitingForItsStockIsExplainedBeforeAnythingIsSent() = runVmTest {
+        owner()
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val source = SavedPrescription("rx-new", MedicationProduct("Follow-up", null, null, null), now)
+        val held = demoOccurrence(now + 60_000L).copy(corrections = listOf(IntakeCorrection(1L, "Bấm nhầm", now, "uid", now, "uid", true,
+            StockPosting.POSTED, "movement-a", StockReversal.PENDING)))
+        val stopped = TransitionLine("dose-a", ChangeKind.STOP, null, listOf(held))
+        var sends = 0
+        val saved = object : G2Repository by repository(realMode) {
+            override suspend fun transition(profileId: String, changeSetId: String) =
+                TransitionReview(transitionId(listOf(source.id)), profileId, listOf(source), listOf(stopped))
+            override suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) { sends++ }
+        }
+        val viewModel = PrescriptionTransitionViewModel(
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now },
+        ).track()
+        runCurrent()
+
+        viewModel.apply(requireNotNull(viewModel.screen.value.data().review))
+        runCurrent()
+        assertEquals(0, sends)
+        assertEquals(R.string.g2_s17_stock_held_error, viewModel.action.value.errorRes)
     }
 
     private fun demoOccurrence(dueAt: Long) = SavedIntake(

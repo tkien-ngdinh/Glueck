@@ -125,10 +125,17 @@ Thông báo của lượt C04 có nút **Đã uống** và **Hoãn**. Mỗi nút
 - Kết quả cũ được nối vào `corrections` kèm `version`, `reason`, `correctedAt`, `correctedBy` và `reversal`. Rules cấm sửa phần tử cũ. Tối đa 20 lần sửa mỗi lượt.
 - Nếu lần uống đã trừ kho và người sửa có quyền ghi kho, lô được cộng lại đúng lượng đã trừ bằng bút toán `correction-{movementId}` loại `intakeReversal`. ID suy ra từ bút toán gốc nên chỉ tạo được một lần. Lô đã hết hạn vẫn nhận lại. Lý do và hồ sơ không ghi sang kho.
 - `reversal` là `NONE` (lần uống chưa trừ kho), `POSTED` (đã cộng lại) hoặc `PENDING` (thiếu quyền kho, lô vẫn bị trừ). Lượt `PENDING` khi xác nhận lại dùng lại bút toán cũ, không trừ thêm.
+- `PENDING` chỉ được ghi khi C02 xác nhận người sửa không có quyền kho. Rules từ chối cả lệnh ghi trên số dư đã cũ, nên khi bị từ chối app kiểm lại quyền kho: còn quyền thì chạy lại một lần trên dữ liệu mới, vẫn bị từ chối thì trả `Retryable` và giữ lệnh để thử lại. Lỗi mạng lúc kiểm quyền cũng trả lỗi, không thành `PENDING`.
+- Lượt đang `PENDING` không hủy lịch được, kể cả qua ChangeSet C17 (dừng hoặc đổi thuốc). App và Rules đều chặn, vì lượt đã hủy không còn đường trả kho. Để trả kho, xác nhận lại lượt rồi để người có quyền kho sửa.
+
+Giới hạn đã biết:
+
+- Kiểm kê sau lần ghi nhầm rồi mới sửa thì kho bị cộng dư. Ví dụ tồn 10, ghi nhầm còn 9, kiểm kê đúng 10, sửa thành 11. Cần kiểm kê lại sau khi sửa.
+- S04 chỉ hiện lượt đã xác nhận trong ngày, nên lượt ghi nhầm từ hôm trước chưa sửa được trên màn. Lệnh và Rules không giới hạn ngày.
 
 Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.
 
-Số ngày tồn C05 tính từ các lượt đã lưu của hồ sơ đang chọn, từ đầu ngày hôm nay, theo đúng thứ tự giờ. Không suy ra lịch lặp và không quy đổi đơn vị. Lượt sau hạn dùng của lô không được tính là đủ thuốc. Thiếu liên kết lô, khác đơn vị, không có lượt nào hoặc không có quyền đọc lịch đều trả "Chưa đủ dữ liệu quy đổi". Kết quả đánh dấu riêng trường hợp lịch kết thúc trước khi hết lô.
+Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang chọn, và nhãn trên S05 ghi rõ phạm vi này. Lô dùng chung cho nhiều hồ sơ sẽ hết sớm hơn. App không cộng lịch của hồ sơ khác vì quyền kho không cho đọc lịch uống. Cách tính bắt đầu từ đầu ngày hôm nay, theo đúng thứ tự giờ. Không suy ra lịch lặp và không quy đổi đơn vị. Lượt sau hạn dùng của lô không được tính là đủ thuốc. Thiếu liên kết lô, khác đơn vị, không có lượt nào hoặc không có quyền đọc lịch đều trả "Chưa đủ dữ liệu quy đổi". Kết quả đánh dấu riêng trường hợp lịch kết thúc trước khi hết lô.
 
 ### Vòng đời C21 từ #74
 

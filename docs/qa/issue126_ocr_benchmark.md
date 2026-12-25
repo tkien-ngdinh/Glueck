@@ -25,6 +25,8 @@
 
 Trường được tính đúng khi khớp hoàn toàn sau khi bỏ dấu, hoa/thường, khoảng trắng và dấu câu. Top-5 chỉ tính khi có đúng `source_id`. Người dùng tự chọn dòng trên màn, nên test lấy dòng OCR gần nhất với dòng in.
 
+Số lượng và đơn vị tách được **chỉ để đo, app chưa dùng**. Khi chọn một dòng OCR, form chỉ nhận tên và hàm lượng. Người dùng tự nhập số lượng và đơn vị khi ghi lô vào kho.
+
 Hai mốc so sánh của Top-5:
 
 - **Cách tách dòng trước #126: 22/59.** Truy vấn cũ giữ cả phần "SL: 28 viên" nên đơn thuốc chỉ đạt 4/28.

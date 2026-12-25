@@ -572,7 +572,9 @@ service cloud.firestore {
       let changed = next.diff(old).affectedKeys();
       return old.status in ['SCHEDULED', 'SNOOZED'] && next.version == old.version + 1
         && next.changedAt is int
-        && ((next.status == 'CANCELED' && changed.hasOnly(['version', 'status', 'changedAt']))
+        // A dose whose stock was not given back stays open: once canceled it could never return it (#126).
+        && ((next.status == 'CANCELED' && g2HeldMovement(old) == null
+              && changed.hasOnly(['version', 'status', 'changedAt']))
             || (next.status == 'SCHEDULED' && changed.hasOnly([
                   'version', 'status', 'changedAt', 'scheduledAt', 'dueAt', 'doseText', 'scheduleOrigin'
                 ])

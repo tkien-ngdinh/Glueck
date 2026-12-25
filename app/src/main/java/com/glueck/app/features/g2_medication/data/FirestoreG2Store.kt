@@ -246,6 +246,8 @@ internal class FirestoreG2Store @Inject constructor(
                         row.dueAtEpochMillis == chosenTime && row.doseText == command.dose))
                 ) return@runTransaction
                 requireOpen(current, command.version)
+                // A canceled dose can no longer give its stock back, so the lot has to be settled first.
+                if (chosenTime == null && current.heldMovementId != null) throw ContractError.Conflict()
                 val now = System.currentTimeMillis()
                 val change = mutableMapOf<String, Any?>(
                     "status" to targetStatus.name, "version" to command.version + 1, "changedAt" to now,
@@ -359,17 +361,13 @@ internal class FirestoreG2Store @Inject constructor(
             val current = ref.get(Source.SERVER).await().requiredIntake()
             if (current.wasCorrected(command.version, reason)) return@authorized
             val household = current.allocation?.householdId?.takeIf { current.movementId != null }
-            val useStock = household != null && g2Result {
-                access.require(household, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
-                access.require(household, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
-            }.isSuccess
-            try {
-                commitCorrection(ref, session, command.version, reason, useStock)
-            } catch (error: FirebaseFirestoreException) {
-                if (!useStock || error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
-                access.require(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE)
-                commitCorrection(ref, session, command.version, reason, useStock = false)
-            }
+            commitWithStock(
+                mayUseStock = {
+                    access.require(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE)
+                    household != null && access.mayWriteStock(household)
+                },
+                denied = { (it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED },
+            ) { useStock -> commitCorrection(ref, session, command.version, reason, useStock) }
         }
     }
 
@@ -794,6 +792,28 @@ internal class FirestoreG2Store @Inject constructor(
         if (current.occurrence.scheduleVersion != version ||
             current.occurrence.status !in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED)
         ) throw ContractError.Conflict()
+    }
+}
+
+/**
+ * Runs [commit] with the stock while the caller holds household rights. The rules deny a stale write just like a
+ * missing right, so a denial is checked again: the commit runs once more on fresh data and then asks for a retry.
+ * Only a caller who really has no rights saves without the stock.
+ */
+internal suspend fun commitWithStock(
+    mayUseStock: suspend () -> Boolean, denied: (Exception) -> Boolean, commit: suspend (useStock: Boolean) -> Unit,
+) {
+    var useStock = mayUseStock()
+    var again = false
+    while (true) {
+        try {
+            return commit(useStock)
+        } catch (error: Exception) {
+            if (!useStock || !denied(error)) throw error
+        }
+        useStock = mayUseStock()
+        if (useStock && again) throw ContractError.Retryable()
+        again = true
     }
 }
 

@@ -90,7 +90,10 @@ internal fun SavedIntake.nextMovementId(version: Long): String =
 
 /** Stock still held by the withdrawn record: confirming again must reuse it instead of taking a second amount. */
 internal val SavedIntake.heldMovementId: String?
-    get() = corrections.lastOrNull()?.takeIf { it.reversal == StockReversal.PENDING }?.movementId
+    get() = corrections.heldMovementId
+
+internal val List<IntakeCorrection>.heldMovementId: String?
+    get() = lastOrNull()?.takeIf { it.reversal == StockReversal.PENDING }?.movementId
 
 internal data class PurchaseDraft(val id: String, val product: MedicationProduct)
 

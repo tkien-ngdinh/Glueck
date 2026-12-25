@@ -26,6 +26,10 @@ EasyMode, gồm cả lúc mở bàn phím: VI Sáng, VI Tối, EN Sáng.
 
 ![EasyMode](android/easy.png)
 
+Lượt đang "Chờ kho" không hủy được lịch, hộp thoại dùng lại kiểu của "Hủy lịch uống": VI Sáng, VI Tối, VI EasyMode, EN EasyMode. Trạng thái này thêm sau review nên chưa có bản nháp.
+
+![Chưa hủy được lịch](android/cancel_held.png)
+
 Tỷ lệ điểm ảnh lệch trên 15, đo bằng `scripts/visual_review.py`, tính cả thanh trạng thái:
 
 | Frame | Sáng | Tối |
@@ -33,8 +37,8 @@ Tỷ lệ điểm ảnh lệch trên 15, đo bằng `scripts/visual_review.py`, 
 | `S04-DOSE` | 3,90% | 4,05% |
 | `S04-DOSE-RECORDED` | 3,24% | 3,55% |
 | `S04-CORRECT` | 3,52% | 3,48% |
-| `S05-LOT-DAYS` | 2,81% | 2,87% |
-| `S05-LOT-NODATA` | 3,39% | 3,46% |
+| `S05-LOT-DAYS` | 2,93% | 3,00% |
+| `S05-LOT-NODATA` | 3,52% | 3,60% |
 
 Khác bản nháp có chủ đích: mỗi dòng trong "Lịch sử sửa" có thêm giờ của lần ghi cũ, vì `CorrectionEvent` phải giữ được lần ghi trước. Ảnh `S05-LOT-NODATA` dùng dữ liệu test "8 viên", bản nháp ghi "5 hộp"; bố cục không đổi.
 
@@ -64,7 +68,9 @@ adb shell am instrument -w -e class com.glueck.app.features.g2_medication.ui.S04
 | | Kho đã trừ, người sửa không có quyền kho | Kho chưa đổi, chờ người có quyền kho |
 | | Kho chưa trừ | Không có gì để trả lại kho |
 | `S04-CORRECT` | Lý do trống hoặc quá 200 ký tự | Nút lưu tắt |
-| Đủ dùng theo lịch, S05 | Lô hết trước lịch | 4 ngày |
+| Hộp thoại "Hủy lịch" | Lượt đang "Chờ kho" | Chưa hủy được lịch, kèm cách trả thuốc về kho |
+| S17, áp dụng đổi đơn | Dừng hoặc đổi thuốc có lượt "Chờ kho" | Một lượt đang chờ trả thuốc về kho nên chưa áp dụng thay đổi nào |
+| Đủ dùng (hồ sơ đang chọn), S05 | Lô hết trước lịch | 4 ngày |
 | | Lịch hết trước lô | Hết lịch đã đặt (4 ngày) |
 | | Thiếu dữ liệu | Chưa đủ dữ liệu quy đổi |
 

@@ -32,6 +32,7 @@ import com.glueck.app.features.g2_medication.data.StockChange
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.StockMovementRecord
 import com.glueck.app.features.g2_medication.data.SupplyEstimate
+import com.glueck.app.features.g2_medication.data.dropsHeldStock
 import com.glueck.app.features.g2_medication.data.estimateSupply
 import com.glueck.app.features.g2_medication.data.MAX_CORRECTION_REASON
 import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
@@ -381,6 +382,7 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
             actionError(review.errorRes(ContractError.Conflict()))
             return reload()
         }
+        if (review.lines.any { it.dropsHeldStock(drafts.value.of(it)) }) return actionError(R.string.g2_s17_stock_held_error)
         execute(G2WriteKind.TRANSITION.name, { review.errorRes(it) }) {
             writes.submit(review.profileId, G2WriteCommand.Transition(review.id, review.sources.map(SavedPrescription::id), confirmed))
         }

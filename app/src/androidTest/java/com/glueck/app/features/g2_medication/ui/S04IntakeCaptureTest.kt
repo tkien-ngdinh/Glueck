@@ -133,6 +133,16 @@ class S04IntakeCaptureTest {
         button(R.string.g2_correction_save).performClick()
         assertEquals("Bấm nhầm lượt của mẹ", corrected)
 
+        // Stock that waits to be returned keeps the dose open: the dialog explains it and offers no cancellation.
+        val held = recorded.corrections.map { it.copy(reversal = StockReversal.PENDING) }
+        compose.runOnIdle { row = DayIntake(open.copy(scheduleVersion = 9L), corrections = held) }
+        compose.onNode(hasText(text(R.string.g2_cancel_schedule_short)) and hasClickAction()).performClick()
+        compose.onNode(hasText(text(R.string.g2_cancel_stock_held_title))).assertExists()
+        compose.onNode(hasText(text(R.string.g2_cancel_schedule))).assertDoesNotExist()
+        save("S04-CANCEL-HELD", suffix)
+        button(R.string.g2_keep_schedule).performClick()
+        compose.onNode(hasText(text(R.string.g2_cancel_stock_held_title))).assertDoesNotExist()
+
         compose.runOnIdle { page = "lot" }
         compose.onNode(hasText(compose.activity.resources.getQuantityString(R.plurals.g2_stock_supply_days, 4, 4))).assertExists()
         save("S05-LOT-DAYS", suffix)

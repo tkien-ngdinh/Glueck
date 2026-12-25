@@ -1580,6 +1580,7 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_dose_due">Có lượt uống vừa đến giờ</string>
     <string name="g2_s17_dose_due_body">Lượt này không còn nằm trong phần chuyển tiếp. Hãy tải lại rồi kiểm tra; các mục không đổi vẫn giữ lựa chọn của bạn.</string>
     <string name="g2_s17_reload">Tải lại lịch</string>
+    <string name="g2_s17_stock_held_error">Một lượt đang chờ trả thuốc về kho nên chưa áp dụng thay đổi nào. Hãy xử lý lượt đó ở lịch uống trước.</string>
     <string name="g2_s17_dose_due_error">Một lượt uống vừa đến giờ nên chưa áp dụng thay đổi nào. Lịch đã được tải lại, hãy kiểm tra rồi áp dụng.</string>
     <string name="g2_s21_doses">%1$d mũi</string>
     <string name="g2_s21_new_evidence">có chứng từ mới</string>
@@ -1792,6 +1793,8 @@ trước khi chuyển ca.</string>
     <string name="g2_stock_move_intake_reversed">Trả lại kho do sửa lần uống</string>
     <string name="g2_correction_reason_required">Cần lý do sửa, tối đa 200 ký tự.</string>
     <string name="g2_cancel_schedule_short">Hủy lịch</string>
+    <string name="g2_cancel_stock_held_title">Chưa hủy được lịch</string>
+    <string name="g2_cancel_stock_held">Kho vẫn đang trừ thuốc của lượt này. Người có quyền kho cần bấm “%1$s” rồi “%2$s” để trả thuốc về kho, sau đó mới hủy lịch.</string>
     <string name="g2_intake_time">Giờ uống</string>
     <string name="g2_intake_reminder_time">Giờ nhắc</string>
     <string name="g2_intake_planned_time">Giờ đã đặt</string>
@@ -1813,7 +1816,7 @@ trước khi chuyển ca.</string>
     <string name="g2_correction_original">Lần ghi cũ: %1$s</string>
     <string name="g2_correction_returned">Đã trả kho</string>
     <string name="g2_correction_waiting">Chờ kho</string>
-    <string name="g2_stock_supply">Đủ dùng theo lịch</string>
+    <string name="g2_stock_supply">Đủ dùng (hồ sơ đang chọn)</string>
     <string name="g2_stock_supply_unknown">Chưa đủ dữ liệu quy đổi</string>
     <plurals name="g2_stock_supply_days">
         <item quantity="other">%1$d ngày</item>

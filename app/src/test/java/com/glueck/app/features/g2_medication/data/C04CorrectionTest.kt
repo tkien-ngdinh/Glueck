@@ -108,6 +108,32 @@ class C04CorrectionTest {
         assertEquals("movement-dose", dose.copy(corrections = listOf(correction(StockReversal.PENDING))).heldMovementId)
     }
 
+    /** Rules answer a stale write and a missing right with the same denial. */
+    @Test fun aDeniedCorrectionLeavesTheStockOnlyWhenTheRightsAreGone() = runTest {
+        class Denied : Exception()
+        suspend fun run(rights: List<Boolean>, denials: Int): Pair<List<Boolean>, Throwable?> {
+            val left = rights.toMutableList()
+            val commits = mutableListOf<Boolean>()
+            val error = g2Result {
+                commitWithStock({ left.removeAt(0) }, { it is Denied }) { useStock ->
+                    commits += useStock
+                    if (commits.size <= denials) throw Denied()
+                }
+            }.exceptionOrNull()
+            return commits to error
+        }
+
+        assertEquals(listOf(true) to null, run(listOf(true), denials = 0))
+        assertEquals("Another device wrote first", listOf(true, true) to null, run(listOf(true, true), denials = 1))
+        assertEquals("The rights were revoked", listOf(true, false) to null, run(listOf(true, false), denials = 1))
+        assertEquals("No rights from the start", listOf(false) to null, run(listOf(false), denials = 0))
+        val (commits, error) = run(listOf(true, true, true), denials = 2)
+        assertEquals("Never saved without the stock", listOf(true, true), commits)
+        assertTrue(error is ContractError.Retryable)
+        assertTrue(run(listOf(false), denials = 1).second is Denied)
+        assertTrue(run(listOf(true, false), denials = 2).second is Denied)
+    }
+
     private fun correction(reversal: StockReversal) =
         IntakeCorrection(2L, "Bấm nhầm", now, "owner", now, "owner", true, StockPosting.POSTED, "movement-dose", reversal)
 

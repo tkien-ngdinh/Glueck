@@ -63,6 +63,17 @@ internal class G2Access @Inject constructor(
         return decision
     }
 
+    /** Whether the caller may post to the stock of [householdId]. Only a refusal is a no; a failed check is thrown. */
+    suspend fun mayWriteStock(householdId: String): Boolean = try {
+        require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
+        true
+    } catch (_: ContractError.Forbidden) {
+        false
+    } catch (_: ContractError.Expired) {
+        false
+    }
+
     suspend fun requireReminderAccess(profileId: String, scope: CareScope) {
         val before = session.value
         if (!before.isSignedIn || cleanup.isTransitioning) throw ContractError.Unauthenticated()

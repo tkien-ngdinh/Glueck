@@ -1579,6 +1579,7 @@ before shift transfer.</string>
     <string name="g2_s17_dose_due">A dose just came due</string>
     <string name="g2_s17_dose_due_body">This dose is no longer part of the transition. Reload and check again; unchanged items keep your choices.</string>
     <string name="g2_s17_reload">Reload schedule</string>
+    <string name="g2_s17_stock_held_error">A dose is waiting for its stock to be returned, so nothing was applied. Settle that dose in the schedule first.</string>
     <string name="g2_s17_dose_due_error">A dose just came due, so nothing was applied. The schedule was reloaded. Check it, then apply.</string>
     <string name="g2_s21_doses">%1$d doses</string>
     <string name="g2_s21_new_evidence">with new documents</string>
@@ -1791,6 +1792,8 @@ before shift transfer.</string>
     <string name="g2_stock_move_intake_reversed">Returned after a corrected dose</string>
     <string name="g2_correction_reason_required">A reason of up to 200 characters is required.</string>
     <string name="g2_cancel_schedule_short">Cancel dose</string>
+    <string name="g2_cancel_stock_held_title">This dose cannot be canceled yet</string>
+    <string name="g2_cancel_stock_held">Stock still counts this dose as used. Someone with stock access has to tap “%1$s”, then “%2$s” to return it. After that, the dose can be canceled.</string>
     <string name="g2_intake_time">Due</string>
     <string name="g2_intake_reminder_time">Reminder</string>
     <string name="g2_intake_planned_time">Planned</string>
@@ -1812,7 +1815,7 @@ before shift transfer.</string>
     <string name="g2_correction_original">Earlier record: %1$s</string>
     <string name="g2_correction_returned">Returned</string>
     <string name="g2_correction_waiting">Waiting</string>
-    <string name="g2_stock_supply">Lasts for the schedule</string>
+    <string name="g2_stock_supply">Lasts (selected profile)</string>
     <string name="g2_stock_supply_unknown">Not enough data</string>
     <plurals name="g2_stock_supply_days">
         <item quantity="one">%1$d day</item>

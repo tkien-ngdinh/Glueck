@@ -41,6 +41,7 @@ import com.glueck.app.features.g2_medication.data.MAX_CORRECTIONS
 import com.glueck.app.features.g2_medication.data.MAX_CORRECTION_REASON
 import com.glueck.app.features.g2_medication.data.StockPosting
 import com.glueck.app.features.g2_medication.data.StockReversal
+import com.glueck.app.features.g2_medication.data.heldMovementId
 import kotlinx.coroutines.delay
 
 /*
@@ -144,7 +145,17 @@ internal fun IntakePage(
             CorrectionHistory(row.corrections, intake.scheduleZoneId)
         }
     }
-    if (canceling) {
+    if (canceling && row.corrections.heldMovementId != null) {
+        // The server refuses it too: a canceled dose could never give its stock back.
+        AlertDialog(
+            onDismissRequest = { canceling = false },
+            title = { Text(stringResource(R.string.g2_cancel_stock_held_title)) },
+            text = { Text(stringResource(R.string.g2_cancel_stock_held, stringResource(R.string.g2_confirm_intake), stringResource(R.string.g2_correction_title))) },
+            confirmButton = {
+                TextButton(onClick = { canceling = false }) { Text(stringResource(R.string.g2_keep_schedule)) }
+            },
+        )
+    } else if (canceling) {
         AlertDialog(
             onDismissRequest = { canceling = false },
             title = { Text(stringResource(R.string.g2_cancel_schedule)) },

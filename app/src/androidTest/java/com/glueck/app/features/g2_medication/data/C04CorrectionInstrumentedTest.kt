@@ -141,6 +141,46 @@ class C04CorrectionInstrumentedTest {
         ids.delete()
     }
 
+    /** Doses of one lot corrected at the same moment: the rules deny the stale writes, yet every amount comes back. */
+    @Test
+    fun correctionsOfOneLotAtTheSameMomentAllReturnTheirStock() = runBlocking<Unit> {
+        requirePhase("race")
+        val (profile, household) = signInOwner()
+        val store = entry.store()
+        val product = MedicationProduct("Thuốc mẫu 126", null, null, null)
+        store.saveImport(MedicationImport("bill", profile, ImportKind.RECEIPT, product, null, null, false, household))
+        store.postPurchase(household, "bill", BigDecimal(10), "viên", System.currentTimeMillis() + 90 * DAY, "L126")
+        store.saveImport(MedicationImport("rx", profile, ImportKind.PRESCRIPTION, product, null, null, false))
+        val doses = List(3) { "race-$it-" + UUID.randomUUID() }
+        doses.forEach {
+            store.createIntake(profile, ScheduleInput(it, "rx", System.currentTimeMillis() + DAY, null,
+                IntakeAllocation(household, "lot-bill", BigDecimal("1.25"), "viên")))
+        }
+        var retries = 0
+        for (round in 0 until 4) {
+            val version = 1L + 2 * round
+            doses.forEach { store.confirm(profile, it, version) }
+            assertStock(household, "6.25")
+            coroutineScope {
+                doses.map { id ->
+                    async(Dispatchers.IO) {
+                        while (true) {
+                            val error = g2Result {
+                                store.correct(profile, G2WriteCommand.Correction(id, version + 1, "Lần $round"))
+                            }.exceptionOrNull() ?: break
+                            assertTrue("Only a retry may be asked for: $error", error is ContractError.Retryable)
+                            synchronized(doses) { retries++ }
+                        }
+                    }
+                }.forEach { it.await() }
+            }
+            doses.forEach { assertEquals(StockReversal.POSTED, store.intake(profile, it).corrections.last().reversal) }
+            assertStock(household, "10")
+        }
+        println("issue126 race retries: $retries")
+        entry.auth().signOut().getOrThrow()
+    }
+
     private suspend fun assertStock(household: String, quantity: String) {
         assertEquals(0, BigDecimal(quantity).compareTo(entry.store().lots(household).single().quantity))
     }
