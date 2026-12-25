@@ -54,6 +54,7 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         .collectAsStateWithLifecycle(initialValue = UiState.Loading)
     var profiles by remember(target) { mutableStateOf<List<Profile>>(emptyList()) }
     var linkedProfiles by remember(target) { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var resolvingLinks by remember(target) { mutableStateOf(false) }
     val linked = (links as? UiState.Success)?.data.orEmpty()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -63,9 +64,19 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         profiles = vm.profiles.visibleProfiles().getOrDefault(emptyList())
     }
     LaunchedEffect(target, linked) {
-        linkedProfiles = linked.mapNotNull { link ->
-            vm.profiles.profile(link.childProfileId).getOrNull()?.let { link.childProfileId to it }
-        }.toMap()
+        if (linked.isEmpty()) {
+            linkedProfiles = emptyMap()
+            resolvingLinks = false
+            return@LaunchedEffect
+        }
+        resolvingLinks = true
+        try {
+            linkedProfiles = linked.mapNotNull { link ->
+                vm.profiles.profile(link.childProfileId).getOrNull()?.let { link.childProfileId to it }
+            }.toMap()
+        } finally {
+            resolvingLinks = false
+        }
     }
     val original = (dueDate as? UiState.Success)?.data
     fun launchSave(action: suspend () -> Result<Unit>) {
@@ -88,8 +99,13 @@ internal fun MaternalProfileActions(target: G3Target, vm: MaternalProfileViewMod
         }
         if (linked.isNotEmpty()) {
             JournalText(stringResource(R.string.g3_linked_children))
-            for (link in linked) {
-                linkedProfiles[link.childProfileId]?.let { G3Note(it.displayName) }
+            val resolved = linked.mapNotNull { linkedProfiles[it.childProfileId] }
+            if (resolved.isEmpty() && resolvingLinks) {
+                G3Note(stringResource(R.string.g3_loading))
+            } else {
+                for (profile in resolved) {
+                    G3Note(profile.displayName)
+                }
             }
         }
         if (links is UiState.Success) {

@@ -124,11 +124,16 @@ internal fun HealthJournalEntryForm(
             .map { choice ->
                 stringResource(choice.label) to { if (choice == HealthMetric.Steps) onSteps() else onMeasure(choice) }
             }
+    val defaultDate = remember {
+        SimpleDateFormat("dd/MM", Locale.getDefault()).apply { timeZone = TimeZone.getDefault() }
+            .format(java.util.Date())
+    }
     ShowcaseS07HealthLogForm(
         onBack = back,
         onHistory = onHistory,
         metricActions = otherMetrics + listOfNotNull(onSymptoms?.let { stringResource(R.string.g3_symptoms) to it }),
         profileName = profileName,
+        initialDateText = defaultDate,
         saveEnabled = !saving,
         errorMessage = error?.let { stringResource(it) },
         onSaveValues = { systolic, diastolic, date, timeSlot ->
