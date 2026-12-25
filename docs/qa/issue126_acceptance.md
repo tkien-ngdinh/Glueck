@@ -13,6 +13,8 @@ Ngày 25/12/2026, nhánh `feat/126-t02a-actions-c04-correction-c03-benchmark`. A
 | Rules | `g2.rules.test.mjs` 33/33, `firestore.rules.test.mjs` 14/14, `c10.rules.test.mjs` 5/5 | Đạt |
 | Số ngày tồn C05 | `C05SupplyEstimateTest` | Đạt |
 | Giao diện S04, S05 | `S04IntakeCaptureTest`: 5 frame × Sáng/Tối × Normal/Easy, và sửa một lượt trên route FAKE: lưu lỗi thì giữ lý do, lưu lại thì kho được trả ([ảnh](../reviews/issue-126/README.md)) | Đạt |
+| Trạng thái mới, thông báo | `Issue126StatesCaptureTest`, `ReminderShadeCaptureTest`, `S17TransitionCaptureTest`: [ảnh từng trạng thái ở Sáng và Tối](../reviews/issue-126/README.md#ảnh-app-của-mọi-trạng-thái-mới) | Đạt |
+| Ngôn ngữ của thông báo | `ReminderReceiverTest#aReminderKeepsTheAppLanguageAfterTheAppIsClosed`: máy tiếng Anh, app tiếng Việt, đóng màn hình app rồi mới có nhắc. Thông báo vẫn là tiếng Việt | Đạt |
 | VI/EN × Normal/Easy | `Issue74UiMatrixTest`: 4 màn × 5 trạng thái × 4 tổ hợp, 80/80 | Đạt |
 | Route S04, S05 cũ | 7 ca S04 của `G2RouteCaptureTest`, `S05StockDialogCaptureTest#lightNormal` | Đạt |
 | OCR và DAV | [Báo cáo 30 mẫu](issue126_ocr_benchmark.md) | Đã đo |

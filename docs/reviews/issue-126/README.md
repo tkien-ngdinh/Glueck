@@ -52,6 +52,65 @@ adb shell cmd locale set-app-locales com.glueck.app --locales vi-VN
 adb shell am instrument -w -e class com.glueck.app.features.g2_medication.ui.S04IntakeCaptureTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+## Ảnh app của mọi trạng thái mới
+
+Ảnh thay cho frame Figma chưa có. Khi có frame thì bổ sung sau. Mọi ảnh chụp trên cùng AVD ở trên, chữ hệ thống bằng tiếng Anh vì máy ảo đặt `en-US`, còn app đặt `vi-VN`. Dữ liệu là dữ liệu mẫu cố định.
+
+### Thông báo
+
+| Trạng thái | Sáng | Tối |
+| --- | --- | --- |
+| `REMINDER-SHADE`<br>Thông báo nhắc có hai nút “Đã uống” và “Hoãn” | <img src="android/states/REMINDER-SHADE_light.png" width="200" alt="REMINDER-SHADE Sáng"> | <img src="android/states/REMINDER-SHADE_dark.png" width="200" alt="REMINDER-SHADE Tối"> |
+
+### S04 · lượt chưa xác nhận
+
+| Trạng thái | Sáng | Tối |
+| --- | --- | --- |
+| `S04-DOSE`<br>Mở từ nút “Đã uống” | <img src="android/states/S04-DOSE_light.png" width="200" alt="S04-DOSE Sáng"> | <img src="android/states/S04-DOSE_dark.png" width="200" alt="S04-DOSE Tối"> |
+| `S04-DOSE-SNOOZE`<br>Mở từ nút “Hoãn” | <img src="android/states/S04-DOSE-SNOOZE_light.png" width="200" alt="S04-DOSE-SNOOZE Sáng"> | <img src="android/states/S04-DOSE-SNOOZE_dark.png" width="200" alt="S04-DOSE-SNOOZE Tối"> |
+| `S04-DOSE-OPENED`<br>Mở từ thân thông báo | <img src="android/states/S04-DOSE-OPENED_light.png" width="200" alt="S04-DOSE-OPENED Sáng"> | <img src="android/states/S04-DOSE-OPENED_dark.png" width="200" alt="S04-DOSE-OPENED Tối"> |
+| `S04-DOSE-LIST`<br>Mở từ danh sách, chưa tới giờ: không có thẻ ghi chú | <img src="android/states/S04-DOSE-LIST_light.png" width="200" alt="S04-DOSE-LIST Sáng"> | <img src="android/states/S04-DOSE-LIST_dark.png" width="200" alt="S04-DOSE-LIST Tối"> |
+| `S04-DOSE-SNOOZED`<br>Đã hoãn: có giờ nhắc và giờ đã đặt | <img src="android/states/S04-DOSE-SNOOZED_light.png" width="200" alt="S04-DOSE-SNOOZED Sáng"> | <img src="android/states/S04-DOSE-SNOOZED_dark.png" width="200" alt="S04-DOSE-SNOOZED Tối"> |
+| `S04-DOSE-ERROR`<br>Ghi lỗi | <img src="android/states/S04-DOSE-ERROR_light.png" width="200" alt="S04-DOSE-ERROR Sáng"> | <img src="android/states/S04-DOSE-ERROR_dark.png" width="200" alt="S04-DOSE-ERROR Tối"> |
+| `S04-DOSE-CORRECTED`<br>Đã sửa hai lần: “Đã trả kho” và “Chờ kho” | <img src="android/states/S04-DOSE-CORRECTED_light.png" width="200" alt="S04-DOSE-CORRECTED Sáng"> | <img src="android/states/S04-DOSE-CORRECTED_dark.png" width="200" alt="S04-DOSE-CORRECTED Tối"> |
+| `S04-EDIT`<br>Sửa lịch | <img src="android/states/S04-EDIT_light.png" width="200" alt="S04-EDIT Sáng"> | <img src="android/states/S04-EDIT_dark.png" width="200" alt="S04-EDIT Tối"> |
+| `S04-CANCEL`<br>Hộp thoại hủy lịch | <img src="android/states/S04-CANCEL_light.png" width="200" alt="S04-CANCEL Sáng"> | <img src="android/states/S04-CANCEL_dark.png" width="200" alt="S04-CANCEL Tối"> |
+| `S04-CANCEL-HELD`<br>Hộp thoại chặn hủy lịch khi lượt đang “Chờ kho” | <img src="android/states/S04-CANCEL-HELD_light.png" width="200" alt="S04-CANCEL-HELD Sáng"> | <img src="android/states/S04-CANCEL-HELD_dark.png" width="200" alt="S04-CANCEL-HELD Tối"> |
+
+### S04 · lượt đã xác nhận và sửa
+
+| Trạng thái | Sáng | Tối |
+| --- | --- | --- |
+| `S04-DOSE-RECORDED`<br>Kho đã trừ, có lịch sử sửa | <img src="android/states/S04-DOSE-RECORDED_light.png" width="200" alt="S04-DOSE-RECORDED Sáng"> | <img src="android/states/S04-DOSE-RECORDED_dark.png" width="200" alt="S04-DOSE-RECORDED Tối"> |
+| `S04-RECORDED-PENDING`<br>Kho chờ đối soát | <img src="android/states/S04-RECORDED-PENDING_light.png" width="200" alt="S04-RECORDED-PENDING Sáng"> | <img src="android/states/S04-RECORDED-PENDING_dark.png" width="200" alt="S04-RECORDED-PENDING Tối"> |
+| `S04-RECORDED-UNLINKED`<br>Chưa liên kết lô | <img src="android/states/S04-RECORDED-UNLINKED_light.png" width="200" alt="S04-RECORDED-UNLINKED Sáng"> | <img src="android/states/S04-RECORDED-UNLINKED_dark.png" width="200" alt="S04-RECORDED-UNLINKED Tối"> |
+| `S04-CORRECT`<br>Sửa, kho được trả lại | <img src="android/states/S04-CORRECT_light.png" width="200" alt="S04-CORRECT Sáng"> | <img src="android/states/S04-CORRECT_dark.png" width="200" alt="S04-CORRECT Tối"> |
+| `S04-CORRECT-IME`<br>Sửa, đang mở bàn phím | <img src="android/states/S04-CORRECT-IME_light.png" width="200" alt="S04-CORRECT-IME Sáng"> | <img src="android/states/S04-CORRECT-IME_dark.png" width="200" alt="S04-CORRECT-IME Tối"> |
+| `S04-CORRECT-WAITING`<br>Sửa, người sửa không có quyền kho | <img src="android/states/S04-CORRECT-WAITING_light.png" width="200" alt="S04-CORRECT-WAITING Sáng"> | <img src="android/states/S04-CORRECT-WAITING_dark.png" width="200" alt="S04-CORRECT-WAITING Tối"> |
+| `S04-CORRECT-NONE`<br>Sửa, kho chưa trừ | <img src="android/states/S04-CORRECT-NONE_light.png" width="200" alt="S04-CORRECT-NONE Sáng"> | <img src="android/states/S04-CORRECT-NONE_dark.png" width="200" alt="S04-CORRECT-NONE Tối"> |
+| `S04-CORRECT-ERROR`<br>Lưu sửa đổi bị lỗi, lý do vẫn còn | <img src="android/states/S04-CORRECT-ERROR_light.png" width="200" alt="S04-CORRECT-ERROR Sáng"> | <img src="android/states/S04-CORRECT-ERROR_dark.png" width="200" alt="S04-CORRECT-ERROR Tối"> |
+
+### S05 và S17
+
+| Trạng thái | Sáng | Tối |
+| --- | --- | --- |
+| `S05-LOT-DAYS`<br>Lô hết trước lịch | <img src="android/states/S05-LOT-DAYS_light.png" width="200" alt="S05-LOT-DAYS Sáng"> | <img src="android/states/S05-LOT-DAYS_dark.png" width="200" alt="S05-LOT-DAYS Tối"> |
+| `S05-LOT-SCHEDULE`<br>Lịch hết trước lô | <img src="android/states/S05-LOT-SCHEDULE_light.png" width="200" alt="S05-LOT-SCHEDULE Sáng"> | <img src="android/states/S05-LOT-SCHEDULE_dark.png" width="200" alt="S05-LOT-SCHEDULE Tối"> |
+| `S05-LOT-NODATA`<br>Chưa đủ dữ liệu quy đổi | <img src="android/states/S05-LOT-NODATA_light.png" width="200" alt="S05-LOT-NODATA Sáng"> | <img src="android/states/S05-LOT-NODATA_dark.png" width="200" alt="S05-LOT-NODATA Tối"> |
+| `S05-HISTORY-REVERSED`<br>Lịch sử lô: trả lại kho do sửa lần uống | <img src="android/states/S05-HISTORY-REVERSED_light.png" width="200" alt="S05-HISTORY-REVERSED Sáng"> | <img src="android/states/S05-HISTORY-REVERSED_dark.png" width="200" alt="S05-HISTORY-REVERSED Tối"> |
+| `S17-HELD`<br>Đổi đơn bị chặn vì một lượt đang “Chờ kho” | <img src="android/states/S17-HELD_light.png" width="200" alt="S17-HELD Sáng"> | <img src="android/states/S17-HELD_dark.png" width="200" alt="S17-HELD Tối"> |
+### EasyMode
+
+EasyMode Sáng của các trạng thái trên, trừ những trạng thái đã có trong ảnh EasyMode và hộp thoại chặn hủy ở phần trước. `S17-HELD` đã chạy test ở EasyMode, chưa đính ảnh.
+
+![EasyMode các trạng thái còn lại](android/states_easy.png)
+
+Chụp lại bằng ba lớp dưới đây. Lệnh cài APK cần `-g` để app có quyền gửi thông báo.
+
+```powershell
+adb shell am instrument -w -e class com.glueck.app.features.g2_medication.ui.S04IntakeCaptureTest,com.glueck.app.features.g2_medication.ui.Issue126StatesCaptureTest,com.glueck.app.features.g2_medication.ui.ReminderShadeCaptureTest,com.glueck.app.features.g2_medication.ui.S17TransitionCaptureTest com.glueck.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
 ## Cần reviewer chốt
 
 - Trước đây S04 mở lượt trong hộp thoại nổi. Nay là trang đầy đủ, dùng lại bố cục chi tiết lô của S05. "Sửa lịch" và "Hủy lịch" chuyển lên đầu trang, thao tác bên trong giữ nguyên.
