@@ -538,6 +538,21 @@ function hasActiveCallPolicy(
   return false;
 }
 
+/** Owner of [profileId], or WRITE on a care-coordination scope of it: who may send help events. */
+export async function canSendHelp(
+  store: PushStore,
+  uid: string,
+  profileId: string,
+  nowMs: number,
+  engagementId?: string,
+  cache: RequestLookupCache = createRequestCache(store),
+): Promise<boolean> {
+  for (const scope of ["PROFILE_CORE", "CARE_TASKS_HANDOFF", "SUPPORT_SHIFTS"] as const) {
+    if (await hasProfileScope(store, cache, uid, profileId, scope, "WRITE", nowMs, engagementId)) return true;
+  }
+  return false;
+}
+
 /**
  * Verifies whether the authenticated caller [callerUid] is permitted to dispatch [payload].
  *
@@ -572,23 +587,8 @@ async function isCallerAuthorized(
 
     case "HELP_REQUEST_CREATED":
     case "HELP_REQUEST_CLAIMED":
-    case "HELP_REQUEST_UNCLAIMED": {
-      const profileId = payload.profileId!;
-      for (const scope of ["PROFILE_CORE", "CARE_TASKS_HANDOFF", "SUPPORT_SHIFTS"] as const) {
-        const allowed = await hasProfileScope(
-          store,
-          cache,
-          callerUid,
-          profileId,
-          scope,
-          "WRITE",
-          nowMs,
-          payload.engagementId,
-        );
-        if (allowed) return true;
-      }
-      return false;
-    }
+    case "HELP_REQUEST_UNCLAIMED":
+      return canSendHelp(store, callerUid, payload.profileId!, nowMs, payload.engagementId, cache);
 
     case "CHAT_MESSAGE_NEW":
       return hasProfileScope(

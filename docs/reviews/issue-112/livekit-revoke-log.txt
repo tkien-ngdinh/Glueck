@@ -1,0 +1,27 @@
+LiveKit 1.14.1 + Firestore Emulator, 2 client CLI, xác thực ID token giả lập (code server tại b6e8e2c, không đổi ở 7678a06)
+
+--- C11 revoke during a call
+/calls/start alice 200 RINGING 
+/calls/accept bob 200 CONNECTING 
+--- reject after accept (second session of the callee)
+/calls/reject bob 409 Conflict 
+call status: CONNECTING
+--- revoke with two participants in the room
+/calls/token alice 200 ok 
+/calls/media alice 200 CONNECTING 
+/calls/token bob 200 ok 
+/calls/media bob 200 IN_CALL 
+bob (ACTIVE)	 tracks: 1
+alice (ACTIVE)	 tracks: 1
+/calls/media alice 200 ENDED PERMISSION_REVOKED
+revoke heartbeat answered in 121 ms
+room listed after revoke: false
+cleanup pending: false
+participant 1 process exited: true
+participant 2 process exited: true
+
+Log LiveKit server:
+12:01:46.603 participant closing bob SERVICE_REQUEST_DELETE_ROOM
+12:01:46.606 participant closing alice SERVICE_REQUEST_DELETE_ROOM
+12:01:46.609 DeleteRoom status 200
+client alice, bob: server initiated leave {"reason": "ROOM_DELETED"}

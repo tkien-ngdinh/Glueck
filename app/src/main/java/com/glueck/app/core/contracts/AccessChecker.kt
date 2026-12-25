@@ -71,6 +71,17 @@ interface AccessChecker {
     ): Result<CallDecision>
 
     /**
+     * The same CallPolicy decision as [canCall] (direction [callerAccountId] -> [calleeAccountId]),
+     * asked from the receiving side: the signed-in account is the callee, e.g. for an incoming-call push.
+     */
+    suspend fun canReceiveCall(
+        callerAccountId: String,
+        calleeAccountId: String,
+        context: CallContextRef? = null,
+        serverNowEpochMillis: Long? = null,
+    ): Result<CallDecision>
+
+    /**
      * Emits real-time access change events whenever a grant or call policy for [actorId]
      * is granted, partially revoked, fully revoked, or expired.
      *

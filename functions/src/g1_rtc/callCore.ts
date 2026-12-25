@@ -6,6 +6,7 @@
  *   calls/{callId}                    the call (CallSessionSummary + server-only fields)
  *   call_requests/{caller__request}   idempotency key -> callId
  *   call_busy/{accountId}             the one unfinished call of an account
+ *   call_cleanup/{callId}             LiveKit room of an ended call still to be closed
  */
 
 export type MediaType = "AUDIO" | "VIDEO";
@@ -46,6 +47,9 @@ export interface CallDoc {
   mediaUp: { caller: boolean; callee: boolean };
   roomName: string;
   policyId: string | null;
+  /** Names shown on S11, saved when the call is created. */
+  callerDisplayName?: string;
+  calleeDisplayName?: string;
 }
 
 export type CallErrorCode =
@@ -104,6 +108,7 @@ export interface CallDeps {
 const callPath = (id: string) => `calls/${id}`;
 const busyPath = (account: string) => `call_busy/${account}`;
 const requestPath = (caller: string, requestId: string) => `call_requests/${caller}__${requestId}`;
+export const cleanupPath = (id: string) => `call_cleanup/${id}`;
 
 const fingerprint = (callee: string, media: MediaType, ctx: CallContext | null) =>
   JSON.stringify([callee, media, ctx?.channelId ?? null, ctx?.profileId ?? null, ctx?.engagementId ?? null]);
@@ -137,6 +142,8 @@ function save(tx: Tx, next: CallDoc): void {
   tx.set(callPath(next.callId), next as unknown as Record<string, unknown>);
   if (next.status === "ENDED") {
     for (const account of next.participants) tx.set(busyPath(account), { callId: null });
+    // Saved with the end itself, so a failed or interrupted room close is retried by the sweep.
+    tx.set(cleanupPath(next.callId), { callId: next.callId, roomName: next.roomName, pending: true });
   }
 }
 
@@ -155,7 +162,15 @@ function expireRing(call: CallDoc, now: number): CallDoc {
 export async function createCall(
   deps: CallDeps,
   actor: string,
-  input: { requestId: unknown; calleeAccountId: unknown; mediaType: unknown; context?: CallContext | null },
+  input: {
+    requestId: unknown;
+    calleeAccountId: unknown;
+    mediaType: unknown;
+    context?: CallContext | null;
+    /** Looked up by the server, never taken from the client. */
+    callerDisplayName?: string | null;
+    calleeDisplayName?: string | null;
+  },
 ): Promise<CallDoc> {
   const { requestId, calleeAccountId, mediaType } = input;
   if (!validId(requestId) || !validId(calleeAccountId) || (mediaType !== "AUDIO" && mediaType !== "VIDEO")) {
@@ -206,6 +221,9 @@ export async function createCall(
       mediaUp: { caller: false, callee: false },
       roomName: `call-${callId}`,
       policyId: decision.policyId,
+      // Left out when unknown: Firestore rejects undefined fields.
+      ...(input.callerDisplayName ? { callerDisplayName: input.callerDisplayName } : {}),
+      ...(input.calleeDisplayName ? { calleeDisplayName: input.calleeDisplayName } : {}),
     };
     const call = calleeIsBusy ? end(base, "BUSY", now) : base;
     tx.set(key, { callId, fingerprint: print });
@@ -280,6 +298,24 @@ export async function endCall(deps: CallDeps, actor: string, callId: unknown): P
   });
 }
 
+/**
+ * The callee turns a ringing call down. Checked and written in one transaction: if `accept` on
+ * another device wins, this is a Conflict and the accepted call stays up.
+ */
+export async function rejectCall(deps: CallDeps, actor: string, callId: unknown): Promise<CallDoc> {
+  if (!validId(callId)) throw forbidden();
+  const now = deps.now();
+  return deps.store.run(async (tx) => {
+    const call = await load(tx, callId, actor);
+    if (call.calleeAccountId !== actor) throw forbidden("Only the callee can reject");
+    if (call.status === "ENDED") return call;
+    if (call.status !== "RINGING") throw conflict("Only a ringing call can be rejected");
+    const ended = end(call, now >= call.ringExpiresAtEpochMillis ? "MISSED" : "REJECTED", now);
+    save(tx, ended);
+    return ended;
+  });
+}
+
 /** A side reports what its LiveKit connection is doing. IN_CALL needs both sides up. */
 export async function reportMedia(
   deps: CallDeps,
@@ -313,6 +349,8 @@ export async function reportMedia(
     } else if (state === "RECONNECTING" && call.status === "IN_CALL") {
       next = { ...next, status: "RECONNECTING" };
     }
+    // The app repeats its state as a heartbeat (C02 re-check); that alone is not a new revision.
+    if (next.status === call.status && call.mediaUp[side] === mediaUp[side]) return call;
     next.revision = call.revision + 1;
     save(tx, next);
     return next;
@@ -413,5 +451,7 @@ export function toSummary(call: CallDoc): Record<string, unknown> {
     connectedAtEpochMillis: call.connectedAtEpochMillis,
     endedAtEpochMillis: call.endedAtEpochMillis,
     revision: call.revision,
+    ...(call.callerDisplayName ? { callerDisplayName: call.callerDisplayName } : {}),
+    ...(call.calleeDisplayName ? { calleeDisplayName: call.calleeDisplayName } : {}),
   };
 }

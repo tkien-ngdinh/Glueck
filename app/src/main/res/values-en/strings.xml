@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Simulate incoming</string>
     <string name="g1_s11_waiting_video">Waiting for the other video…</string>
     <string name="g1_s11_mic_denied">The microphone is needed to call. The call was ended.</string>
+    <string name="g1_s11_answered_elsewhere">This call was already answered in another session.</string>
+    <string name="g1_care_member">Care member · #%1$s</string>
     <string name="g1_s11_sim_accept">They accept</string>
     <string name="g1_s11_sim_timeout">Ring timeout</string>
     <string name="g1_s11_sim_end">They hang up</string>
@@ -410,6 +412,7 @@
     <string name="g1_s18_send">Send request</string>
     <string name="g1_s18_sent">Sent. That does not mean someone is helping yet.</string>
     <string name="g1_s18_need_recipient">Choose at least one recipient.</string>
+    <string name="g1_s18_need_profile">Choose a profile before sending a request.</string>
     <string name="g1_s18_no_contacts">This account has no contacts to ask.</string>
     <string name="g1_s18_sent_to">Sent to: %1$s</string>
     <string name="g1_s18_helper">Helper: %1$s · %2$s</string>

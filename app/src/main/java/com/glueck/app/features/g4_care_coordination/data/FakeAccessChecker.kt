@@ -276,6 +276,14 @@ class FakeAccessChecker internal constructor(
         }
     }
 
+    /** The fake has no auth session, so both sides of a call get the same answer. */
+    override suspend fun canReceiveCall(
+        callerAccountId: String,
+        calleeAccountId: String,
+        context: CallContextRef?,
+        serverNowEpochMillis: Long?,
+    ): Result<CallDecision> = canCall(callerAccountId, calleeAccountId, context, serverNowEpochMillis)
+
     /**
      * Observes real-time [AccessChangedEvent]s targeted at [actorId], including automatic
      * [AccessChangeReason.EXPIRED] emissions when grant or standalone call policy TTLs elapse on [clock].

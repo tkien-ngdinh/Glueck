@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Giả lập gọi đến</string>
     <string name="g1_s11_waiting_video">Đang chờ hình từ bên kia…</string>
     <string name="g1_s11_mic_denied">Cần quyền micro để gọi. Cuộc gọi đã kết thúc.</string>
+    <string name="g1_s11_answered_elsewhere">Cuộc gọi đã được nhận ở phiên khác.</string>
+    <string name="g1_care_member">Thành viên chăm sóc · #%1$s</string>
     <string name="g1_s11_sim_accept">Bên kia nhận</string>
     <string name="g1_s11_sim_timeout">Hết chuông</string>
     <string name="g1_s11_sim_end">Bên kia tắt</string>
@@ -410,6 +412,7 @@
     <string name="g1_s18_send">Gửi yêu cầu</string>
     <string name="g1_s18_sent">Đã gửi. Gửi được chưa có nghĩa là đã có người giúp.</string>
     <string name="g1_s18_need_recipient">Chọn ít nhất một người nhận.</string>
+    <string name="g1_s18_need_profile">Hãy chọn một hồ sơ trước khi gửi yêu cầu.</string>
     <string name="g1_s18_no_contacts">Tài khoản này chưa có người liên hệ để gửi yêu cầu.</string>
     <string name="g1_s18_sent_to">Đã gửi tới: %1$s</string>
     <string name="g1_s18_helper">Người nhận trách nhiệm: %1$s · %2$s</string>

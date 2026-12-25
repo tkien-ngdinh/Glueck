@@ -81,6 +81,8 @@ interface AccessChecker {
 | `ACCESS_MANAGEMENT` (C02) | `READ`, `WRITE`, `MANAGE_GRANT` | `READ` *(chỉ xem grant của mình)* | *(Từ chối)* | *(Từ chối)* | *(Từ chối)* |
 | **Gọi 1–1 (`CallPolicy`)** | Kiểm riêng qua `canCall()` | Kiểm riêng qua `canCall()` | Kiểm riêng qua `canCall()` | Kiểm riêng qua `canCall()` *(gắn `engagementId`)* | Kiểm riêng qua `canCall()` |
 
+`canCall()` hỏi từ phía người gọi (phiên đăng nhập là caller). `canReceiveCall()` là cùng quyết định đó (vẫn chiều caller → callee) hỏi từ phía người nhận, dùng khi mở push cuộc gọi đến (#112).
+
 ---
 
 ## 4. Quy tắc quyền, Idempotency & Mã lỗi

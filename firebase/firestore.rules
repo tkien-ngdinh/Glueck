@@ -1830,6 +1830,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // C18 help requests (G1 #112). The requester and the chosen recipients read the request. Only the
+    // server writes (`POST /help/*`): it checks C02 and saves the T02b event in the same transaction,
+    // which rules cannot do. `help_events` is the server's list of pushes still owed.
+    match /help_requests/{requestId} {
+      allow read: if isSignedIn() && currentUid() in resource.data.participants;
+      allow write: if false;
+    }
+
+    match /help_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // T01 (#112): the name an account shows to others, so S11/S18 never print an account ID. Read one
+    // by ID, never listed; the owner writes only the name and the server time.
+    match /user_directory/{uid} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isSignedIn() && currentUid() == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.
     match /care_articles/{articleId} {
       allow get: if isSignedIn()
