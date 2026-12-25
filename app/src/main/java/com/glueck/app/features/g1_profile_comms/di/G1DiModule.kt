@@ -5,7 +5,6 @@ import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CallLauncher
-import com.glueck.app.core.contracts.ChannelAccessChecker
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.TimelineAdapter
@@ -15,7 +14,6 @@ import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceReposi
 import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.OfflinePackDownloadWorker
 import com.glueck.app.features.g1_profile_comms.data.FakeCallLauncher
-import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.data.FirebaseProfileDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
@@ -85,17 +83,6 @@ abstract class G1RemoteBindingsModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object G1DiModule {
-    /** Temporary: G3 takes over this binding with the real C25 membership. Real modes deny everyone. */
-    @Provides
-    @Singleton
-    fun provideChannelAccessChecker(
-        mode: DataSourceMode,
-        fake: Provider<FakeChannelAccessChecker>,
-    ): ChannelAccessChecker = when (mode) {
-        DataSourceMode.FAKE -> fake.get()
-        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> ChannelAccessChecker { _, _, _, _ -> false }
-    }
-
     @Provides
     @Singleton
     fun provideProfileRepository(

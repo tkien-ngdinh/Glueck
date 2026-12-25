@@ -1,0 +1,10 @@
+device=Pixel_8(AVD) - API 37.2 (emulator-5584)
+physical_device=false
+api_level=37
+firebase_qa_project=glueck-qa-125 (Firestore asia-southeast1 + Auth Email/Password + FCM)
+render_qa_endpoint=https://glueck-qa-125.onrender.com/healthz
+emulator_tools=firebase-tools 15.39.0, JDK 21 (Auth 127.0.0.1:9099 + Firestore 127.0.0.1:8080, adb reverse)
+build_check=:app:testDebugUnitTest :app:lintDebug :app:assembleDebug PASS (post S07/S08 polish fix)
+firebase_qa_commits=5c2aaf1 (Render/FCM push + C07 650ml receipt DELIVERED), 74f59be (S07/S08/S20 Light/Dark/EasyMode, child refresh, revoke, profile switch)
+emulator_qa_verified=2026-12-25 (S07 default date 25/12 + 400ml water, S20 1000ml water goal persisted after force-stop/cold reopen, S08 Be125 created & shown immediately)
+secrets_included=none (synthetic QA accounts only)

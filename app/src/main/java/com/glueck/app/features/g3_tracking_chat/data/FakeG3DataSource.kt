@@ -19,6 +19,7 @@ internal enum class HealthMetric(val label: Int, val unit: Int, val seed: List<D
     Weight(R.string.g3_weight, R.string.g3_unit_kg, listOf(62.8, 62.5, 62.7, 62.3, 62.6, 62.2, 62.4)),
     Steps(R.string.g3_steps, R.string.g3_unit_steps, listOf(3680.0, 4750.0, 4150.0, 5630.0, 5190.0, 6420.0, 5120.0)),
     Sleep(R.string.g3_sleep, R.string.g3_unit_hours, listOf(6.5, 7.2, 6.8, 7.5, 7.1, 7.6, 7.3)),
+    Water(R.string.g3_water, R.string.g3_unit_ml, emptyList()),
     BloodPressureSystolic(R.string.g3_systolic, R.string.g3_unit_mmhg, listOf(118.0, 120.0, 117.0, 121.0, 119.0, 120.0, 120.0)),
     BloodPressureDiastolic(R.string.g3_diastolic, R.string.g3_unit_mmhg, listOf(78.0, 80.0, 77.0, 81.0, 79.0, 80.0, 80.0)),
 }
@@ -28,6 +29,8 @@ internal data class HealthReading(
     val value: Double,
     val at: Long,
     val manuallyAdded: Boolean = false,
+    val id: String? = null,
+    val startedAt: Long? = null,
 )
 
 internal data class ChildMeasurement(
@@ -93,12 +96,18 @@ class FakeG3DataSource internal constructor(internal val today: Long) {
             (0..13).mapNotNull { i ->
                 val day = today - 13 + i
                 val skippedStepDay = metric == HealthMetric.Steps && day < thisWeek && (day + 3) % 7 == 3L
-                if (skippedStepDay) null
-                else HealthReading(metric, metric.seed[i % 7], day * DAY_MILLIS + 28_800_000)
+                if (skippedStepDay || metric.seed.isEmpty()) null
+                else HealthReading(metric, metric.seed[i % metric.seed.size], day * DAY_MILLIS + 28_800_000)
             }
         },
     )
     internal val health = _health.asStateFlow()
+    private val _symptoms = MutableStateFlow<List<SymptomEvent>>(emptyList())
+    internal val symptoms = _symptoms.asStateFlow()
+
+    internal fun addSymptom(event: SymptomEvent) {
+        _symptoms.update { events -> if (events.any { it.id == event.id }) events else events + event }
+    }
 
     private val _goalVersions = MutableStateFlow(
         listOf(GoalVersion(4500, thisWeek - 7), GoalVersion(5000, thisWeek)),

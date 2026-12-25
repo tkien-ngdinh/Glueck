@@ -2,20 +2,24 @@ package com.glueck.app.features.g3_tracking_chat.di
 
 import android.content.Context
 import androidx.room.Room
+import com.glueck.app.core.contracts.ChannelAccessChecker
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.ShortReportRenderer
 import com.glueck.app.core.contracts.VisitSummaryProvider
 import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g3_tracking_chat.data.AndroidPdfByteEncoder
 import com.glueck.app.features.g3_tracking_chat.data.CareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.FakeCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.FakeG3HealthReadApi
 import com.glueck.app.features.g3_tracking_chat.data.FakeVisitRepository
+import com.glueck.app.features.g3_tracking_chat.data.FirestoreChannelAccessChecker
 import com.glueck.app.features.g3_tracking_chat.data.G3IoDispatcher
 import com.glueck.app.features.g3_tracking_chat.data.G3ShortReportRenderer
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_1_2
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_2_3
+import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_3_4
 import com.glueck.app.features.g3_tracking_chat.data.LiveCareHandoffSummaryProvider
 import com.glueck.app.features.g3_tracking_chat.data.LiveTrackingRepository
 import com.glueck.app.features.g3_tracking_chat.data.LiveVisitRepository
@@ -37,10 +41,21 @@ import kotlinx.coroutines.Dispatchers
 internal object G3DiModule {
     @Provides
     @Singleton
+    fun provideChannelAccessChecker(
+        mode: DataSourceMode,
+        fake: Provider<FakeChannelAccessChecker>,
+        live: Provider<FirestoreChannelAccessChecker>,
+    ): ChannelAccessChecker = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
+    }
+
+    @Provides
+    @Singleton
     fun provideTrackingDatabase(@ApplicationContext context: Context): G3TrackingDatabase =
         Room.databaseBuilder(
             context, G3TrackingDatabase::class.java, File(context.noBackupFilesDir, "glueck-g3-tracking.db").path,
-        ).addMigrations(G3_TRACKING_MIGRATION_1_2, G3_TRACKING_MIGRATION_2_3).build()
+        ).addMigrations(G3_TRACKING_MIGRATION_1_2, G3_TRACKING_MIGRATION_2_3, G3_TRACKING_MIGRATION_3_4).build()
 
     @Provides
     @G3IoDispatcher

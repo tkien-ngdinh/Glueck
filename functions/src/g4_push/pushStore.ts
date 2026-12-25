@@ -82,6 +82,24 @@ export function firestorePushStore(): PushStore {
   const db = getFirestore();
 
   return {
+    async hasThresholdBreach(profileId, eventId, authorUid): Promise<boolean> {
+      const logId = eventId.startsWith("c07-") ? eventId.slice(4) : "";
+      if (!/^(steps-)?[a-f0-9-]{36}$/.test(logId)) return false;
+      const profile = db.collection("profiles").doc(profileId);
+      const log = await profile.collection("health_logs").doc(logId).get();
+      const metric: unknown = log.get("metric");
+      const value: unknown = log.get("value");
+      const occurredAt: unknown = log.get("occurredAtEpochMillis");
+      if (log.get("recordedByAccountId") !== authorUid || typeof metric !== "string"
+        || !["Weight", "Steps", "Sleep", "Water", "BloodPressureSystolic", "BloodPressureDiastolic"].includes(metric)
+        || typeof value !== "number" || !Number.isFinite(value) || typeof occurredAt !== "number") return false;
+      const threshold = await profile.collection("health_thresholds").doc(metric).get();
+      const effectiveAt: unknown = threshold.get("effectiveAtEpochMillis");
+      const lower: unknown = threshold.get("lower");
+      const upper: unknown = threshold.get("upper");
+      return typeof effectiveAt === "number" && occurredAt >= effectiveAt
+        && ((typeof lower === "number" && value < lower) || (typeof upper === "number" && value > upper));
+    },
     async getProfileOwner(profileId: string): Promise<string | null> {
       const snap = await db.collection("profiles").doc(profileId).get();
       if (!snap.exists) return null;

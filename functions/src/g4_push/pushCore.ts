@@ -21,6 +21,7 @@ export type PushEventType =
   | "HELP_REQUEST_CLAIMED"
   | "HELP_REQUEST_UNCLAIMED"
   | "CHAT_MESSAGE_NEW"
+  | "HEALTH_THRESHOLD_EXCEEDED"
   | "ACCESS_CHANGED"
   | "SYNC_HINT";
 
@@ -30,6 +31,7 @@ export type PushGenericTitleKey =
   | "push_title_call_missed"
   | "push_title_help_request"
   | "push_title_chat_message"
+  | "push_title_health_threshold"
   | "push_title_access_changed"
   | "push_title_sync_hint";
 
@@ -140,6 +142,7 @@ export class InMemorySlidingWindowRateLimiter implements PushRateLimiter {
  * Persistence abstraction for server-side C02 lookup, FCM device tokens, and retry-safe inbox receipts.
  */
 export interface PushStore {
+  hasThresholdBreach(profileId: string, eventId: string, authorUid: string): Promise<boolean>;
   /** Returns ownerAccountId for a profile, or null if not found. */
   getProfileOwner(profileId: string): Promise<string | null>;
   /** Returns the PROFILE grant document for (profileId, granteeUid), or null if absent. */
@@ -234,6 +237,7 @@ const EXPECTED_TITLE_BY_EVENT: Record<PushEventType, PushGenericTitleKey> = {
   HELP_REQUEST_CLAIMED: "push_title_help_request",
   HELP_REQUEST_UNCLAIMED: "push_title_help_request",
   CHAT_MESSAGE_NEW: "push_title_chat_message",
+  HEALTH_THRESHOLD_EXCEEDED: "push_title_health_threshold",
   ACCESS_CHANGED: "push_title_access_changed",
   SYNC_HINT: "push_title_sync_hint",
 };
@@ -249,6 +253,7 @@ const REQUIRED_CONTEXT_FIELDS_BY_EVENT: Record<
   HELP_REQUEST_CLAIMED: ["profileId"],
   HELP_REQUEST_UNCLAIMED: ["profileId"],
   CHAT_MESSAGE_NEW: ["profileId"],
+  HEALTH_THRESHOLD_EXCEEDED: ["profileId"],
   ACCESS_CHANGED: [],
   SYNC_HINT: [],
 };
@@ -604,6 +609,12 @@ async function isCallerAuthorized(
       return recipients.length === 1 && recipients[0] === callerUid;
     }
 
+    case "HEALTH_THRESHOLD_EXCEEDED":
+      return recipients.length === 1 && recipients[0] === callerUid
+        && payload.profileId === payload.targetRouteId && !payload.engagementId && !payload.senderAccountId
+        && await hasProfileScope(store, cache, callerUid, payload.profileId, "HEALTH_TRACKING", "WRITE", nowMs)
+        && await store.hasThresholdBreach(payload.profileId, payload.eventId, callerUid);
+
     case "SYNC_HINT": {
       if (!payload.profileId) {
         return recipients.every((uid) => uid === callerUid);
@@ -703,6 +714,10 @@ async function isRecipientAuthorized(
       const grant = await store.getProfileGrant(effectiveProfileId, recipientUid);
       return grant !== null && grant.ownerAccountId === ownerUid && grant.granteeAccountId === recipientUid;
     }
+
+    case "HEALTH_THRESHOLD_EXCEEDED":
+      return recipientUid === callerUid && payload.profileId === payload.targetRouteId
+        && await hasProfileScope(store, cache, recipientUid, payload.profileId, "HEALTH_TRACKING", "READ", nowMs);
 
     case "SYNC_HINT": {
       if (!payload.profileId) {
