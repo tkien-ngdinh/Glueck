@@ -188,7 +188,7 @@ abstract class G5ViewModelFixture {
             repository = assistantRepo,
         )
 
-    protected fun readingViewModel() = TrustedReadingViewModel(readingRepo)
+    protected fun readingViewModel() = TrustedReadingViewModel(auth, readingRepo)
 
     protected fun locationViewModel() = LocationSharingViewModel(auth, locationContract)
 

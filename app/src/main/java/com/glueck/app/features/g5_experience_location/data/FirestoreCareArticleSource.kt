@@ -2,10 +2,14 @@ package com.glueck.app.features.g5_experience_location.data
 
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.database.ArticleReadHistoryEntity
+import com.glueck.app.core.database.ArticleReadingStateEntity
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.CareArticleEntity
+import com.glueck.app.core.database.TopicPreferenceEntity
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
+import com.glueck.app.features.g5_experience_location.model.ArticleReadingState
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -35,9 +39,11 @@ class FirestoreCareArticleRemoteGateway @Inject constructor(
                 val title = doc.getString(FIELD_TITLE)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val topicName = doc.getString(FIELD_TOPIC).orEmpty()
                 val topic = ReadingTopic.entries.firstOrNull { it.name == topicName } ?: ReadingTopic.ELDERLY_CARE
-                val sourceOrg = doc.getString(FIELD_SOURCE_ORGANIZATION)
-                    ?: doc.getString(FIELD_SOURCE_NAME)
-                    ?: ""
+                val sourceOrg = (doc.getString(FIELD_SOURCE_ORGANIZATION)
+                    ?: doc.getString(FIELD_SOURCE_NAME))
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: return@mapNotNull null
                 TrustedArticle(
                     articleId = doc.id,
                     title = title,
@@ -139,11 +145,12 @@ class FirestoreCareArticleRepository internal constructor(
         val normalizedAge = ageGroup?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
 
         val filtered = baseList.filter { article ->
+            val hasSource = article.sourceOrganization.isNotBlank()
             val matchesTopic = topic == ReadingTopic.ALL || article.topic == topic
             val matchesAge = normalizedAge == null ||
                 article.targetAgeGroup.equals("ALL", ignoreCase = true) ||
                 article.targetAgeGroup.equals(normalizedAge, ignoreCase = true)
-            matchesTopic && matchesAge
+            hasSource && matchesTopic && matchesAge
         }.map { it.copy(isRead = it.articleId in readIds) }
 
         return Result.success(filtered)
@@ -156,6 +163,77 @@ class FirestoreCareArticleRepository internal constructor(
                 readAtEpochMs = clock(),
             ),
         )
+        return Result.success(Unit)
+    }
+
+    override suspend fun getReadingStates(): Map<String, ArticleReadingState> =
+        careArticleDao.getReadingStates().associate { entity ->
+            entity.articleId to ArticleReadingState(
+                articleId = entity.articleId,
+                isBookmarked = entity.isBookmarked,
+                scrollItemIndex = entity.scrollItemIndex,
+                scrollOffsetPx = entity.scrollOffsetPx,
+            )
+        }
+
+    override suspend fun setBookmarked(articleId: String, bookmarked: Boolean): Result<Unit> {
+        val existing = careArticleDao.getReadingState(articleId)
+        careArticleDao.upsertReadingState(
+            ArticleReadingStateEntity(
+                articleId = articleId,
+                isBookmarked = bookmarked,
+                scrollItemIndex = existing?.scrollItemIndex ?: 0,
+                scrollOffsetPx = existing?.scrollOffsetPx ?: 0,
+                updatedAtEpochMs = clock(),
+            ),
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun saveScrollPosition(
+        articleId: String,
+        itemIndex: Int,
+        offsetPx: Int,
+    ): Result<Unit> {
+        val existing = careArticleDao.getReadingState(articleId)
+        careArticleDao.upsertReadingState(
+            ArticleReadingStateEntity(
+                articleId = articleId,
+                isBookmarked = existing?.isBookmarked ?: false,
+                scrollItemIndex = itemIndex.coerceAtLeast(0),
+                scrollOffsetPx = offsetPx.coerceAtLeast(0),
+                updatedAtEpochMs = clock(),
+            ),
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun getTopicPreferences(): Map<ReadingTopic, TopicPreference> =
+        careArticleDao.getTopicPreferences().mapNotNull { entity ->
+            val topic = ReadingTopic.entries.firstOrNull { it.name == entity.topic } ?: return@mapNotNull null
+            topic to TopicPreference(
+                topic = topic,
+                hidden = entity.hidden,
+                reducedFrequency = entity.reducedFrequency,
+                reasonLabel = entity.reasonLabel,
+            )
+        }.toMap()
+
+    override suspend fun setTopicPreference(preference: TopicPreference): Result<Unit> {
+        careArticleDao.upsertTopicPreference(
+            TopicPreferenceEntity(
+                topic = preference.topic.name,
+                hidden = preference.hidden,
+                reducedFrequency = preference.reducedFrequency,
+                reasonLabel = preference.reasonLabel,
+                updatedAtEpochMs = clock(),
+            ),
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> {
+        careArticleDao.deleteTopicPreference(topic.name)
         return Result.success(Unit)
     }
 

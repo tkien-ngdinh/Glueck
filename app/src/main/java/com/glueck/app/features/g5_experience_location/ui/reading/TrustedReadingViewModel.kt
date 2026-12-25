@@ -2,8 +2,11 @@ package com.glueck.app.features.g5_experience_location.ui.reading
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g5_experience_location.model.ArticleReadingState
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
@@ -14,15 +17,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class TrustedReadingViewModel @Inject constructor(
+    private val auth: AuthRepository,
     private val repository: TrustedReadingRepository,
 ) : ViewModel() {
 
     private val reload = MutableStateFlow(0)
+    private var lastAccountUid: String? = null
 
     private val _selectedTopic = MutableStateFlow(ReadingTopic.ALL)
     val selectedTopic: StateFlow<ReadingTopic> = _selectedTopic.asStateFlow()
@@ -48,6 +55,12 @@ class TrustedReadingViewModel @Inject constructor(
     private val _speakingArticleId = MutableStateFlow<String?>(null)
     val speakingArticleId: StateFlow<String?> = _speakingArticleId.asStateFlow()
 
+    private val _scrollPositions = MutableStateFlow<Map<String, ArticleReadingState>>(emptyMap())
+    val scrollPositions: StateFlow<Map<String, ArticleReadingState>> = _scrollPositions.asStateFlow()
+
+    private val _topicPreferences = MutableStateFlow<Map<ReadingTopic, TopicPreference>>(emptyMap())
+    val topicPreferences: StateFlow<Map<ReadingTopic, TopicPreference>> = _topicPreferences.asStateFlow()
+
     private val _allArticles = MutableStateFlow<List<TrustedArticle>?>(null)
     private val _loadError = MutableStateFlow<Int?>(null)
 
@@ -55,9 +68,22 @@ class TrustedReadingViewModel @Inject constructor(
     val state: StateFlow<UiState<List<TrustedArticle>>> = _state.asStateFlow()
 
     init {
-        // Remote fetch runs only on initial load and explicit retry().
+        // Reload persisted state whenever the active account changes or user explicitly retries.
         viewModelScope.launch {
-            reload.collectLatest {
+            combine(
+                auth.currentSession.map { if (it.isSignedIn) it.uid else "" }.distinctUntilChanged(),
+                reload,
+            ) { uid, _ -> uid }.collectLatest { uid ->
+                if (lastAccountUid != null && lastAccountUid != uid) {
+                    _savedArticleIds.value = emptySet()
+                    _scrollPositions.value = emptyMap()
+                    _topicPreferences.value = emptyMap()
+                    _expandedArticleId.value = null
+                    _selectedSourceArticle.value = null
+                    _speakingArticleId.value = null
+                    _showSavedOnly.value = false
+                }
+                lastAccountUid = uid
                 fetchArticles()
             }
         }
@@ -72,6 +98,7 @@ class TrustedReadingViewModel @Inject constructor(
                 _searchQuery,
                 _savedArticleIds,
                 _showSavedOnly,
+                _topicPreferences,
             ) { values ->
                 val loaded = @Suppress("UNCHECKED_CAST") (values[0] as List<TrustedArticle>?)
                 val errorRes = values[1] as Int?
@@ -80,7 +107,8 @@ class TrustedReadingViewModel @Inject constructor(
                 val query = values[4] as String
                 val savedIds = @Suppress("UNCHECKED_CAST") (values[5] as Set<String>)
                 val savedOnly = values[6] as Boolean
-                FilterState(loaded, errorRes, topic, ageGroup, query, savedIds, savedOnly)
+                val prefs = @Suppress("UNCHECKED_CAST") (values[7] as Map<ReadingTopic, TopicPreference>)
+                FilterState(loaded, errorRes, topic, ageGroup, query, savedIds, savedOnly, prefs)
             }.collectLatest { f ->
                 if (f.errorRes != null) {
                     _state.value = UiState.Error(f.errorRes)
@@ -93,6 +121,9 @@ class TrustedReadingViewModel @Inject constructor(
                 val normalizedAge = f.ageGroup?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
                 val query = f.query.trim().lowercase()
                 val filtered = loaded.filter { article ->
+                    val isHiddenTopic = f.topicPreferences[article.topic]?.hidden == true &&
+                        f.topic != article.topic &&
+                        !f.savedOnly
                     val matchesTopic = f.topic == ReadingTopic.ALL || article.topic == f.topic
                     val matchesAge = normalizedAge == null ||
                         article.targetAgeGroup.equals("ALL", ignoreCase = true) ||
@@ -102,7 +133,7 @@ class TrustedReadingViewModel @Inject constructor(
                         article.title.lowercase().contains(query) ||
                         article.summary.lowercase().contains(query) ||
                         article.sourceOrganization.lowercase().contains(query)
-                    matchesTopic && matchesAge && matchesSaved && matchesQuery
+                    !isHiddenTopic && matchesTopic && matchesAge && matchesSaved && matchesQuery
                 }
                 _state.value = if (filtered.isEmpty()) UiState.Empty else UiState.Success(filtered)
             }
@@ -139,8 +170,46 @@ class TrustedReadingViewModel @Inject constructor(
     }
 
     fun toggleSaveArticle(articleId: String) {
+        val willSave = articleId !in _savedArticleIds.value
         _savedArticleIds.update { current ->
-            if (articleId in current) current - articleId else current + articleId
+            if (willSave) current + articleId else current - articleId
+        }
+        viewModelScope.launch {
+            repository.setBookmarked(articleId, willSave)
+        }
+    }
+
+    fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int) {
+        val next = ArticleReadingState(
+            articleId = articleId,
+            isBookmarked = articleId in _savedArticleIds.value,
+            scrollItemIndex = itemIndex.coerceAtLeast(0),
+            scrollOffsetPx = offsetPx.coerceAtLeast(0),
+        )
+        _scrollPositions.update { it + (articleId to next) }
+        viewModelScope.launch {
+            repository.saveScrollPosition(articleId, itemIndex, offsetPx)
+        }
+    }
+
+    fun hideTopic(topic: ReadingTopic, reasonLabel: String = "") {
+        if (topic == ReadingTopic.ALL) return
+        val pref = TopicPreference(
+            topic = topic,
+            hidden = true,
+            reducedFrequency = true,
+            reasonLabel = reasonLabel,
+        )
+        _topicPreferences.update { it + (topic to pref) }
+        viewModelScope.launch {
+            repository.setTopicPreference(pref)
+        }
+    }
+
+    fun restoreTopic(topic: ReadingTopic) {
+        _topicPreferences.update { it - topic }
+        viewModelScope.launch {
+            repository.clearTopicPreference(topic)
         }
     }
 
@@ -170,6 +239,10 @@ class TrustedReadingViewModel @Inject constructor(
 
     private suspend fun fetchArticles() {
         _loadError.value = null
+        val readingStates = repository.getReadingStates()
+        _scrollPositions.value = readingStates
+        _savedArticleIds.value = readingStates.filterValues { it.isBookmarked }.keys
+        _topicPreferences.value = repository.getTopicPreferences()
         repository.listArticles(ReadingTopic.ALL, ageGroup = null)
             .onSuccess { list ->
                 _allArticles.value = list
@@ -187,5 +260,10 @@ class TrustedReadingViewModel @Inject constructor(
         val query: String,
         val savedIds: Set<String>,
         val savedOnly: Boolean,
+        val topicPreferences: Map<ReadingTopic, TopicPreference>,
     )
+
+    companion object {
+        const val FEED_SCROLL_KEY = "__feed__"
+    }
 }

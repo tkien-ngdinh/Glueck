@@ -185,7 +185,10 @@ abstract class G5DiModule {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
                 cleanupRegistry.get().register("g5_care_article_history") {
-                    careArticleDao.get().clearReadHistory()
+                    val dao = careArticleDao.get()
+                    dao.clearReadHistory()
+                    dao.clearReadingStates()
+                    dao.clearTopicPreferences()
                 }
                 live.get()
             }

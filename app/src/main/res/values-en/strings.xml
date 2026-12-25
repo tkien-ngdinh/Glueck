@@ -1841,4 +1841,9 @@ before shift transfer.</string>
     <string name="g5_s13_cat_sync">Sync</string>
     <string name="g5_s12_exporting_pdf">Creating PDF…</string>
     <string name="g5_s12_share_pdf_error">Could not export or share the emergency card PDF.</string>
+    <string name="g5_s15_hide_topic_action">Hide / Fewer like this</string>
+    <string name="g5_s15_hide_topic_reason">Based on your feedback</string>
+    <string name="g5_s15_restore_topic_action">Show again</string>
+    <string name="g5_s15_hidden_topic_banner">Hidden topic: %1$s</string>
+    <string name="g5_s15_recommend_reason">Suggested by family care topic</string>
 </resources>

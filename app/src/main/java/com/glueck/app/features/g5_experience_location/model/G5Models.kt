@@ -181,6 +181,20 @@ interface VietnameseAssistantRepository {
     ): Result<String>
 }
 
+data class ArticleReadingState(
+    val articleId: String,
+    val isBookmarked: Boolean = false,
+    val scrollItemIndex: Int = 0,
+    val scrollOffsetPx: Int = 0,
+)
+
+data class TopicPreference(
+    val topic: ReadingTopic,
+    val hidden: Boolean = false,
+    val reducedFrequency: Boolean = false,
+    val reasonLabel: String = "",
+)
+
 interface TrustedReadingRepository {
     suspend fun listArticles(
         topic: ReadingTopic = ReadingTopic.ALL,
@@ -188,4 +202,16 @@ interface TrustedReadingRepository {
     ): Result<List<TrustedArticle>>
 
     suspend fun markArticleRead(articleId: String): Result<Unit> = Result.success(Unit)
+
+    suspend fun getReadingStates(): Map<String, ArticleReadingState> = emptyMap()
+
+    suspend fun setBookmarked(articleId: String, bookmarked: Boolean): Result<Unit> = Result.success(Unit)
+
+    suspend fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int): Result<Unit> = Result.success(Unit)
+
+    suspend fun getTopicPreferences(): Map<ReadingTopic, TopicPreference> = emptyMap()
+
+    suspend fun setTopicPreference(preference: TopicPreference): Result<Unit> = Result.success(Unit)
+
+    suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> = Result.success(Unit)
 }

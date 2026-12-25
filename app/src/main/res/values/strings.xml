@@ -1842,4 +1842,9 @@ trước khi chuyển ca.</string>
     <string name="g5_s13_cat_sync">Đồng bộ</string>
     <string name="g5_s12_exporting_pdf">Đang tạo PDF…</string>
     <string name="g5_s12_share_pdf_error">Không thể xuất hoặc mở chia sẻ tệp PDF thẻ khẩn cấp.</string>
+    <string name="g5_s15_hide_topic_action">Ẩn / Ít bài như thế này</string>
+    <string name="g5_s15_hide_topic_reason">Theo phản hồi của bạn</string>
+    <string name="g5_s15_restore_topic_action">Hiện lại</string>
+    <string name="g5_s15_hidden_topic_banner">Đang ẩn chủ đề: %1$s</string>
+    <string name="g5_s15_recommend_reason">Gợi ý theo chủ đề chăm sóc gia đình</string>
 </resources>

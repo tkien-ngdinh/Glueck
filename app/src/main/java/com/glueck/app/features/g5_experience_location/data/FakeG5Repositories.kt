@@ -528,21 +528,62 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
     )
 
     private val readArticleIds = mutableSetOf<String>()
+    private val readingStates = mutableMapOf<String, com.glueck.app.features.g5_experience_location.model.ArticleReadingState>()
+    private val topicPreferences = mutableMapOf<ReadingTopic, com.glueck.app.features.g5_experience_location.model.TopicPreference>()
 
     override suspend fun listArticles(topic: ReadingTopic, ageGroup: String?): Result<List<TrustedArticle>> {
         val normalizedAge = ageGroup?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
         val filtered = articles.filter { article ->
+            val hasSource = article.sourceOrganization.isNotBlank()
             val matchesTopic = topic == ReadingTopic.ALL || article.topic == topic
             val matchesAge = normalizedAge == null ||
                 article.targetAgeGroup.equals("ALL", ignoreCase = true) ||
                 article.targetAgeGroup.equals(normalizedAge, ignoreCase = true)
-            matchesTopic && matchesAge
+            hasSource && matchesTopic && matchesAge
         }.map { it.copy(isRead = it.articleId in readArticleIds) }
         return Result.success(filtered)
     }
 
     override suspend fun markArticleRead(articleId: String): Result<Unit> {
         readArticleIds.add(articleId)
+        return Result.success(Unit)
+    }
+
+    override suspend fun getReadingStates() = readingStates.toMap()
+
+    override suspend fun setBookmarked(articleId: String, bookmarked: Boolean): Result<Unit> {
+        val existing = readingStates[articleId]
+        readingStates[articleId] = com.glueck.app.features.g5_experience_location.model.ArticleReadingState(
+            articleId = articleId,
+            isBookmarked = bookmarked,
+            scrollItemIndex = existing?.scrollItemIndex ?: 0,
+            scrollOffsetPx = existing?.scrollOffsetPx ?: 0,
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int): Result<Unit> {
+        val existing = readingStates[articleId]
+        readingStates[articleId] = com.glueck.app.features.g5_experience_location.model.ArticleReadingState(
+            articleId = articleId,
+            isBookmarked = existing?.isBookmarked ?: false,
+            scrollItemIndex = itemIndex.coerceAtLeast(0),
+            scrollOffsetPx = offsetPx.coerceAtLeast(0),
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun getTopicPreferences() = topicPreferences.toMap()
+
+    override suspend fun setTopicPreference(
+        preference: com.glueck.app.features.g5_experience_location.model.TopicPreference,
+    ): Result<Unit> {
+        topicPreferences[preference.topic] = preference
+        return Result.success(Unit)
+    }
+
+    override suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> {
+        topicPreferences.remove(topic)
         return Result.success(Unit)
     }
 }
