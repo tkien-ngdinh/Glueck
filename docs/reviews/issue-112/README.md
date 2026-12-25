@@ -29,3 +29,12 @@ Tác giả không có quyền truy cập file Figma nên **chưa làm overlay/di
 
 ## Thu hồi C02 khi đang gọi
 [livekit-revoke-log.txt](livekit-revoke-log.txt)
+
+## Vòng 5: tên trên S11/S18 và animation S11
+
+AVD API 34, giao diện Tối, tiếng Việt; Firebase Emulator và server standalone cục bộ (không có LiveKit, không phải Render).
+
+- `r5-names-s11-picker.png`, `r5-names-s18.png`: tên đọc từ `user_directory`; tài khoản chưa có mục hiện "Thành viên chăm sóc · #xxxx".
+- `r5-s11-ringing.png`: tên người gọi lưu trong `calls/{callId}`, animation đang chạy.
+- `r5-s11-ended.png`: cuộc gọi kết thúc, animation đứng yên.
+- Hai ảnh chụp cách nhau 0,7 giây: khác nhau khi đang đổ chuông; giống nhau khi đã kết thúc, và khi đặt `animator_duration_scale = 0`.

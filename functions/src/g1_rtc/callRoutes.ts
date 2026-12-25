@@ -17,6 +17,7 @@
  */
 
 import { randomUUID } from "crypto";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import type { AuthenticatedHttpHandler, HttpLikeResponse } from "../shared/httpAuthMiddleware";
 import {
@@ -53,6 +54,8 @@ export interface CallRouteDeps {
   closeRoom: (cfg: LiveKitConfig, room: string) => Promise<boolean>;
   /** Tells the callee's devices a call is ringing (T02b `CALL_INCOMING`). Best effort. */
   notifyIncoming: (call: CallDoc) => Promise<void>;
+  /** The name an account shows to others, or null. */
+  displayName: (uid: unknown) => Promise<string | null>;
 }
 
 const HTTP_STATUS: Record<CallError["code"], number> = {
@@ -131,11 +134,17 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
   return [
     route("/calls/start", async (req, res) => {
       const body = bodyOf(req);
+      const [callerDisplayName, calleeDisplayName] = await Promise.all([
+        deps.displayName(req.auth.uid),
+        deps.displayName(body.calleeAccountId),
+      ]);
       const call = await createCall(deps.calls, req.auth.uid, {
         requestId: body.requestId,
         calleeAccountId: body.calleeAccountId,
         mediaType: body.mediaType,
         context: body.context as never,
+        callerDisplayName,
+        calleeDisplayName,
       });
       await closeIfEnded(deps, call);
       // A retried request returns the same ringing call; the push is deduplicated by its event ID.
@@ -288,6 +297,20 @@ export function incomingCallNotifier(push: () => PushDispatchDeps = defaultPushD
   };
 }
 
+/** Firebase Auth name, else the part of the email before `@`. Never the full email. */
+export function authDisplayName(getUser: (uid: string) => Promise<{ displayName?: string; email?: string }>) {
+  return async (uid: unknown): Promise<string | null> => {
+    if (!validId(uid)) return null;
+    try {
+      const user = await getUser(uid);
+      return (user.displayName?.trim() || user.email?.split("@")[0] || "").slice(0, 80) || null;
+    } catch {
+      // A call without a name is better than no call.
+      return null;
+    }
+  };
+}
+
 export function defaultCallRouteDeps(): CallRouteDeps {
   return {
     calls: {
@@ -299,5 +322,6 @@ export function defaultCallRouteDeps(): CallRouteDeps {
     livekit: () => readLiveKitConfig(),
     closeRoom: (cfg, room) => closeRoom(cfg, room),
     notifyIncoming: incomingCallNotifier(),
+    displayName: authDisplayName((uid) => getAuth().getUser(uid)),
   };
 }

@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Simulate incoming</string>
     <string name="g1_s11_waiting_video">Waiting for the other video…</string>
     <string name="g1_s11_mic_denied">The microphone is needed to call. The call was ended.</string>
+    <string name="g1_s11_answered_elsewhere">This call was already answered in another session.</string>
+    <string name="g1_care_member">Care member · #%1$s</string>
     <string name="g1_s11_sim_accept">They accept</string>
     <string name="g1_s11_sim_timeout">Ring timeout</string>
     <string name="g1_s11_sim_end">They hang up</string>

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallSessionSummary
@@ -41,6 +42,7 @@ sealed interface CallContent {
         val call: CallSessionSummary,
         val peerAccountId: String,
         val incoming: Boolean,
+        val peerName: String? = null,
     ) : CallContent
 }
 
@@ -63,6 +65,7 @@ class CallViewModel @Inject constructor(
     private val activeCall: ActiveCallHolder,
     private val media: CallMedia,
     private val incomingCalls: IncomingCallSource,
+    private val directory: UserDirectory,
 ) : ViewModel() {
 
     private val callId = MutableStateFlow<String?>(savedState["callId"])
@@ -132,7 +135,7 @@ class CallViewModel @Inject constructor(
     fun accept() = onCurrentCall { calls.acceptCall(it) }
 
     /** S11 "reject": if another device already accepted, the call stays up. */
-    fun reject() = onCurrentCall { calls.rejectCall(it) }
+    fun reject() = onCurrentCall(conflictMessage = R.string.g1_s11_answered_elsewhere) { calls.rejectCall(it) }
 
     fun end() = onCurrentCall { calls.endCall(it) }
 
@@ -244,11 +247,16 @@ class CallViewModel @Inject constructor(
         callId.value = call.callId
     }
 
-    private fun onCurrentCall(action: suspend (String) -> Result<CallSessionSummary>) {
+    private fun onCurrentCall(
+        conflictMessage: Int? = null,
+        action: suspend (String) -> Result<CallSessionSummary>,
+    ) {
         val id = session()?.call?.callId ?: return
         _message.value = null
         viewModelScope.launch {
-            action(id).onFailure { _message.value = errorMessageRes(it) }
+            action(id).onFailure {
+                _message.value = conflictMessage.takeIf { _ -> it is ContractError.Conflict } ?: errorMessageRes(it)
+            }
         }
     }
 
@@ -278,7 +286,15 @@ class CallViewModel @Inject constructor(
                 joinMedia()
                 val incoming = call.calleeAccountId == uid
                 val peer = if (incoming) call.callerAccountId else call.calleeAccountId
-                _state.value = UiState.Success(CallContent.Session(call, peer, incoming))
+                val saved = if (incoming) call.callerDisplayName else call.calleeDisplayName
+                val known = saved ?: (session()?.takeIf { it.peerAccountId == peer }?.peerName)
+                _state.value = UiState.Success(CallContent.Session(call, peer, incoming, known))
+                // Shown at once; a call saved without names gets them as soon as they are read.
+                if (known == null) {
+                    directory.displayName(peer)?.let { name ->
+                        _state.value = UiState.Success(CallContent.Session(call, peer, incoming, name))
+                    }
+                }
             }
         if (unknown) {
             val running = activeCall.callId?.takeIf { it != id }

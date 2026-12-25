@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -275,7 +276,7 @@ fun HelpRoute(
             if (showRequests) {
                 content.requests.forEach { request ->
                     Gap(12)
-                    RequestCard(request, content.accountId, request.requestId in busy, viewModel)
+                    RequestCard(request, content.accountId, content.names, request.requestId in busy, viewModel)
                 }
             }
         }
@@ -320,7 +321,9 @@ private fun NewRequestCard(contacts: List<Contact>, form: HelpForm, viewModel: H
                 CheckMark(checked)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    accountName(contact.accountId),
+                    accountName(contact.accountId, contact.displayName),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = figmaText(15, FontWeight.SemiBold, -0.36f),
                     modifier = Modifier.weight(1f),
                 )
@@ -379,7 +382,13 @@ private fun CheckMark(checked: Boolean) {
 }
 
 @Composable
-private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, viewModel: HelpViewModel) {
+private fun RequestCard(
+    request: HelpRequest,
+    accountId: String,
+    names: Map<String, String>,
+    busy: Boolean,
+    viewModel: HelpViewModel,
+) {
     val mine = request.requesterAccountId == accountId
     val claimedByMe = request.claim?.accountId == accountId
     val now by produceState(System.currentTimeMillis()) {
@@ -408,18 +417,18 @@ private fun RequestCard(request: HelpRequest, accountId: String, busy: Boolean, 
         BodyText(
             stringResource(
                 R.string.g1_by_at,
-                accountName(request.requesterAccountId),
+                accountName(request.requesterAccountId, names[request.requesterAccountId]),
                 formatTime(request.createdAtEpochMillis),
             ),
             muted = true,
         )
-        val recipients = request.recipientAccountIds.map { accountName(it) }.joinToString()
+        val recipients = request.recipientAccountIds.map { accountName(it, names[it]) }.joinToString()
         BodyText(stringResource(R.string.g1_s18_sent_to, recipients), muted = true)
         request.claim?.let {
             BodyText(
                 stringResource(
                     R.string.g1_s18_helper,
-                    accountName(it.accountId),
+                    accountName(it.accountId, names[it.accountId]),
                     formatTime(it.claimedAtEpochMillis),
                 ),
             )

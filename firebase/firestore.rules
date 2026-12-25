@@ -1716,6 +1716,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // T01 (#112): the name an account shows to others, so S11/S18 never print an account ID. Read one
+    // by ID, never listed; the owner writes only the name and the server time.
+    match /user_directory/{uid} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isSignedIn() && currentUid() == uid
+        && request.resource.data.keys().hasOnly(['displayName', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // C15 Care Articles (G5 #106). Public/moderated read-only knowledge articles for signed-in users.
     match /care_articles/{articleId} {
       allow get: if isSignedIn()

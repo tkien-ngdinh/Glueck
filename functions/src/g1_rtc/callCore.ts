@@ -47,6 +47,9 @@ export interface CallDoc {
   mediaUp: { caller: boolean; callee: boolean };
   roomName: string;
   policyId: string | null;
+  /** Names shown on S11, saved when the call is created. */
+  callerDisplayName?: string;
+  calleeDisplayName?: string;
 }
 
 export type CallErrorCode =
@@ -159,7 +162,15 @@ function expireRing(call: CallDoc, now: number): CallDoc {
 export async function createCall(
   deps: CallDeps,
   actor: string,
-  input: { requestId: unknown; calleeAccountId: unknown; mediaType: unknown; context?: CallContext | null },
+  input: {
+    requestId: unknown;
+    calleeAccountId: unknown;
+    mediaType: unknown;
+    context?: CallContext | null;
+    /** Looked up by the server, never taken from the client. */
+    callerDisplayName?: string | null;
+    calleeDisplayName?: string | null;
+  },
 ): Promise<CallDoc> {
   const { requestId, calleeAccountId, mediaType } = input;
   if (!validId(requestId) || !validId(calleeAccountId) || (mediaType !== "AUDIO" && mediaType !== "VIDEO")) {
@@ -210,6 +221,9 @@ export async function createCall(
       mediaUp: { caller: false, callee: false },
       roomName: `call-${callId}`,
       policyId: decision.policyId,
+      // Left out when unknown: Firestore rejects undefined fields.
+      ...(input.callerDisplayName ? { callerDisplayName: input.callerDisplayName } : {}),
+      ...(input.calleeDisplayName ? { calleeDisplayName: input.calleeDisplayName } : {}),
     };
     const call = calleeIsBusy ? end(base, "BUSY", now) : base;
     tx.set(key, { callId, fingerprint: print });
@@ -437,5 +451,7 @@ export function toSummary(call: CallDoc): Record<string, unknown> {
     connectedAtEpochMillis: call.connectedAtEpochMillis,
     endedAtEpochMillis: call.endedAtEpochMillis,
     revision: call.revision,
+    ...(call.callerDisplayName ? { callerDisplayName: call.callerDisplayName } : {}),
+    ...(call.calleeDisplayName ? { calleeDisplayName: call.calleeDisplayName } : {}),
   };
 }

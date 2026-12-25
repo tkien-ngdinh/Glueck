@@ -35,7 +35,7 @@ data class CreateCallRequest(
 )
 ```
 
-`CallSessionSummary`: `callId`, `callerAccountId`, `calleeAccountId`, `mediaType`, `context`, `status`, `endReason`, `createdAtEpochMillis`, `connectedAtEpochMillis`, `endedAtEpochMillis`, `durationMillis`, `revision`, `isSimulated`.
+`CallSessionSummary`: `callId`, `callerAccountId`, `calleeAccountId`, `mediaType`, `context`, `status`, `endReason`, `createdAtEpochMillis`, `connectedAtEpochMillis`, `endedAtEpochMillis`, `durationMillis`, `revision`, `isSimulated`, `callerDisplayName`, `calleeDisplayName` (có thể `null`; server tra Firebase Auth lúc tạo cuộc gọi: tên tài khoản, nếu chưa có thì phần trước `@` của email, tối đa 80 ký tự; không nhận tên do client gửi).
 
 ### Trạng thái
 

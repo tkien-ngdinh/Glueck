@@ -67,6 +67,7 @@ class FirebaseAuthRepositoryTest {
     private val gateway = FakeGateway()
     private val registry = SessionCleanupRegistry()
     private val calls = mutableListOf<String>()
+    private val published = mutableListOf<Pair<String, String>>()
     private val scope = CoroutineScope(UnconfinedTestDispatcher() + Job())
 
     private fun repo(demo: Boolean = true) = FirebaseAuthRepository(
@@ -74,6 +75,7 @@ class FirebaseAuthRepositoryTest {
         registry,
         demoSignInAllowed = demo,
         scope = scope,
+        publishName = { uid, name -> published += uid to name },
     )
 
     private fun registerAll() {
@@ -111,6 +113,17 @@ class FirebaseAuthRepositoryTest {
         assertNull(google.activeProfileId)
         assertTrue(auth.setActiveProfileFor(previous.uid, "old-profile").isFailure)
         assertEquals(CleanupReason.ACCOUNT_SWITCH, auth.lastCleanup.value?.reason)
+    }
+
+    @Test
+    fun eachSignedInAccountPublishesItsNameOnce() = runTest {
+        val auth = repo(demo = false)
+        val registered = auth.registerEmail("new@example.test", "password", "New account").getOrThrow()
+        auth.setActiveProfileFor(registered.uid, "profile")
+        auth.signInWithGoogle("test-token").getOrThrow()
+        auth.signOut()
+
+        assertEquals(listOf(registered.uid to "New account", "uid-google" to "Google user"), published)
     }
 
     @Test

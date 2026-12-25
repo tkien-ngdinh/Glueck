@@ -181,5 +181,7 @@ internal fun parseCallSummary(raw: Map<*, *>): CallSessionSummary? {
         endedAtEpochMillis = long("endedAtEpochMillis"),
         revision = long("revision") ?: return null,
         isSimulated = false,
+        callerDisplayName = str("callerDisplayName"),
+        calleeDisplayName = str("calleeDisplayName"),
     )
 }

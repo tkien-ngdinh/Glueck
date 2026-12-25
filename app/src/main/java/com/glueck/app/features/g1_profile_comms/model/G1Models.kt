@@ -18,6 +18,8 @@ data class Contact(
     val role: CareRole?,
     val allowsAudio: Boolean,
     val allowsVideo: Boolean,
+    /** From `user_directory`; null for demo accounts and accounts that have no entry yet. */
+    val displayName: String? = null,
 )
 
 fun interface ContactDirectory {

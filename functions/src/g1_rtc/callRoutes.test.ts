@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import { createStandalonePushServer } from "../g4_push/standaloneServer";
 import type { CallDeps, CallDoc, CallStore, PolicyCheck, PolicyResult } from "./callCore";
-import { createCallRoutes, incomingCallNotifier, sweepCalls, type CallLists, type CallRouteDeps } from "./callRoutes";
+import { authDisplayName, createCallRoutes, incomingCallNotifier, sweepCalls, type CallLists, type CallRouteDeps } from "./callRoutes";
 import type { PushDispatchDeps, SanitizedFcmDataPayload } from "../g4_push/pushCore";
 import { closeRoom, type LiveKitConfig } from "./livekitAdmin";
 
@@ -47,6 +47,7 @@ function setup(options: { livekit?: LiveKitConfig | null; policy?: PolicyResult 
     livekit: () => (options.livekit === undefined ? LIVEKIT : options.livekit),
     closeRoom: async (_cfg, room) => (closed.push(room), true),
     notifyIncoming: async (call: CallDoc) => void rung.push(call.callId),
+    displayName: async (uid) => (uid === "alice" ? "Alice" : null),
   };
   const server = createStandalonePushServer(undefined, {
     extraRoutes: createCallRoutes(deps),
@@ -93,6 +94,32 @@ async function withServer(
 const start = (requestId = "r1", callee = "bob", mediaType = "VIDEO") => ({ requestId, calleeAccountId: callee, mediaType });
 
 describe("C11 /calls/* on the Render server", () => {
+  it("saves the names it looked up with the call and ignores names sent by the client", async () => {
+    const { server } = setup();
+    await withServer(server, async (post) => {
+      const res = await post("/calls/start", "alice", { ...start(), calleeDisplayName: "Forged" });
+      assert.equal(res.json.call.callerDisplayName, "Alice");
+      assert.equal("calleeDisplayName" in res.json.call, false);
+    });
+  });
+
+  it("takes a name from Firebase Auth without ever exposing the email", async () => {
+    const users: Record<string, { displayName?: string; email?: string }> = {
+      named: { displayName: " Thu Hà ", email: "ha@example.test" },
+      unnamed: { email: "thu.ha@example.test" },
+      empty: {},
+    };
+    const nameOf = authDisplayName(async (uid) => {
+      if (!users[uid]) throw new Error("auth/user-not-found");
+      return users[uid];
+    });
+    assert.equal(await nameOf("named"), "Thu Hà");
+    assert.equal(await nameOf("unnamed"), "thu.ha");
+    assert.equal(await nameOf("empty"), null);
+    assert.equal(await nameOf("ghost"), null);
+    assert.equal(await nameOf(undefined), null);
+  });
+
   it("rejects a request without a valid Firebase ID token", async () => {
     const { server, rung } = setup();
     await withServer(server, async (post) => {

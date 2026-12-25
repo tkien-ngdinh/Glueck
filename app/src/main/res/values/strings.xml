@@ -374,6 +374,8 @@
     <string name="g1_s11_sim_incoming">Giả lập gọi đến</string>
     <string name="g1_s11_waiting_video">Đang chờ hình từ bên kia…</string>
     <string name="g1_s11_mic_denied">Cần quyền micro để gọi. Cuộc gọi đã kết thúc.</string>
+    <string name="g1_s11_answered_elsewhere">Cuộc gọi đã được nhận ở phiên khác.</string>
+    <string name="g1_care_member">Thành viên chăm sóc · #%1$s</string>
     <string name="g1_s11_sim_accept">Bên kia nhận</string>
     <string name="g1_s11_sim_timeout">Hết chuông</string>
     <string name="g1_s11_sim_end">Bên kia tắt</string>
