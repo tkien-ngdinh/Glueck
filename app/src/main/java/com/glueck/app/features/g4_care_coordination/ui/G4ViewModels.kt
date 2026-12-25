@@ -1855,9 +1855,7 @@ class S23ShiftReplacementViewModel internal constructor(
     )
 
     private val profileId: String =
-        savedStateHandle.get<String>("profileId")
-            ?: authRepository?.currentSession?.value?.activeProfileId
-            ?: FakeAccessChecker.DEFAULT_PROFILE_ID
+        savedStateHandle.get<String>("profileId") ?: FakeAccessChecker.DEFAULT_PROFILE_ID
 
     private val initialRequestId: String =
         savedStateHandle.get<String>("requestId") ?: "shift-req-01"
