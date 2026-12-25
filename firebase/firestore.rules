@@ -129,14 +129,27 @@ service cloud.firestore {
         && isValidGrantForAction(get(path).data, 'PROFILE', profileId, get(target).data.ownerAccountId, scope, action);
     }
 
+    function isPairedDeviceActiveIfBound(householdId, grant) {
+      return !('pairedDeviceId' in grant)
+        || grant.pairedDeviceId == null
+        || (grant.pairedDeviceId is string
+            && grant.pairedDeviceId.size() > 0
+            && exists(householdDevicePath(householdId, grant.pairedDeviceId))
+            && get(householdDevicePath(householdId, grant.pairedDeviceId)).data.status == 'ACTIVE');
+    }
+
+    function hasActiveHouseholdGrant(householdId, scope, action) {
+      let grant = get(householdGrantPath(householdId, currentUid())).data;
+      return isValidGrantForAction(grant, 'HOUSEHOLD', householdId, get(householdPath(householdId)).data.ownerAccountId, scope, action)
+        && isPairedDeviceActiveIfBound(householdId, grant);
+    }
+
     function hasHouseholdScopeAction(householdId, scope, action) {
-      let target = householdPath(householdId);
-      let path = householdGrantPath(householdId, currentUid());
       return isSignedIn()
         && isValidHouseholdScope(scope)
-        && exists(target)
-        && exists(path)
-        && isValidGrantForAction(get(path).data, 'HOUSEHOLD', householdId, get(target).data.ownerAccountId, scope, action);
+        && exists(householdPath(householdId))
+        && exists(householdGrantPath(householdId, currentUid()))
+        && hasActiveHouseholdGrant(householdId, scope, action);
     }
 
     // C01 engagement matrix (G1 #55). A document of engagement E is open to the grant of E or to a
@@ -232,6 +245,114 @@ service cloud.firestore {
 
     function isSafeDocId(val) {
       return val is string && val.size() > 0 && val.size() <= 128 && !val.matches('.*/.*');
+    }
+
+    function replacementPath(profileId, requestId) {
+      return /databases/$(database)/documents/profiles/$(profileId)/shift_replacements/$(requestId);
+    }
+
+    // Allows a newly paired non-owner device to atomically receive ONLY HOUSEHOLD/SHARED_ASSETS
+    // tied to pairedDeviceId when consuming an owner-issued, unexpired, single-use QR token.
+    function isValidQrPairingHouseholdGrant(grantId, data) {
+      let devId = data.get('pairedDeviceId', '');
+      let devAfter = getAfter(householdDevicePath(data.profileId, devId)).data;
+      let tokPath = devicePairTokenPath(data.profileId, devAfter.pairTokenId);
+      return data.targetType == 'HOUSEHOLD'
+        && isHouseholdGrantId(grantId, data.profileId, currentUid())
+        && data.granteeAccountId == currentUid()
+        && exists(householdPath(data.profileId))
+        && data.ownerAccountId == get(householdPath(data.profileId)).data.ownerAccountId
+        && data.status == 'ACTIVE'
+        && data.effectiveFrom is timestamp && data.effectiveFrom <= request.time
+        && (!('expiresAt' in data) || data.expiresAt == null)
+        && data.scopes is map
+        && data.scopes.keys().hasOnly(['SHARED_ASSETS'])
+        && data.scopes['SHARED_ASSETS'] == ['READ', 'WRITE']
+        && isSafeDocId(devId)
+        && devAfter.pairedAccountId == currentUid()
+        && devAfter.status == 'ACTIVE'
+        && isSafeDocId(devAfter.pairTokenId)
+        && exists(tokPath)
+        && get(tokPath).data.status == 'ACTIVE'
+        && request.time < get(tokPath).data.expiresAt
+        && getAfter(tokPath).data.status == 'USED'
+        && getAfter(tokPath).data.consumedByAccountId == currentUid()
+        && getAfter(tokPath).data.consumedDeviceId == devId;
+    }
+
+    function c23ShiftTransferred(profileId, oldData) {
+      let sPath = shiftPath(profileId, oldData.engagementId, oldData.shiftId);
+      return !exists(sPath)
+        || (getAfter(sPath).data.status == 'CLAIMED'
+            && getAfter(sPath).data.assignedHelperUid == oldData.offeredCandidateUid);
+    }
+
+    function c23TransitionToOpen(oldData, newData, uid, isRequester) {
+      return newData.get('offeredCandidateId', null) == null
+        && newData.get('offeredCandidateUid', null) == null
+        && newData.get('offeredCandidateName', null) == null
+        && newData.get('confirmedReplacementUid', null) == null
+        && newData.get('confirmedReplacementName', null) == null
+        && (
+          (oldData.status == 'OPEN'
+            && (isRequester || oldData.get('originalHelperUid', '') == uid))
+          || (oldData.status == 'OFFER_RECEIVED'
+            && (isRequester || oldData.offeredCandidateUid == uid))
+        );
+    }
+
+    function c23TransitionToOffer(oldData, newData, uid) {
+      return oldData.status == 'OPEN'
+        && uid in oldData.candidateAccountIds
+        && uid != oldData.createdByAccountId
+        && uid != oldData.get('originalHelperUid', '')
+        && newData.offeredCandidateUid == uid
+        && newData.offeredCandidateId is string && newData.offeredCandidateId.size() > 0
+        && newData.offeredCandidateName is string && newData.offeredCandidateName.size() > 0
+        && newData.get('confirmedReplacementUid', null) == null
+        && newData.get('confirmedReplacementName', null) == null;
+    }
+
+    function c23TransitionToReplaced(profileId, oldData, newData, uid, isRequester) {
+      return oldData.status == 'OFFER_RECEIVED'
+        && isRequester
+        && uid != oldData.offeredCandidateUid
+        && oldData.offeredCandidateUid in oldData.candidateAccountIds
+        && newData.offeredCandidateId == oldData.offeredCandidateId
+        && newData.offeredCandidateUid == oldData.offeredCandidateUid
+        && newData.offeredCandidateName == oldData.offeredCandidateName
+        && newData.confirmedReplacementUid == oldData.offeredCandidateUid
+        && newData.confirmedReplacementName == oldData.offeredCandidateName
+        && (oldData.engagementId == null || c23ShiftTransferred(profileId, oldData));
+    }
+
+    function c23CanUpdateReplacement(profileId, oldData, newData) {
+      let isOwner = isProfileOwner(profileId);
+      let uid = currentUid();
+      let isRequester = isOwner || oldData.createdByAccountId == uid;
+      return (isOwner || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', oldData.engagementId))
+        && oldData.status in ['OPEN', 'OFFER_RECEIVED', 'UNFILLED']
+        && newData.requestId == oldData.requestId
+        && newData.profileId == oldData.profileId
+        && newData.engagementId == oldData.engagementId
+        && newData.shiftId == oldData.shiftId
+        && newData.originalHelperName == oldData.originalHelperName
+        && newData.get('originalHelperUid', null) == oldData.get('originalHelperUid', null)
+        && newData.candidateAccountIds == oldData.candidateAccountIds
+        && newData.createdByAccountId == oldData.createdByAccountId
+        && newData.createdAt == oldData.createdAt
+        && newData.revision == oldData.revision + 1
+        && newData.candidates is list
+        && newData.updatedAt == request.time
+        && (
+          (newData.status == 'OPEN' && c23TransitionToOpen(oldData, newData, uid, isRequester))
+          || (newData.status == 'OFFER_RECEIVED' && c23TransitionToOffer(oldData, newData, uid))
+          || (newData.status == 'REPLACED' && c23TransitionToReplaced(profileId, oldData, newData, uid, isRequester))
+          || (newData.status in ['UNFILLED', 'CANCELED']
+              && isRequester
+              && newData.get('confirmedReplacementUid', null) == null
+              && newData.get('confirmedReplacementName', null) == null)
+        );
     }
 
     // C10 (#109): Engagement, shift, two-party side & per-user/per-day lock helpers
@@ -411,6 +532,73 @@ service cloud.firestore {
         && (!('h23' in removed) || oldData.h23 == tok);
     }
 
+    function c23DayLockHoldsShift(uid, epochDay, hourIdx, tok) {
+      let lockPath = shiftDayLockPath(uid, epochDay);
+      return exists(lockPath) && get(lockPath).data.get('h' + string(hourIdx), '') == tok;
+    }
+
+    function c23ShiftHandoverLocksHeld(uid, profileId, engagementId, shiftId, dayLabel, startHour, endHour) {
+      let d0 = c10DayEpoch(dayLabel);
+      let tok = profileId + '/' + engagementId + '/' + shiftId;
+      return c23DayLockHoldsShift(uid, d0, startHour, tok)
+        && (!c10NeedsDay1Lock(startHour, endHour) || c23DayLockHoldsShift(uid, d0 + 1, 0, tok));
+    }
+
+    function c10DayLockRangeValid(epochDay, newData, addedHourKeys, tok, shiftData) {
+      let d0 = c10DayEpoch(shiftData.dayLabel);
+      let isDay0 = epochDay == d0;
+      let isDay1 = c10NeedsDay1Lock(shiftData.startHour, shiftData.endHour) && epochDay == d0 + 1;
+      let rangeStart = isDay0 ? shiftData.startHour : 0;
+      let rangeEnd = isDay0 ? c10Day0EndHour(shiftData.startHour, shiftData.endHour) : shiftData.endHour;
+      let expected = (isDay0 || isDay1) ? c10AllHourKeys()[rangeStart:rangeEnd] : [];
+      return expected.size() > 0
+        && addedHourKeys.size() == expected.size()
+        && addedHourKeys.hasOnly(expected)
+        && c10HasHours(newData, rangeStart, rangeEnd, tok);
+    }
+
+    function c23ValidDayLockOfferWrite(uid, epochDay, newData, addedHourKeys) {
+      let parts = newData.lastClaimToken.split('/');
+      let tok = parts[0] + '/' + parts[1] + '/' + parts[2];
+      let shiftBefore = get(shiftPath(parts[0], parts[1], parts[2])).data;
+      let repAfter = getAfter(replacementPath(parts[0], parts[3])).data;
+      return isSafeDocId(parts[3])
+        && repAfter.status == 'OFFER_RECEIVED'
+        && repAfter.offeredCandidateUid == uid
+        && repAfter.shiftId == parts[2]
+        && c10DayLockRangeValid(epochDay, newData, addedHourKeys, tok, shiftBefore);
+    }
+
+    function c23ValidShiftHandoverUpdate(profileId, engagementId, shiftId, oldData, newData) {
+      let rPath = replacementPath(profileId, newData.replacementRequestId);
+      let repBefore = get(rPath).data;
+      let repAfter = getAfter(rPath).data;
+      return hasSupportAccess(profileId, engagementId, 'WRITE')
+        && oldData.status == 'CLAIMED'
+        && newData.status == 'CLAIMED'
+        && newData.shiftId == oldData.shiftId
+        && newData.engagementId == oldData.engagementId
+        && newData.profileId == oldData.profileId
+        && newData.dayLabel == oldData.dayLabel
+        && newData.startHour == oldData.startHour
+        && newData.endHour == oldData.endHour
+        && newData.createdByAccountId == oldData.createdByAccountId
+        && newData.createdAt == oldData.createdAt
+        && newData.lockVersion == oldData.lockVersion + 1
+        && newData.claimedAt == request.time
+        && newData.updatedAt == request.time
+        && exists(rPath)
+        && repBefore.status == 'OFFER_RECEIVED'
+        && repBefore.shiftId == shiftId
+        && repAfter.status == 'REPLACED'
+        && newData.assignedHelperUid == repAfter.confirmedReplacementUid
+        && newData.assignedHelperName == repAfter.confirmedReplacementName
+        && c23ShiftHandoverLocksHeld(
+             newData.assignedHelperUid, profileId, engagementId, shiftId,
+             oldData.dayLabel, oldData.startHour, oldData.endHour
+           );
+    }
+
     function c10ValidDayLockRelease(oldData, newData) {
       let diff = newData.diff(oldData);
       let removed = diff.removedKeys();
@@ -433,6 +621,32 @@ service cloud.firestore {
             sId is string && sId.size() > 0
             && getAfter(shiftPath(pId, eId, sId)).data.status == 'CANCELED'
             && c10RemovedMatchToken(oldData, removed, pId + '/' + eId + '/' + sId)
+          )
+        );
+    }
+
+    function c23ValidDayLockRelease(uid, oldData, newData) {
+      let diff = newData.diff(oldData);
+      let removed = diff.removedKeys();
+      let pId = newData.get('releaseProfileId', '');
+      let eId = newData.get('releaseEngagementId', '');
+      let sId = newData.get('releaseShiftId', '');
+      let rId = newData.get('releaseReplacementId', '');
+      return diff.addedKeys().hasOnly(['releaseProfileId', 'releaseEngagementId', 'releaseShiftId', 'releaseReplacementId'])
+        && diff.changedKeys().hasOnly(['updatedAt', 'releaseProfileId', 'releaseEngagementId', 'releaseShiftId', 'releaseReplacementId'])
+        && removed.size() > 0
+        && removed.hasOnly(c10AllHourKeys())
+        && isSafeDocId(pId) && isSafeDocId(eId) && isSafeDocId(sId) && isSafeDocId(rId)
+        && hasSupportAccess(pId, eId, 'WRITE')
+        && c10RemovedMatchToken(oldData, removed, pId + '/' + eId + '/' + sId)
+        && (
+          (
+            getAfter(replacementPath(pId, rId)).data.status == 'REPLACED'
+            && get(shiftPath(pId, eId, sId)).data.assignedHelperUid == uid
+            && getAfter(shiftPath(pId, eId, sId)).data.assignedHelperUid != uid
+          ) || (
+            getAfter(replacementPath(pId, rId)).data.status in ['OPEN', 'CANCELED', 'UNFILLED']
+            && get(replacementPath(pId, rId)).data.offeredCandidateUid == uid
           )
         );
     }
@@ -879,34 +1093,46 @@ service cloud.firestore {
             || resource.data.granteeAccountId == currentUid());
 
       allow create: if isSignedIn()
-        && request.resource.data.ownerAccountId == currentUid()
-        && request.resource.data.profileId is string
-        && request.resource.data.granteeAccountId is string
-        && request.resource.data.status in ['ACTIVE', 'PENDING_EFFECTIVE', 'REVOKED', 'EXPIRED']
-        && request.resource.data.effectiveFrom is timestamp
-        && (!('expiresAt' in request.resource.data)
-            || request.resource.data.expiresAt == null
-            || request.resource.data.expiresAt is timestamp)
-        && request.resource.data.scopes is map
         && request.resource.data.updatedAt == request.time
         && request.resource.data.revision == 1
-        && hasValidGrantTargetAndScopes(grantId, request.resource.data);
+        && (
+          (
+            request.resource.data.ownerAccountId == currentUid()
+            && request.resource.data.profileId is string
+            && request.resource.data.granteeAccountId is string
+            && request.resource.data.status in ['ACTIVE', 'PENDING_EFFECTIVE', 'REVOKED', 'EXPIRED']
+            && request.resource.data.effectiveFrom is timestamp
+            && (!('expiresAt' in request.resource.data)
+                || request.resource.data.expiresAt == null
+                || request.resource.data.expiresAt is timestamp)
+            && request.resource.data.scopes is map
+            && hasValidGrantTargetAndScopes(grantId, request.resource.data)
+          ) || (
+            isValidQrPairingHouseholdGrant(grantId, request.resource.data)
+          )
+        );
 
       allow update: if isSignedIn()
-        && resource.data.ownerAccountId == currentUid()
         && request.resource.data.ownerAccountId == resource.data.ownerAccountId
         && request.resource.data.profileId == resource.data.profileId
         && request.resource.data.granteeAccountId == resource.data.granteeAccountId
         && request.resource.data.targetType == resource.data.targetType
-        && request.resource.data.status in ['ACTIVE', 'PENDING_EFFECTIVE', 'REVOKED', 'EXPIRED']
-        && request.resource.data.effectiveFrom is timestamp
-        && (!('expiresAt' in request.resource.data)
-            || request.resource.data.expiresAt == null
-            || request.resource.data.expiresAt is timestamp)
-        && request.resource.data.scopes is map
         && request.resource.data.updatedAt == request.time
         && request.resource.data.revision == resource.data.revision + 1
-        && hasValidGrantTargetAndScopes(grantId, request.resource.data);
+        && (
+          (
+            resource.data.ownerAccountId == currentUid()
+            && request.resource.data.status in ['ACTIVE', 'PENDING_EFFECTIVE', 'REVOKED', 'EXPIRED']
+            && request.resource.data.effectiveFrom is timestamp
+            && (!('expiresAt' in request.resource.data)
+                || request.resource.data.expiresAt == null
+                || request.resource.data.expiresAt is timestamp)
+            && request.resource.data.scopes is map
+            && hasValidGrantTargetAndScopes(grantId, request.resource.data)
+          ) || (
+            isValidQrPairingHouseholdGrant(grantId, request.resource.data)
+          )
+        );
 
       allow delete: if false;
     }
@@ -1425,6 +1651,11 @@ service cloud.firestore {
               )
             );
 
+          // C23 (#114): Independent update rule for atomic shift handover
+          allow update: if 'replacementRequestId' in request.resource.data
+            && isSafeDocId(request.resource.data.replacementRequestId)
+            && c23ValidShiftHandoverUpdate(profileId, engagementId, shiftId, resource.data, request.resource.data);
+
           allow delete: if false;
         }
       }
@@ -1469,8 +1700,9 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // G4 C23 (#114): Shift replacement requests with optimistic revisioning,
-      // strict OFFER_RECEIVED -> REPLACED gating, and C02 engagement isolation.
+      // G4 C23 (#114): Shift replacement requests with true two-party participation
+      // (requester invites -> real candidate account accepts/declines -> requester/owner confirms
+      // and atomically transfers the C10 shift), optimistic revisioning & C02 engagement isolation.
       match /shift_replacements/{requestId} {
         allow get: if isProfileOwner(profileId)
           || (resource != null && hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId))
@@ -1489,44 +1721,25 @@ service cloud.firestore {
           && request.resource.data.shiftId is string && request.resource.data.shiftId.size() > 0
           && request.resource.data.shiftTimeLabel is string && request.resource.data.shiftTimeLabel.size() > 0
           && request.resource.data.originalHelperName is string && request.resource.data.originalHelperName.size() > 0
+          && (request.resource.data.get('originalHelperUid', null) == null || request.resource.data.originalHelperUid is string)
           && request.resource.data.reason is string
           && request.resource.data.handoffNote is string
           && request.resource.data.scopePreview is string
           && request.resource.data.pendingTasksCount is int && request.resource.data.pendingTasksCount >= 0
           && request.resource.data.status == 'OPEN'
           && request.resource.data.revision == 1
-          && request.resource.data.candidates is list
+          && request.resource.data.candidates is list && request.resource.data.candidates.size() > 0
+          && request.resource.data.candidateAccountIds is list && request.resource.data.candidateAccountIds.size() > 0
+          && request.resource.data.get('offeredCandidateId', null) == null
+          && request.resource.data.get('offeredCandidateUid', null) == null
+          && request.resource.data.get('offeredCandidateName', null) == null
+          && request.resource.data.get('confirmedReplacementUid', null) == null
           && request.resource.data.get('confirmedReplacementName', null) == null
           && request.resource.data.createdByAccountId == currentUid()
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time;
 
-        allow update: if (
-            isProfileOwner(profileId)
-            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', resource.data.engagementId)
-          )
-          && resource.data.status in ['OPEN', 'OFFER_RECEIVED', 'UNFILLED']
-          && request.resource.data.requestId == resource.data.requestId
-          && request.resource.data.profileId == resource.data.profileId
-          && request.resource.data.engagementId == resource.data.engagementId
-          && request.resource.data.shiftId == resource.data.shiftId
-          && request.resource.data.originalHelperName == resource.data.originalHelperName
-          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.revision == resource.data.revision + 1
-          && request.resource.data.candidates is list
-          && request.resource.data.updatedAt == request.time
-          && (
-            (
-              request.resource.data.status in ['OPEN', 'OFFER_RECEIVED', 'UNFILLED', 'CANCELED']
-              && request.resource.data.get('confirmedReplacementName', null) == null
-            ) || (
-              resource.data.status == 'OFFER_RECEIVED'
-              && request.resource.data.status == 'REPLACED'
-              && request.resource.data.confirmedReplacementName is string
-              && request.resource.data.confirmedReplacementName.size() > 0
-            )
-          );
+        allow update: if c23CanUpdateReplacement(profileId, resource.data, request.resource.data);
 
         allow delete: if false;
       }
@@ -1693,6 +1906,7 @@ service cloud.firestore {
             || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
           && request.resource.data.tokenId == tokenId
           && request.resource.data.householdId == householdId
+          && request.resource.data.ownerAccountId == get(householdPath(householdId)).data.ownerAccountId
           && request.resource.data.createdByAccountId == currentUid()
           && request.resource.data.pairCode is string
           && request.resource.data.pairCode.size() >= 6
@@ -1700,6 +1914,7 @@ service cloud.firestore {
           && request.resource.data.status == 'ACTIVE'
           && request.resource.data.expiresAt is timestamp
           && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(60, 'm')
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time
           && request.resource.data.get('consumedByAccountId', null) == null
@@ -1708,6 +1923,7 @@ service cloud.firestore {
         allow update: if resource.data.status == 'ACTIVE'
           && request.resource.data.tokenId == resource.data.tokenId
           && request.resource.data.householdId == resource.data.householdId
+          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
           && request.resource.data.createdByAccountId == resource.data.createdByAccountId
           && request.resource.data.pairCode == resource.data.pairCode
           && request.resource.data.createdAt == resource.data.createdAt
@@ -1838,12 +2054,15 @@ service cloud.firestore {
     match /users/{uid}/shift_day_locks/{dayKey} {
       allow read: if isSignedIn() && currentUid() == uid;
 
+      // C10 (#109): Original shift claim lock creation (independent expression budget)
       allow create: if isSignedIn()
         && currentUid() == uid
         && dayKey.matches('^[0-9]{1,7}$')
         && request.resource.data.uid == uid
         && request.resource.data.epochDay == int(dayKey)
         && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastClaimToken is string
+        && request.resource.data.lastClaimToken.split('/').size() == 3
         && c10ValidDayLockClaimWrite(
              uid,
              int(dayKey),
@@ -1851,6 +2070,23 @@ service cloud.firestore {
              request.resource.data.keys().removeAll(['uid', 'epochDay', 'updatedAt', 'lastClaimToken'])
            );
 
+      // C23 (#114): Candidate offer reservation lock creation (4-part lastClaimToken)
+      allow create: if isSignedIn()
+        && currentUid() == uid
+        && dayKey.matches('^[0-9]{1,7}$')
+        && request.resource.data.uid == uid
+        && request.resource.data.epochDay == int(dayKey)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastClaimToken is string
+        && request.resource.data.lastClaimToken.split('/').size() == 4
+        && c23ValidDayLockOfferWrite(
+             uid,
+             int(dayKey),
+             request.resource.data,
+             request.resource.data.keys().removeAll(['uid', 'epochDay', 'updatedAt', 'lastClaimToken'])
+           );
+
+      // C10 (#109): Original shift claim & cancel/close release (independent expression budget)
       allow update: if isSignedIn()
         && dayKey.matches('^[0-9]{1,7}$')
         && request.resource.data.uid == resource.data.uid
@@ -1858,8 +2094,9 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && (
           (
-            // Claiming new non-overlapping hour slots: only uid itself, zero overwrites/removals
             currentUid() == uid
+            && request.resource.data.lastClaimToken is string
+            && request.resource.data.lastClaimToken.split('/').size() == 3
             && request.resource.data.diff(resource.data).removedKeys().size() == 0
             && request.resource.data.diff(resource.data).changedKeys().hasOnly(['updatedAt', 'lastClaimToken'])
             && c10ValidDayLockClaimWrite(
@@ -1869,9 +2106,33 @@ service cloud.firestore {
                  request.resource.data.diff(resource.data).addedKeys()
                )
           ) || (
-            // Releasing hour slots ONLY when the corresponding shift is CANCELED or engagement CLOSED.
-            // Allows profile owner to release helper slots on closeEngagement without reading this doc.
-            c10ValidDayLockRelease(resource.data, request.resource.data)
+            !('releaseReplacementId' in request.resource.data)
+            && c10ValidDayLockRelease(resource.data, request.resource.data)
+          )
+        );
+
+      // C23 (#114): Candidate offer lock append OR handover/decline lock release
+      allow update: if isSignedIn()
+        && dayKey.matches('^[0-9]{1,7}$')
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.epochDay == resource.data.epochDay
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            currentUid() == uid
+            && request.resource.data.lastClaimToken is string
+            && request.resource.data.lastClaimToken.split('/').size() == 4
+            && request.resource.data.diff(resource.data).removedKeys().size() == 0
+            && request.resource.data.diff(resource.data).changedKeys().hasOnly(['updatedAt', 'lastClaimToken'])
+            && c23ValidDayLockOfferWrite(
+                 uid,
+                 int(dayKey),
+                 request.resource.data,
+                 request.resource.data.diff(resource.data).addedKeys()
+               )
+          ) || (
+            'releaseReplacementId' in request.resource.data
+            && c23ValidDayLockRelease(uid, resource.data, request.resource.data)
           )
         );
 

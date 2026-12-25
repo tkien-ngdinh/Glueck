@@ -23,6 +23,7 @@ import com.glueck.app.features.g4_care_coordination.data.C22QrCodec
 import com.glueck.app.features.g4_care_coordination.data.C22ScannedCode
 import com.glueck.app.features.g4_care_coordination.data.CareAssetItem
 import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenItem
+import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenStatus
 import com.glueck.app.features.g4_care_coordination.data.PairedDeviceItem
 import com.glueck.app.features.g4_care_coordination.data.PairedDeviceStatus
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
@@ -1332,6 +1333,88 @@ class S10SupportShiftsViewModel internal constructor(
         }
     }
 
+    /**
+     * Creates a real C23 shift replacement request from a CLAIMED C10 shift using verified
+     * active helper accounts from C02 grants, then invokes [onCreated] with the new requestId.
+     */
+    fun requestShiftReplacement(
+        shift: SupportShiftItem,
+        onCreated: (String) -> Unit,
+    ) {
+        val currentEng = uiState.value.engagement
+        viewModelScope.launch {
+            val session = authRepository.currentSession.value
+            val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+            val origUid = shift.assignedHelperUid.orEmpty()
+            val candidates = buildList<ReplacementCandidate> {
+                grants.forEach { grant ->
+                    val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                    val sameEng = grant.engagementId == null || grant.engagementId == shift.engagementId
+                    val canShift = CareScope.SUPPORT_SHIFTS in grant.scopes
+                    val uid = grant.granteeAccountId
+                    if (active && sameEng && canShift && uid.isNotBlank() && uid != origUid && uid != session.uid) {
+                        add(
+                            ReplacementCandidate(
+                                candidateId = "cand-${uid.take(12)}",
+                                displayName = if (uid == currentEng?.acceptedByAccountId && currentEng.helperName.isNotBlank()) currentEng.helperName else "Người hỗ trợ · ${uid.take(8)}",
+                                hasOverlapConflict = false,
+                                offered = false,
+                                accountId = uid,
+                                invited = true,
+                            ),
+                        )
+                    }
+                }
+                val ownerUid = currentEng?.ownerAccountId?.takeIf { it.isNotBlank() }
+                    ?: grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                if (isEmpty() && !ownerUid.isNullOrBlank() && ownerUid != origUid && ownerUid != session.uid) {
+                    add(
+                        ReplacementCandidate(
+                            candidateId = "cand-owner",
+                            displayName = "Chủ hồ sơ",
+                            hasOverlapConflict = false,
+                            offered = false,
+                            accountId = ownerUid,
+                            invited = true,
+                        ),
+                    )
+                }
+            }.distinctBy { it.accountId }
+
+            if (candidates.isEmpty()) {
+                localState.update {
+                    it.copy(feedback = G4FeedbackMessage(R.string.g4_c23_err_no_replacement_candidates, isError = true))
+                }
+                return@launch
+            }
+
+            repository.createReplacementRequest(
+                profileId = profileId,
+                engagementId = shift.engagementId,
+                shiftId = shift.shiftId,
+                shiftTimeLabel = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
+                originalHelperName = shift.assignedHelperName ?: resolvedActorName("Người hỗ trợ"),
+                reason = "Cần người hỗ trợ thay ca",
+                handoffNote = "",
+                scopePreview = currentEng?.scopeSummary ?: "Hỗ trợ theo ca và bàn giao chăm sóc",
+                pendingTasksCount = 0,
+                candidates = candidates,
+                shiftDayLabel = shift.dayLabel,
+                shiftStartHour = shift.startHour,
+                shiftEndHour = shift.endHour,
+                originalHelperUid = origUid,
+            ).fold(
+                onSuccess = { created ->
+                    notifySyncHintPush(shift.engagementId)
+                    onCreated(created.requestId)
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
     private fun notifySyncHintPush(engagementId: String) {
         val dispatcher = backendPushDispatcher ?: return
         val session = authRepository.currentSession.value
@@ -1434,13 +1517,33 @@ class S22SharedAssetsViewModel internal constructor(
         savedStateHandle.get<String>("householdId") ?: FakeAccessChecker.DEFAULT_HOUSEHOLD_ID
 
     private val localState = MutableStateFlow(S22UiState(householdId = householdId))
+    private val streamRefreshTrigger = MutableStateFlow(0)
+
+    private val expiryTick = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val assetsFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observeAssets(householdId).catch { emit(emptyList()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pairTokenFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observeActivePairToken(householdId).catch { emit(null) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pairedDevicesFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observePairedDevices(householdId).catch { emit(emptyList()) }
+    }
 
     val uiState: StateFlow<S22UiState> = combine(
-        repository.observeAssets(householdId).catch { emit(emptyList()) },
-        repository.observeActivePairToken(householdId).catch { emit(null) },
-        repository.observePairedDevices(householdId).catch { emit(emptyList()) },
+        assetsFlow,
+        pairTokenFlow,
+        pairedDevicesFlow,
+        expiryTick,
         localState,
-    ) { assets, activePairToken, pairedDevices, local ->
+    ) { assets, activePairToken, pairedDevices, _, local ->
+        val nowMillis = clock()
         val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
         val trackedDevice = local.lastPairedDeviceId?.let { id ->
             pairedDevices.firstOrNull { it.deviceId == id }
@@ -1452,9 +1555,12 @@ class S22SharedAssetsViewModel internal constructor(
         }
         val revokedNow = (trackedDevice?.status == PairedDeviceStatus.REVOKED) ||
             (selfDevices.isNotEmpty() && selfDevices.all { it.status == PairedDeviceStatus.REVOKED })
+        val liveToken = activePairToken?.takeIf {
+            it.status == DevicePairTokenStatus.ACTIVE && it.expiresAtEpochMillis > nowMillis
+        }
         local.copy(
             assets = assets,
-            activePairToken = activePairToken,
+            activePairToken = liveToken,
             pairedDevices = pairedDevices,
             isCurrentDeviceRevoked = revokedNow,
         )
@@ -1463,6 +1569,9 @@ class S22SharedAssetsViewModel internal constructor(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = S22UiState(householdId = householdId),
     )
+
+    /** Re-evaluates active pairing token expiration against [clock] without an infinite ticker. */
+    fun refreshPairTokenExpiry() = expiryTick.update { it + 1 }
 
     fun onQrInputChanged(value: String) = localState.update { it.copy(qrInput = value, feedback = null) }
     fun onConditionNoteChanged(value: String) = localState.update { it.copy(conditionNoteInput = value) }
@@ -1528,6 +1637,8 @@ class S22SharedAssetsViewModel internal constructor(
                             feedback = G4FeedbackMessage(R.string.g4_c22_msg_device_paired),
                         )
                     }
+                    // Re-subscribe Firestore listeners now that HOUSEHOLD/SHARED_ASSETS grant is active.
+                    streamRefreshTrigger.update { it + 1 }
                 },
                 onFailure = { err ->
                     val res = when (err) {
@@ -1675,6 +1786,7 @@ data class S23UiState(
     val replacement: ShiftReplacementItem? = null,
     val replacements: List<ShiftReplacementItem> = emptyList(),
     val selectedCandidateId: String? = null,
+    val currentAccountUid: String? = null,
     val handoffNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 ) {
@@ -1682,7 +1794,17 @@ data class S23UiState(
     val selectedCandidate: ReplacementCandidate?
         get() = replacement?.candidates?.firstOrNull { it.candidateId == selectedCandidateId }
 
-    /** True when the primary CTA can send/record a replacement offer for [selectedCandidate]. */
+    /** True when the signed-in user IS the invited candidate who can accept the replacement offer. */
+    val isCurrentUserCandidate: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return false
+            val req = replacement ?: return false
+            return req.candidates.any { it.accountId == uid && !it.hasOverlapConflict } &&
+                uid != req.createdByAccountId &&
+                uid != req.originalHelperUid
+        }
+
+    /** True when the primary CTA can send an invitation or record an offer for [selectedCandidate]. */
     val canSubmitReplacementOffer: Boolean
         get() {
             val req = replacement ?: return false
@@ -1743,7 +1865,22 @@ class S23ShiftReplacementViewModel internal constructor(
     private val selectedRequestId = MutableStateFlow(initialRequestId)
     private val localState = MutableStateFlow(S23UiState())
 
-    private val replacementsFlow = repository.observeReplacements(profileId).catch { emit(emptyList()) }
+    private val sessionKeyFlow = (authRepository?.currentSession ?: MutableStateFlow(null))
+        .map { it?.uid.orEmpty() }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val replacementsFlow = sessionKeyFlow.flatMapLatest { uid ->
+        flow {
+            val scopedEngagementId = resolveScopedEngagementId(uid)
+            emitAll(
+                repository.observeReplacements(profileId, scopedEngagementId).catch { error ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                    emit(emptyList())
+                },
+            )
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val activeReplacementFlow = selectedRequestId.flatMapLatest { reqId ->
@@ -1753,9 +1890,11 @@ class S23ShiftReplacementViewModel internal constructor(
     val uiState: StateFlow<S23UiState> = combine(
         activeReplacementFlow,
         replacementsFlow,
+        sessionKeyFlow,
         localState,
-    ) { directReplacement, allReplacements, local ->
-        val replacement = directReplacement ?: allReplacements.firstOrNull()
+    ) { directReplacement, allReplacements, uid, local ->
+        // Never silently jump to an unrelated replacement when an explicit requestId is missing.
+        val replacement = directReplacement
         val matchingExisting = local.selectedCandidateId?.takeIf { id ->
             replacement?.candidates?.any { it.candidateId == id } == true
         }
@@ -1766,12 +1905,31 @@ class S23ShiftReplacementViewModel internal constructor(
             replacement = replacement,
             replacements = allReplacements,
             selectedCandidateId = effectiveCandidateId,
+            currentAccountUid = uid.ifBlank { null },
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = S23UiState(),
     )
+
+    private suspend fun resolveScopedEngagementId(uid: String): String? {
+        if (uid.isBlank() || accessRepository == null) return null
+        val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+        return grants.firstOrNull {
+            it.granteeAccountId == uid &&
+                it.profileId == profileId &&
+                it.status == GrantStatus.ACTIVE &&
+                !it.engagementId.isNullOrBlank()
+        }?.engagementId
+    }
+
+    /** Explicitly switches to a replacement request selected by the user. */
+    fun selectReplacement(requestId: String) {
+        if (requestId.isBlank()) return
+        selectedRequestId.value = requestId
+        localState.update { it.copy(selectedCandidateId = null, feedback = null) }
+    }
 
     /** Selects a candidate by real [candidateId] for the S23 offer action. */
     fun selectCandidate(candidateId: String) {
@@ -1784,8 +1942,9 @@ class S23ShiftReplacementViewModel internal constructor(
     }
 
     /**
-     * Records a replacement offer strictly for the currently selected candidate without
-     * auto-confirming the replacement or falling back to a different candidate.
+     * In two-party Firestore mode:
+     * - If caller is the requester/owner inviting another real account -> sends invitation (keeps OPEN) + T02b push.
+     * - If caller is the candidate account (or isolated FAKE unit test) -> records candidate acceptance (OFFER_RECEIVED).
      */
     fun sendReplacementOfferForSelected() {
         val state = uiState.value
@@ -1803,7 +1962,50 @@ class S23ShiftReplacementViewModel internal constructor(
             }
             return
         }
-        recordCandidateOffer(candidate.candidateId, state.handoffNoteInput)
+        val uid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
+        val isTwoPartyInvite = authRepository != null &&
+            candidate.accountId.isNotBlank() &&
+            uid != null &&
+            candidate.accountId != uid
+        if (isTwoPartyInvite) {
+            inviteSelectedCandidate(req.requestId, candidate, state.handoffNoteInput)
+        } else {
+            recordCandidateOffer(candidate.candidateId, state.handoffNoteInput)
+        }
+    }
+
+    private fun inviteSelectedCandidate(
+        requestId: String,
+        candidate: ReplacementCandidate,
+        handoffNote: String,
+    ) {
+        viewModelScope.launch {
+            repository.inviteCandidate(requestId, candidate.candidateId, handoffNote, profileId).fold(
+                onSuccess = { updated ->
+                    localState.update {
+                        it.copy(
+                            handoffNoteInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_c23_msg_invite_sent),
+                        )
+                    }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.HELP_REQUEST_CLAIMED,
+                        titleKey = PushGenericTitleKey.HELP_REQUEST,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                        explicitRecipientUid = candidate.accountId,
+                    )
+                },
+                onFailure = { err ->
+                    val res = when (err) {
+                        is ContractError.Conflict -> R.string.g4_s23_err_candidate_overlap
+                        is ContractError.NotFound -> R.string.g4_common_not_found
+                        else -> R.string.g4_common_err_action_failed
+                    }
+                    localState.update { it.copy(feedback = G4FeedbackMessage(res, isError = true)) }
+                },
+            )
+        }
     }
 
     fun recordCandidateOffer(candidateId: String, handoffNote: String = "") {
@@ -1827,6 +2029,7 @@ class S23ShiftReplacementViewModel internal constructor(
                 onFailure = { err ->
                     val res = when (err) {
                         is ContractError.Conflict -> R.string.g4_s23_err_candidate_overlap
+                        is ContractError.Forbidden -> R.string.g4_common_err_forbidden
                         is ContractError.NotFound -> R.string.g4_common_not_found
                         else -> R.string.g4_common_err_action_failed
                     }
@@ -1864,7 +2067,12 @@ class S23ShiftReplacementViewModel internal constructor(
         viewModelScope.launch {
             repository.confirmReplacement(activeReqId, candidateId, expectedRevision, profileId).fold(
                 onSuccess = { updated ->
-                    localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s23_msg_replaced)) }
+                    val feedbackMsg = if (updated.handoffSyncWarning) {
+                        G4FeedbackMessage(R.string.g4_c23_msg_replaced_handoff_warning, isError = true)
+                    } else {
+                        G4FeedbackMessage(R.string.g4_s23_msg_replaced)
+                    }
+                    localState.update { it.copy(feedback = feedbackMsg) }
                     notifyShiftReplacementPush(
                         eventType = PushEventType.SYNC_HINT,
                         titleKey = PushGenericTitleKey.SYNC_HINT,
@@ -1934,28 +2142,33 @@ class S23ShiftReplacementViewModel internal constructor(
         titleKey: PushGenericTitleKey,
         requestId: String,
         engagementId: String?,
+        explicitRecipientUid: String? = null,
     ) {
         val dispatcher = backendPushDispatcher ?: return
         val session = authRepository?.currentSession?.value ?: return
         val accRepo = accessRepository ?: return
         if (!session.isSignedIn || session.uid.isBlank()) return
         viewModelScope.launch {
-            val grants = accRepo.listGrants(profileId, "").getOrDefault(emptyList())
-            val recipients = buildSet {
-                grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { add(it) }
-                grants.forEach { grant ->
-                    val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
-                    val sameEng = engagementId.isNullOrBlank() || grant.engagementId == null || grant.engagementId == engagementId
-                    val hasScope = CareScope.SUPPORT_SHIFTS in grant.scopes ||
-                        CareScope.CARE_TASKS_HANDOFF in grant.scopes
-                    if (active && sameEng && hasScope && grant.granteeAccountId.isNotBlank()) {
-                        add(grant.granteeAccountId)
+            val recipients = if (!explicitRecipientUid.isNullOrBlank() && explicitRecipientUid != session.uid) {
+                listOf(explicitRecipientUid)
+            } else {
+                val grants = accRepo.listGrants(profileId, "").getOrDefault(emptyList())
+                buildSet {
+                    grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { add(it) }
+                    grants.forEach { grant ->
+                        val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                        val sameEng = engagementId.isNullOrBlank() || grant.engagementId == null || grant.engagementId == engagementId
+                        val hasScope = CareScope.SUPPORT_SHIFTS in grant.scopes ||
+                            CareScope.CARE_TASKS_HANDOFF in grant.scopes
+                        if (active && sameEng && hasScope && grant.granteeAccountId.isNotBlank()) {
+                            add(grant.granteeAccountId)
+                        }
                     }
-                }
-                remove(session.uid)
-            }.take(20)
+                    remove(session.uid)
+                }.take(20)
+            }
             if (recipients.isEmpty()) return@launch
             dispatcher.dispatchPushEvent(
                 recipientAccountIds = recipients,

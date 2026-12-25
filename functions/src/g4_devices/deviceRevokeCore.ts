@@ -5,9 +5,11 @@
  * 1. Strict request allowlist validation (Zero-PHI/PII).
  * 2. Server-side authorization: only the household owner or the device's own paired account
  *    may revoke a paired device.
- * 3. Idempotent revocation of `households/{householdId}/devices/{deviceId}`, paired C02
- *    household grant revocation (for non-owner accounts), optional Firebase Auth refresh-token
- *    revocation so the remote device loses access immediately, and append-only audit logging.
+ * 3. Single-transaction atomic revocation of `households/{householdId}/devices/{deviceId}`
+ *    AND its paired `HOUSEHOLD__<householdId>__<pairedUid>` C02 grant, with self-healing
+ *    idempotency (retrying an already-revoked device still checks & revokes any lingering grant).
+ * 4. Device-scoped by default (`revokeAuthTokens = false`) so revoking one paired device
+ *    never signs out other devices of the same account.
  */
 
 import { isValidOpaqueId } from "../g4_push/pushCore";
@@ -41,28 +43,24 @@ export interface DeviceRevokeStore {
   /** Reads the target device document under `households/{householdId}/devices/{deviceId}`. */
   getPairedDevice(householdId: string, deviceId: string): Promise<PairedDeviceSnapshot | null>;
   /**
-   * Atomically transitions the device document to `REVOKED` and returns whether it was
-   * already revoked before this call.
+   * Atomically transitions the device to `REVOKED` AND revokes the paired `HOUSEHOLD` C02 grant
+   * (when `shouldRevokeGrant` is true) inside a single Firestore transaction.
+   *
+   * Self-healing: if the device is already `REVOKED`, still checks and revokes any active
+   * paired household grant so partial-failure retries always converge to full revocation.
    */
-  markDeviceRevoked(
+  revokeDeviceAndGrantAtomically(
     householdId: string,
     deviceId: string,
     revokedByUid: string,
+    pairedAccountId: string,
+    shouldRevokeGrant: boolean,
     reason: string | null,
     nowMs: number,
-  ): Promise<{ alreadyRevoked: boolean }>;
-  /**
-   * Revokes the `HOUSEHOLD__<householdId>__<granteeUid>` C02 grant if it exists and is active.
-   * Returns true if a grant document was transitioned to `REVOKED`.
-   */
-  revokeHouseholdGrantIfActive(
-    householdId: string,
-    granteeUid: string,
-    nowMs: number,
-  ): Promise<boolean>;
+  ): Promise<{ alreadyRevoked: boolean; grantRevoked: boolean }>;
   /** Removes a specific FCM token document for the revoked device if known. */
   deleteDeviceFcmToken(uid: string, fcmTokenId: string): Promise<void>;
-  /** Revokes Firebase Auth refresh tokens for the paired account so active sessions expire. */
+  /** Optional opt-in Firebase Auth refresh token revocation (disabled by default for device scoping). */
   revokeUserRefreshTokens(uid: string): Promise<boolean>;
   /** Appends a non-PII `DEVICE_REVOKED` audit record under `access_audits`. */
   appendRevocationAudit(
@@ -180,13 +178,16 @@ export function validateDeviceRevokeRequest(rawBody: unknown): DeviceRevokeValid
       householdId,
       deviceId,
       reason,
-      revokeAuthTokens: rawRevokeAuth !== false,
+      // Default false: device revocation must be scoped to this device/household grant,
+      // not sign out other devices belonging to the same account.
+      revokeAuthTokens: rawRevokeAuth === true,
     },
   };
 }
 
 /**
- * Executes C22 remote device revocation with strict ownership checks and idempotency.
+ * Executes C22 remote device revocation with strict ownership checks, single-transaction
+ * device+grant revocation, and self-healing idempotency.
  *
  * @param deps Store and clock dependencies.
  * @param callerUid Authenticated Firebase UID from verified Bearer ID token.
@@ -250,21 +251,22 @@ export async function revokePairedDeviceCore(
   }
 
   const nowMs = deps.now();
-  const { alreadyRevoked } = await deps.store.markDeviceRevoked(
+  // Revoke paired household grant whenever revoking a non-owner device (both owner revoke & self-unlink)
+  const shouldRevokeGrant = device.pairedAccountId !== ownerAccountId;
+  const { alreadyRevoked, grantRevoked } = await deps.store.revokeDeviceAndGrantAtomically(
     householdId,
     deviceId,
     callerUid,
+    device.pairedAccountId,
+    shouldRevokeGrant,
     reason ?? null,
     nowMs,
   );
 
-  let grantRevoked = false;
   let refreshTokensRevoked = false;
-
-  // Never revoke the household owner's own grants or active auth tokens on self-unlink.
   const revokingOtherAccount = device.pairedAccountId !== ownerAccountId && device.pairedAccountId !== callerUid;
 
-  if (!alreadyRevoked) {
+  if (!alreadyRevoked || grantRevoked) {
     if (device.fcmTokenId) {
       try {
         await deps.store.deleteDeviceFcmToken(device.pairedAccountId, device.fcmTokenId);
@@ -274,19 +276,12 @@ export async function revokePairedDeviceCore(
       }
     }
 
-    if (revokingOtherAccount) {
-      grantRevoked = await deps.store.revokeHouseholdGrantIfActive(
-        householdId,
-        device.pairedAccountId,
-        nowMs,
-      );
-      if (revokeAuthTokens) {
-        try {
-          refreshTokensRevoked = await deps.store.revokeUserRefreshTokens(device.pairedAccountId);
-        } catch (err) {
-          const errorClass = err instanceof Error ? err.name : typeof err;
-          console.warn(`[C22] Refresh token revocation skipped (${errorClass})`);
-        }
+    if (revokingOtherAccount && revokeAuthTokens) {
+      try {
+        refreshTokensRevoked = await deps.store.revokeUserRefreshTokens(device.pairedAccountId);
+      } catch (err) {
+        const errorClass = err instanceof Error ? err.name : typeof err;
+        console.warn(`[C22] Refresh token revocation skipped (${errorClass})`);
       }
     }
 

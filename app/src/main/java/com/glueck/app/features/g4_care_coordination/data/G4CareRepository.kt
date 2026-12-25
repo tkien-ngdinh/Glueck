@@ -410,8 +410,20 @@ interface G4CareRepository {
         scopePreview: String,
         pendingTasksCount: Int,
         candidates: List<ReplacementCandidate>,
+        shiftDayLabel: String = "",
+        shiftStartHour: Int = 14,
+        shiftEndHour: Int = 18,
+        originalHelperUid: String = "",
     ): Result<ShiftReplacementItem> =
         Result.failure(ContractError.NotFound("Replacement creation not configured"))
+
+    /** Requester/owner invites a candidate while keeping request OPEN until that candidate accepts. */
+    suspend fun inviteCandidate(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String = "",
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(requestId, candidateId, handoffNote, profileId)
 
     suspend fun recordCandidateOffer(
         requestId: String,
@@ -1083,28 +1095,59 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         scopePreview: String,
         pendingTasksCount: Int,
         candidates: List<ReplacementCandidate>,
+        shiftDayLabel: String,
+        shiftStartHour: Int,
+        shiftEndHour: Int,
+        originalHelperUid: String,
     ): Result<ShiftReplacementItem> = mutex.withLock {
-        if (profileId.isBlank() || shiftId.isBlank() || shiftTimeLabel.isBlank() || originalHelperName.isBlank()) {
-            return@withLock Result.failure(ContractError.Forbidden("Missing required shift replacement fields"))
-        }
-        val created = ShiftReplacementItem(
-            requestId = "shift-req-${idCounter.incrementAndGet()}",
-            shiftId = shiftId.trim(),
-            shiftTimeLabel = shiftTimeLabel.trim(),
-            originalHelperName = originalHelperName.trim(),
-            reason = reason.trim(),
-            handoffNote = handoffNote.trim(),
-            scopePreview = scopePreview.trim(),
-            pendingTasksCount = pendingTasksCount.coerceAtLeast(0),
+        val reqId = "shift-req-${idCounter.incrementAndGet()}"
+        val item = ShiftReplacementItem(
+            requestId = reqId,
+            shiftId = shiftId,
+            shiftTimeLabel = shiftTimeLabel,
+            originalHelperName = originalHelperName,
+            reason = reason,
+            handoffNote = handoffNote,
+            scopePreview = scopePreview,
+            pendingTasksCount = pendingTasksCount,
             revision = 1L,
             status = ReplacementStatus.OPEN,
             candidates = candidates,
-            confirmedReplacementName = null,
             profileId = profileId,
             engagementId = engagementId,
+            shiftDayLabel = shiftDayLabel,
+            shiftStartHour = shiftStartHour,
+            shiftEndHour = shiftEndHour,
+            originalHelperUid = originalHelperUid,
         )
-        replacementsFlow.value = listOf(created) + replacementsFlow.value
-        Result.success(created)
+        replacementsFlow.value = listOf(item) + replacementsFlow.value
+        Result.success(item)
+    }
+
+    override suspend fun inviteCandidate(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = mutex.withLock {
+        val current = replacementsFlow.value
+        val existing = current.firstOrNull { it.requestId == requestId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
+        val cand = existing.candidates.firstOrNull { it.candidateId == candidateId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found: $candidateId"))
+        if (cand.hasOverlapConflict) {
+            return@withLock Result.failure(ContractError.Conflict(message = "Candidate has a shift overlap"))
+        }
+        val nextNote = handoffNote.trim().ifEmpty { existing.handoffNote }
+        val updated = existing.copy(
+            handoffNote = nextNote,
+            candidates = existing.candidates.map {
+                if (it.candidateId == candidateId) it.copy(invited = true) else it
+            },
+            revision = existing.revision + 1L,
+        )
+        replacementsFlow.value = current.map { if (it.requestId == existing.requestId) updated else it }
+        Result.success(updated)
     }
 
     override suspend fun declineCandidateOffer(
@@ -1348,8 +1391,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             status = ReplacementStatus.REPLACED,
             revision = existing.revision + 1L,
             confirmedReplacementName = candidate.displayName,
+            confirmedReplacementUid = candidate.accountId.ifBlank { null },
         )
         replacementsFlow.value = current.map { if (it.requestId == existing.requestId) updated else it }
+        shiftsFlow.value = shiftsFlow.value.map { shift ->
+            if (shift.shiftId == existing.shiftId) {
+                shift.copy(
+                    status = ShiftStatus.CLAIMED,
+                    assignedHelperName = candidate.displayName,
+                    assignedHelperUid = candidate.accountId.ifBlank { shift.assignedHelperUid },
+                    lockVersion = shift.lockVersion + 1L,
+                )
+            } else {
+                shift
+            }
+        }
         Result.success(updated)
     }
 

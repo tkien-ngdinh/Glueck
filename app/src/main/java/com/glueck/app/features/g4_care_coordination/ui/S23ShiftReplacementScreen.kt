@@ -111,6 +111,7 @@ fun S23ShiftReplacementScreen(
         onCancel = viewModel::cancelReplacement,
         modifier = modifier,
         onDeclineOffer = viewModel::declineCandidateOffer,
+        onSelectReplacement = viewModel::selectReplacement,
     )
 }
 
@@ -128,6 +129,7 @@ fun S23ShiftReplacementContent(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     onDeclineOffer: (String) -> Unit = {},
+    onSelectReplacement: (String) -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -213,6 +215,34 @@ fun S23ShiftReplacementContent(
             )
 
             G4FeedbackBanner(state.feedback)
+
+            if (req == null && selectedTopMode == 1) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, extended.cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_c23_err_request_not_found),
+                            style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (state.replacements.isNotEmpty()) {
+                            state.replacements.forEach { item ->
+                                G4TealOutlinedPillButton(
+                                    text = "${item.shiftTimeLabel} · ${item.originalHelperName}",
+                                    onClick = { onSelectReplacement(item.requestId) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (selectedTopMode == 1) {
                 // ============================================================
@@ -352,7 +382,11 @@ fun S23ShiftReplacementContent(
                                 color = extended.textMuted,
                             )
                             Text(
-                                text = "18",
+                                text = req?.shiftId
+                                    ?.filter { it.isDigit() }
+                                    ?.takeLast(3)
+                                    ?.ifBlank { req.shiftId.takeLast(4).uppercase() }
+                                    ?: "--",
                                 style = MaterialTheme.typography.displayLarge.copy(
                                     fontSize = 48.sp,
                                     lineHeight = 50.sp,
@@ -372,14 +406,9 @@ fun S23ShiftReplacementContent(
                                 color = extended.textMuted,
                             )
                             Text(
-                                text = "18:00",
+                                text = req?.shiftTimeLabel?.takeIf { it.isNotBlank() } ?: "--:--",
                                 style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
                                 color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(R.string.g4_figma_s23_handoff_day),
-                                style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                                color = extended.textMuted,
                             )
                         }
 

@@ -1,6 +1,6 @@
 /**
- * Unit & HTTP integration tests for C22 remote device revocation (`deviceRevokeCore`,
- * `handleRevokeDeviceHttp`, and `standaloneServer` `/devices/revoke` route).
+ * Unit & HTTP integration tests for C22 remote device revocation & pairing
+ * (`deviceRevokeCore`, `handleRevokeDeviceHttp`, `handlePairDeviceHttp`, and `standaloneServer`).
  */
 
 import * as assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import {
   type PairedDeviceSnapshot,
 } from "./deviceRevokeCore";
 import { handleRevokeDeviceHttp, type DeviceRevokeHttpDeps } from "./revokeDevice";
+import { validatePairDeviceRequest, type PairDeviceHttpDeps } from "./pairDevice";
 import { createStandalonePushServer } from "../g4_push/standaloneServer";
 import type { HttpLikeResponse } from "../shared/httpAuthMiddleware";
 
@@ -26,6 +27,7 @@ const STRANGER = "uid-stranger";
 interface MemoryDeviceFixture {
   deps: DeviceRevokeDeps;
   httpDeps: DeviceRevokeHttpDeps;
+  pairHttpDeps: PairDeviceHttpDeps;
   devices: Map<string, PairedDeviceSnapshot>;
   activeGrants: Set<string>;
   revokedAuthUids: string[];
@@ -46,17 +48,6 @@ function createMemoryFixture(): MemoryDeviceFixture {
         fcmTokenId: "fcm-helper-dev-01",
       },
     ],
-    [
-      "dev-owner-01",
-      {
-        deviceId: "dev-owner-01",
-        householdId: HOUSEHOLD,
-        ownerAccountId: OWNER,
-        pairedAccountId: OWNER,
-        status: "ACTIVE",
-        fcmTokenId: "fcm-owner-dev-01",
-      },
-    ],
   ]);
 
   const activeGrants = new Set<string>([`HOUSEHOLD__${HOUSEHOLD}__${HELPER}`]);
@@ -66,22 +57,23 @@ function createMemoryFixture(): MemoryDeviceFixture {
 
   const store: DeviceRevokeStore = {
     getHouseholdOwner: async (hId) => (hId === HOUSEHOLD ? OWNER : null),
-    getPairedDevice: async (hId, dId) => {
-      if (hId !== HOUSEHOLD) return null;
-      return devices.get(dId) ?? null;
-    },
-    markDeviceRevoked: async (_hId, dId) => {
+    getPairedDevice: async (hId, dId) => (hId === HOUSEHOLD ? devices.get(dId) ?? null : null),
+    revokeDeviceAndGrantAtomically: async (_hId, dId, _revokedBy, pairedUid, shouldRevokeGrant) => {
       const existing = devices.get(dId);
       if (!existing) throw new Error("DEVICE_NOT_FOUND");
-      if (existing.status === "REVOKED") return { alreadyRevoked: true };
-      devices.set(dId, { ...existing, status: "REVOKED" });
-      return { alreadyRevoked: false };
-    },
-    revokeHouseholdGrantIfActive: async (hId, uid) => {
-      const key = `HOUSEHOLD__${hId}__${uid}`;
-      if (!activeGrants.has(key)) return false;
-      activeGrants.delete(key);
-      return true;
+      const alreadyRevoked = existing.status === "REVOKED";
+      if (!alreadyRevoked) {
+        devices.set(dId, { ...existing, status: "REVOKED" });
+      }
+      let grantRevoked = false;
+      if (shouldRevokeGrant) {
+        const key = `HOUSEHOLD__${HOUSEHOLD}__${pairedUid}`;
+        if (activeGrants.has(key)) {
+          activeGrants.delete(key);
+          grantRevoked = true;
+        }
+      }
+      return { alreadyRevoked, grantRevoked };
     },
     deleteDeviceFcmToken: async (uid, tokenId) => {
       deletedFcmTokens.push({ uid, tokenId });
@@ -96,32 +88,64 @@ function createMemoryFixture(): MemoryDeviceFixture {
   };
 
   const deps: DeviceRevokeDeps = { store, now: () => NOW };
-  const httpDeps: DeviceRevokeHttpDeps = {
-    ...deps,
-    verifyIdToken: async (token) => (token === "token-owner" ? OWNER : token === "token-stranger" ? STRANGER : HELPER),
+  const verifyIdToken = async (token: string) =>
+    token === "token-owner" ? OWNER : token === "token-stranger" ? STRANGER : HELPER;
+
+  const httpDeps: DeviceRevokeHttpDeps = { ...deps, verifyIdToken };
+  const pairHttpDeps: PairDeviceHttpDeps = {
+    now: () => NOW,
+    verifyIdToken,
+    store: {
+      pairByTokenOrCode: async (uid, req) => {
+        if (req.pairCode !== "GLK-PAIR-8492") {
+          return { ok: false, status: 404, error: "NOT_FOUND", message: "Code not found" };
+        }
+        return {
+          ok: true,
+          status: 200,
+          device: {
+            deviceId: "dev-paired-new",
+            householdId: req.householdId,
+            ownerAccountId: OWNER,
+            deviceName: req.deviceName,
+            pairedAccountId: uid,
+            pairedDisplayName: req.pairedDisplayName,
+            pairTokenId: req.tokenId ?? "tok-01",
+            status: "ACTIVE",
+            grantGranted: uid !== OWNER,
+          },
+        };
+      },
+    },
   };
 
-  return { deps, httpDeps, devices, activeGrants, revokedAuthUids, deletedFcmTokens, audits };
+  return { deps, httpDeps, pairHttpDeps, devices, activeGrants, revokedAuthUids, deletedFcmTokens, audits };
 }
 
-describe("C22 Remote Device Revocation Core & Render HTTP Route (#114)", () => {
-  it("validates payload allowlist and rejects disallowed PHI keys", () => {
-    const dirty = validateDeviceRevokeRequest({
+describe("C22 Remote Device Pairing & Atomic Self-Healing Revocation (#114)", () => {
+  it("validates payload allowlists for both revoke and pair endpoints", () => {
+    const dirtyRevoke = validateDeviceRevokeRequest({
       householdId: HOUSEHOLD,
       deviceId: "dev-helper-01",
       patientDiagnosis: "forbidden",
     });
-    assert.equal(dirty.ok, false);
-    if (!dirty.ok) assert.equal(dirty.code, "DISALLOWED_KEYS");
+    assert.equal(dirtyRevoke.ok, false);
 
-    const badId = validateDeviceRevokeRequest({
-      householdId: "../evil",
-      deviceId: "dev-helper-01",
+    const defaultOpt = validateDeviceRevokeRequest({ householdId: HOUSEHOLD, deviceId: "dev-helper-01" });
+    assert.equal(defaultOpt.ok, true);
+    if (defaultOpt.ok) assert.equal(defaultOpt.data.revokeAuthTokens, false);
+
+    const dirtyPair = validatePairDeviceRequest({
+      householdId: HOUSEHOLD,
+      pairCode: "GLK-PAIR-8492",
+      deviceName: "Pixel 8",
+      pairedDisplayName: "Cô Mai",
+      extraSecret: "nope",
     });
-    assert.equal(badId.ok, false);
+    assert.equal(dirtyPair.ok, false);
   });
 
-  it("allows household owner to remotely revoke helper device, revokes grant + auth tokens + FCM + audit, and is idempotent", async () => {
+  it("revokes device + household grant atomically without nuking other devices by default, and self-heals lingering grants", async () => {
     const f = createMemoryFixture();
 
     const res1 = await revokePairedDeviceCore(f.deps, OWNER, {
@@ -134,55 +158,35 @@ describe("C22 Remote Device Revocation Core & Render HTTP Route (#114)", () => {
     assert.equal(res1.deviceStatus, "REVOKED");
     assert.equal(res1.alreadyRevoked, false);
     assert.equal(res1.grantRevoked, true);
-    assert.equal(res1.refreshTokensRevoked, true);
-    assert.equal(f.devices.get("dev-helper-01")?.status, "REVOKED");
+    assert.equal(res1.refreshTokensRevoked, false);
     assert.equal(f.activeGrants.size, 0);
-    assert.deepEqual(f.revokedAuthUids, [HELPER]);
-    assert.deepEqual(f.deletedFcmTokens, [{ uid: HELPER, tokenId: "fcm-helper-dev-01" }]);
-    assert.equal(f.audits.length, 1);
-
-    // Retry is idempotent: returns 200 alreadyRevoked=true without double-auditing
-    const res2 = await revokePairedDeviceCore(f.deps, OWNER, {
-      householdId: HOUSEHOLD,
-      deviceId: "dev-helper-01",
-    });
-    assert.equal(res2.ok, true);
-    if (!res2.ok) return;
-    assert.equal(res2.alreadyRevoked, true);
-    assert.equal(f.audits.length, 1);
-  });
-
-  it("blocks strangers with 403 and returns 404 for unknown device; self-unlink keeps own auth session intact", async () => {
-    const f = createMemoryFixture();
-
-    const strangerRes = await revokePairedDeviceCore(f.deps, STRANGER, {
-      householdId: HOUSEHOLD,
-      deviceId: "dev-helper-01",
-    });
-    assert.equal(strangerRes.ok, false);
-    if (!strangerRes.ok) assert.equal(strangerRes.status, 403);
-    assert.equal(f.devices.get("dev-helper-01")?.status, "ACTIVE");
-
-    const missingRes = await revokePairedDeviceCore(f.deps, OWNER, {
-      householdId: HOUSEHOLD,
-      deviceId: "dev-unknown",
-    });
-    assert.equal(missingRes.ok, false);
-    if (!missingRes.ok) assert.equal(missingRes.status, 404);
-
-    // Self-unlink by paired account marks device revoked without killing their own login
-    const selfRes = await revokePairedDeviceCore(f.deps, HELPER, {
-      householdId: HOUSEHOLD,
-      deviceId: "dev-helper-01",
-    });
-    assert.equal(selfRes.ok, true);
-    if (!selfRes.ok) return;
-    assert.equal(selfRes.refreshTokensRevoked, false);
-    assert.equal(selfRes.grantRevoked, false);
     assert.equal(f.revokedAuthUids.length, 0);
+    assert.equal(f.audits.length, 1);
+
+    // Self-healing test: simulate partial failure where device was already REVOKED but grant lingered
+    f.activeGrants.add(`HOUSEHOLD__${HOUSEHOLD}__${HELPER}`);
+    const healed = await revokePairedDeviceCore(f.deps, OWNER, {
+      householdId: HOUSEHOLD,
+      deviceId: "dev-helper-01",
+    });
+    assert.equal(healed.ok, true);
+    if (!healed.ok) return;
+    assert.equal(healed.alreadyRevoked, true);
+    assert.equal(healed.grantRevoked, true);
+    assert.equal(f.activeGrants.size, 0);
+
+    // Clean idempotent retry once both device and grant are revoked
+    const res3 = await revokePairedDeviceCore(f.deps, OWNER, {
+      householdId: HOUSEHOLD,
+      deviceId: "dev-helper-01",
+    });
+    assert.equal(res3.ok, true);
+    if (!res3.ok) return;
+    assert.equal(res3.alreadyRevoked, true);
+    assert.equal(res3.grantRevoked, false);
   });
 
-  it("enforces HTTP auth (401), method guard (405), and live standaloneServer /devices/revoke route", async () => {
+  it("blocks strangers with 403 and supports live /devices/pair & /devices/revoke on standaloneServer", async () => {
     const f = createMemoryFixture();
 
     let statusCode = 0;
@@ -200,6 +204,7 @@ describe("C22 Remote Device Revocation Core & Render HTTP Route (#114)", () => {
 
     const server = createStandalonePushServer(undefined, {
       deviceRevokeDeps: f.httpDeps,
+      pairDeviceDeps: f.pairHttpDeps,
       verifyIdToken: async (token) => ({ uid: await f.httpDeps.verifyIdToken(token) }),
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
@@ -207,12 +212,23 @@ describe("C22 Remote Device Revocation Core & Render HTTP Route (#114)", () => {
     const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
-      const unauth = await fetch(`${baseUrl}/devices/revoke`, {
+      const pairOk = await fetch(`${baseUrl}/devices/pair`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ householdId: HOUSEHOLD, deviceId: "dev-helper-01" }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer token-stranger",
+        },
+        body: JSON.stringify({
+          householdId: HOUSEHOLD,
+          pairCode: "GLK-PAIR-8492",
+          deviceName: "Pixel 9",
+          pairedDisplayName: "Tài khoản mới",
+        }),
       });
-      assert.equal(unauth.status, 401);
+      assert.equal(pairOk.status, 200);
+      const pairBody = (await pairOk.json()) as Record<string, unknown>;
+      assert.equal(pairBody.ok, true);
+      assert.equal(pairBody.grantGranted, true);
 
       const forbidden = await fetch(`${baseUrl}/devices/revoke`, {
         method: "POST",

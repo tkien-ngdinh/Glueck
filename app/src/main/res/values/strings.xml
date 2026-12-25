@@ -1887,4 +1887,9 @@ trước khi chuyển ca.</string>
     <string name="g4_c23_msg_offer_declined">Đã từ chối đề nghị thay ca của ứng viên.</string>
     <string name="g4_c23_history_empty">Chưa có yêu cầu chuyển giao ca nào.</string>
 
+    <string name="g4_s10_btn_request_replacement">Yêu cầu thay ca</string>
+    <string name="g4_c23_msg_invite_sent">Đã gửi lời mời thay ca — chờ ứng viên xác nhận nhận ca</string>
+    <string name="g4_c23_msg_replaced_handoff_warning">Đã chuyển ca thành công, nhưng tài khoản hiện tại chưa có quyền ghi nhật ký bàn giao S09.</string>
+    <string name="g4_c23_err_no_replacement_candidates">Chưa có thành viên/người hỗ trợ nào khác có quyền ca trực để mời thay ca.</string>
+    <string name="g4_c23_err_request_not_found">Không tìm thấy yêu cầu thay ca được chọn.</string>
 </resources>

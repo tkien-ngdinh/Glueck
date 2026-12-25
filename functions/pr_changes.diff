@@ -1,0 +1,186 @@
+diff --git a/app/src/main/java/com/glueck/app/GlueckApp.kt b/app/src/main/java/com/glueck/app/GlueckApp.kt
+index 54f8275..1084c74 100644
+--- a/app/src/main/java/com/glueck/app/GlueckApp.kt
++++ b/app/src/main/java/com/glueck/app/GlueckApp.kt
+@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import kotlinx.coroutines.launch
+ import androidx.navigation.NavHostController
+ import androidx.navigation.compose.currentBackStackEntryAsState
+ import androidx.navigation.compose.rememberNavController
+@@ -93,6 +94,7 @@ fun GlueckApp(
+     }
+ 
+     val navController = rememberNavController()
++    val signOutScope = androidx.compose.runtime.rememberCoroutineScope()
+     val target = reminderTarget?.collectAsStateWithLifecycle()?.value
+     LaunchedEffect(target) {
+         val reminder = target ?: return@LaunchedEffect
+@@ -119,6 +121,7 @@ fun GlueckApp(
+                 onToggleEasyMode = easyModeManager::setEasyMode,
+                 themeMode = themeMode,
+                 onSelectThemeMode = { themeModeManager?.setThemeMode(it) },
++                onSignOutRequested = { signOutScope.launch { authRepository.signOut() } },
+                 modifier = modifier,
+                 navController = navController,
+             )
+@@ -138,6 +141,7 @@ fun GlueckShell(
+     onToggleEasyMode: (Boolean) -> Unit = {},
+     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+     onSelectThemeMode: (AppThemeMode) -> Unit = {},
++    onSignOutRequested: () -> Unit = {},
+     navController: NavHostController = rememberNavController(),
+ ) {
+     val navEntry by navController.currentBackStackEntryAsState()
+@@ -163,10 +167,8 @@ fun GlueckShell(
+                 onToggleEasyMode = onToggleEasyMode,
+                 onBack = onBack,
+                 onSignOut = {
+-                    navController.navigate(AppRoute.ProfilesComms.route) {
+-                        popUpTo(navController.graph.startDestinationId) { inclusive = false }
+-                        launchSingleTop = true
+-                    }
++                    onSignOutRequested()
++                    navController.popBackStack(navController.graph.startDestinationId, inclusive = false)
+                 },
+             )
+         },
+diff --git a/app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt b/app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt
+index 14a8fed..0c3301d 100644
+--- a/app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt
++++ b/app/src/main/java/com/glueck/app/features/g2_medication/ui/G2NavGraph.kt
+@@ -67,7 +67,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
+                 }
+             }
+             if (session.isSignedIn && !viewModel.demo) {
+-                var householdId by remember(session.uid) { mutableStateOf("") }
++                var householdId by rememberSaveable(session.uid) { mutableStateOf("") }
+                 G2Field(R.string.g2_household_id, householdId) { householdId = it }
+                 G2SecondaryButton(stock.titleRes, { openInventory(householdId.trim()) },
+                     enabled = householdId.isNotBlank() && '/' !in householdId)
+@@ -250,7 +250,6 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
+                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
+                     VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
+                 } else {
+-                    S04ReminderPermissions(inexact = false)
+                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
+                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
+                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
+diff --git a/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3NavGraph.kt b/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3NavGraph.kt
+index b6ced9f..38f2fe8 100644
+--- a/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3NavGraph.kt
++++ b/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/G3NavGraph.kt
+@@ -67,7 +67,8 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
+                         if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                         Surface(
+                             onClick = {
+-                                val arg = if (demo || destination.screen == ScreenId.S25) destination.arg
++                                // S06 and S25 are keyed by visit / channel, not by profile.
++                                val arg = if (demo || destination.screen == ScreenId.S25 || destination.screen == ScreenId.S06) destination.arg
+                                 else requireNotNull(session.activeProfileId)
+                                 navController.navigateToScreen(GlueckScreen.byScreenId(destination.screen), arg)
+                             },
+diff --git a/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/VisitScreen.kt b/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/VisitScreen.kt
+index 84c9a3b..269609b 100644
+--- a/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/VisitScreen.kt
++++ b/app/src/main/java/com/glueck/app/features/g3_tracking_chat/ui/VisitScreen.kt
+@@ -174,7 +174,16 @@ internal fun VisitRoute(
+         ) {
+             if (state is UiState.Empty && visitsList.isEmpty()) {
+                 Box(Modifier.padding(16.dp)) {
+-                    G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
++                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                        G3Empty(stringResource(R.string.g3_visit_no_visits), vm::reload)
++                        GlueckButton(
++                            text = stringResource(R.string.g3_visit_new),
++                            onClick = { showCreateDialog = true },
++                            variant = GlueckButtonVariant.Secondary,
++                            enabled = !busy,
++                            modifier = Modifier.fillMaxWidth(),
++                        )
++                    }
+                 }
+             } else {
+                 UiStateHost(state, vm::reload) { preview ->
+diff --git a/app/src/main/java/com/glueck/app/features/g5_experience_location/data/UnavailableG5Sources.kt b/app/src/main/java/com/glueck/app/features/g5_experience_location/data/UnavailableG5Sources.kt
+index cf64c12..667f925 100644
+--- a/app/src/main/java/com/glueck/app/features/g5_experience_location/data/UnavailableG5Sources.kt
++++ b/app/src/main/java/com/glueck/app/features/g5_experience_location/data/UnavailableG5Sources.kt
+@@ -12,6 +12,7 @@ import com.glueck.app.features.g5_experience_location.model.EmergencyCardSnapsho
+ import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
+ import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
+ import com.glueck.app.features.g5_experience_location.model.ReadingTopic
++import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
+ import com.glueck.app.features.g5_experience_location.model.TrustedArticle
+ import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
+ import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+@@ -53,7 +54,22 @@ internal object UnavailableFamilyHomeRepository : FamilyHomeRepository {
+         profileId: String,
+         pendingSyncCount: Int,
+         conflictCount: Int,
+-    ): Result<FamilyHomeSnapshot> = unavailable("C13 FamilyHomeRepository")
++    ): Result<FamilyHomeSnapshot> = Result.success(
++        // C13 has no cloud source yet: show an honest empty home (only real sync counters) instead of an error.
++        FamilyHomeSnapshot(
++            profileId = profileId,
++            profileName = "",
++            queue = emptyList(),
++            widget = WidgetPreviewData(
++                profileName = "",
++                nextMedicationTitle = null,
++                nextMedicationTime = null,
++                pendingSyncCount = pendingSyncCount,
++                conflictCount = conflictCount,
++                activeLocationShareCount = 0,
++            ),
++        ),
++    )
+ }
+ 
+ internal object UnavailableVietnameseAssistantRepository : VietnameseAssistantRepository {
+diff --git a/app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeScreen.kt b/app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeScreen.kt
+index 8fdd856..48cf5f2 100644
+--- a/app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeScreen.kt
++++ b/app/src/main/java/com/glueck/app/features/g5_experience_location/ui/home/G5HomeScreen.kt
+@@ -114,7 +114,14 @@ fun G5HomeRoute(
+         onToggleEasyMode = viewModel::setEasyMode,
+         onSignIn = viewModel::signIn,
+         onRetry = viewModel::retry,
+-        onOpenScreen = { screen -> onOpen(screen, screen.defaultSampleArg) },
++        onOpenScreen = { screen ->
++            val arg = if (screen.argName == "profileId") {
++                session.activeProfileId ?: screen.defaultSampleArg
++            } else {
++                screen.defaultSampleArg
++            }
++            onOpen(screen, arg)
++        },
+         onOpenSettings = onOpenSettings,
+         onOpenConflictDialog = viewModel::openConflictDialog,
+         onDismissConflictDialog = viewModel::dismissConflictDialog,
+diff --git a/firebase/firebase.json b/firebase/firebase.json
+index abcba5e..3187fe2 100644
+--- a/firebase/firebase.json
++++ b/firebase/firebase.json
+@@ -21,15 +21,19 @@
+   ],
+   "emulators": {
+     "auth": {
++      "host": "0.0.0.0",
+       "port": 9099
+     },
+     "functions": {
++      "host": "0.0.0.0",
+       "port": 5001
+     },
+     "firestore": {
++      "host": "0.0.0.0",
+       "port": 8080
+     },
+     "storage": {
++      "host": "0.0.0.0",
+       "port": 9199
+     },
+     "ui": {

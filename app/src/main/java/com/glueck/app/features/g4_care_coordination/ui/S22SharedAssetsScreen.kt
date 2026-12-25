@@ -100,6 +100,17 @@ fun S22SharedAssetsScreen(
     viewModel: S22SharedAssetsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(
+        state.activePairToken?.tokenId,
+        state.activePairToken?.expiresAtEpochMillis,
+    ) {
+        val expiresAt = state.activePairToken?.expiresAtEpochMillis ?: return@LaunchedEffect
+        val remainingMs = expiresAt - System.currentTimeMillis()
+        if (remainingMs > 0L) {
+            kotlinx.coroutines.delay(remainingMs + 250L)
+        }
+        viewModel.refreshPairTokenExpiry()
+    }
     S22SharedAssetsContent(
         state = state,
         onNavigateBack = onNavigateBack,

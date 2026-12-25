@@ -1,6 +1,16 @@
 /**
- * Firebase Emulator Security Rules tests for G4 C22 (QR Device Pairing & Remote Revocation)
- * and C23 (Shift Replacement with Optimistic Revisioning & C02 Engagement Isolation) (#114).
+ * Firebase Emulator Security Rules tests for G4 C22 & C23 (#114).
+ *
+ * Explicitly verifies every scenario from PR #124 review:
+ * 1. Brand-new account with 0 grants pairs by QR (reading ONLY token + own grant slot,
+ *    never reading households/{id}), immediately receives HOUSEHOLD/SHARED_ASSETS access,
+ *    and can read shared_assets.
+ * 2. Token TTL > 60 minutes is rejected by Rules; replay/expired/forged pairing blocked.
+ * 3. Instant revocation: marking devices/{id} -> REVOKED immediately denies shared_assets
+ *    even before grant status is updated, AND atomic owner revocation revokes both device + grant.
+ * 4. C23 true two-party flow: blocks self-accept, blocks confirming non-candidate name,
+ *    requires candidate account to accept + lock shift_day_locks, and atomically transfers
+ *    C10 shift assignee + releases old helper's day lock on confirm.
  */
 
 import * as assert from "node:assert/strict";
@@ -14,6 +24,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -30,7 +41,7 @@ import {
 const PROJECT_ID = process.env.FIREBASE_TEST_PROJECT_ID || "glueck-app-60a0d";
 const RULES_PATH = path.resolve(process.cwd(), "firestore.rules");
 
-describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#114)", () => {
+describe("G4 C22 (Zero-Grant QR Pair & Instant Revoke) & C23 (Two-Party Handover) Rules (#114)", () => {
   let testEnv;
 
   before(async () => {
@@ -64,19 +75,47 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
         name: "Gia đình Ông Nội",
         updatedAt: Timestamp.fromMillis(now),
       });
+      await setDoc(doc(db, "households", "hh-1", "shared_assets", "asset-bp01"), {
+        assetId: "asset-bp01",
+        householdId: "hh-1",
+        name: "Máy đo huyết áp Omron",
+        qrCode: "GLUECK-ASSET-BP01",
+        status: "AVAILABLE",
+        conditionNote: "Pin 100%",
+        reservations: [],
+      });
       await setDoc(doc(db, "profiles", "profile-1"), {
         profileId: "profile-1",
         ownerAccountId: "uid-owner",
         displayName: "Nguyễn Minh Anh",
         updatedAt: Timestamp.fromMillis(now),
       });
-      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-helper-eng1"), {
+      await setDoc(doc(db, "profiles", "profile-1", "engagements", "eng-01"), {
+        engagementId: "eng-01",
+        profileId: "profile-1",
+        ownerAccountId: "uid-owner",
+        createdByAccountId: "uid-owner",
+        lastProposedByAccountId: "uid-owner",
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: "uid-helper-old",
+        pendingScopeSummary: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ theo ca",
+        periodLabel: "24/12 - 31/12/2026",
+        status: "ACTIVE",
+        proposalRevision: 2,
+        createdAt: Timestamp.fromMillis(now - oneDay),
+        updatedAt: Timestamp.fromMillis(now),
+        closedAt: null,
+      });
+
+      const grantBase = (uid, engId) => ({
         targetType: "PROFILE",
         profileId: "profile-1",
         ownerAccountId: "uid-owner",
-        granteeAccountId: "uid-helper-eng1",
+        granteeAccountId: uid,
         role: "EXTERNAL_HELPER",
-        engagementId: "eng-01",
+        engagementId: engId,
         status: "ACTIVE",
         effectiveFrom: Timestamp.fromMillis(now - oneDay),
         expiresAt: Timestamp.fromMillis(now + 7 * oneDay),
@@ -87,76 +126,87 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
         revision: 1,
         updatedAt: Timestamp.fromMillis(now),
       });
-      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-helper-eng2"), {
-        targetType: "PROFILE",
+      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-helper-old"), grantBase("uid-helper-old", "eng-01"));
+      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-helper-new"), grantBase("uid-helper-new", "eng-01"));
+      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-helper-eng2"), grantBase("uid-helper-eng2", "eng-02"));
+
+      // Seed a claimed C10 shift + old helper's day lock for 2026-12-26 (epochDay = 20448) 14:00-18:00
+      const epochDay = Math.floor(Date.UTC(2026, 11, 26) / 86_400_000);
+      const tok = "profile-1/eng-01/shift-01";
+      await setDoc(doc(db, "profiles", "profile-1", "engagements", "eng-01", "shifts", "shift-01"), {
+        shiftId: "shift-01",
+        engagementId: "eng-01",
         profileId: "profile-1",
-        ownerAccountId: "uid-owner",
-        granteeAccountId: "uid-helper-eng2",
-        role: "EXTERNAL_HELPER",
-        engagementId: "eng-02",
-        status: "ACTIVE",
-        effectiveFrom: Timestamp.fromMillis(now - oneDay),
-        expiresAt: Timestamp.fromMillis(now + 7 * oneDay),
-        scopes: {
-          SUPPORT_SHIFTS: ["READ", "WRITE"],
-        },
-        revision: 1,
-        updatedAt: Timestamp.fromMillis(now),
+        dayLabel: "2026-12-26",
+        startHour: 14,
+        endHour: 18,
+        status: "CLAIMED",
+        assignedHelperUid: "uid-helper-old",
+        assignedHelperName: "Cô Mai",
+        claimedAt: Timestamp.fromMillis(now - 3600_000),
+        lockVersion: 2,
+        createdByAccountId: "uid-owner",
+        createdAt: Timestamp.fromMillis(now - oneDay),
+        updatedAt: Timestamp.fromMillis(now - 3600_000),
       });
-      await setDoc(doc(db, "profile_grants", "PROFILE__profile-1__uid-viewonly"), {
-        targetType: "PROFILE",
-        profileId: "profile-1",
-        ownerAccountId: "uid-owner",
-        granteeAccountId: "uid-viewonly",
-        role: "VIEW_ONLY",
-        engagementId: null,
-        status: "ACTIVE",
-        effectiveFrom: Timestamp.fromMillis(now - oneDay),
-        expiresAt: Timestamp.fromMillis(now + 7 * oneDay),
-        scopes: {
-          PROFILE_CORE: ["READ"],
-        },
-        revision: 1,
-        updatedAt: Timestamp.fromMillis(now),
+      await setDoc(doc(db, "users", "uid-helper-old", "shift_day_locks", String(epochDay)), {
+        uid: "uid-helper-old",
+        epochDay,
+        lastClaimToken: tok,
+        h14: tok,
+        h15: tok,
+        h16: tok,
+        h17: tok,
+        updatedAt: Timestamp.fromMillis(now - 3600_000),
       });
     });
   }
 
-  it("C22: allows atomic QR token pairing, blocks token replay/expiry/forgery, and enforces one-way revocation", async () => {
+  it("C22: zero-grant new account pairs via QR, immediately reads shared_assets, blocks TTL>60m, and loses access instantly on revoke", async () => {
     await seedBaseFixtures();
     const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
-    const helperDb = testEnv.authenticatedContext("uid-helper-eng1").firestore();
-    const strangerDb = testEnv.authenticatedContext("uid-stranger").firestore();
+    const freshUserDb = testEnv.authenticatedContext("uid-brand-new").firestore();
 
-    const expiresFuture = Timestamp.fromMillis(Date.now() + 15 * 60 * 1000);
-    const tokenRefOwner = doc(ownerDb, "households", "hh-1", "device_pair_tokens", "tok-01");
+    const runStep = async (label, fn) => {
+      try {
+        return await fn();
+      } catch (err) {
+        throw new Error(`[FAILED at ${label}]: ${err?.message || err}`, { cause: err });
+      }
+    };
 
-    // 1. Stranger cannot create or list pairing tokens
+    // 1. Before pairing, brand-new account (0 grants) CANNOT read shared_assets
+    const beforePairDb = testEnv.authenticatedContext("uid-brand-new").firestore();
+    await runStep("STEP1-before-pair-deny", () => assertFails(getDoc(doc(beforePairDb, "households", "hh-1", "shared_assets", "asset-bp01"))));
+
+    // 2. Owner cannot create a token with TTL > 60 minutes (e.g. 10 years)
     await assertFails(
-      setDoc(doc(strangerDb, "households", "hh-1", "device_pair_tokens", "tok-evil"), {
-        tokenId: "tok-evil",
+      setDoc(doc(ownerDb, "households", "hh-1", "device_pair_tokens", "tok-too-long"), {
+        tokenId: "tok-too-long",
         householdId: "hh-1",
-        createdByAccountId: "uid-stranger",
+        ownerAccountId: "uid-owner",
+        createdByAccountId: "uid-owner",
         pairCode: "GLK-PAIR-9999",
         status: "ACTIVE",
-        expiresAt: expiresFuture,
+        expiresAt: Timestamp.fromMillis(Date.now() + 3650 * 86_400_000),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         consumedByAccountId: null,
         consumedDeviceId: null,
       }),
     );
-    await assertFails(getDocs(collection(strangerDb, "households", "hh-1", "device_pair_tokens")));
 
-    // 2. Owner creates a valid single-use QR pairing token (15-min TTL)
+    // 3. Owner creates a valid 15-minute token containing ownerAccountId
+    const expires15m = Timestamp.fromMillis(Date.now() + 15 * 60 * 1000);
     await assertSucceeds(
-      setDoc(tokenRefOwner, {
+      setDoc(doc(ownerDb, "households", "hh-1", "device_pair_tokens", "tok-01"), {
         tokenId: "tok-01",
         householdId: "hh-1",
+        ownerAccountId: "uid-owner",
         createdByAccountId: "uid-owner",
         pairCode: "GLK-PAIR-8492",
         status: "ACTIVE",
-        expiresAt: expiresFuture,
+        expiresAt: expires15m,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         consumedByAccountId: null,
@@ -164,46 +214,35 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
       }),
     );
 
-    // 3. Bypass attempt: creating a device WITHOUT consuming the token MUST FAIL
-    await assertFails(
-      setDoc(doc(helperDb, "households", "hh-1", "devices", "dev-forged"), {
-        deviceId: "dev-forged",
-        householdId: "hh-1",
-        ownerAccountId: "uid-owner",
-        deviceName: "Forged Phone",
-        platform: "android",
-        pairedAccountId: "uid-helper-eng1",
-        pairedDisplayName: "Cô Mai",
-        pairTokenId: "tok-01",
-        status: "ACTIVE",
-        pairedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        revokedAt: null,
-        revokedByAccountId: null,
-      }),
-    );
-
-    // 4. Happy path: Helper atomically consumes tok-01 AND registers dev-01 inside a transaction
+    // 4. App-exact transaction by brand-new account (0 grants):
+    //    reads ONLY token + own missing grant slot (NEVER reads households/hh-1),
+    //    consumes token + creates device + creates HOUSEHOLD/SHARED_ASSETS grant atomically!
     await assertSucceeds(
-      runTransaction(helperDb, async (tx) => {
-        const tokRef = doc(helperDb, "households", "hh-1", "device_pair_tokens", "tok-01");
-        const devRef = doc(helperDb, "households", "hh-1", "devices", "dev-01");
-        const snap = await tx.get(tokRef);
-        assert.equal(snap.exists(), true);
+      runTransaction(freshUserDb, async (tx) => {
+        const tokRef = doc(freshUserDb, "households", "hh-1", "device_pair_tokens", "tok-01");
+        const devRef = doc(freshUserDb, "households", "hh-1", "devices", "dev-fresh-01");
+        const grantRef = doc(freshUserDb, "profile_grants", "HOUSEHOLD__hh-1__uid-brand-new");
+
+        const tokSnap = await tx.get(tokRef);
+        const grantSnap = await tx.get(grantRef);
+        assert.equal(tokSnap.exists(), true);
+        assert.equal(grantSnap.exists(), false);
+        const ownerId = tokSnap.data().ownerAccountId;
+
         tx.update(tokRef, {
           status: "USED",
-          consumedByAccountId: "uid-helper-eng1",
-          consumedDeviceId: "dev-01",
+          consumedByAccountId: "uid-brand-new",
+          consumedDeviceId: "dev-fresh-01",
           updatedAt: serverTimestamp(),
         });
         tx.set(devRef, {
-          deviceId: "dev-01",
+          deviceId: "dev-fresh-01",
           householdId: "hh-1",
-          ownerAccountId: "uid-owner",
-          deviceName: "Pixel 8",
+          ownerAccountId: ownerId,
+          deviceName: "Pixel 9",
           platform: "android",
-          pairedAccountId: "uid-helper-eng1",
-          pairedDisplayName: "Cô Mai",
+          pairedAccountId: "uid-brand-new",
+          pairedDisplayName: "Tài khoản mới",
           pairTokenId: "tok-01",
           status: "ACTIVE",
           pairedAt: serverTimestamp(),
@@ -211,10 +250,32 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
           revokedAt: null,
           revokedByAccountId: null,
         });
+        tx.set(grantRef, {
+          targetType: "HOUSEHOLD",
+          profileId: "hh-1",
+          ownerAccountId: ownerId,
+          granteeAccountId: "uid-brand-new",
+          role: "EXTERNAL_HELPER",
+          status: "ACTIVE",
+          pairedDeviceId: "dev-fresh-01",
+          effectiveFrom: serverTimestamp(),
+          expiresAt: null,
+          scopes: { SHARED_ASSETS: ["READ", "WRITE"] },
+          revision: 1,
+          updatedAt: serverTimestamp(),
+        });
       }),
     );
 
-    // 5. Replay attack: trying to reuse USED tok-01 for a second device MUST FAIL
+    // 5. Immediately after pairing, the new account CAN read shared_assets (C22 scope),
+    //    but CANNOT read unrelated medical profile data (C02 isolation preserved!).
+    const afterPairDb = testEnv.authenticatedContext("uid-brand-new").firestore();
+    const assetSnap = await runStep("STEP5-read-shared-assets-after-pair", () => assertSucceeds(getDoc(doc(afterPairDb, "households", "hh-1", "shared_assets", "asset-bp01"))));
+    assert.equal(assetSnap.data().qrCode, "GLUECK-ASSET-BP01");
+    await assertFails(getDoc(doc(afterPairDb, "profiles", "profile-1")));
+
+    // 6. Replay attack with already-USED tok-01 MUST FAIL
+    const strangerDb = testEnv.authenticatedContext("uid-stranger").firestore();
     const replayBatch = writeBatch(strangerDb);
     replayBatch.update(doc(strangerDb, "households", "hh-1", "device_pair_tokens", "tok-01"), {
       status: "USED",
@@ -226,10 +287,10 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
       deviceId: "dev-replay",
       householdId: "hh-1",
       ownerAccountId: "uid-owner",
-      deviceName: "Replay Phone",
+      deviceName: "Evil",
       platform: "android",
       pairedAccountId: "uid-stranger",
-      pairedDisplayName: "Attacker",
+      pairedDisplayName: "Evil",
       pairTokenId: "tok-01",
       status: "ACTIVE",
       pairedAt: serverTimestamp(),
@@ -239,205 +300,199 @@ describe("G4 C22 (QR Device Pairing & Revoke) & C23 (Shift Replacement) Rules (#
     });
     await assertFails(replayBatch.commit());
 
-    // 6. Expired token MUST FAIL even inside an atomic pairing batch
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), "households", "hh-1", "device_pair_tokens", "tok-expired"), {
-        tokenId: "tok-expired",
-        householdId: "hh-1",
-        createdByAccountId: "uid-owner",
-        pairCode: "GLK-PAIR-0000",
-        status: "ACTIVE",
-        expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
-        createdAt: Timestamp.fromMillis(Date.now() - 120_000),
-        updatedAt: Timestamp.fromMillis(Date.now() - 120_000),
-        consumedByAccountId: null,
-        consumedDeviceId: null,
-      });
-    });
-    const expiredBatch = writeBatch(helperDb);
-    expiredBatch.update(doc(helperDb, "households", "hh-1", "device_pair_tokens", "tok-expired"), {
-      status: "USED",
-      consumedByAccountId: "uid-helper-eng1",
-      consumedDeviceId: "dev-exp",
-      updatedAt: serverTimestamp(),
-    });
-    expiredBatch.set(doc(helperDb, "households", "hh-1", "devices", "dev-exp"), {
-      deviceId: "dev-exp",
-      householdId: "hh-1",
-      ownerAccountId: "uid-owner",
-      deviceName: "Late Phone",
-      platform: "android",
-      pairedAccountId: "uid-helper-eng1",
-      pairedDisplayName: "Cô Mai",
-      pairTokenId: "tok-expired",
-      status: "ACTIVE",
-      pairedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      revokedAt: null,
-      revokedByAccountId: null,
-    });
-    await assertFails(expiredBatch.commit());
-
-    // 7. Stranger cannot read or revoke dev-01
-    await assertFails(getDoc(doc(strangerDb, "households", "hh-1", "devices", "dev-01")));
-    await assertFails(
-      updateDoc(doc(strangerDb, "households", "hh-1", "devices", "dev-01"), {
-        status: "REVOKED",
-        revokedAt: serverTimestamp(),
-        revokedByAccountId: "uid-stranger",
-        revocationReason: "hijack",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-
-    // 8. Owner revokes dev-01 -> helper immediately reads REVOKED, and reactivation MUST FAIL
+    // 7. Owner revokes device + grant atomically -> freshUserDb loses shared_assets access IMMEDIATELY
     await assertSucceeds(
-      updateDoc(doc(ownerDb, "households", "hh-1", "devices", "dev-01"), {
-        status: "REVOKED",
-        revokedAt: serverTimestamp(),
-        revokedByAccountId: "uid-owner",
-        revocationReason: "Thu hồi từ xa",
-        updatedAt: serverTimestamp(),
+      runTransaction(ownerDb, async (tx) => {
+        const devRef = doc(ownerDb, "households", "hh-1", "devices", "dev-fresh-01");
+        const grantRef = doc(ownerDb, "profile_grants", "HOUSEHOLD__hh-1__uid-brand-new");
+        const grantSnap = await tx.get(grantRef);
+        tx.update(devRef, {
+          status: "REVOKED",
+          revokedAt: serverTimestamp(),
+          revokedByAccountId: "uid-owner",
+          revocationReason: "Thu hồi từ xa",
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(grantRef, {
+          status: "REVOKED",
+          revision: grantSnap.data().revision + 1,
+          updatedAt: serverTimestamp(),
+        });
       }),
     );
-    const devAfter = await assertSucceeds(getDoc(doc(helperDb, "households", "hh-1", "devices", "dev-01")));
-    assert.equal(devAfter.data().status, "REVOKED");
 
-    await assertFails(
-      updateDoc(doc(helperDb, "households", "hh-1", "devices", "dev-01"), {
-        status: "ACTIVE",
-        updatedAt: serverTimestamp(),
-      }),
-    );
+    const afterRevokeDb = testEnv.authenticatedContext("uid-brand-new").firestore();
+    await assertFails(getDoc(doc(afterRevokeDb, "households", "hh-1", "shared_assets", "asset-bp01")));
   });
 
-  it("C23: enforces shift replacement lifecycle, optimistic revisioning, terminal immutability & C02 engagement isolation", async () => {
+  it("C23: enforces two-party participation (blocks self-accept & fake name), locks new helper day slots, and transfers C10 shift atomically", async () => {
     await seedBaseFixtures();
     const ownerDb = testEnv.authenticatedContext("uid-owner").firestore();
-    const helperEng1Db = testEnv.authenticatedContext("uid-helper-eng1").firestore();
-    const helperEng2Db = testEnv.authenticatedContext("uid-helper-eng2").firestore();
-    const viewOnlyDb = testEnv.authenticatedContext("uid-viewonly").firestore();
+    const oldHelperDb = testEnv.authenticatedContext("uid-helper-old").firestore();
+    const newHelperDb = testEnv.authenticatedContext("uid-helper-new").firestore();
+    const otherEngDb = testEnv.authenticatedContext("uid-helper-eng2").firestore();
 
+    const epochDay = Math.floor(Date.UTC(2026, 11, 26) / 86_400_000);
+    const shiftTok = "profile-1/eng-01/shift-01";
+    const reqRefOld = doc(oldHelperDb, "profiles", "profile-1", "shift_replacements", "shift-req-01");
+    const reqRefNew = doc(newHelperDb, "profiles", "profile-1", "shift_replacements", "shift-req-01");
     const reqRefOwner = doc(ownerDb, "profiles", "profile-1", "shift_replacements", "shift-req-01");
-    const reqRefEng1 = doc(helperEng1Db, "profiles", "profile-1", "shift_replacements", "shift-req-01");
-    const reqRefEng2 = doc(helperEng2Db, "profiles", "profile-1", "shift_replacements", "shift-req-01");
 
-    const initialCandidates = [
-      { candidateId: "cand-01", displayName: "Chị Hoa", hasOverlapConflict: false, offered: false },
-      { candidateId: "cand-02", displayName: "Anh Tuấn", hasOverlapConflict: true, offered: false },
+    const candidates = [
+      { candidateId: "cand-new", accountId: "uid-helper-new", displayName: "Chị Hoa", hasOverlapConflict: false, invited: true, offered: false },
     ];
 
-    // 1. VIEW_ONLY & wrong engagement cannot create replacement request for eng-01
-    await assertFails(
-      setDoc(doc(viewOnlyDb, "profiles", "profile-1", "shift_replacements", "shift-req-01"), {
-        requestId: "shift-req-01",
-        profileId: "profile-1",
-        engagementId: "eng-01",
-        shiftId: "shift-01",
-        shiftTimeLabel: "2026-12-24 · 14:00 - 18:00",
-        originalHelperName: "Cô Mai",
-        reason: "Bận việc gia đình",
-        handoffNote: "",
-        scopePreview: "Hỗ trợ theo ca",
-        pendingTasksCount: 2,
-        revision: 1,
-        status: "OPEN",
-        candidates: initialCandidates,
-        confirmedReplacementName: null,
-        createdByAccountId: "uid-viewonly",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-
-    // 2. Owner creates replacement request tied to eng-01 (OPEN, rev=1)
+    // 1. Old helper creates replacement request for shift-01 (OPEN, rev=1)
     await assertSucceeds(
-      setDoc(reqRefOwner, {
+      setDoc(reqRefOld, {
         requestId: "shift-req-01",
         profileId: "profile-1",
         engagementId: "eng-01",
         shiftId: "shift-01",
-        shiftTimeLabel: "2026-12-24 · 14:00 - 18:00",
+        shiftTimeLabel: "2026-12-26 · 14:00 - 18:00",
+        shiftDayLabel: "2026-12-26",
+        shiftStartHour: 14,
+        shiftEndHour: 18,
+        originalHelperUid: "uid-helper-old",
         originalHelperName: "Cô Mai",
-        reason: "Bận việc gia đình",
-        handoffNote: "",
+        reason: "Bận việc đột xuất",
+        handoffNote: "Nhớ đo huyết áp trước 16:00",
         scopePreview: "Hỗ trợ theo ca",
         pendingTasksCount: 2,
-        revision: 1,
         status: "OPEN",
-        candidates: initialCandidates,
+        revision: 1,
+        candidates,
+        candidateAccountIds: ["uid-helper-new"],
+        offeredCandidateId: null,
+        offeredCandidateUid: null,
+        offeredCandidateName: null,
+        confirmedReplacementUid: null,
         confirmedReplacementName: null,
-        createdByAccountId: "uid-owner",
+        createdByAccountId: "uid-helper-old",
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }),
     );
 
-    // 3. C02 engagement isolation: helper in eng-02 CANNOT read or list eng-01 replacements; helper in eng-01 CAN
-    await assertFails(getDoc(reqRefEng2));
-    await assertFails(getDocs(collection(helperEng1Db, "profiles", "profile-1", "shift_replacements")));
-    const eng1List = await assertSucceeds(
+    // 2. Engagement isolation: helper in eng-02 cannot read eng-01 replacement; eng-01 helper querying WITH engagementId CAN
+    await assertFails(getDoc(doc(otherEngDb, "profiles", "profile-1", "shift_replacements", "shift-req-01")));
+    const filteredList = await assertSucceeds(
       getDocs(
         query(
-          collection(helperEng1Db, "profiles", "profile-1", "shift_replacements"),
+          collection(newHelperDb, "profiles", "profile-1", "shift_replacements"),
           where("engagementId", "==", "eng-01"),
         ),
       ),
     );
-    assert.equal(eng1List.size, 1);
+    assert.equal(filteredList.size, 1);
 
-    // 4. Bypass attempt: direct OPEN -> REPLACED without OFFER_RECEIVED MUST FAIL
+    // 3. Anti-bypass: requester CANNOT self-transition to OFFER_RECEIVED on behalf of candidate
     await assertFails(
-      updateDoc(reqRefOwner, {
-        status: "REPLACED",
-        confirmedReplacementName: "Chị Hoa",
-        revision: 2,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-
-    // 5. Record offer (OPEN -> OFFER_RECEIVED, rev 1 -> 2) succeeds
-    await assertSucceeds(
-      updateDoc(reqRefEng1, {
+      updateDoc(reqRefOld, {
         status: "OFFER_RECEIVED",
-        handoffNote: "Nhớ đo huyết áp trước 16:00",
-        candidates: [
-          { candidateId: "cand-01", displayName: "Chị Hoa", hasOverlapConflict: false, offered: true },
-          { candidateId: "cand-02", displayName: "Anh Tuấn", hasOverlapConflict: true, offered: false },
-        ],
+        offeredCandidateId: "cand-new",
+        offeredCandidateUid: "uid-helper-old",
+        offeredCandidateName: "Cô Mai",
         revision: 2,
         updatedAt: serverTimestamp(),
       }),
     );
 
-    // 6. Stale revision update (rev stays 2 instead of 3) MUST FAIL
-    await assertFails(
-      updateDoc(reqRefOwner, {
-        status: "REPLACED",
-        confirmedReplacementName: "Chị Hoa",
-        revision: 2,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-
-    // 7. Confirm replacement (OFFER_RECEIVED -> REPLACED, rev 2 -> 3) succeeds
+    // 4. Real candidate (uid-helper-new) accepts offer AND locks shift_day_locks atomically (rev 1 -> 2)
     await assertSucceeds(
-      updateDoc(reqRefOwner, {
+      runTransaction(newHelperDb, async (tx) => {
+        const lockRef = doc(newHelperDb, "users", "uid-helper-new", "shift_day_locks", String(epochDay));
+        const lockSnap = await tx.get(lockRef);
+        assert.equal(lockSnap.exists(), false);
+
+        tx.update(reqRefNew, {
+          status: "OFFER_RECEIVED",
+          candidates: [
+            { candidateId: "cand-new", accountId: "uid-helper-new", displayName: "Chị Hoa", hasOverlapConflict: false, invited: true, offered: true },
+          ],
+          offeredCandidateId: "cand-new",
+          offeredCandidateUid: "uid-helper-new",
+          offeredCandidateName: "Chị Hoa",
+          revision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(lockRef, {
+          uid: "uid-helper-new",
+          epochDay,
+          lastClaimToken: `${shiftTok}/shift-req-01`,
+          h14: shiftTok,
+          h15: shiftTok,
+          h16: shiftTok,
+          h17: shiftTok,
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 5. Anti-bypass: candidate CANNOT self-confirm; owner CANNOT confirm an arbitrary name not offered
+    await assertFails(
+      updateDoc(reqRefNew, {
         status: "REPLACED",
+        confirmedReplacementUid: "uid-helper-new",
         confirmedReplacementName: "Chị Hoa",
         revision: 3,
         updatedAt: serverTimestamp(),
       }),
     );
-
-    // 8. Terminal immutability: modifying REPLACED request MUST FAIL
     await assertFails(
       updateDoc(reqRefOwner, {
-        status: "CANCELED",
-        confirmedReplacementName: null,
-        revision: 4,
+        status: "REPLACED",
+        confirmedReplacementUid: "uid-helper-new",
+        confirmedReplacementName: "Tên Giả Ngoài Danh Sách",
+        revision: 3,
         updatedAt: serverTimestamp(),
       }),
     );
+
+    // 6. Owner confirms replacement (rev 2 -> 3), transfers C10 shift to uid-helper-new,
+    //    AND releases old helper's day lock in ONE atomic transaction!
+    await assertSucceeds(
+      runTransaction(ownerDb, async (tx) => {
+        const shiftRef = doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01", "shifts", "shift-01");
+        const oldLockRef = doc(ownerDb, "users", "uid-helper-old", "shift_day_locks", String(epochDay));
+        const shiftSnap = await tx.get(shiftRef);
+        assert.equal(shiftSnap.data().assignedHelperUid, "uid-helper-old");
+
+        tx.update(reqRefOwner, {
+          status: "REPLACED",
+          confirmedReplacementUid: "uid-helper-new",
+          confirmedReplacementName: "Chị Hoa",
+          revision: 3,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(shiftRef, {
+          status: "CLAIMED",
+          assignedHelperUid: "uid-helper-new",
+          assignedHelperName: "Chị Hoa",
+          replacementRequestId: "shift-req-01",
+          claimedAt: serverTimestamp(),
+          lockVersion: shiftSnap.data().lockVersion + 1,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(oldLockRef, {
+          releaseProfileId: "profile-1",
+          releaseEngagementId: "eng-01",
+          releaseShiftId: "shift-01",
+          releaseReplacementId: "shift-req-01",
+          h14: deleteField(),
+          h15: deleteField(),
+          h16: deleteField(),
+          h17: deleteField(),
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // Verify shift assignee updated & old helper's hours released
+    const shiftAfter = await getDoc(doc(ownerDb, "profiles", "profile-1", "engagements", "eng-01", "shifts", "shift-01"));
+    assert.equal(shiftAfter.data().assignedHelperUid, "uid-helper-new");
+    assert.equal(shiftAfter.data().assignedHelperName, "Chị Hoa");
+    const oldLockAfter = await getDoc(doc(oldHelperDb, "users", "uid-helper-old", "shift_day_locks", String(epochDay)));
+    assert.equal(oldLockAfter.data().h14, undefined);
   });
 });

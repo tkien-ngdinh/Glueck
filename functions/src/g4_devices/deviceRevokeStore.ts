@@ -48,55 +48,58 @@ export function firestoreDeviceRevokeStore(): DeviceRevokeStore {
       };
     },
 
-    async markDeviceRevoked(
+    async revokeDeviceAndGrantAtomically(
       householdId: string,
       deviceId: string,
       revokedByUid: string,
+      pairedAccountId: string,
+      shouldRevokeGrant: boolean,
       reason: string | null,
-    ): Promise<{ alreadyRevoked: boolean }> {
-      const ref = db
+    ): Promise<{ alreadyRevoked: boolean; grantRevoked: boolean }> {
+      const deviceRef = db
         .collection("households")
         .doc(householdId)
         .collection("devices")
         .doc(deviceId);
+      const grantId = `HOUSEHOLD__${householdId}__${pairedAccountId}`;
+      const grantRef = db.collection("profile_grants").doc(grantId);
 
       return db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists) {
+        // Read BOTH documents before any write to keep device + grant revocation strictly atomic.
+        const deviceSnap = await tx.get(deviceRef);
+        if (!deviceSnap.exists) {
           throw new Error("DEVICE_NOT_FOUND");
         }
-        if (snap.get("status") === "REVOKED") {
-          return { alreadyRevoked: true };
-        }
-        tx.update(ref, {
-          status: "REVOKED",
-          revokedAt: FieldValue.serverTimestamp(),
-          revokedByAccountId: revokedByUid,
-          revocationReason: reason,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        return { alreadyRevoked: false };
-      });
-    },
+        const grantSnap = shouldRevokeGrant ? await tx.get(grantRef) : null;
 
-    async revokeHouseholdGrantIfActive(
-      householdId: string,
-      granteeUid: string,
-    ): Promise<boolean> {
-      const grantId = `HOUSEHOLD__${householdId}__${granteeUid}`;
-      const grantRef = db.collection("profile_grants").doc(grantId);
-      return db.runTransaction(async (tx) => {
-        const snap = await tx.get(grantRef);
-        if (!snap.exists) return false;
-        const status = snap.get("status");
-        if (status === "REVOKED" || status === "EXPIRED") return false;
-        const prevRev = typeof snap.get("revision") === "number" ? (snap.get("revision") as number) : 1;
-        tx.update(grantRef, {
-          status: "REVOKED",
-          revision: prevRev + 1,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        return true;
+        const alreadyRevoked = deviceSnap.get("status") === "REVOKED";
+        if (!alreadyRevoked) {
+          tx.update(deviceRef, {
+            status: "REVOKED",
+            revokedAt: FieldValue.serverTimestamp(),
+            revokedByAccountId: revokedByUid,
+            revocationReason: reason,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+
+        let grantRevoked = false;
+        if (grantSnap && grantSnap.exists) {
+          const status = grantSnap.get("status");
+          const pairedDevId = grantSnap.get("pairedDeviceId");
+          const tiedToThisDevice = !pairedDevId || pairedDevId === deviceId;
+          if (tiedToThisDevice && status !== "REVOKED" && status !== "EXPIRED") {
+            const prevRev = typeof grantSnap.get("revision") === "number" ? (grantSnap.get("revision") as number) : 1;
+            tx.update(grantRef, {
+              status: "REVOKED",
+              revision: prevRev + 1,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            grantRevoked = true;
+          }
+        }
+
+        return { alreadyRevoked, grantRevoked };
       });
     },
 

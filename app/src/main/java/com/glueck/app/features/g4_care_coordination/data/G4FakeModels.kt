@@ -150,6 +150,8 @@ data class ReplacementCandidate(
     val displayName: String,
     val hasOverlapConflict: Boolean,
     val offered: Boolean = false,
+    val accountId: String = "",
+    val invited: Boolean = false,
 )
 
 data class ShiftReplacementItem(
@@ -167,6 +169,16 @@ data class ShiftReplacementItem(
     val confirmedReplacementName: String? = null,
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     val engagementId: String? = FakeAccessChecker.DEFAULT_ENGAGEMENT_ID,
+    val shiftDayLabel: String = "",
+    val shiftStartHour: Int = 14,
+    val shiftEndHour: Int = 18,
+    val originalHelperUid: String = "",
+    val createdByAccountId: String = "",
+    val offeredCandidateId: String? = null,
+    val offeredCandidateUid: String? = null,
+    val offeredCandidateName: String? = null,
+    val confirmedReplacementUid: String? = null,
+    val handoffSyncWarning: Boolean = false,
 )
 
 // --- S22 (C22): QR Device Pairing & Remote Revocation (#114) ---
