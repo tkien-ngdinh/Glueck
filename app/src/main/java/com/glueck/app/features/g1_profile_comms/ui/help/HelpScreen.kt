@@ -179,6 +179,7 @@ fun HelpRoute(
         )
         Gap(18)
         Notice(message)
+        if (message != null) Gap(12)
         G1StateHost(state, viewModel::retry, R.string.g1_s18_empty) { data ->
             if (data.contacts.isEmpty()) {
                 BodyText(stringResource(R.string.g1_s18_no_contacts), muted = true)
