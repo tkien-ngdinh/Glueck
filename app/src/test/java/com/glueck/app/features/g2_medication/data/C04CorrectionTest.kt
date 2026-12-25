@@ -88,6 +88,16 @@ class C04CorrectionTest {
         assertEquals(now + SNOOZE_MILLIS, scheduler.scheduledReminders.value.single().reminder.triggerAtEpochMillis)
     }
 
+    @Test fun aDoseThatComesDueWhileSavingIsStillCorrected() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val dose = confirm().occurrence
+        val later = FakeLocalReminderScheduler(clock = { dose.dueAtEpochMillis + 1L })
+        source.correct(DEMO_PROFILE_ID, G2WriteCommand.Correction(dose.occurrenceId, dose.scheduleVersion, "Bấm nhầm"), later)
+        assertTrue(later.scheduledReminders.value.isEmpty())
+        assertEquals("Bấm nhầm", row().corrections.single().reason)
+        assertEquals(BigDecimal(3), lot().quantity)
+    }
+
     /** #139: the dose of the day before is offered again, corrected once and then open like any other dose. */
     @Test fun aDoseRecordedOnAnEarlierDayCanStillBeCorrected() = runTest {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
@@ -128,16 +138,6 @@ class C04CorrectionTest {
         val doses = listOf(first - 1, first, today - 1, today).map { at(it) } +
             listOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED, MedicationOccurrenceStatus.CANCELED).map { at(today - 1, it) }
         assertEquals(listOf(today - 1, first), doses.recordedBefore(today).map { it.changedAt })
-    }
-
-    @Test fun aDoseThatComesDueWhileSavingIsStillCorrected() = runTest {
-        auth.signInDemo(CareRole.OWNER).getOrThrow()
-        val dose = confirm().occurrence
-        val later = FakeLocalReminderScheduler(clock = { dose.dueAtEpochMillis + 1L })
-        source.correct(DEMO_PROFILE_ID, G2WriteCommand.Correction(dose.occurrenceId, dose.scheduleVersion, "Bấm nhầm"), later)
-        assertTrue(later.scheduledReminders.value.isEmpty())
-        assertEquals("Bấm nhầm", row().corrections.single().reason)
-        assertEquals(BigDecimal(3), lot().quantity)
     }
 
     @Test fun aRepeatedConfirmationNeverSharesAMovementAndReusesHeldStock() {
@@ -185,10 +185,10 @@ class C04CorrectionTest {
         return SavedIntake(occurrence, null, null, null, null, null, now)
     }
 
+    private suspend fun earlier(shown: Set<String> = emptySet()) = source.earlier(DEMO_PROFILE_ID, shown)
+
     private suspend fun row() = source.today(DEMO_PROFILE_ID, scheduler).single()
     private fun lot() = source.lots(DEMO_HOUSEHOLD_ID).getOrThrow().single { it.lotId == DEMO_LOT_ID }
-
-    private suspend fun earlier(shown: Set<String> = emptySet()) = source.earlier(DEMO_PROFILE_ID, shown)
 
     private suspend fun confirm(): DayIntake {
         val dose = row().occurrence

@@ -183,6 +183,10 @@ class C04CorrectionInstrumentedTest {
         entry.auth().signOut().getOrThrow()
     }
 
+    private suspend fun assertStock(household: String, quantity: String) {
+        assertEquals(0, BigDecimal(quantity).compareTo(entry.store().lots(household).single().quantity))
+    }
+
     /** #139: only the doses of the last seven days are offered, and a corrected one is open again with its history. */
     @Test
     fun aDoseRecordedThreeDaysAgoIsOfferedAndCorrectedOnce() = runBlocking<Unit> {
@@ -236,10 +240,6 @@ class C04CorrectionInstrumentedTest {
         connection.setRequestProperty("Content-Type", "application/json")
         connection.outputStream.use { it.write(JSONObject().put("writes", JSONArray(listOf(write))).toString().toByteArray()) }
         assertEquals(200, connection.responseCode)
-    }
-
-    private suspend fun assertStock(household: String, quantity: String) {
-        assertEquals(0, BigDecimal(quantity).compareTo(entry.store().lots(household).single().quantity))
     }
 
     /** Read at run time: the compiler would copy the constant of the build the test APK came from. */
