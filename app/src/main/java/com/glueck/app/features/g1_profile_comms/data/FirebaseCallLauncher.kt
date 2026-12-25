@@ -48,6 +48,8 @@ class FirebaseCallLauncher @Inject constructor(
 
     override suspend fun acceptCall(callId: String) = attempt { remote.accept(callId) }
 
+    override suspend fun rejectCall(callId: String) = attempt { remote.reject(callId) }
+
     override suspend fun endCall(callId: String) = attempt { remote.end(callId) }
 
     override fun observeCallState(callId: String): Flow<CallSessionSummary> = flow {

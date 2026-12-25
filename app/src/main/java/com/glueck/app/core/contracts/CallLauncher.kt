@@ -28,6 +28,13 @@ interface CallLauncher {
     suspend fun acceptCall(callId: String): Result<CallSessionSummary>
 
     /**
+     * Declines a ringing call; callee only, ending it as [CallEndReason.REJECTED]. Unlike [endCall]
+     * it never hangs up: a call already accepted (also on another device of the callee) fails with
+     * [ContractError.Conflict] and stays up. A finished call is returned unchanged.
+     */
+    suspend fun rejectCall(callId: String): Result<CallSessionSummary>
+
+    /**
      * Cancels, rejects or hangs up, depending on who calls it and when. Ending an ended call
      * returns it unchanged.
      */

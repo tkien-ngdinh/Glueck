@@ -131,6 +131,9 @@ class CallViewModel @Inject constructor(
 
     fun accept() = onCurrentCall { calls.acceptCall(it) }
 
+    /** S11 "reject": if another device already accepted, the call stays up. */
+    fun reject() = onCurrentCall { calls.rejectCall(it) }
+
     fun end() = onCurrentCall { calls.endCall(it) }
 
     /** Result of the runtime permission request. Without the microphone there is no call. */

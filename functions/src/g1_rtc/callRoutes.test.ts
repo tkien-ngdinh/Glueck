@@ -10,7 +10,7 @@ import { createStandalonePushServer } from "../g4_push/standaloneServer";
 import type { CallDeps, CallDoc, CallStore, PolicyCheck, PolicyResult } from "./callCore";
 import { createCallRoutes, incomingCallNotifier, sweepCalls, type CallLists, type CallRouteDeps } from "./callRoutes";
 import type { PushDispatchDeps, SanitizedFcmDataPayload } from "../g4_push/pushCore";
-import type { LiveKitConfig } from "./livekitAdmin";
+import { closeRoom, type LiveKitConfig } from "./livekitAdmin";
 
 const TOKENS: Record<string, string> = { "tok-alice": "alice", "tok-bob": "bob", "tok-eve": "eve" };
 const LIVEKIT: LiveKitConfig = { url: "wss://livekit.example.invalid", apiKey: "key", apiSecret: "secret-secret-secret" };
@@ -422,5 +422,30 @@ describe("C11 media heartbeat", () => {
       assert.equal(beat.json.call.status, "IN_CALL");
       assert.equal(beat.json.call.revision, up.json.call.revision);
     });
+  });
+});
+
+describe("LiveKit DeleteRoom", () => {
+  it("asks with the roomCreate grant and treats a missing room as closed", async () => {
+    const seen: Array<{ url: string; grant: unknown; body: string }> = [];
+    let status = 200;
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const jwt = (init.headers as Record<string, string>).Authorization.split(" ")[1];
+      const claims = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
+      seen.push({ url, grant: claims.video, body: String(init.body) });
+      return new Response("{}", { status });
+    }) as typeof fetch;
+    const cfg = { url: "wss://lk.example", apiKey: "k", apiSecret: "s" };
+
+    assert.equal(await closeRoom(cfg, "call-1", fetchImpl), true);
+    assert.deepEqual(seen[0], {
+      url: "https://lk.example/twirp/livekit.RoomService/DeleteRoom",
+      grant: { roomCreate: true },
+      body: JSON.stringify({ room: "call-1" }),
+    });
+    status = 404;
+    assert.equal(await closeRoom(cfg, "call-1", fetchImpl), true);
+    status = 401;
+    assert.equal(await closeRoom(cfg, "call-1", fetchImpl), false);
   });
 });

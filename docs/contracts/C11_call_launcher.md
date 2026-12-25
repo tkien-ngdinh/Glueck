@@ -22,6 +22,7 @@
 interface CallLauncher {
     suspend fun createCall(request: CreateCallRequest): Result<CallSessionSummary>
     suspend fun acceptCall(callId: String): Result<CallSessionSummary>
+    suspend fun rejectCall(callId: String): Result<CallSessionSummary>   // chỉ người nhận, chỉ khi đang đổ chuông
     suspend fun endCall(callId: String): Result<CallSessionSummary>
     fun observeCallState(callId: String): Flow<CallSessionSummary>
 }
@@ -62,6 +63,7 @@ data class CreateCallRequest(
 - **Thu hồi giữa cuộc gọi:** cuộc gọi chuyển `ENDED` / `PERMISSION_REVOKED`. Bản thật (#55) phải ngắt participant/room ở máy chủ và từ chối cấp lại token, không chỉ đóng UI.
 - Chỉ hai người trong cuộc gọi được đọc, nhận hoặc kết thúc. `callId` lạ và người ngoài cùng nhận `Forbidden`.
 - `requestId`: gọi lại cùng yêu cầu trả về phiên đã tạo; dùng lại cho yêu cầu khác là `Conflict`.
+- Nút **Từ chối** dùng `rejectCall`, không dùng `endCall`: nếu cuộc gọi đã được nhận (kể cả trên thiết bị khác của người nhận) thì `rejectCall` trả `Conflict` và cuộc gọi vẫn giữ.
 - `endCall` trên phiên đã kết thúc trả về nguyên kết quả cũ. `endCall` không đòi còn quyền gọi.
 - Đăng xuất / đổi tài khoản kết thúc cuộc gọi đang chạy của tài khoản đó. Từ lúc C11 đã dọn tới khi T01 đổi phiên, tài khoản cũ không tạo hay đổi được cuộc gọi (`Unauthenticated`). Việc chặn kết thúc cùng thao tác chuyển phiên, kể cả khi lỗi hoặc bị hủy; nếu T01 còn giữ tài khoản cũ thì tài khoản đó gọi lại được. Bản T01 thật phải chạy mỗi lần chuyển phiên (cleanup và đổi phiên) trong `coroutineScope` riêng.
 - Hai người gọi nhau cùng lúc: phiên tạo trước được giữ; `createCall` còn lại nhận `Busy`.

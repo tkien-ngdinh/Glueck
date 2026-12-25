@@ -29,6 +29,7 @@ class CallToken(
 interface CallRemote {
     suspend fun create(request: CreateCallRequest): CallSessionSummary
     suspend fun accept(callId: String): CallSessionSummary
+    suspend fun reject(callId: String): CallSessionSummary
     suspend fun end(callId: String): CallSessionSummary
     suspend fun reportMedia(callId: String, state: MediaReport): CallSessionSummary
     suspend fun token(callId: String): CallToken
@@ -69,7 +70,8 @@ class FirebaseCallRemote @Inject constructor(
 
     override suspend fun accept(callId: String) = summaryOf(call("/calls/accept", mapOf("callId" to callId)))
 
-    // The server turns this into a rejection when the callee ends a ringing call (see `/calls/reject`).
+    override suspend fun reject(callId: String) = summaryOf(call("/calls/reject", mapOf("callId" to callId)))
+
     override suspend fun end(callId: String) = summaryOf(call("/calls/end", mapOf("callId" to callId)))
 
     override suspend fun reportMedia(callId: String, state: MediaReport) =

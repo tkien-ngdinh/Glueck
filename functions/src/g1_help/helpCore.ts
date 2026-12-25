@@ -45,6 +45,11 @@ export interface HelpEvent {
 export interface HelpTx extends Tx {
   /** C02 read inside the transaction, so a revocation cannot commit between check and write. */
   checkPolicy: PolicyCheck;
+  /**
+   * Whether [uid] may change care coordination of [profileId] (owner or WRITE): the same test T02b
+   * applies to the sender of a help push, read inside the transaction.
+   */
+  canUseProfile: (uid: string, profileId: string, nowMs: number) => Promise<boolean>;
 }
 
 export interface HelpStore {
@@ -53,8 +58,6 @@ export interface HelpStore {
 
 export interface HelpDeps {
   store: HelpStore;
-  /** Whether [uid] may send help events about [profileId] (same test T02b applies to the sender). */
-  canUseProfile: (uid: string, profileId: string, nowMs: number) => Promise<boolean>;
   now: () => number;
 }
 
@@ -65,9 +68,18 @@ const record = (value: object) => value as unknown as Record<string, unknown>;
 const view = (requestId: string, doc: HelpDoc): HelpRequestView => ({ requestId, ...doc });
 const invalid = () => conflict(`A request needs an ID, 1-${MAX_RECIPIENTS} other recipients and a short note`);
 
-/** C02: may [requester] still be helped by [helper]? Same direction as a call from requester to helper. */
-async function requireRelationship(tx: HelpTx, requester: string, helper: string, now: number): Promise<void> {
-  const decision = await tx.checkPolicy(requester, helper, null, now);
+/**
+ * C02: may [requester] still be helped by [helper] on this profile? Same direction as a call from
+ * requester to helper; a policy of another profile does not count.
+ */
+async function requireRelationship(
+  tx: HelpTx,
+  requester: string,
+  helper: string,
+  profileId: string,
+  now: number,
+): Promise<void> {
+  const decision = await tx.checkPolicy(requester, helper, { profileId }, now);
   if (!decision.ok) throw decision.reason === "expired" ? expired() : forbidden("Not allowed by C02");
 }
 
@@ -95,7 +107,6 @@ export async function createHelp(
 
   const now = deps.now();
   const eventId = `help-created-${requestId}`;
-  const mayUseProfile = await deps.canUseProfile(actor, profileId, now);
 
   const request = await deps.store.run(async (tx) => {
     const existing = asHelp(await tx.get(requestPath(requestId)));
@@ -103,14 +114,17 @@ export async function createHelp(
       // The same draft sent again (a retry after a lost answer) returns what was saved.
       if (existing.requesterAccountId !== actor) throw forbidden();
       const same =
+        existing.profileId === profileId &&
         existing.reason === reason &&
         existing.note === note &&
         JSON.stringify(existing.recipientAccountIds) === JSON.stringify(recipients);
       if (!same) throw conflict("requestId reused for a different request");
       return existing;
     }
-    if (!mayUseProfile) throw forbidden("Not allowed to ask for help on this profile");
-    for (const recipient of recipients) await requireRelationship(tx, actor, recipient, now);
+    if (!(await tx.canUseProfile(actor, profileId, now))) {
+      throw forbidden("Not allowed to ask for help on this profile");
+    }
+    for (const recipient of recipients) await requireRelationship(tx, actor, recipient, profileId, now);
     const doc: HelpDoc = {
       requesterAccountId: actor,
       recipientAccountIds: recipients,
@@ -150,6 +164,15 @@ async function load(tx: HelpTx, requestId: string, actor: string): Promise<HelpD
   return doc;
 }
 
+/**
+ * Taking a request on and finishing it change care coordination, so the helper needs the C02
+ * relationship and WRITE on the profile. Without WRITE the claim push could not be sent either.
+ */
+async function requireHelper(tx: HelpTx, doc: HelpDoc, helper: string, now: number): Promise<void> {
+  await requireRelationship(tx, doc.requesterAccountId, helper, doc.profileId, now);
+  if (!(await tx.canUseProfile(helper, doc.profileId, now))) throw forbidden("Not allowed to help on this profile");
+}
+
 export async function claimHelp(
   deps: HelpDeps,
   actor: string,
@@ -164,7 +187,7 @@ export async function claimHelp(
     if (!doc.recipientAccountIds.includes(actor)) throw forbidden("Not a recipient");
     // A retried claim by the winner must not fail or create a second one.
     if (doc.claim?.accountId === actor) return doc;
-    await requireRelationship(tx, doc.requesterAccountId, actor, now);
+    await requireHelper(tx, doc, actor, now);
     if (doc.status !== "WAITING" || doc.revision !== baseRevision) throw conflict("Help request changed meanwhile");
     const next: HelpDoc = {
       ...doc,
@@ -205,7 +228,7 @@ export async function finishHelp(
     if (doc.requesterAccountId !== actor) {
       if (status === "CANCELLED") throw forbidden("Only the requester can cancel");
       if (doc.claim?.accountId !== actor) throw forbidden("Only the requester or the helper can finish");
-      await requireRelationship(tx, doc.requesterAccountId, actor, now);
+      await requireHelper(tx, doc, actor, now);
     }
     if (doc.status === status) return doc;
     if (doc.status === "COMPLETED" || doc.status === "CANCELLED") throw conflict("Help request already finished");

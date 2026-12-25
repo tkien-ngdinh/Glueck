@@ -41,6 +41,8 @@ function firestoreHelpStore(): HelpStore {
         const result = await fn({
           get: async (path) => (await t.get(db.doc(path))).data(),
           set: (path, data) => void writes.push([path, data]),
+          canUseProfile: (uid, profileId, nowMs) =>
+            canSendHelp(firestorePushStore((ref) => t.get(ref)), uid, profileId, nowMs),
           checkPolicy: async (caller, callee, context, nowMs) => {
             const snap = await t.get(
               db.collection("call_policies").where("callerAccountId", "==", caller).where("calleeAccountId", "==", callee),
@@ -62,7 +64,6 @@ export function defaultHelpRouteDeps(): HelpRouteDeps {
   return {
     help: {
       store: firestoreHelpStore(),
-      canUseProfile: (uid, profileId, nowMs) => canSendHelp(firestorePushStore(), uid, profileId, nowMs),
       now: Date.now,
     },
     push: defaultPushDeps,

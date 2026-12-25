@@ -21,7 +21,7 @@ Một người trong nhóm chăm sóc nhờ người khác giúp việc (đi mua
 | Trường | Ý nghĩa |
 |---|---|
 | `requesterAccountId`, `recipientAccountIds`, `participants` | người gửi, 1–10 người nhận, và cả hai gộp (để truy vấn `array-contains`) |
-| `profileId` | hồ sơ đang chọn của người gửi lúc gửi; `T02b` cần để định tuyến push. Có thể `null` |
+| `profileId` | hồ sơ đang chọn của người gửi lúc gửi; quyết định quyền và để `T02b` định tuyến push |
 | `reason` | `PICK_UP_ITEMS` `TRANSPORT` `KEEP_COMPANY` `OTHER` |
 | `note` | tối đa 500 ký tự. **Không đưa vào push.** |
 | `status`, `claim {accountId, claimedAtEpochMillis}`, `revision` | trạng thái |
@@ -33,14 +33,14 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 
 | Route | Body | Điều kiện |
 |---|---|---|
-| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` cho phép người gửi → từng người nhận |
-| `/help/claim` | `requestId`, `baseRevision` | là người nhận, C02 người gửi → người nhận còn hiệu lực, còn `WAITING` đúng `revision` |
+| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` **của đúng `profileId`** cho phép người gửi → từng người nhận |
+| `/help/claim` | `requestId`, `baseRevision` | là người nhận, C02 người gửi → người nhận còn hiệu lực trên hồ sơ đó, người nhận có `WRITE` (như `/help/create`), còn `WAITING` đúng `revision` |
 | `/help/cancel` | `requestId` | chỉ người gửi |
-| `/help/complete` | `requestId` | người gửi, hoặc người nhận việc khi C02 còn hiệu lực |
+| `/help/complete` | `requestId` | người gửi, hoặc người nhận việc khi còn đủ hai điều kiện của `/help/claim` |
 
 - **Trả lời:** `{"ok":true,"request":{...}}`; lỗi dùng cùng dạng và mã như `/calls/*` (C11 mục 6.1).
 - **C02:** đọc trong cùng transaction với lệnh ghi, nên quyền thu hồi sau lúc gửi chặn được việc nhận và hoàn tất.
-- **Idempotency:** `requestId` do app sinh. Gửi lại cùng nội dung trả về yêu cầu đã lưu; nội dung khác trên cùng ID là `Conflict`. Nhận lại hoặc đóng lại việc của chính mình trả về kết quả cũ.
+- **Idempotency:** `requestId` do app sinh. Gửi lại cùng hồ sơ và nội dung trả về yêu cầu đã lưu; hồ sơ hoặc nội dung khác trên cùng ID là `Conflict`. Nhận lại hoặc đóng lại việc của chính mình trả về kết quả cũ.
 
 ## 5. Push `T02b`
 
@@ -50,7 +50,7 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 | `HELP_REQUEST_CLAIMED` | người gửi | có người nhận việc |
 
 - Server lưu `help_events/{eventId}` (`help-created-{requestId}`, `help-claimed-{requestId}`) **cùng transaction** với thay đổi rồi gửi ngay. Gửi hỏng hoặc server dừng giữa chừng thì bộ quét (30 giây, và lúc khởi động) gửi lại cho tới khi mọi người nhận đã có hoặc bị C02 từ chối, tối đa 24 giờ. `eventId` ổn định nên `push_inbox` chống giao trùng.
-- Payload chỉ có ID mờ (`eventId`, `targetRouteId` = `requestId`, `profileId`), không có ghi chú hay tên. Quyền kiểm như `/dispatchPushEvent`: người gây sự kiện cần `WRITE`, người nhận cần `READ PROFILE_CORE`. Người nhận việc không có `WRITE` trên hồ sơ thì người gửi không nhận được push, chỉ thấy trạng thái trên S18.
+- Payload chỉ có ID mờ (`eventId`, `targetRouteId` = `requestId`, `profileId`), không có ghi chú hay tên. Quyền kiểm như `/dispatchPushEvent`: người gây sự kiện cần `WRITE`, người nhận cần `READ PROFILE_CORE`. `/help/claim` đòi `WRITE` trong cùng transaction, nên việc đã được nhận thì người gửi được báo (trừ khi quyền bị thu hồi trước lúc gửi).
 - `HELP_REQUEST_UNCLAIMED` chưa dùng.
 
 ## 6. Code và kiểm thử

@@ -7,7 +7,7 @@
  * - Firebase Local Emulator Suite (free, zero-card).
  */
 
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type DocumentReference, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import type {
   CallParticipantSnapshot,
@@ -76,14 +76,18 @@ function toScopesMap(raw: unknown): Record<string, string[]> {
  * Builds a Firestore Admin SDK-backed [PushStore] reading C02 grants, CallPolicies,
  * device tokens, and managing retry-safe non-PII push_inbox delivery state via transactions.
  *
+ * @param read How the C02 profile documents are read; pass a transaction's `get` to check and write
+ * atomically.
  * @returns Production/Emulator [PushStore] implementation.
  */
-export function firestorePushStore(): PushStore {
+export function firestorePushStore(
+  read: (ref: DocumentReference) => Promise<DocumentSnapshot> = (ref) => ref.get(),
+): PushStore {
   const db = getFirestore();
 
   return {
     async getProfileOwner(profileId: string): Promise<string | null> {
-      const snap = await db.collection("profiles").doc(profileId).get();
+      const snap = await read(db.collection("profiles").doc(profileId));
       if (!snap.exists) return null;
       const owner = snap.get("ownerAccountId");
       return typeof owner === "string" && owner.length > 0 ? owner : null;
@@ -91,7 +95,7 @@ export function firestorePushStore(): PushStore {
 
     async getProfileGrant(profileId: string, granteeUid: string): Promise<GrantSnapshot | null> {
       const grantId = `PROFILE__${profileId}__${granteeUid}`;
-      const snap = await db.collection("profile_grants").doc(grantId).get();
+      const snap = await read(db.collection("profile_grants").doc(grantId));
       if (!snap.exists) return null;
       const data = snap.data() ?? {};
       return {

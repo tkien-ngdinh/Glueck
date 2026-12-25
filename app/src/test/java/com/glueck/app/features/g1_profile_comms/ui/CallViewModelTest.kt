@@ -72,7 +72,7 @@ class CallViewModelTest : G1ViewModelFixture() {
         viewModel.simulateIncoming()
         assertTrue(viewModel.state.value.data<CallContent.Session>().incoming)
 
-        viewModel.end()
+        viewModel.reject()
         assertEquals(CallEndReason.REJECTED, viewModel.state.value.data<CallContent.Session>().call.endReason)
     }
 

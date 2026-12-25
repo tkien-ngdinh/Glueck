@@ -3,8 +3,9 @@
 import * as assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
+import { evaluatePolicies } from "../g1_rtc/callStore";
 import { createStandalonePushServer } from "../g4_push/standaloneServer";
-import type { PushDispatchDeps } from "../g4_push/pushCore";
+import { canSendHelp, type PushDispatchDeps } from "../g4_push/pushCore";
 import type { HelpEvent, HelpStore } from "./helpCore";
 import { createHelpRoutes, sweepHelpEvents, type HelpRouteDeps } from "./helpRoutes";
 
@@ -12,6 +13,10 @@ function setup() {
   const docs = new Map<string, Record<string, unknown>>();
   /** `requester>helper` pairs C02 no longer allows. */
   const revoked = new Set<string>();
+  /** `requester>helper` pairs whose only CallPolicy belongs to the named profile. */
+  const policyProfile = new Map<string, string>();
+  /** Accounts that may read profile-1 but not change it. */
+  const readOnly = new Set<string>();
   const delivered = new Set<string>();
   const sent: Array<{ eventId: string; to: string }> = [];
   const state = { pushUp: true };
@@ -26,10 +31,13 @@ function setup() {
         const result = await fn({
           get: async (p) => (docs.has(p) ? structuredClone(docs.get(p)) : undefined),
           set: (p, d) => void writes.push([p, structuredClone(d)]),
-          checkPolicy: async (caller, callee) =>
-            revoked.has(`${caller}>${callee}`)
-              ? { ok: false, reason: "forbidden" }
-              : { ok: true, policyId: "p", allowedAudio: true, allowedVideo: true },
+          canUseProfile: async (uid, profileId, nowMs) =>
+            uid !== "eve" && canSendHelp(push.store, uid, profileId, nowMs),
+          checkPolicy: async (caller, callee, context, nowMs) => {
+            const pair = `${caller}>${callee}`;
+            const data = { profileId: policyProfile.get(pair) ?? "profile-1", isRevoked: revoked.has(pair) };
+            return evaluatePolicies([{ id: "p", data }], context, nowMs);
+          },
         });
         for (const [p, d] of writes) docs.set(p, d);
         return result;
@@ -45,7 +53,8 @@ function setup() {
       // bob and carol work on alice's profile.
       getProfileGrant: async (profileId, uid) => ({
         status: "ACTIVE", targetType: "PROFILE", profileId, ownerAccountId: "alice", granteeAccountId: uid,
-        role: "FAMILY_CAREGIVER", effectiveFromMs: 0, expiresAtMs: null, scopes: { PROFILE_CORE: ["READ", "WRITE"] },
+        role: "FAMILY_CAREGIVER", effectiveFromMs: 0, expiresAtMs: null,
+        scopes: { PROFILE_CORE: readOnly.has(uid) ? ["READ"] : ["READ", "WRITE"] },
       }),
       getCallPolicies: async () => [],
       getCall: async () => null,
@@ -65,7 +74,7 @@ function setup() {
   };
 
   const deps: HelpRouteDeps = {
-    help: { store, canUseProfile: async (uid) => uid !== "eve", now: () => clock },
+    help: { store, now: () => clock },
     push: () => push,
     pendingEvents: async () =>
       [...docs]
@@ -77,7 +86,7 @@ function setup() {
     verifyIdToken: async (token) => ({ uid: token.replace("tok-", "") }),
   });
   const requests = () => [...docs].filter(([path]) => path.startsWith("help_requests/")).map(([, d]) => d);
-  return { server, deps, docs, revoked, sent, state, requests };
+  return { server, deps, docs, revoked, policyProfile, readOnly, sent, state, requests };
 }
 
 type Post = (path: string, as: string, body: unknown) => Promise<{ status: number; json: any }>;
@@ -116,6 +125,37 @@ describe("C18 /help/*", () => {
       assert.deepEqual(sent.map((s) => s.to), ["bob", "carol"]);
       assert.equal((await post("/help/create", "alice", draft({ note: "khác" }))).json.contractError, "Conflict");
       assert.equal((await post("/help/create", "mallory", draft())).json.contractError, "Forbidden");
+      // The same ID for another profile is another request, not a retry.
+      assert.equal((await post("/help/create", "alice", draft({ profileId: "profile-2" }))).json.contractError, "Conflict");
+    });
+  });
+
+  it("ignores a CallPolicy that belongs to another profile", async () => {
+    const { server, requests, policyProfile } = setup();
+    await withServer(server, async (post) => {
+      policyProfile.set("alice>carol", "profile-2");
+      assert.equal((await post("/help/create", "alice", draft())).json.contractError, "Forbidden");
+      assert.equal(requests().length, 0);
+      await post("/help/create", "alice", draft({ recipientAccountIds: ["bob"] }));
+      policyProfile.set("alice>bob", "profile-2");
+      const claim = { requestId: "h1", baseRevision: 1 };
+      assert.equal((await post("/help/claim", "bob", claim)).json.contractError, "Forbidden");
+      assert.equal(requests()[0].status, "WAITING");
+    });
+  });
+
+  it("lets only a helper with WRITE claim, so every claim can tell the requester", async () => {
+    const { server, requests, readOnly, sent, docs } = setup();
+    await withServer(server, async (post) => {
+      await post("/help/create", "alice", draft());
+      readOnly.add("bob");
+      const claim = { requestId: "h1", baseRevision: 1 };
+      assert.equal((await post("/help/claim", "bob", claim)).json.contractError, "Forbidden");
+      assert.equal(requests()[0].status, "WAITING");
+      assert.equal(docs.has("help_events/help-claimed-h1"), false);
+      assert.equal((await post("/help/claim", "carol", claim)).status, 200);
+      assert.deepEqual(sent.filter((s) => s.eventId === "help-claimed-h1").map((s) => s.to), ["alice"]);
+      assert.equal(docs.get("help_events/help-claimed-h1")!.pending, false);
     });
   });
 

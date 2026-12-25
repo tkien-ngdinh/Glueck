@@ -343,7 +343,7 @@ private fun CallSessionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (ringingIn) {
-                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::end)
+                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::reject)
                         MainCallButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), viewModel::accept)
                     } else {
                         SideButton(
