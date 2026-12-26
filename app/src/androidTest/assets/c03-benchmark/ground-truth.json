@@ -1,0 +1,688 @@
+{
+ "seed": 126,
+ "eligibleMedicines": 26150,
+ "documents": [
+  {
+   "file": "c03-01.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 9792,
+     "text": "1. Paracetamol 500mg   SL: 28 gói",
+     "name": "Paracetamol",
+     "strength": "500mg",
+     "quantity": "28",
+     "unit": "gói"
+    },
+    {
+     "davId": 54196,
+     "text": "2. Erythromycin 500mg   SL: 14 chai",
+     "name": "Erythromycin 500mg",
+     "strength": "500mg",
+     "quantity": "14",
+     "unit": "chai"
+    },
+    {
+     "davId": 55040,
+     "text": "3. Heroda 300mg   SL: 28 gói",
+     "name": "Heroda",
+     "strength": "300mg",
+     "quantity": "28",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-02.jpg",
+   "kind": "RECEIPT",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 59953,
+     "text": "1. Ramipril 5mg x 2 gói",
+     "name": "Ramipril",
+     "strength": "5mg",
+     "quantity": "2",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-03.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 59888,
+     "text": "1. Etorlod 200 200mg   SL: 14 ống",
+     "name": "Etorlod 200",
+     "strength": "200mg",
+     "quantity": "14",
+     "unit": "ống"
+    },
+    {
+     "davId": 25274,
+     "text": "2. Cl-Nac Ophthalmic solution 5mg/ml   SL: 14 chai",
+     "name": "Cl-Nac Ophthalmic solution",
+     "strength": "5mg/ml",
+     "quantity": "14",
+     "unit": "chai"
+    },
+    {
+     "davId": 52443,
+     "text": "3. Vidky 60mg   SL: 28 viên",
+     "name": "Vidky",
+     "strength": "60mg",
+     "quantity": "28",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-04.jpg",
+   "kind": "RECEIPT",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 24293,
+     "text": "1. Tanavir 300mg x 5 hộp",
+     "name": "Tanavir",
+     "strength": "300mg",
+     "quantity": "5",
+     "unit": "hộp"
+    },
+    {
+     "davId": 49656,
+     "text": "2. Fouratin 20 20 mg x 1 chai",
+     "name": "Fouratin 20",
+     "strength": "20 mg",
+     "quantity": "1",
+     "unit": "chai"
+    }
+   ]
+  },
+  {
+   "file": "c03-05.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 21170,
+     "text": "1. Tazopip 50 50mg   SL: 14 chai",
+     "name": "Tazopip 50",
+     "strength": "50mg",
+     "quantity": "14",
+     "unit": "chai"
+    },
+    {
+     "davId": 34340,
+     "text": "2. Arotaz 2GM   SL: 10 gói",
+     "name": "Arotaz 2GM",
+     "strength": "2g",
+     "quantity": "10",
+     "unit": "gói"
+    },
+    {
+     "davId": 29800,
+     "text": "3. Ior Epocim - 2000 2000IU/ml   SL: 28 gói",
+     "name": "Ior Epocim - 2000",
+     "strength": "2000IU/ml",
+     "quantity": "28",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-06.jpg",
+   "kind": "RECEIPT",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 3454,
+     "text": "1. Clophehadi 4mg x 2 vỉ",
+     "name": "Clophehadi",
+     "strength": "4mg",
+     "quantity": "2",
+     "unit": "vỉ"
+    },
+    {
+     "davId": 52921,
+     "text": "2. Chromios 30 30mg x 5 hộp",
+     "name": "Chromios 30",
+     "strength": "30mg",
+     "quantity": "5",
+     "unit": "hộp"
+    },
+    {
+     "davId": 60603,
+     "text": "3. FLUPRIL 10mg x 3 hộp",
+     "name": "FLUPRIL 10mg",
+     "strength": "10mg",
+     "quantity": "3",
+     "unit": "hộp"
+    }
+   ]
+  },
+  {
+   "file": "c03-07.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 53812,
+     "text": "1. HYVALOR PLUS 80mg, 5mg   SL: 28 chai",
+     "name": "HYVALOR PLUS",
+     "strength": "80mg, 5mg",
+     "quantity": "28",
+     "unit": "chai"
+    },
+    {
+     "davId": 26930,
+     "text": "2. Omeplus 20mg Omeprazole   SL: 28 ống",
+     "name": "Omeplus",
+     "strength": "20mg Omeprazole",
+     "quantity": "28",
+     "unit": "ống"
+    }
+   ]
+  },
+  {
+   "file": "c03-08.jpg",
+   "kind": "RECEIPT",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 6029,
+     "text": "1. Glotenol 50mg x 1 gói",
+     "name": "Glotenol",
+     "strength": "50mg",
+     "quantity": "1",
+     "unit": "gói"
+    },
+    {
+     "davId": 28624,
+     "text": "2. Selenase T Pro Injection 500mcg Selenium x 2 gói",
+     "name": "Selenase T Pro Injection",
+     "strength": "500mcg Selenium",
+     "quantity": "2",
+     "unit": "gói"
+    },
+    {
+     "davId": 61352,
+     "text": "3. Nezenca 800mg x 2 vỉ",
+     "name": "Nezenca",
+     "strength": "800mg",
+     "quantity": "2",
+     "unit": "vỉ"
+    }
+   ]
+  },
+  {
+   "file": "c03-09.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 52165,
+     "text": "1. Colisodi 1,0 MIU 1.000.000 IU   SL: 30 viên",
+     "name": "Colisodi 1,0 MIU",
+     "strength": "1.000.000 IU",
+     "quantity": "30",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-10.jpg",
+   "kind": "RECEIPT",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 57242,
+     "text": "1. Bilumid 50mg x 2 vỉ",
+     "name": "Bilumid",
+     "strength": "50mg",
+     "quantity": "2",
+     "unit": "vỉ"
+    },
+    {
+     "davId": 53830,
+     "text": "2. VT-Amlopril 8mg/5mg 8mg, 5mg x 3 vỉ",
+     "name": "VT-Amlopril 8mg/5mg",
+     "strength": "8mg, 5mg",
+     "quantity": "3",
+     "unit": "vỉ"
+    }
+   ]
+  },
+  {
+   "file": "c03-11.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 62724,
+     "text": "1. Tiocolis, tablets, 4 mg   SL: 14 gói",
+     "name": "Tiocolis, tablets, 4 mg",
+     "strength": "4mg",
+     "quantity": "14",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-12.jpg",
+   "kind": "RECEIPT",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 15087,
+     "text": "1. Rexone 2g x 5 gói",
+     "name": "Rexone 2g",
+     "strength": "2g",
+     "quantity": "5",
+     "unit": "gói"
+    },
+    {
+     "davId": 27835,
+     "text": "2. Biosmicin 100mg inj. x 5 chai",
+     "name": "Biosmicin 100mg inj.",
+     "strength": "100mg",
+     "quantity": "5",
+     "unit": "chai"
+    },
+    {
+     "davId": 30180,
+     "text": "3. Cefnaxl 300mg x 5 chai",
+     "name": "Cefnaxl",
+     "strength": "300mg",
+     "quantity": "5",
+     "unit": "chai"
+    }
+   ]
+  },
+  {
+   "file": "c03-13.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 53817,
+     "text": "1. Saizen 6mg/1,03ml   SL: 20 viên",
+     "name": "Saizen",
+     "strength": "6mg/1,03ml",
+     "quantity": "20",
+     "unit": "viên"
+    },
+    {
+     "davId": 21983,
+     "text": "2. Levoflox OPV 500 500mg   SL: 30 gói",
+     "name": "Levoflox OPV 500",
+     "strength": "500mg",
+     "quantity": "30",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-14.jpg",
+   "kind": "RECEIPT",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 23620,
+     "text": "1. Novalud 2mg Tizanidine x 3 gói",
+     "name": "Novalud",
+     "strength": "2mg Tizanidine",
+     "quantity": "3",
+     "unit": "gói"
+    },
+    {
+     "davId": 24583,
+     "text": "2. Epelax Tablet 50mg x 2 hộp",
+     "name": "Epelax Tablet",
+     "strength": "50mg",
+     "quantity": "2",
+     "unit": "hộp"
+    },
+    {
+     "davId": 60740,
+     "text": "3. Atrona-20 20mg x 3 hộp",
+     "name": "Atrona-20",
+     "strength": "20mg",
+     "quantity": "3",
+     "unit": "hộp"
+    }
+   ]
+  },
+  {
+   "file": "c03-15.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 64785,
+     "text": "1. APIRAGAN 150 150 mg   SL: 10 gói",
+     "name": "APIRAGAN 150",
+     "strength": "150 mg",
+     "quantity": "10",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-16.jpg",
+   "kind": "RECEIPT",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 52297,
+     "text": "1. Methovin INJ 1000 mg/10 ml x 3 gói",
+     "name": "Methovin INJ",
+     "strength": "1000 mg/10 ml",
+     "quantity": "3",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-17.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 59497,
+     "text": "1. Phartevir 800 800mg   SL: 10 ống",
+     "name": "Phartevir 800",
+     "strength": "800mg",
+     "quantity": "10",
+     "unit": "ống"
+    }
+   ]
+  },
+  {
+   "file": "c03-18.jpg",
+   "kind": "RECEIPT",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 62810,
+     "text": "1. Mczirox-1500 1500mg x 5 hộp",
+     "name": "Mczirox-1500",
+     "strength": "1500mg",
+     "quantity": "5",
+     "unit": "hộp"
+    },
+    {
+     "davId": 50283,
+     "text": "2. Amrfen 400 400mg x 1 gói",
+     "name": "Amrfen 400",
+     "strength": "400mg",
+     "quantity": "1",
+     "unit": "gói"
+    },
+    {
+     "davId": 53709,
+     "text": "3. Airlukast tablets 5mg x 3 vỉ",
+     "name": "Airlukast tablets 5mg",
+     "strength": "5mg",
+     "quantity": "3",
+     "unit": "vỉ"
+    }
+   ]
+  },
+  {
+   "file": "c03-19.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 28018,
+     "text": "1. Lomezstandard Injection 42,6mg   SL: 14 viên",
+     "name": "Lomezstandard Injection",
+     "strength": "42,6mg",
+     "quantity": "14",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-20.jpg",
+   "kind": "RECEIPT",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 62975,
+     "text": "1. NDP-Cita 10 10mg x 2 gói",
+     "name": "NDP-Cita 10",
+     "strength": "10mg",
+     "quantity": "2",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-21.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 22530,
+     "text": "1. Nigaz 500 500mg   SL: 14 viên",
+     "name": "Nigaz 500",
+     "strength": "500mg",
+     "quantity": "14",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-22.jpg",
+   "kind": "RECEIPT",
+   "condition": "clean",
+   "lines": [
+    {
+     "davId": 18150,
+     "text": "1. Mifentras 10 10mg x 5 vỉ",
+     "name": "Mifentras 10",
+     "strength": "10mg",
+     "quantity": "5",
+     "unit": "vỉ"
+    },
+    {
+     "davId": 49131,
+     "text": "2. Neulastim 6,0mg/0,6ml x 2 vỉ",
+     "name": "Neulastim",
+     "strength": "6,0mg/0,6ml",
+     "quantity": "2",
+     "unit": "vỉ"
+    },
+    {
+     "davId": 65291,
+     "text": "3. Detocyn 250 250mg x 3 vỉ",
+     "name": "Detocyn 250",
+     "strength": "250mg",
+     "quantity": "3",
+     "unit": "vỉ"
+    }
+   ]
+  },
+  {
+   "file": "c03-23.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 651,
+     "text": "1. Amisine 500 500mg/2ml   SL: 14 viên",
+     "name": "Amisine 500",
+     "strength": "500mg/2ml",
+     "quantity": "14",
+     "unit": "viên"
+    },
+    {
+     "davId": 36521,
+     "text": "2. Toxaxine 500mg Inj. 500mg/5ml   SL: 30 chai",
+     "name": "Toxaxine 500mg Inj.",
+     "strength": "500mg/5ml",
+     "quantity": "30",
+     "unit": "chai"
+    },
+    {
+     "davId": 58355,
+     "text": "3. Bihasal 10 10mg   SL: 28 viên",
+     "name": "Bihasal 10",
+     "strength": "10mg",
+     "quantity": "28",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-24.jpg",
+   "kind": "RECEIPT",
+   "condition": "tilted",
+   "lines": [
+    {
+     "davId": 13084,
+     "text": "1. Triopilin 50mg x 3 gói",
+     "name": "Triopilin",
+     "strength": "50mg",
+     "quantity": "3",
+     "unit": "gói"
+    },
+    {
+     "davId": 50120,
+     "text": "2. Robphemin 4mg x 2 chai",
+     "name": "Robphemin",
+     "strength": "4mg",
+     "quantity": "2",
+     "unit": "chai"
+    }
+   ]
+  },
+  {
+   "file": "c03-25.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 27851,
+     "text": "1. Ceftazidime Kabi 2g   SL: 30 gói",
+     "name": "Ceftazidime Kabi 2g",
+     "strength": "2g",
+     "quantity": "30",
+     "unit": "gói"
+    },
+    {
+     "davId": 19572,
+     "text": "2. Methyldopa 250mg   SL: 20 gói",
+     "name": "Methyldopa 250mg",
+     "strength": "250mg",
+     "quantity": "20",
+     "unit": "gói"
+    },
+    {
+     "davId": 53459,
+     "text": "3. Paracold 500 Effer Vescent 500mg   SL: 30 viên",
+     "name": "Paracold 500 Effer Vescent",
+     "strength": "500mg",
+     "quantity": "30",
+     "unit": "viên"
+    }
+   ]
+  },
+  {
+   "file": "c03-26.jpg",
+   "kind": "RECEIPT",
+   "condition": "blurred",
+   "lines": [
+    {
+     "davId": 59208,
+     "text": "1. Mapalsun 450mg x 1 vỉ",
+     "name": "Mapalsun",
+     "strength": "450mg",
+     "quantity": "1",
+     "unit": "vỉ"
+    },
+    {
+     "davId": 3601,
+     "text": "2. Codu-vitamin C 250 250mg x 1 gói",
+     "name": "Codu-vitamin C 250",
+     "strength": "250mg",
+     "quantity": "1",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-27.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 54335,
+     "text": "1. Myotram-P 37,5mg, 325mg   SL: 14 chai",
+     "name": "Myotram-P",
+     "strength": "37,5mg, 325mg",
+     "quantity": "14",
+     "unit": "chai"
+    }
+   ]
+  },
+  {
+   "file": "c03-28.jpg",
+   "kind": "RECEIPT",
+   "condition": "faded",
+   "lines": [
+    {
+     "davId": 23253,
+     "text": "1. Celenal 30mg x 1 gói",
+     "name": "Celenal",
+     "strength": "30mg",
+     "quantity": "1",
+     "unit": "gói"
+    }
+   ]
+  },
+  {
+   "file": "c03-29.jpg",
+   "kind": "PRESCRIPTION",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 21658,
+     "text": "1. Berberin 100mg   SL: 28 chai",
+     "name": "Berberin",
+     "strength": "100mg",
+     "quantity": "28",
+     "unit": "chai"
+    },
+    {
+     "davId": 61775,
+     "text": "2. Detinpen 5 5mg   SL: 30 ống",
+     "name": "Detinpen 5",
+     "strength": "5mg",
+     "quantity": "30",
+     "unit": "ống"
+    }
+   ]
+  },
+  {
+   "file": "c03-30.jpg",
+   "kind": "RECEIPT",
+   "condition": "noisy",
+   "lines": [
+    {
+     "davId": 23985,
+     "text": "1. Coxnis-100 100mg x 3 hộp",
+     "name": "Coxnis-100",
+     "strength": "100mg",
+     "quantity": "3",
+     "unit": "hộp"
+    }
+   ]
+  }
+ ]
+}

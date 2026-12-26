@@ -123,6 +123,17 @@ class FakeCallLauncher internal constructor(
         }
     }
 
+    override suspend fun rejectCall(callId: String): Result<CallSessionSummary> = guarded {
+        mutex.withLock {
+            val actor = actorId()
+            val call = participantCall(callId, actor)
+            if (call.calleeAccountId != actor) throw ContractError.Forbidden("Only the callee can reject")
+            if (call.status == CallStatus.ENDED) return@withLock call
+            requireStatus(call, CallStatus.RINGING)
+            finish(call, CallEndReason.REJECTED)
+        }
+    }
+
     override suspend fun endCall(callId: String): Result<CallSessionSummary> = guarded {
         mutex.withLock {
             val actor = actorId()

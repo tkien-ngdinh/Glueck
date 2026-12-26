@@ -18,6 +18,8 @@ data class Contact(
     val role: CareRole?,
     val allowsAudio: Boolean,
     val allowsVideo: Boolean,
+    /** From `user_directory`; null for demo accounts and accounts that have no entry yet. */
+    val displayName: String? = null,
 )
 
 fun interface ContactDirectory {
@@ -88,6 +90,8 @@ data class HelpRequest(
     /** After this, an unclaimed request asks the requester to contact someone else. */
     val respondByEpochMillis: Long,
     val revision: Long,
+    /** The requester's active profile when it was sent; T02b needs it to route the push. Null when unknown. */
+    val profileId: String? = null,
 )
 
 data class HelpDraft(

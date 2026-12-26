@@ -14,7 +14,8 @@ import com.glueck.app.core.data.EasyModeManager
 import com.glueck.app.core.data.LanguageManager
 import com.glueck.app.core.data.ThemeModeManager
 import com.glueck.app.core.notification.PendingPushOpen
-import com.glueck.app.core.notification.ReminderAlarm
+import com.glueck.app.core.notification.OpenedReminder
+import com.glueck.app.core.notification.ReminderNotifications
 import com.glueck.app.core.notification.ReminderReconcileDispatcher
 import com.glueck.app.core.notification.openPushEvent
 import com.glueck.app.core.notification.openReminder
@@ -57,7 +58,9 @@ class MainActivity : AppCompatActivity() {
     @Inject internal lateinit var reminderSessions: G2ReminderSessions
     @Inject lateinit var reminderReconcile: ReminderReconcileDispatcher
 
-    private val openedAlarm = MutableStateFlow<ReminderAlarm?>(null)
+    @Inject internal lateinit var reminderNotifications: ReminderNotifications
+
+    private val openedAlarm = MutableStateFlow<OpenedReminder?>(null)
     private val reminderTarget = MutableStateFlow<G2ReminderTarget?>(null)
     private val openedPush = MutableStateFlow<PendingPushOpen?>(null)
     private val pushTarget = MutableStateFlow<PushRouteResult?>(null)
@@ -77,10 +80,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val alarm = intent.openReminder(packageName)
-        if (alarm != null) {
+        val opened = intent.openReminder(packageName)
+        if (opened != null) {
             setIntent(intent)
-            openedAlarm.value = alarm
+            reminderNotifications.dismiss(opened.alarm)
+            openedAlarm.value = opened
             return
         }
         val push = intent.openPushEvent(packageName) ?: return
@@ -97,18 +101,19 @@ class MainActivity : AppCompatActivity() {
         handledReminder = savedInstanceState?.getString(HANDLED_REMINDER)
         handledPushEvent = savedInstanceState?.getString(HANDLED_PUSH_EVENT)
         openedAlarm.value = intent.openReminder(packageName)?.takeUnless { it.key() == handledReminder }
+            ?.also { reminderNotifications.dismiss(it.alarm) }
         openedPush.value = intent.openPushEvent(packageName)?.takeUnless { it.eventId == handledPushEvent }
 
         lifecycleScope.launch {
-            combine(openedAlarm, reminderSessions.session) { alarm, session -> alarm to session }
-                .collectLatest { (alarm, session) ->
-                    if (alarm == null) return@collectLatest
+            combine(openedAlarm, reminderSessions.session) { opened, session -> opened to session }
+                .collectLatest { (opened, session) ->
+                    if (opened == null) return@collectLatest
                     if (!session.isSignedIn) {
                         reminderTarget.value = G2ReminderTarget("", "")
                     } else {
-                        val target = reminderSessions.target(alarm)
-                        if (openedAlarm.value == alarm) {
-                            handledReminder = alarm.key()
+                        val target = reminderSessions.target(opened.alarm)?.copy(action = opened.action)
+                        if (openedAlarm.value == opened) {
+                            handledReminder = opened.key()
                             reminderTarget.value = target
                             openedAlarm.value = null
                         }
@@ -155,7 +160,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun ReminderAlarm.key() = "$scheduleId\u0000$occurrenceId\u0000$scheduleVersion\u0000$triggerAtEpochMillis"
+    private fun OpenedReminder.key() = with(alarm) { "$scheduleId\u0000$occurrenceId\u0000$scheduleVersion\u0000$triggerAtEpochMillis" }
 
     private companion object {
         const val HANDLED_REMINDER = "handledReminder"

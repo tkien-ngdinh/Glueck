@@ -72,8 +72,33 @@ class CallViewModelTest : G1ViewModelFixture() {
         viewModel.simulateIncoming()
         assertTrue(viewModel.state.value.data<CallContent.Session>().incoming)
 
-        viewModel.end()
+        viewModel.reject()
         assertEquals(CallEndReason.REJECTED, viewModel.state.value.data<CallContent.Session>().call.endReason)
+    }
+
+    @Test
+    fun theOtherPersonIsNamedFromTheDirectory() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = callViewModel()
+        val contact = viewModel.state.value.data<CallContent.Picker>().contacts.first()
+        names[contact.accountId] = "Nguyễn Thu Hà"
+        viewModel.call(contact, CallMediaType.AUDIO)
+
+        assertEquals("Nguyễn Thu Hà", viewModel.state.value.data<CallContent.Session>().peerName)
+    }
+
+    @Test
+    fun rejectingACallAnotherSessionAnsweredSaysSoAndKeepsIt() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = callViewModel()
+        viewModel.simulateIncoming()
+        val callId = viewModel.state.value.data<CallContent.Session>().call.callId
+        calls.acceptCall(callId).getOrThrow()
+
+        viewModel.reject()
+
+        assertEquals(R.string.g1_s11_answered_elsewhere, viewModel.message.value)
+        assertEquals(CallStatus.CONNECTING, viewModel.state.value.data<CallContent.Session>().call.status)
     }
 
     @Test

@@ -544,7 +544,7 @@ internal fun RowScope.G3QuickAction(
 internal fun G3BarsCard(
     title: String,
     value: String,
-    bars: List<Double>,
+    bars: List<Double?>,
     labels: List<String>,
     selectedIndex: Int,
     footnote: String,
@@ -566,11 +566,12 @@ internal fun G3BarsCard(
             Spacer(Modifier.height(14.dp))
             Canvas(Modifier.fillMaxWidth().height(70.dp)) {
                 if (bars.isNotEmpty()) {
-                    val maxValue = bars.max().coerceAtLeast(1.0)
+                    val maxValue = (bars.filterNotNull().maxOrNull() ?: 1.0).coerceAtLeast(1.0)
                     val gap = 8.dp.toPx()
                     val barWidth = (size.width - gap * (bars.size - 1)) / bars.size
                     val radius = CornerRadius(10.dp.toPx())
                     bars.forEachIndexed { index, bar ->
+                        if (bar == null) return@forEachIndexed
                         val h = (size.height * (bar / maxValue).toFloat()).coerceAtLeast(8.dp.toPx())
                         val topLeft = Offset(index * (barWidth + gap), size.height - h)
                         val barSize = Size(barWidth, h)

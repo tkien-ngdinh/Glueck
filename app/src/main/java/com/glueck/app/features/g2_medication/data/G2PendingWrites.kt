@@ -97,8 +97,8 @@ internal class G2PendingWrites internal constructor(
             if (id != null && !validDocumentId(id)) throw ContractError.Conflict()
             val write = locked(session) {
                 val kinds = when (command) {
-                    is G2WriteCommand.Intake, is G2WriteCommand.ScheduleChange ->
-                        setOf(G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.SCHEDULE_CHANGE)
+                    is G2WriteCommand.Intake, is G2WriteCommand.ScheduleChange, is G2WriteCommand.Correction ->
+                        setOf(G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CORRECTION)
                     is G2WriteCommand.VaccinationChange, is G2WriteCommand.VaccinationReminder,
                     is G2WriteCommand.VaccinationReview ->
                         setOf(G2WriteKind.VACCINATION_CHANGE, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_REVIEW)
@@ -187,6 +187,10 @@ internal class G2PendingWrites internal constructor(
         is G2WriteCommand.Intake -> {
             if (command.snooze) repository.snooze(scope.targetId, command.occurrenceId, command.version)
             else repository.confirm(scope.targetId, command.occurrenceId, command.version)
+            null
+        }
+        is G2WriteCommand.Correction -> {
+            repository.correct(scope.targetId, command)
             null
         }
         is G2WriteCommand.Purchase -> {

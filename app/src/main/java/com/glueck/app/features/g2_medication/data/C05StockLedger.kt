@@ -9,6 +9,10 @@ import java.math.BigDecimal
  */
 
 internal const val STOCK_MOVEMENT = "stockMovement"
+
+/** Gives back what a corrected intake took from the lot (#126). Its ID follows from the movement it reverses. */
+internal const val INTAKE_REVERSAL = "intakeReversal"
+internal fun reversalId(movementId: String) = "correction-$movementId"
 internal const val NEAR_EXPIRY_DAYS = 30
 internal const val NEAR_EXPIRY_MILLIS = NEAR_EXPIRY_DAYS * 24L * 60 * 60 * 1000
 internal const val MAX_STOCK_TEXT = 80
@@ -108,7 +112,7 @@ internal fun StockMovementRecord.sameRequest(change: StockChange): Boolean =
             StockChangeType.TRANSFER -> true
         }
 
-/** One line of a lot's history. Intake postings have no [type] and show as a dose taken. */
+/** One line of a lot's history. Intake postings have no [type] and show as a dose taken, or given back when [reversal]. */
 internal data class StockMovementRecord(
     val id: String,
     val lotId: String,
@@ -124,6 +128,7 @@ internal data class StockMovementRecord(
     /** Only kept in memory by FAKE; Firestore keeps the recipient on the profile side. */
     val recipientProfileId: String? = null,
     val minQuantity: BigDecimal? = null,
+    val reversal: Boolean = false,
 )
 
 internal enum class StockAlertKind { EXPIRED, OUT_OF_STOCK, NEAR_EXPIRY, LOW_STOCK }

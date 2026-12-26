@@ -294,7 +294,8 @@ class FakeG2MedicationReadApi internal constructor(
             }
         eligible.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
-            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId]) }
+            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId],
+                corrections = fixtures.corrections[it.occurrenceId].orEmpty(), stockHouseholdId = fixtures.allocations[it.occurrenceId]?.householdId) }
     }
 
     private suspend fun todayWithLocalReminders(
@@ -320,7 +321,10 @@ class FakeG2MedicationReadApi internal constructor(
             } else {
                 val desired = persisted.reminders.associateBy { it.occurrenceId }
                 occurrences.mapNotNull { item ->
-                    val stored = desired[scope.occurrence(item.occurrenceId)] ?: return@mapNotNull null
+                    // Confirming removed the reminder; a corrected dose is open again even if its time has passed.
+                    val stored = desired[scope.occurrence(item.occurrenceId)] ?: return@mapNotNull item.takeIf {
+                        it.occurrenceId in fixtures.corrections
+                    }
                     // A reminder persisted on an earlier day (the demo dose is "now + 1h") would hide
                     // today's dose until app data is cleared, so show the fixture time instead.
                     if (stored.triggerAtEpochMillis < start) {
@@ -338,7 +342,8 @@ class FakeG2MedicationReadApi internal constructor(
         }
         return rows.filter { it.scheduledAtEpochMillis in start until end || it.dueAtEpochMillis in start until end }
             .sortedWith(compareBy(FakeG2MedicationOccurrence::dueAtEpochMillis, FakeG2MedicationOccurrence::occurrenceId))
-            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId]) }
+            .map { DayIntake(it.toContract(medications.getValue(it.medicationId)), fixtures.recordedMovements[it.occurrenceId],
+                corrections = fixtures.corrections[it.occurrenceId].orEmpty(), stockHouseholdId = fixtures.allocations[it.occurrenceId]?.householdId) }
     }
 
     internal suspend fun confirm(
@@ -363,13 +368,86 @@ class FakeG2MedicationReadApi internal constructor(
             })
         val snapshot = fixtures
         val withDeduction = snapshot.deductStock(occurrenceId, now)
-        val scope = localScope(profileId, occurrence, expectedVersion, scheduler)?.first
+        val previous = snapshot.corrections[occurrenceId].orEmpty()
+        val scope = localScope(profileId, occurrence, expectedVersion, scheduler, reminderRequired = previous.isEmpty())?.first
         scheduler.cancel(scope?.scheduleId ?: occurrence.scheduleId, expectedVersion, scope?.occurrence(occurrenceId) ?: occurrenceId).getOrThrow()
         state.value = (withDeduction ?: snapshot).copy(
             profiles = snapshot.profiles + (profileId to updatedProfile),
             recordedMovements = snapshot.recordedMovements + (occurrenceId to (withDeduction != null)),
+            records = snapshot.records + (occurrenceId to FakeIntakeRecord(previous.size + 1L, now,
+                authRepository.currentSession.value.uid, source == MedicationIntakeSource.SELF_REPORTED)),
         )
     }
+
+    /** C04 CorrectionEvent on the FAKE profile. The mutex plays the role of the Firestore transaction. */
+    internal suspend fun correct(
+        profileId: String,
+        command: G2WriteCommand.Correction,
+        scheduler: LocalReminderScheduler,
+    ) = mutex.withLock {
+        if (reviewWriteError) throw ContractError.Retryable("Synthetic visual review write failure")
+        val reason = correctionReason(command.reason)
+        val id = command.occurrenceId
+        val (profile, occurrence) = findOccurrence(profileId, id, command.version)
+        val snapshot = fixtures
+        val previous = snapshot.corrections[id].orEmpty()
+        if (occurrence.status != MedicationOccurrenceStatus.RECORDED) {
+            // FAKE doses keep their version, so a replay is known by the reason of the last correction.
+            if (previous.lastOrNull()?.reason == reason) return@withLock
+            throw ContractError.Conflict()
+        }
+        if (previous.size >= MAX_CORRECTIONS) throw ContractError.Conflict()
+        val now = clock()
+        val deducted = snapshot.recordedMovements[id] == true
+        val counted = deducted && snapshot.countedSince(id)
+        val restored = if (deducted && !counted) snapshot.restoreStock(id, now) ?: throw ContractError.Conflict() else snapshot
+        val record = snapshot.records[id]
+        val correction = IntakeCorrection(
+            record?.number ?: (previous.size + 1L), reason, now, authRepository.currentSession.value.uid,
+            record?.recordedAt ?: profile.updatedAtEpochMillis, record?.recordedBy, record?.selfReported,
+            if (deducted) StockPosting.POSTED else StockPosting.UNLINKED,
+            if (deducted) snapshot.movementId(id) else null,
+            when {
+                counted -> StockReversal.COUNTED
+                deducted -> StockReversal.POSTED
+                else -> StockReversal.NONE
+            },
+        )
+        val open = occurrence.copy(status = MedicationOccurrenceStatus.SCHEDULED)
+        if (open.dueAtEpochMillis > now) {
+            val scope = localScope(profileId, open, command.version, scheduler, reminderRequired = false)?.first
+            // The dose can come due meanwhile; it then needs no reminder and the correction still counts.
+            scheduler.schedule(scope?.scheduleId ?: open.scheduleId, command.version,
+                open.reminder().copy(occurrenceId = scope?.occurrence(id) ?: id))
+                .onFailure { if (it !is ContractError.Expired) throw it }
+        }
+        val updated = profile.updateOccurrence(open, now)
+        state.value = restored.copy(
+            profiles = snapshot.profiles + (profileId to updated.copy(activeMedications = updated.activeMedications.map {
+                if (it.lastRecordedIntake?.occurrenceId == id) it.copy(lastRecordedIntake = null) else it
+            })),
+            recordedMovements = snapshot.recordedMovements - id,
+            records = snapshot.records - id,
+            corrections = snapshot.corrections + (id to previous + correction),
+        )
+    }
+
+    internal fun plannedUse(profileId: String): List<PlannedUse> =
+        read(profileId, fixtures.medicationGrants, activeProfileRequired = true) { now ->
+            val snapshot = fixtures
+            val today = demoDay(now).timeInMillis
+            val profile = snapshot.profiles[profileId]
+            val medications = profile?.activeMedications.orEmpty().associateBy(ActiveMedication::medicationId)
+            profile?.occurrences.orEmpty().filter {
+                it.dueAtEpochMillis >= today && it.status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED)
+            }.mapNotNull { dose ->
+                val product = medications[dose.medicationId]?.product ?: return@mapNotNull null
+                val link = snapshot.allocations[dose.occurrenceId]
+                val unit = link?.let { snapshot.lots[it.householdId].orEmpty().firstOrNull { lot -> lot.lotId == it.lotId }?.unit }
+                PlannedUse(product, dose.dueAtEpochMillis,
+                    if (link == null || unit == null) null else IntakeAllocation(link.householdId, link.lotId, link.quantity, unit))
+            }
+        }.getOrThrow()
 
     internal suspend fun snooze(
         profileId: String,
@@ -380,14 +458,20 @@ class FakeG2MedicationReadApi internal constructor(
         val (profile, occurrence) = findOccurrence(profileId, occurrenceId, expectedVersion)
         if (occurrence.status == MedicationOccurrenceStatus.RECORDED) throw ContractError.Conflict()
         val now = clock()
-        val local = localScope(profileId, occurrence, expectedVersion, scheduler)
+        val corrected = occurrenceId in fixtures.corrections
+        val local = localScope(profileId, occurrence, expectedVersion, scheduler, reminderRequired = !corrected)
         val updated = occurrence.copy(
             dueAtEpochMillis = maxOf(now, local?.second?.triggerAtEpochMillis ?: occurrence.dueAtEpochMillis) + SNOOZE_MILLIS,
             status = MedicationOccurrenceStatus.SNOOZED,
         )
         val scope = local?.first
         val reminder = updated.reminder().copy(occurrenceId = scope?.occurrence(occurrenceId) ?: occurrenceId)
-        scheduler.update(scope?.scheduleId ?: occurrence.scheduleId, expectedVersion, reminder).getOrThrow()
+        val target = scope?.scheduleId ?: occurrence.scheduleId
+        val moved = scheduler.update(target, expectedVersion, reminder)
+        // A dose corrected after its time has no reminder left to move.
+        if (corrected && moved.exceptionOrNull() is ContractError.NotFound) {
+            scheduler.schedule(target, expectedVersion, reminder).getOrThrow()
+        } else moved.getOrThrow()
         state.value = fixtures.copy(profiles = fixtures.profiles + (profileId to profile.updateOccurrence(updated, now)))
     }
 
@@ -396,13 +480,14 @@ class FakeG2MedicationReadApi internal constructor(
         occurrence: FakeG2MedicationOccurrence,
         version: Long,
         scheduler: LocalReminderScheduler,
-    ): Pair<S04ReminderScope, ReminderOccurrence>? {
+        reminderRequired: Boolean,
+    ): Pair<S04ReminderScope, ReminderOccurrence?>? {
         if (scheduler !is AndroidLocalReminderScheduler) return null
         val scope = scheduler.scope(profileId, occurrence.scheduleId) ?: throw ContractError.Forbidden()
         val snapshot = scheduler.snapshot(scope.scheduleId).getOrThrow()
         if (snapshot?.scheduleVersion != version) throw ContractError.Conflict()
         val match = snapshot.reminders.find { it.occurrenceId == scope.occurrence(occurrence.occurrenceId) }
-            ?: throw ContractError.Conflict()
+        if (match == null && reminderRequired) throw ContractError.Conflict()
         return scope to match
     }
 
@@ -462,7 +547,50 @@ internal data class FakeG2MedicationFixtures(
     val recordedMovements: Map<String, Boolean> = emptyMap(),
     /** C05 movements per household, oldest first. */
     val stockMovements: Map<String, List<StockMovementRecord>> = emptyMap(),
+    /** Who recorded each dose that is recorded now. */
+    val records: Map<String, FakeIntakeRecord> = emptyMap(),
+    /** C04 corrections per occurrence, oldest first. */
+    val corrections: Map<String, List<IntakeCorrection>> = emptyMap(),
 ) {
+    /** Same shape as [nextMovementId]: a dose confirmed again posts a new movement. */
+    fun movementId(occurrenceId: String): String {
+        val corrected = corrections[occurrenceId].orEmpty().size
+        return "movement-" + occurrenceId + if (corrected == 0) "" else "-v" + (corrected + 1)
+    }
+
+    /** The lot was counted after [occurrenceId] took its stock; the list keeps the commit order. */
+    fun countedSince(occurrenceId: String): Boolean {
+        val movements = stockMovements[allocations[occurrenceId]?.householdId].orEmpty()
+        val taken = movements.indexOfFirst { it.id == movementId(occurrenceId) }
+        return taken >= 0 && movements.drop(taken).any { it.lotId == movements[taken].lotId && it.type == StockChangeType.STOCKTAKE }
+    }
+
+    /** Gives back what [occurrenceId] took. The lot may have expired since; the ledger still has to add up. */
+    fun restoreStock(occurrenceId: String, now: Long): FakeG2MedicationFixtures? {
+        val household = allocations[occurrenceId]?.householdId ?: return null
+        val taken = stockMovements[household].orEmpty().firstOrNull { it.id == movementId(occurrenceId) } ?: return null
+        val lot = lots[household].orEmpty().firstOrNull { it.lotId == taken.lotId } ?: return null
+        return post(household, lot, taken.amount, reversalId(taken.id), now, reversal = true)
+    }
+
+    private fun post(household: String, lot: StockLot, delta: BigDecimal, id: String, now: Long, reversal: Boolean = false):
+        FakeG2MedicationFixtures {
+        val updated = lot.copy(quantity = lot.quantity + delta)
+        val cabinet = cabinets[household]
+        val record = StockMovementRecord(id, lot.lotId, null, delta.abs(), lot.quantity, updated.quantity, lot.unit, now, reversal = reversal)
+        return copy(
+            lots = lots + (household to lots[household].orEmpty().map { if (it.lotId == lot.lotId) updated else it }),
+            cabinets = if (cabinet == null) cabinets else cabinets + (household to cabinet.copy(
+                updatedAtEpochMillis = now,
+                items = cabinet.items.map { item ->
+                    val available = item.availableQuantity
+                    if (item.stockId != lot.stockId || available == null) item else item.copy(availableQuantity = available + delta)
+                },
+            )),
+            stockMovements = stockMovements + (household to stockMovements[household].orEmpty() + record),
+        )
+    }
+
     fun deductStock(occurrenceId: String, now: Long): FakeG2MedicationFixtures? {
         val allocation = allocations[occurrenceId] ?: return null
         val household = allocation.householdId
@@ -475,19 +603,11 @@ internal data class FakeG2MedicationFixtures(
         if (lot.expiresAtEpochMillis <= now || quantity.signum() <= 0 || lot.unit != stock.unit ||
             lot.quantity < quantity || available < quantity
         ) return null
-        return copy(
-            lots = lots + (household to lotsForHousehold.map {
-                if (it.lotId == lot.lotId) lot.copy(quantity = lot.quantity - quantity) else it
-            }),
-            cabinets = cabinets + (household to cabinet.copy(
-                updatedAtEpochMillis = now,
-                items = cabinet.items.map {
-                    if (it.stockId == stock.stockId) stock.copy(availableQuantity = available - quantity) else it
-                },
-            )),
-        )
+        return post(household, lot, quantity.negate(), movementId(occurrenceId), now)
     }
 }
+
+internal data class FakeIntakeRecord(val number: Long, val recordedAt: Long, val recordedBy: String, val selfReported: Boolean)
 
 internal data class FakeG2ReadGrant(val expiresAtEpochMillis: Long? = null, val revoked: Boolean = false)
 

@@ -232,6 +232,13 @@ class LiveFamilyHomeRepositoryTest {
             serverNowEpochMillis: Long?,
         ): Result<CallDecision> = Result.failure(ContractError.Forbidden())
 
+        override suspend fun canReceiveCall(
+            callerAccountId: String,
+            calleeAccountId: String,
+            context: CallContextRef?,
+            serverNowEpochMillis: Long?,
+        ): Result<CallDecision> = Result.failure(ContractError.Forbidden())
+
         override fun observeAccessChanged(actorId: String): Flow<AccessChangedEvent> = emptyFlow()
     }
 

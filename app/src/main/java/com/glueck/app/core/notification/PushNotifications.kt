@@ -126,6 +126,7 @@ class PushNotifications @Inject constructor(
         PushGenericTitleKey.CALL_MISSED -> R.string.push_title_call_missed
         PushGenericTitleKey.HELP_REQUEST -> R.string.push_title_help_request
         PushGenericTitleKey.CHAT_MESSAGE -> R.string.push_title_chat_message
+        PushGenericTitleKey.HEALTH_THRESHOLD -> R.string.push_title_health_threshold
         PushGenericTitleKey.ACCESS_CHANGED -> R.string.push_title_access_changed
         PushGenericTitleKey.SYNC_HINT -> R.string.push_title_sync_hint
     }

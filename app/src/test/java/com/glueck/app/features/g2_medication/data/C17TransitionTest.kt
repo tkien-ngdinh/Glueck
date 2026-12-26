@@ -223,6 +223,21 @@ class C17TransitionTest {
         assertEquals(StockState.ENOUGH, checkTransitionStock(keepA, emptyList(), listOf(lot("1")), now).state)
     }
 
+    @Test
+    fun aDoseThatStillHoldsStockIsNeverCanceled() {
+        fun held(id: String) = regimen().map { dose ->
+            if (dose.occurrence.occurrenceId != id) dose else dose.copy(corrections = listOf(
+                IntakeCorrection(1L, "Bấm nhầm", now, "uid", now, "uid", true, StockPosting.POSTED, "movement-$id", StockReversal.PENDING)))
+        }
+        listOf("b2", "c1").forEach { id -> // Changed and stopped.
+            val server = Server(held(id))
+            assertConflict { server.apply(command()) }
+            assertTrue(server.doses.values.all { it.occurrence.status == MedicationOccurrenceStatus.SCHEDULED })
+            assertTrue(server.applied.isEmpty())
+        }
+        Server(held("a1")).apply(command()) // A kept dose stays open, so its stock can still be returned.
+    }
+
     // ── fixtures ──
 
     private fun regimen() = listOf(

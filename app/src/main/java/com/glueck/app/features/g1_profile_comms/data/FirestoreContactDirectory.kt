@@ -1,6 +1,7 @@
 package com.glueck.app.features.g1_profile_comms.data
 
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.features.g1_profile_comms.model.Contact
@@ -11,6 +12,9 @@ import com.google.firebase.firestore.Source
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -23,6 +27,7 @@ class FirestoreContactDirectory @Inject constructor(
     private val auth: AuthRepository,
     private val access: AccessChecker,
     private val clients: G4FirebaseClients,
+    private val directory: UserDirectory,
 ) : ContactDirectory {
 
     override suspend fun callableContacts(): Result<List<Contact>> {
@@ -49,9 +54,12 @@ class FirestoreContactDirectory @Inject constructor(
         } catch (e: Exception) {
             return Result.failure(ContractError.Network(e.message ?: "Contacts unavailable"))
         }
-        val contacts = callees.mapNotNull { callee ->
+        val allowed = callees.mapNotNull { callee ->
             val decision = access.canCall(session.uid, callee).getOrNull() ?: return@mapNotNull null
             Contact(callee, null, decision.allowedAudio, decision.allowedVideo)
+        }
+        val contacts = coroutineScope {
+            allowed.map { async { it.copy(displayName = directory.displayName(it.accountId)) } }.awaitAll()
         }
         return Result.success(contacts)
     }

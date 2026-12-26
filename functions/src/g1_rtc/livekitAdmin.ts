@@ -13,10 +13,10 @@ export function readLiveKitConfig(env: NodeJS.ProcessEnv = process.env): LiveKit
 
 const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
 
-/** Short-lived server token for RoomService calls (roomAdmin on one room). */
-function adminToken(cfg: LiveKitConfig, room: string, nowSeconds: number): string {
+/** Short-lived server token for `DeleteRoom`, which LiveKit allows with `roomCreate` (not `roomAdmin`). */
+function adminToken(cfg: LiveKitConfig, nowSeconds: number): string {
   const head = b64({ alg: "HS256", typ: "JWT" });
-  const body = b64({ iss: cfg.apiKey, nbf: nowSeconds - 10, exp: nowSeconds + 60, video: { roomAdmin: true, room } });
+  const body = b64({ iss: cfg.apiKey, nbf: nowSeconds - 10, exp: nowSeconds + 60, video: { roomCreate: true } });
   const sig = createHmac("sha256", cfg.apiSecret).update(`${head}.${body}`).digest("base64url");
   return `${head}.${body}.${sig}`;
 }
@@ -37,7 +37,7 @@ export async function closeRoom(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${adminToken(cfg, room, Math.floor(Date.now() / 1000))}`,
+        Authorization: `Bearer ${adminToken(cfg, Math.floor(Date.now() / 1000))}`,
       },
       body: JSON.stringify({ room }),
     });

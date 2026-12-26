@@ -468,7 +468,10 @@ sealed class GlueckScreen(
     )
 
     companion object {
-        val allScreens: List<GlueckScreen> = listOf(
+        // Lazy: a screen object used first (a push in a new process) initializes this companion while
+        // that object is still null.
+        val allScreens: List<GlueckScreen> by lazy {
+            listOf(
             S01ProfileTimeline,
             S02AccessSharing,
             S03MedicationImport,
@@ -494,10 +497,11 @@ sealed class GlueckScreen(
             S23ShiftReplacement,
             S24LocationSharing,
             S25ChatChannels,
-        )
+            )
+        }
 
-        private val byIdMap: Map<ScreenId, GlueckScreen> = allScreens.associateBy { it.screenId }
-        private val byPatternMap: Map<String, GlueckScreen> = allScreens.associateBy { it.routePattern }
+        private val byIdMap: Map<ScreenId, GlueckScreen> by lazy { allScreens.associateBy { it.screenId } }
+        private val byPatternMap: Map<String, GlueckScreen> by lazy { allScreens.associateBy { it.routePattern } }
 
         fun byScreenId(screenId: ScreenId): GlueckScreen =
             byIdMap.getValue(screenId)

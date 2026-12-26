@@ -308,6 +308,7 @@ internal class MedicationImportViewModel(
         val reviewed = line.copy(status = C03ReviewStatus.REVIEW)
         val query = c03Query(reviewed.text)
         draft.value = current.clearProduct().copy(activeLine = number, name = query, query = query,
+            strength = c03Fields(reviewed.text).strength.orEmpty(),
             lines = current.lines.map { if (it.number == number) reviewed else it }, saved = null)
         search(query)
     }

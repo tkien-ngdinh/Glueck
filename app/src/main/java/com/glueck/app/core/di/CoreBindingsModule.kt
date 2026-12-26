@@ -6,6 +6,9 @@ import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.FirebaseAuthGateway
 import com.glueck.app.core.auth.FirebaseAuthRepository
+import com.glueck.app.core.auth.FirestoreUserDirectory
+import com.glueck.app.core.auth.NoUserDirectory
+import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.data.DataSourceMode
 import dagger.Binds
 import dagger.Module
@@ -34,6 +37,16 @@ abstract class CoreBindingsModule {
         ): AuthRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firebase.get()
+        }
+
+        @Provides
+        @Singleton
+        fun provideUserDirectory(
+            mode: DataSourceMode,
+            firestore: Provider<FirestoreUserDirectory>,
+        ): UserDirectory = when (mode) {
+            DataSourceMode.FAKE -> NoUserDirectory
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> firestore.get()
         }
 
         @Provides

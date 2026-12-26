@@ -19,6 +19,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.glueck.app.R
 import com.glueck.app.core.navigation.AppRoute
+import com.glueck.app.core.notification.ReminderAction
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.navigation.navigateToScreen
@@ -124,6 +125,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
     }
     composable(today.routePattern, today.navArguments) { entry ->
         val focusedOccurrence by entry.savedStateHandle.getStateFlow<String?>("reminderOccurrence", null).collectAsStateWithLifecycle()
+        val reminderAction by entry.savedStateHandle.getStateFlow<String?>("reminderAction", null).collectAsStateWithLifecycle()
         var selectedOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
         var selectedScheduleTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
         LaunchedEffect(focusedOccurrence) {
@@ -163,28 +165,36 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                 if (schedule.maySchedule && focusedOccurrence == null) ScheduleFromPrescription(schedule, action, viewModel)
                 S04ScheduleSections(
                     schedule,
-                    selectedOccurrence,
-                    { occurrenceId ->
-                        selectedOccurrence = occurrenceId
-                        if (occurrenceId == null && focusedOccurrence != null) entry.savedStateHandle["reminderOccurrence"] = null
-                    },
+                    { selectedOccurrence = it },
                     selectedScheduleTab,
                     { selectedScheduleTab = it },
                     query = query,
                     inventoryAction = inventoryAction,
-                ) { section ->
-                MedicationTodayContent(
-                    section,
-                    action,
-                    onConfirm = { viewModel.confirm(it.occurrenceId, it.scheduleVersion) },
-                    onSnooze = { viewModel.snooze(it.occurrenceId, it.scheduleVersion) },
-                    now = LocalG2ReviewTime.current,
-                    focusedOccurrence = focusedOccurrence,
-                    onRevise = { row, at, dose -> viewModel.reviseSchedule(row.occurrenceId, row.scheduleVersion, at, dose) },
                 )
-                }
 
                 if (schedule.maySchedule && focusedOccurrence != null) ScheduleFromPrescription(schedule, action, viewModel)
+            }
+        }
+        // Every write reads the schedule again. The page stays on the last one meanwhile, so a failed write keeps its form.
+        var shown by remember { mutableStateOf<DaySchedule?>(null) }
+        LaunchedEffect(screen) { if (screen != UiState.Loading) shown = (screen as? UiState.Success)?.data }
+        val day = shown
+        val row = day?.rows?.firstOrNull { it.occurrence.occurrenceId == selectedOccurrence }
+        if (day != null && row != null) key(row.occurrence.occurrenceId) {
+            IntakePage(
+                row, day,
+                if (screen == UiState.Loading) action.copy(busyId = action.busyId ?: "reload") else action,
+                OpenedFromReminder(reminderAction?.let(ReminderAction::valueOf)).takeIf { row.occurrence.occurrenceId == focusedOccurrence },
+                IntakeCallbacks(
+                    confirm = { viewModel.confirm(it.occurrenceId, it.scheduleVersion) },
+                    snooze = { viewModel.snooze(it.occurrenceId, it.scheduleVersion) },
+                    correct = { dose, reason -> viewModel.correct(dose.occurrenceId, dose.scheduleVersion, reason) },
+                    revise = { dose, at, text -> viewModel.reviseSchedule(dose.occurrenceId, dose.scheduleVersion, at, text) },
+                ),
+            ) {
+                selectedOccurrence = null
+                entry.savedStateHandle["reminderOccurrence"] = null
+                entry.savedStateHandle["reminderAction"] = null
             }
         }
     }
@@ -195,6 +205,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val stockActions by viewModel.stockActions.collectAsStateWithLifecycle()
+        val supply by viewModel.supply.collectAsStateWithLifecycle()
         val stockHistory by viewModel.history.collectAsStateWithLifecycle()
         val home = hiltViewModel<G2HomeViewModel>()
         val inventoryDemo = home.demo
@@ -220,6 +231,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     stock = stockCallbacks,
                     history = stockHistory,
                     onCloseHistory = viewModel::closeHistory,
+                    supply = supply,
                 )
             }
             action.errorRes?.let { G2Feedback(it, error = true) }
