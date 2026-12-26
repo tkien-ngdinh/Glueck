@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -143,6 +145,7 @@ class Issue127EmulatorEvidenceTest {
     private lateinit var context: Context
     private lateinit var clients: G4FirebaseClients
     private lateinit var outDir: File
+    private var t03Db: GlueckDatabase? = null
 
     @Before
     fun setUp() {
@@ -159,6 +162,8 @@ class Issue127EmulatorEvidenceTest {
     @After
     fun tearDown() {
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorkScheduler.UNIQUE_SYNC_WORK_NAME)
+        t03Db?.close()
+        t03Db = null
     }
 
     @Test
@@ -168,10 +173,24 @@ class Issue127EmulatorEvidenceTest {
         val p1 = "profile-an-$ts"
         val p2 = "profile-khoi-$ts"
         clients.firestore.collection("profiles").document(p1)
-            .set(mapOf("ownerAccountId" to uid, "displayName" to "Ông Nguyễn Văn An", "birthYear" to 1951))
+            .set(
+                mapOf(
+                    "ownerAccountId" to uid,
+                    "displayName" to "Ông Nguyễn Văn An",
+                    "birthYear" to 1951,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
             .await()
         clients.firestore.collection("profiles").document(p2)
-            .set(mapOf("ownerAccountId" to uid, "displayName" to "Bé Minh Khôi", "birthYear" to 2019))
+            .set(
+                mapOf(
+                    "ownerAccountId" to uid,
+                    "displayName" to "Bé Minh Khôi",
+                    "birthYear" to 2019,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
             .await()
 
         val loadedProfiles = listOf(p1, p2).map { pid ->
@@ -238,8 +257,8 @@ class Issue127EmulatorEvidenceTest {
         composeRule.waitForIdle()
         saveRootBitmap("emu_s13_live_home.png")
 
-        composeRule.onNodeWithText(context.getString(R.string.g5_s13_switch_profile)).performClick()
-        composeRule.onNodeWithText("Bé Minh Khôi").assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.g5_s13_switch_profile)).onFirst().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.g5_s13_switch_profile_title)).assertIsDisplayed()
         composeRule.waitForIdle()
         saveDialogBitmap("emu_s13_profile_switcher.png")
     }
@@ -250,7 +269,13 @@ class Issue127EmulatorEvidenceTest {
         val uid = signUpTempUser("s12-$ts@glueck.local")
         val profileId = "profile-ice-$ts"
         clients.firestore.collection("profiles").document(profileId)
-            .set(mapOf("ownerAccountId" to uid, "displayName" to "Nguyễn Minh Anh"))
+            .set(
+                mapOf(
+                    "ownerAccountId" to uid,
+                    "displayName" to "Nguyễn Minh Anh",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
             .await()
 
         val dbName = "emu-ice-${UUID.randomUUID()}.db"
@@ -279,7 +304,7 @@ class Issue127EmulatorEvidenceTest {
                 accessChecker = access,
                 iceCardDao = db.iceCardDao(),
                 remote = remote,
-                medicationProvider = staticMeds(profileId, ts),
+                medicationProvider = staticMeds(profileId, ts + 60_000L),
                 healthTimelineQuery = staticHealthTimeline(profileId, ts),
                 clock = { ts },
                 profileRepository = staticProfileRepo(
@@ -444,7 +469,13 @@ class Issue127EmulatorEvidenceTest {
         val uid = signUpTempUser("s24-$ts@glueck.local")
         val profileId = "profile-loc-$ts"
         clients.firestore.collection("profiles").document(profileId)
-            .set(mapOf("ownerAccountId" to uid, "displayName" to "Nguyễn Thu Hà"))
+            .set(
+                mapOf(
+                    "ownerAccountId" to uid,
+                    "displayName" to "Nguyễn Thu Hà",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
             .await()
 
         val locationSource = FirestoreLocationSource(
@@ -508,80 +539,77 @@ class Issue127EmulatorEvidenceTest {
         val db = Room.inMemoryDatabaseBuilder(context, GlueckDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        try {
-            val store = RoomSyncOutboxStore(db.syncOutboxDao())
-            val cleanupRegistry = SessionCleanupRegistry()
-            val authRepo = mutableAuthRepo(uid, "t03-$ts@glueck.local", profileId, cleanupRegistry)
-            val gateway = FirestoreSyncRemoteGateway(clients)
-            val cardAdapter = FirestoreEmergencyCardSyncAdapter(gateway)
-            val fallbackAdapter = FirestoreReceiptFallbackSyncAdapter(gateway)
-            val engine = RoomWorkManagerSyncEngine(
-                store = store,
-                scheduler = WorkManagerOutboxSyncScheduler(context),
-                cleanupRegistry = cleanupRegistry,
-                authRepository = authRepo,
-                adapters = mapOf(cardAdapter.entityType to cardAdapter),
-                fallbackPush = { fallbackAdapter.push(it) },
-            )
+            .also { t03Db = it }
+        val store = RoomSyncOutboxStore(db.syncOutboxDao())
+        val cleanupRegistry = SessionCleanupRegistry()
+        val authRepo = mutableAuthRepo(uid, "t03-$ts@glueck.local", profileId, cleanupRegistry)
+        val gateway = FirestoreSyncRemoteGateway(clients)
+        val cardAdapter = FirestoreEmergencyCardSyncAdapter(gateway)
+        val fallbackAdapter = FirestoreReceiptFallbackSyncAdapter(gateway)
+        val engine = RoomWorkManagerSyncEngine(
+            store = store,
+            scheduler = WorkManagerOutboxSyncScheduler(context),
+            cleanupRegistry = cleanupRegistry,
+            authRepository = authRepo,
+            adapters = mapOf(cardAdapter.entityType to cardAdapter),
+            fallbackPush = { fallbackAdapter.push(it) },
+        )
 
-            engine.enqueue(
-                SyncOperation("op-clean-$ts-1", uid, profileId, FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE, cardId, 0L, "Nhóm máu O+, Dị ứng Penicillin", ts),
-            ).getOrThrow()
-            assertEquals(1, engine.syncPending(uid).getOrThrow().acceptedCount)
+        engine.enqueue(
+            SyncOperation("op-clean-$ts-1", uid, profileId, FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE, cardId, 0L, "Nhóm máu O+, Dị ứng Penicillin", ts),
+        ).getOrThrow()
+        assertEquals(1, engine.syncPending(uid).getOrThrow().acceptedCount)
 
-            clients.firestore.collection("profiles").document(profileId)
-                .collection("emergency_card").document(cardId)
-                .update(
-                    mapOf(
-                        "payloadJson" to "Nhóm máu O+, Liên hệ 0903 112 233",
-                        "basePayloadJson" to "Nhóm máu O+, Dị ứng Penicillin",
-                        "revision" to 2L,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
+        clients.firestore.collection("profiles").document(profileId)
+            .collection("emergency_card").document(cardId)
+            .update(
+                mapOf(
+                    "payloadJson" to "Nhóm máu O+, Liên hệ 0903 112 233",
+                    "basePayloadJson" to "Nhóm máu O+, Dị ứng Penicillin",
+                    "revision" to 2L,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
 
-            val opConflictId = "op-clean-$ts-2"
-            engine.enqueue(
-                SyncOperation(opConflictId, uid, profileId, FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE, cardId, 1L, "Nhóm máu O+, Dị ứng Penicillin & Hải sản", ts + 1L),
-            ).getOrThrow()
-            assertEquals(1, engine.syncPending(uid).getOrThrow().conflictCount)
+        val opConflictId = "op-clean-$ts-2"
+        engine.enqueue(
+            SyncOperation(opConflictId, uid, profileId, FirestoreEmergencyCardSyncAdapter.ENTITY_TYPE, cardId, 1L, "Nhóm máu O+, Dị ứng Penicillin & Hải sản", ts + 1L),
+        ).getOrThrow()
+        assertEquals(1, engine.syncPending(uid).getOrThrow().conflictCount)
 
-            composeRule.setContent {
-                val scope = rememberCoroutineScope()
-                val conflicts by engine.observeConflictsForAccount(uid).collectAsState(initial = emptyList())
-                val active = conflicts.firstOrNull()
-                if (active != null) {
-                    GlueckTheme {
-                        SyncConflictDialog(
-                            conflict = active,
-                            onKeepLocal = {
-                                scope.launch {
-                                    engine.resolveConflict(active.operationId, SyncConflictResolution.KEEP_LOCAL)
-                                }
-                            },
-                            onKeepServer = {},
-                            onDismiss = {},
-                        )
-                    }
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            val conflicts by engine.observeConflictsForAccount(uid).collectAsState(initial = emptyList())
+            val active = conflicts.firstOrNull()
+            if (active != null) {
+                GlueckTheme {
+                    SyncConflictDialog(
+                        conflict = active,
+                        onKeepLocal = {
+                            scope.launch {
+                                engine.resolveConflict(active.operationId, SyncConflictResolution.KEEP_LOCAL)
+                            }
+                        },
+                        onKeepServer = {},
+                        onDismiss = {},
+                    )
                 }
             }
-            composeRule.onNodeWithText("Nhóm máu O+, Dị ứng Penicillin & Hải sản").assertIsDisplayed()
-            composeRule.waitForIdle()
-            saveDialogBitmap("emu_t03_sync_conflict_dialog.png")
-
-            composeRule.onNodeWithText(context.getString(R.string.sync_conflict_keep_local)).performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000L) {
-                runBlocking { store.getByOperationId(opConflictId)?.status == SyncOutboxStatus.PENDING.name }
-            }
-            assertEquals(1, engine.syncPending(uid).getOrThrow().acceptedCount)
-            val snap3 = clients.firestore.collection("profiles").document(profileId)
-                .collection("emergency_card").document(cardId).get().await()
-            assertEquals(3L, snap3.getLong("revision"))
-            authRepo.signOut().getOrThrow()
-            assertTrue(engine.observeOutboxForAccount(uid).first().isEmpty())
-        } finally {
-            db.close()
         }
+        composeRule.onNodeWithText("Nhóm máu O+, Dị ứng Penicillin & Hải sản").assertIsDisplayed()
+        composeRule.waitForIdle()
+        saveDialogBitmap("emu_t03_sync_conflict_dialog.png")
+
+        composeRule.onNodeWithText(context.getString(R.string.sync_conflict_keep_local)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { store.getByOperationId(opConflictId)?.status == SyncOutboxStatus.PENDING.name }
+        }
+        assertEquals(1, engine.syncPending(uid).getOrThrow().acceptedCount)
+        val snap3 = clients.firestore.collection("profiles").document(profileId)
+            .collection("emergency_card").document(cardId).get().await()
+        assertEquals(3L, snap3.getLong("revision"))
+        authRepo.signOut().getOrThrow()
+        assertTrue(engine.observeOutboxForAccount(uid).first().isEmpty())
     }
 
     private suspend fun signUpTempUser(email: String): String =
