@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -138,6 +139,79 @@ class G4VisualCaptureTest {
     @Test fun s23LightEasy() = captureScreen("S23", s23Route(), dark = false, easy = true, captureScroll = true)
     @Test fun s23DarkNormal() = captureScreen("S23", s23Route(), dark = true, easy = false, captureScroll = true)
     @Test fun s23DarkEasy() = captureScreen("S23", s23Route(), dark = true, easy = true, captureScroll = true)
+
+    // Issue #114 C22/C23 new state captures (S22-SCANNER, S22-SHEET, S23-DETAIL)
+    @Test fun s22ScannerLightNormal() = captureS22Scanner(dark = false)
+    @Test fun s22ScannerDarkNormal() = captureS22Scanner(dark = true)
+    @Test fun s22SheetLightNormal() = captureS22Sheet(dark = false)
+    @Test fun s22SheetDarkNormal() = captureS22Sheet(dark = true)
+    @Test fun s23DetailLightNormal() = captureS23Detail(dark = false)
+    @Test fun s23DetailDarkNormal() = captureS23Detail(dark = true)
+
+    private fun captureS22Scanner(dark: Boolean) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.CAMERA)
+        mountAndNavigate(s22Route(), dark = dark, easy = false)
+        val target = composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.g4_figma_s22_btn_scan))[0]
+        runCatching { target.performScrollTo() }
+        target.performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(700L)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S22-SCANNER_${theme}_normal.png")
+    }
+
+    private fun captureS22Sheet(dark: Boolean) {
+        mountAndNavigate(s22Route(), dark = dark, easy = false)
+        val target = composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.g4_figma_s22_detail_pill))[0]
+        runCatching { target.performScrollTo() }
+        target.performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(700L)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S22-SHEET_${theme}_normal.png")
+    }
+
+    private fun captureS23Detail(dark: Boolean) {
+        mountAndNavigate(s23Route(), dark = dark, easy = false)
+        val target = composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.g4_figma_s23_pill_duty))[0]
+        runCatching { target.performScrollTo() }
+        target.performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(700L)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S23-DETAIL_${theme}_normal.png")
+    }
+
+    private fun mountAndNavigate(route: String, dark: Boolean, easy: Boolean) {
+        lateinit var navController: NavHostController
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.easyModeManager.setEasyMode(easy)
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+            activity.setContent {
+                val controller = rememberNavController()
+                navController = controller
+                GlueckTheme(darkTheme = dark, easyMode = easy) {
+                    GlueckShell(
+                        languagePreference = AppLanguagePreference.VIETNAMESE,
+                        onSelectLanguage = {},
+                        easyMode = easy,
+                        onToggleEasyMode = {},
+                        navController = controller,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { navController.navigate(route) { launchSingleTop = true } }
+        composeRule.waitUntil(10_000L) { navController.currentDestination?.route != "g5_experience_location" }
+        composeRule.waitForIdle()
+        Thread.sleep(600L)
+        composeRule.waitForIdle()
+    }
 
     private fun s02Route(): String = GlueckScreen.byScreenId(ScreenId.S02).createRoute(FakeAccessChecker.DEFAULT_PROFILE_ID)
     private fun s09Route(): String = GlueckScreen.byScreenId(ScreenId.S09).createRoute(FakeAccessChecker.DEFAULT_PROFILE_ID)
