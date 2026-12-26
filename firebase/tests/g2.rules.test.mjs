@@ -326,7 +326,7 @@ async function seedLastStock(ids, stock = {}) {
   });
 }
 
-function confirmFromDifferentClient(uid, occurrenceId, useStock = true) {
+function confirmFromDifferentClient(uid, occurrenceId, useStock = true, movementChange = {}) {
   const db = environment.authenticatedContext(uid).firestore();
   return runTransaction(db, async txn => {
     const rowRef = doc(db, ...intakePath(occurrenceId));
@@ -345,6 +345,7 @@ function confirmFromDifferentClient(uid, occurrenceId, useStock = true) {
       txn.set(movementRef, {
         g2Kind: "intakeMovement", lot: lotRef.id, quantity: "1.25", unit: "unit", changedAt: Date.now(),
         beforeMicros: stock.quantityMicros, afterMicros: next, amountMicros: amount,
+        lastStocktakeId: stock.lastStocktakeId ?? null, ...movementChange,
       });
     }
     const posting = canPost ? "POSTED" : "PENDING";
@@ -495,7 +496,8 @@ function applyStock(uid, id, move, lotChange = {}, dispense = null, posting = di
   const batch = writeBatch(db);
   batch.update(doc(db, ...lot), {
     quantity: String(move.afterMicros / 1_000_000), quantityMicros: move.afterMicros,
-    changedAt: Date.now(), lastMovementId: "stock-" + id, ...lotChange,
+    changedAt: Date.now(), lastMovementId: "stock-" + id,
+    ...(move.type === "STOCKTAKE" ? { lastStocktakeId: "stock-" + id } : {}), ...lotChange,
   });
   batch.set(doc(db, ...stockPath(id)), move);
   if (dispense) batch.set(doc(db, ...dispensePath(id)), dispense);
@@ -588,6 +590,7 @@ test("C05 transfer and stocktake keep their own invariants", async () => {
   const counted = (await getDoc(access("stock", lot))).data();
   assert.equal(counted.quantityMicros, 7_500_000);
   assert.equal(counted.location, "Tủ B");
+  assert.equal(counted.lastStocktakeId, "stock-c1");
   await assertSucceeds(applyStock("stock", "c2", stockMove("STOCKTAKE", 7_500_000, 0, {
     reason: "Hỏng", fromLocation: "Tủ B", toLocation: "Tủ B", minQuantityMicros: 1_000_000,
   })));
@@ -780,16 +783,21 @@ test("C17 the record is immutable, well formed and needs MEDICATION WRITE", asyn
 // C04 CorrectionEvent (#126)
 const RECORD_FIELDS = ["recordedAt", "recordedBy", "selfReported", "stockDeducted", "stockPosting", "movementId"];
 
-function correctDose(uid, id, { useStock = true, reason = "Bấm nhầm", entry = {}, row = {}, reversal = {}, stock = {}, skip = [] } = {}) {
+function correctDose(uid, id, { useStock = true, returnCounted = false, reason = "Bấm nhầm", entry = {}, row = {}, reversal = {}, stock = {}, skip = [] } = {}) {
   const db = environment.authenticatedContext(uid).firestore();
   return runTransaction(db, async txn => {
     const rowRef = doc(db, ...intakePath(id));
     const old = (await txn.get(rowRef)).data();
-    const posted = old.movementId != null && useStock;
+    let posted = old.movementId != null && useStock;
+    let counted = false;
     if (posted) {
       const source = (await txn.get(doc(db, ...household, "inventory", old.movementId))).data();
       const lotRef = doc(db, ...household, "inventory", source.lot);
-      const before = (await txn.get(lotRef)).data().quantityMicros;
+      const current = (await txn.get(lotRef)).data();
+      counted = !returnCounted && (source.lastStocktakeId ?? null) !== (current.lastStocktakeId ?? null);
+      posted = !counted;
+      if (counted) skip = [...skip, "lot", "reversal"];
+      const before = current.quantityMicros;
       const after = before + source.amountMicros;
       const reversalId = "correction-" + old.movementId;
       if (!skip.includes("lot")) {
@@ -811,7 +819,8 @@ function correctDose(uid, id, { useStock = true, reason = "Bấm nhầm", entry 
       corrections: [...(old.corrections ?? []), {
         version: old.version, reason, correctedAt: Date.now(), correctedBy: uid, recordedAt: old.recordedAt ?? null,
         recordedBy: old.recordedBy ?? null, selfReported: old.selfReported ?? null, stockPosting: old.stockPosting ?? null,
-        movementId: old.movementId ?? null, reversal: old.movementId == null ? "NONE" : posted ? "POSTED" : "PENDING", ...entry,
+        movementId: old.movementId ?? null, reversal: old.movementId == null ? "NONE"
+          : counted ? "COUNTED" : posted ? "POSTED" : "PENDING", ...entry,
       }],
       ...row,
     });
@@ -827,13 +836,14 @@ function confirmAgain(uid, id, { movementId, held = false } = {}) {
     const next = movementId ?? `movement-${id}-v${old.version + 1}`;
     if (!held) {
       const lotRef = doc(db, ...lot);
-      const before = (await txn.get(lotRef)).data().quantityMicros;
+      const stock = (await txn.get(lotRef)).data();
+      const before = stock.quantityMicros;
       const after = before - amount;
       txn.update(lotRef, { quantity: String(after / 1_000_000), quantityMicros: after, lastMovementId: next });
       txn.set(doc(db, ...household, "g2_intake_postings", next), { profileId: profile[1], occurrenceId: id });
       txn.set(doc(db, ...household, "inventory", next), {
         g2Kind: "intakeMovement", lot: lotRef.id, quantity: "1.25", unit: "unit", changedAt: Date.now(),
-        beforeMicros: before, afterMicros: after, amountMicros: amount,
+        beforeMicros: before, afterMicros: after, amountMicros: amount, lastStocktakeId: stock.lastStocktakeId ?? null,
       });
     }
     txn.update(rowRef, { ...recordedIntake(uid, "POSTED"), version: old.version + 1, movementId: next });
@@ -962,4 +972,67 @@ test("C04 two clients correcting one record give the stock back once", async () 
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
   assert.equal((await doseRow("dose")).corrections.length, 1);
   assert.equal(await stockMicros(), amount);
+});
+
+// Stocktake between a mistaken record and its correction (#138)
+const countLot = (uid, id, before, after) => applyStock(uid, id, stockMove("STOCKTAKE", before, after, { reason: "Đếm lại" }));
+
+test("C04/C05 a lot counted after the mistaken record keeps the counted balance", async () => {
+  await seedLastStock(["dose", "later"], { quantity: "10", quantityMicros: 10_000_000 });
+  await confirmFromDifferentClient("caregiver", "dose");
+  assert.equal(await stockMicros(), 10_000_000 - amount);
+  // Not counted yet: nobody can claim it, or the stock would never come back.
+  await assertFails(correctDose("second", "dose", { skip: ["lot", "reversal"], entry: { reversal: "COUNTED" } }));
+  await assertSucceeds(countLot("stock", "count", 10_000_000 - amount, 10_000_000));
+
+  await assertFails(correctDose("second", "dose", { returnCounted: true }));
+  await assertFails(correctDose("second", "dose", { entry: { reversal: "POSTED" } }));
+  await assertFails(correctDose("second", "dose", { entry: { reversal: "NONE" } }));
+  await assertSucceeds(correctDose("second", "dose"));
+  assert.equal(await stockMicros(), 10_000_000);
+  assert.equal((await doseRow("dose")).corrections[0].reversal, "COUNTED");
+  assert.equal((await getDoc(access("stock", [...household, "inventory", "correction-movement-dose"]))).exists(), false);
+
+  // Records made after the count give their stock back as before.
+  await assertSucceeds(confirmAgain("caregiver", "dose"));
+  assert.equal(await stockMicros(), 10_000_000 - amount);
+  await assertSucceeds(correctDose("second", "dose", { reason: "Sai người" }));
+  await confirmFromDifferentClient("caregiver", "later");
+  await assertSucceeds(correctDose("second", "later"));
+  assert.equal(await stockMicros(), 10_000_000);
+  assert.deepEqual((await doseRow("dose")).corrections.map(entry => entry.reversal), ["COUNTED", "POSTED"]);
+});
+
+test("C04 COUNTED needs household WRITE; without it the stock still waits", async () => {
+  await seedLastStock(["dose"], { quantity: "10", quantityMicros: 10_000_000 });
+  await confirmFromDifferentClient("caregiver", "dose");
+  await assertSucceeds(countLot("stock", "count", 10_000_000 - amount, 10_000_000));
+  await environment.withSecurityRulesDisabled(context => updateDoc(
+    doc(context.firestore(), "profile_grants", "HOUSEHOLD__" + household[1] + "__second"), { status: "REVOKED" },
+  ));
+  await assertFails(correctDose("second", "dose", { useStock: false, entry: { reversal: "COUNTED" } }));
+  await assertSucceeds(correctDose("second", "dose", { useStock: false }));
+  assert.equal(await stockMicros(), 10_000_000);
+  // The count already put the held dose back, so taking it now leaves the lot once more, with its own movement.
+  await assertSucceeds(confirmAgain("caregiver", "dose"));
+  assert.equal(await stockMicros(), 10_000_000 - amount);
+  assert.equal((await doseRow("dose")).movementId, "movement-dose-v4");
+});
+
+test("C05 only a stocktake sets the count mark and a movement cannot fake it", async () => {
+  await seedLastStock(["dose"], { quantity: "10", quantityMicros: 10_000_000 });
+  await assertFails(applyStock("stock", "t1", stockMove("TRANSFER", 10_000_000, 10_000_000, { toLocation: "Tủ B" }),
+    { location: "Tủ B", lastStocktakeId: "stock-t1" }));
+  const count = stockMove("STOCKTAKE", 10_000_000, 9_000_000, { reason: "Đếm lại" });
+  await assertFails(applyStock("stock", "c1", count, { lastStocktakeId: "stock-other" }));
+  await assertFails(applyStock("stock", "c1", count, { lastStocktakeId: null }));
+  await assertSucceeds(applyStock("stock", "c1", count));
+  await assertFails(applyIssue("issuer", "i1", 9_000_000, 8_000_000, { lastStocktakeId: null }));
+  await assertSucceeds(applyIssue("issuer", "i1", 9_000_000, 8_000_000));
+  assert.equal((await getDoc(access("stock", lot))).data().lastStocktakeId, "stock-c1");
+  // A record made after the count has to say so.
+  await assertFails(confirmFromDifferentClient("caregiver", "dose", true, { lastStocktakeId: null }));
+  await assertSucceeds(confirmFromDifferentClient("caregiver", "dose"));
+  const saved = (await getDoc(access("stock", movementPath("dose")))).data();
+  assert.equal(saved.lastStocktakeId, "stock-c1");
 });
