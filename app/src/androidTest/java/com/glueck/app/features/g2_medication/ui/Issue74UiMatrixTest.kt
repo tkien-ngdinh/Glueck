@@ -60,6 +60,8 @@ class Issue74UiMatrixTest {
 
     private fun matrix(language: String, easy: Boolean) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("issue74UiMatrix") == "true")
+        // The C04 page is its own window and follows the app language: `cmd locale set-app-locales com.glueck.app --locales en`.
+        assumeTrue("Set the app language to $language", target.resources.configuration.locales[0].language == language)
         val scene = mutableStateOf(Scene("C03", "SUCCESS"))
         val results = JSONArray()
         compose.setContent {
@@ -93,7 +95,8 @@ class Issue74UiMatrixTest {
                         val previous = confirmed.get()
                         when (screen) {
                             "C03" -> click(R.string.g2_confirm_manual_line)
-                            "C04" -> click(R.string.g2_confirm_intake)
+                            // The footer of the dose page is pinned, so there is nothing to scroll.
+                            "C04" -> compose.onNodeWithText(text(R.string.g2_confirm_intake)).assertIsDisplayed().performClick()
                             "C05" -> {
                                 type(R.string.g2_enter_batch_code, "UI-LOT")
                                 type(R.string.g2_enter_stock_amount, if (language == "vi") "2,5" else "2.5")
@@ -109,7 +112,7 @@ class Issue74UiMatrixTest {
                         }
                         assertEquals(name + " confirmation callback", previous + 1, confirmed.get())
                         if (screen == "C04") {
-                            compose.onNodeWithText(text(R.string.g2_cancel_schedule)).performScrollTo().assertIsDisplayed()
+                            compose.onNodeWithText(text(R.string.g2_cancel_schedule_short)).assertIsDisplayed()
                         }
                         if (screen == "C21") {
                             compose.onNodeWithText("Synthetic recorded vaccination").performScrollTo().assertIsDisplayed()
@@ -177,9 +180,9 @@ class Issue74UiMatrixTest {
                             product, null, now - 60_000L, now - 60_000L, SCHEDULE_ZONE,
                             MedicationOccurrenceStatus.SCHEDULED,
                             MedicationUseSource(MedicationUseSourceKind.CONFIRMED_PRESCRIPTION, "ui-source", now))
-                        MedicationTodayContent(DaySchedule(listOf(DayIntake(occurrence)),
-                            mayConfirm = true, maySchedule = true, demo = false), G2ActionState(),
-                            { confirmed.incrementAndGet() }, {}, now = now)
+                        val row = DayIntake(occurrence)
+                        IntakePage(row, DaySchedule(listOf(row), mayConfirm = true, maySchedule = true, demo = false), G2ActionState(), null,
+                            IntakeCallbacks({ confirmed.incrementAndGet() }, {}, { _, _ -> }, { _, _, _ -> })) {}
                     }
                     "C05" -> {
                         HouseholdInventoryContent(listOf(StockLot("UI-LOT", "ui-stock", product,
@@ -252,9 +255,10 @@ class Issue74UiMatrixTest {
             layouts.forEach {
                 val ellipsized = (0 until it.lineCount).any(it::isLineEllipsized)
                 // Paragraph width may retain the wider incoming constraint even when short text
-                // measures smaller. Check actual line bounds, with one pixel for rounding.
+                // measures smaller, and centered text is then offset inside it. Compare the line's own
+                // width, with one pixel for rounding.
                 val clippedWidth = (0 until it.lineCount).any { line ->
-                    it.getLineLeft(line) < -1f || it.getLineRight(line) > it.size.width + 1f
+                    it.getLineRight(line) - it.getLineLeft(line) > it.size.width + 1f
                 }
                 assertFalse("$label text overflow: ${it.layoutInput.text}; width=${it.size.width}, paragraph=${it.multiParagraph.width}",
                     clippedWidth && !editable && !ellipsized)
@@ -263,7 +267,8 @@ class Issue74UiMatrixTest {
     }
     private fun output() = target.cacheDir.resolve("issue74-ui-matrix").apply { mkdirs() }
     private fun capture(name: String) {
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val page = compose.onAllNodes(isDialog())
+        val bitmap = (if (page.fetchSemanticsNodes().isEmpty()) compose.onRoot() else page.onFirst()).captureToImage().asAndroidBitmap()
         output().resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }

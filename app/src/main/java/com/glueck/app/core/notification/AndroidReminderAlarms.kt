@@ -16,6 +16,17 @@ internal data class ReminderAlarm(
     val scheduleVersion: Long,
 )
 
+/** The button used on a reminder. It only opens the dose; the person still confirms on S04. */
+enum class ReminderAction { TAKEN, SNOOZE }
+
+/** A reminder opened from the shade: [action] is null when its body was tapped. */
+internal data class OpenedReminder(val alarm: ReminderAlarm, val action: ReminderAction? = null)
+
+/** The owner of a schedule decides whether its reminders ask for an intake (a vaccination visit does not). */
+internal fun interface ReminderActionPolicy {
+    fun offersIntakeActions(alarm: ReminderAlarm): Boolean
+}
+
 internal interface ReminderAlarmBackend {
     fun hasExactAlarmPermission(): Boolean
     fun setExact(alarm: ReminderAlarm)
@@ -69,15 +80,24 @@ private const val OPEN_REMINDER = "com.glueck.app.action.OPEN_REMINDER"
 internal fun Intent.withReminderExtras(alarm: ReminderAlarm): Intent =
     putExtra(EXTRA_TRIGGER, alarm.triggerAtEpochMillis).putExtra(EXTRA_VERSION, alarm.scheduleVersion)
 
-internal fun openReminderIntent(context: Context, alarm: ReminderAlarm): Intent =
+/** [action] is part of the Intent action, so every button of every occurrence has its own PendingIntent. */
+internal fun openReminderIntent(context: Context, alarm: ReminderAlarm, action: ReminderAction? = null): Intent =
     reminderIntent(context, alarm.scheduleId, alarm.occurrenceId)
         .setClass(context, com.glueck.app.MainActivity::class.java)
-        .setAction(OPEN_REMINDER)
+        .setAction(openAction(action))
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .withReminderExtras(alarm)
 
-internal fun Intent.openReminder(packageName: String): ReminderAlarm? =
-    decodeReminder(packageName, OPEN_REMINDER)
+internal fun Intent.openReminder(packageName: String): OpenedReminder? =
+    (listOf(null) + ReminderAction.entries).firstNotNullOfOrNull { choice ->
+        decodeReminder(packageName, openAction(choice))?.let { OpenedReminder(it, choice) }
+    }
+
+private fun openAction(action: ReminderAction?) = if (action == null) OPEN_REMINDER else OPEN_REMINDER + "." + action.name
+
+/** Tag of the posted notification. It holds the namespace and full occurrence ID, so doses at one time stay apart. */
+internal fun reminderTag(context: Context, alarm: ReminderAlarm): String? =
+    reminderIntent(context, alarm.scheduleId, alarm.occurrenceId).dataString
 
 /** Separate URI segments preserve the schedule namespace and the full occurrence ID. */
 internal fun reminderIntent(context: Context, scheduleId: String, occurrenceId: String): Intent =

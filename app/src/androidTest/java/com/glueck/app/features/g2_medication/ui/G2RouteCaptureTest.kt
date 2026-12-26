@@ -89,7 +89,9 @@ class G2RouteCaptureTest {
             scenario == "success" && !exerciseActions -> 6 // three open and three recorded, matching the frame counts
             else -> 1
         }
-        if (rowCount == 6) fixture.resetForFrameReview(1797423480000L) else fixture.resetForVisualReview(1797423480000L, rowCount)
+        // Snoozing registers a real alarm, so that run needs the device clock; frames keep the fixed one.
+        val now = if (exerciseActions) System.currentTimeMillis() else 1797423480000L
+        if (rowCount == 6) fixture.resetForFrameReview(now) else fixture.resetForVisualReview(now, rowCount)
         fixture.reviewReadError = scenario == "error"
         fixture.reviewWriteError = scenario == "action-error"
         fixture.reviewReadDelayMillis = if (scenario == "loading") 2000L else 0L
@@ -106,7 +108,7 @@ class G2RouteCaptureTest {
         compose.activityRule.scenario.onActivity {
             it.setContent {
                 nav = rememberNavController()
-                CompositionLocalProvider(LocalG2ReviewTime provides 1797423480000L) {
+                CompositionLocalProvider(LocalG2ReviewTime provides now) {
                     GlueckTheme(darkTheme = dark, easyMode = easy) {
                         GlueckShell(
                             languagePreference = if (language == "vi") AppLanguagePreference.VIETNAMESE else AppLanguagePreference.ENGLISH,
@@ -162,7 +164,7 @@ class G2RouteCaptureTest {
                 compose.onNode(hasText(context.getString(R.string.g2_reminder_opened))).assertIsDisplayed()
                 compose.onNode(hasText(context.getString(R.string.g2_confirm_intake))).assertIsDisplayed()
                 capture(screenshots, "${language}_S04_state_saved_target.png")
-                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasContentDescription(context.getString(R.string.nav_back)) and hasClickAction()).performClick()
                 compose.onNode(hasText(context.getString(R.string.showcase_s04_details)) and hasClickAction()).performScrollTo().performClick()
                 compose.onNode(hasText(context.getString(R.string.screen_s05_title)) and hasClickAction()).performClick()
                 compose.waitForIdle()
@@ -184,7 +186,7 @@ class G2RouteCaptureTest {
             capture(screenshots, "${language}_${screenId}_${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}.png")
             if (scenario == "action-error" && screenId == ScreenId.S04) {
                 compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
-                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performClick()
                 compose.waitUntil(15000) { compose.onAllNodesWithText(context.getString(R.string.state_error_generic)).fetchSemanticsNodes().isNotEmpty() }
                 capture(screenshots, "${language}_S04_state_action_error.png")
                 return
@@ -212,8 +214,8 @@ class G2RouteCaptureTest {
                 compose.onNode(hasText("Demo 24") and hasClickAction()).performScrollTo().assertIsDisplayed()
                 capture(screenshots, "${language}_S04_state_long_end.png")
                 compose.onNode(hasText("Demo 1") and hasClickAction()).performScrollTo().performClick()
-                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().assertIsDisplayed()
-                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).assertIsDisplayed()
+                compose.onNode(hasContentDescription(context.getString(R.string.nav_back)) and hasClickAction()).performClick()
             }
             if (scenario == "permissions") {
                 compose.onNode(hasContentDescription(context.getString(R.string.g2_s04_notifications)) and hasClickAction()).performScrollTo().performClick()
@@ -252,21 +254,21 @@ class G2RouteCaptureTest {
             }
             if (exerciseActions && screenId == ScreenId.S04) {
                 compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
-                compose.onNode(hasText(context.getString(R.string.g2_snooze)) and hasClickAction()).performScrollTo().performClick()
+                compose.onNode(hasText(context.getString(R.string.g2_snooze)) and hasClickAction()).performClick()
                 compose.waitUntil(15000) {
                     compose.onAllNodesWithText(context.getString(R.string.g2_status_snoozed)).fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasContentDescription(context.getString(R.string.nav_back)) and hasClickAction()).performClick()
                 val upcomingTab = compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_upcoming)) and hasClickAction())
                 upcomingTab.performScrollTo().performClick().assertIsSelected()
                 compose.onNode(hasText("Demo A") and hasClickAction()).performScrollTo().performClick()
-                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performScrollTo().performTouchInput { doubleClick() }
+                compose.onNode(hasText(context.getString(R.string.g2_confirm_intake)) and hasClickAction()).performTouchInput { doubleClick() }
                 compose.waitUntil(15000) {
                     compose.onAllNodesWithText(context.getString(R.string.g2_status_recorded)).fetchSemanticsNodes().isNotEmpty()
                 }
                 val quantity = kotlinx.coroutines.runBlocking { fixture.stock("household-demo-001").getOrThrow().items.single().availableQuantity }
                 assertEquals(0, quantity!!.compareTo(java.math.BigDecimal("7")))
-                compose.onNode(hasText(context.getString(R.string.g2_back)) and hasClickAction()).performClick()
+                compose.onNode(hasContentDescription(context.getString(R.string.nav_back)) and hasClickAction()).performClick()
                 compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_upcoming)) and hasClickAction()).performScrollTo().performClick()
                 compose.onNode(hasText("Demo A") and hasClickAction()).assertDoesNotExist()
                 compose.onNode(hasText(context.getString(R.string.showcase_s04_tab_past)) and hasClickAction()).performClick()

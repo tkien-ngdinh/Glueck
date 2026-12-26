@@ -201,6 +201,11 @@ internal data class LineDraft(
     val dueAt: Long? = null,
 )
 
+internal val ChangeKind.cancelsDoses get() = this == ChangeKind.STOP || this == ChangeKind.CHANGE
+
+/** Whether [draft] would cancel a dose whose stock is still to be given back; a canceled dose could never return it. */
+internal fun TransitionLine.dropsHeldStock(draft: LineDraft) = draft.kind.cancelsDoses && doses.any { it.heldMovementId != null }
+
 internal data class DoseRef(val id: String, val version: Long)
 
 /** One confirmed line. [dueAts] holds the replacement of each [current] dose, or the first dose of an added medicine. */
@@ -272,14 +277,16 @@ internal fun runTransition(
         val doses = decision.current.map { ref ->
             val dose = txn.dose(ref.id) ?: throw ContractError.NotFound()
             val row = dose.occurrence
-            if (row.scheduleVersion != ref.version || row.status !in openStatuses || row.dueAtEpochMillis <= now) {
+            if (row.scheduleVersion != ref.version || row.status !in openStatuses || row.dueAtEpochMillis <= now ||
+                (decision.kind.cancelsDoses && dose.heldMovementId != null)
+            ) {
                 throw ContractError.Conflict()
             }
             dose
         }
         if (doses.any { !sameProduct(it.product, doses.first().product) }) throw ContractError.Conflict()
         val source = decision.sourceId?.let(sources::getValue)
-        val replaced = if (decision.kind == ChangeKind.STOP || decision.kind == ChangeKind.CHANGE) doses else emptyList()
+        val replaced = if (decision.kind.cancelsDoses) doses else emptyList()
         val added = decision.dueAts.mapIndexed { position, dueAt ->
             if (source == null || dueAt <= now || dueAt > Long.MAX_VALUE - 3_600_000L) throw ContractError.Conflict()
             NewDose(

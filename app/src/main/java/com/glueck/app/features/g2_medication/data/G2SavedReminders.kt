@@ -44,4 +44,10 @@ internal class G2SavedReminders(
     }
 }
 
-data class G2ReminderTarget(val profileId: String, val occurrenceId: String, val vaccination: Boolean = false)
+data class G2ReminderTarget(
+    val profileId: String,
+    val occurrenceId: String,
+    val vaccination: Boolean = false,
+    /** The notification button that was used. It never records or snoozes by itself. */
+    val action: com.glueck.app.core.notification.ReminderAction? = null,
+)

@@ -130,6 +130,13 @@ internal object G2ReminderDiModule {
     @Provides
     fun provideLocalReminderScheduleSource(store: LocalReminderStore): LocalReminderScheduleSource = store
 
+    /** C04 doses can be confirmed or snoozed from the notification; C21 visits only open S21. */
+    @Provides
+    fun provideReminderActionPolicy(): com.glueck.app.core.notification.ReminderActionPolicy =
+        com.glueck.app.core.notification.ReminderActionPolicy { alarm ->
+            com.glueck.app.features.g2_medication.data.S04ReminderScope.parse(alarm.scheduleId)?.vaccination == false
+        }
+
     @Provides
     fun provideReminderDelivery(scheduler: AndroidLocalReminderScheduler): ReminderDelivery = scheduler
 }

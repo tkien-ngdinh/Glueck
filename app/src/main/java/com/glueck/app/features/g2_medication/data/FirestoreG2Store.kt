@@ -246,6 +246,8 @@ internal class FirestoreG2Store @Inject constructor(
                         row.dueAtEpochMillis == chosenTime && row.doseText == command.dose))
                 ) return@runTransaction
                 requireOpen(current, command.version)
+                // A canceled dose can no longer give its stock back, so the lot has to be settled first.
+                if (chosenTime == null && current.heldMovementId != null) throw ContractError.Conflict()
                 val now = System.currentTimeMillis()
                 val change = mutableMapOf<String, Any?>(
                     "status" to targetStatus.name, "version" to command.version + 1, "changedAt" to now,
@@ -305,14 +307,16 @@ internal class FirestoreG2Store @Inject constructor(
             requireOpen(current, version)
             val now = System.currentTimeMillis()
             val allocation = permittedAllocation?.takeIf { it == current.allocation }
-            val lotRef = allocation?.let { inventory(it.householdId).document(it.lotId) }
+            // The lot still counts this dose when a correction could not give the stock back.
+            val held = current.heldMovementId
+            val lotRef = allocation?.takeIf { held == null }?.let { inventory(it.householdId).document(it.lotId) }
             val lot = lotRef?.let { txn.get(it) }?.takeIf { it.getString(G2_KIND) == LOT }
                 ?.let { snapshot -> runCatching { snapshot.lot() }.getOrNull() }
             val before = lot?.quantity?.g2Micros()
             val amount = allocation?.quantity?.g2Micros()
             val deduct = allocation != null && lot != null && before != null && amount != null &&
                 eligibleDeduction(lot, allocation, occurrence.product, now)
-            val movementId = if (deduct) "movement-" + occurrence.occurrenceId else null
+            val movementId = if (deduct) current.nextMovementId(version) else null
             val movementRef = if (movementId != null) inventory(requireNotNull(allocation).householdId).document(movementId) else null
             if (movementRef != null && txn.get(movementRef).exists()) throw ContractError.Conflict()
 
@@ -335,18 +339,95 @@ internal class FirestoreG2Store @Inject constructor(
                 )
             }
             val posting = when {
-                deduct -> StockPosting.POSTED
+                deduct || held != null -> StockPosting.POSTED
                 !current.allocationPresent -> StockPosting.UNLINKED
                 else -> StockPosting.PENDING
             }
             txn.update(
                 ref, "status", MedicationOccurrenceStatus.RECORDED.name, "version", version + 1,
                 "recordedAt", now, "changedAt", now, "recordedBy", session.uid,
-                "selfReported", role == CareRole.OWNER, "stockDeducted", deduct,
-                "stockPosting", posting.name, "movementId", movementId,
+                "selfReported", role == CareRole.OWNER, "stockDeducted", posting == StockPosting.POSTED,
+                "stockPosting", posting.name, "movementId", movementId ?: held,
             )
         }.await()
     }
+
+    /** C04 CorrectionEvent (#126). Without household rights the correction is saved and the stock stays to reconcile. */
+    suspend fun correct(profileId: String, command: G2WriteCommand.Correction) {
+        val reason = correctionReason(command.reason)
+        authorized(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE) { session, _ ->
+            if (!validDocumentId(command.occurrenceId) || !validG2Version(command.version)) throw ContractError.Conflict()
+            val ref = intakeCollection(profileId).document(command.occurrenceId)
+            val current = ref.get(Source.SERVER).await().requiredIntake()
+            if (current.wasCorrected(command.version, reason)) return@authorized
+            val household = current.allocation?.householdId?.takeIf { current.movementId != null }
+            commitWithStock(
+                mayUseStock = {
+                    access.require(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE)
+                    household != null && access.mayWriteStock(household)
+                },
+                denied = { (it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED },
+            ) { useStock -> commitCorrection(ref, session, command.version, reason, useStock) }
+        }
+    }
+
+    private suspend fun commitCorrection(
+        ref: DocumentReference, session: UserSession, version: Long, reason: String, useStock: Boolean,
+    ) {
+        val job = currentCoroutineContext()[Job]
+        db.runTransaction { txn ->
+            val current = txn.get(ref).requiredIntake()
+            job?.ensureActive()
+            access.requireCurrentSession(session)
+            if (current.wasCorrected(version, reason)) return@runTransaction
+            if (current.occurrence.status != MedicationOccurrenceStatus.RECORDED ||
+                current.occurrence.scheduleVersion != version || current.corrections.size >= MAX_CORRECTIONS
+            ) throw ContractError.Conflict()
+            val now = System.currentTimeMillis()
+            val movementId = current.movementId
+            val items = current.allocation?.takeIf { useStock && movementId != null }?.let { inventory(it.householdId) }
+            if (items != null && movementId != null) {
+                val movement = txn.get(items.document(movementId)).stockMovement()
+                val lotRef = items.document(movement.lotId)
+                val reversalRef = items.document(reversalId(movementId))
+                val lot = txn.get(lotRef).lotBalance()
+                if (txn.get(reversalRef).exists() || movement.unit != lot.unit) throw ContractError.Conflict()
+                val amount = movement.amount.g2Micros() ?: throw ContractError.Conflict()
+                val after = (lot.quantityMicros + amount).also { it.g2Quantity().g2Micros() ?: throw ContractError.Conflict() }
+                job?.ensureActive()
+                access.requireCurrentSession(session)
+                txn.update(lotRef, "quantity", after.g2Quantity().toPlainString(), "quantityMicros", after,
+                    "changedAt", now, "lastMovementId", reversalRef.id)
+                // The reason is health information: it stays on the profile side.
+                txn.set(reversalRef, mapOf(
+                    G2_KIND to INTAKE_REVERSAL, "reverses" to movementId, "lot" to movement.lotId,
+                    "quantity" to movement.amount.toPlainString(), "amountMicros" to amount,
+                    "beforeMicros" to lot.quantityMicros, "afterMicros" to after, "unit" to lot.unit, "changedAt" to now,
+                ))
+            }
+            val correction = IntakeCorrection(
+                version, reason, now, session.uid, current.recordedAt ?: throw ContractError.Conflict(), current.recordedBy,
+                current.selfReported, current.stockPosting, movementId,
+                when {
+                    movementId == null -> StockReversal.NONE
+                    items != null -> StockReversal.POSTED
+                    else -> StockReversal.PENDING
+                },
+            )
+            job?.ensureActive()
+            access.requireCurrentSession(session)
+            val change = mutableMapOf<String, Any?>(
+                "status" to MedicationOccurrenceStatus.SCHEDULED.name, "version" to version + 1, "changedAt" to now,
+                "corrections" to (current.corrections + correction).map(IntakeCorrection::fields),
+            )
+            // The withdrawn result lives in the correction, so no reader can take the dose for a recorded one.
+            RECORD_FIELDS.forEach { change[it] = com.google.firebase.firestore.FieldValue.delete() }
+            txn.update(ref, change)
+        }.await()
+    }
+
+    private fun SavedIntake.wasCorrected(version: Long, reason: String) =
+        corrections.any { it.version == version && it.reason == reason }
 
     suspend fun snooze(profileId: String, id: String, version: Long) {
         authorized(profileId, CareScope.MEDICATION, CareAction.CONFIRM_INTAKE) { session, _ ->
@@ -482,7 +563,7 @@ internal class FirestoreG2Store @Inject constructor(
         authorized(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ) { _, _ ->
             if (!validDocumentId(lotId)) throw ContractError.Conflict()
             inventory(householdId).whereEqualTo("lot", lotId).get(Source.SERVER).await().documents
-                .filter { it.getString(G2_KIND) in setOf(MOVEMENT, STOCK_MOVEMENT) }
+                .filter { it.getString(G2_KIND) in setOf(MOVEMENT, STOCK_MOVEMENT, INTAKE_REVERSAL) }
                 .map(DocumentSnapshot::stockMovement)
                 .sortedWith(compareByDescending<StockMovementRecord> { it.changedAt }.thenBy { it.id })
         }
@@ -713,6 +794,30 @@ internal class FirestoreG2Store @Inject constructor(
         ) throw ContractError.Conflict()
     }
 }
+
+/**
+ * Runs [commit] with the stock while the caller holds household rights. The rules deny a stale write just like a
+ * missing right, so a denial is checked again: the commit runs once more on fresh data and then asks for a retry.
+ * Only a caller who really has no rights saves without the stock.
+ */
+internal suspend fun commitWithStock(
+    mayUseStock: suspend () -> Boolean, denied: (Exception) -> Boolean, commit: suspend (useStock: Boolean) -> Unit,
+) {
+    var useStock = mayUseStock()
+    var again = false
+    while (true) {
+        try {
+            return commit(useStock)
+        } catch (error: Exception) {
+            if (!useStock || !denied(error)) throw error
+        }
+        useStock = mayUseStock()
+        if (useStock && again) throw ContractError.Retryable()
+        again = true
+    }
+}
+
+private val RECORD_FIELDS = listOf("recordedAt", "recordedBy", "selfReported", "stockDeducted", "stockPosting", "movementId")
 
 internal fun sameProduct(first: com.glueck.app.core.contracts.MedicationProduct, second: com.glueck.app.core.contracts.MedicationProduct) =
     if (first.dav != null || second.dav != null) first.dav?.sourceId == second.dav?.sourceId

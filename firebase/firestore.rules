@@ -572,7 +572,9 @@ service cloud.firestore {
       let changed = next.diff(old).affectedKeys();
       return old.status in ['SCHEDULED', 'SNOOZED'] && next.version == old.version + 1
         && next.changedAt is int
-        && ((next.status == 'CANCELED' && changed.hasOnly(['version', 'status', 'changedAt']))
+        // A dose whose stock was not given back stays open: once canceled it could never return it (#126).
+        && ((next.status == 'CANCELED' && g2HeldMovement(old) == null
+              && changed.hasOnly(['version', 'status', 'changedAt']))
             || (next.status == 'SCHEDULED' && changed.hasOnly([
                   'version', 'status', 'changedAt', 'scheduledAt', 'dueAt', 'doseText', 'scheduleOrigin'
                 ])
@@ -605,17 +607,23 @@ service cloud.firestore {
       let intake = /databases/$(database)/documents/profiles/$(data.profileId)/medication_intakes/$(data.occurrenceId);
       let next = getAfter(intake).data;
       return data.keys().hasOnly(['profileId', 'occurrenceId'])
-        && movementId == 'movement-' + data.occurrenceId
+        && movementId == g2MovementId(data.occurrenceId, next)
         && get(intake).data.status in ['SCHEDULED', 'SNOOZED']
         && next.status == 'RECORDED' && next.stockPosting == 'POSTED'
         && next.allocation.household == householdId && next.movementId == movementId;
     }
 
+    // A dose confirmed again after a correction (#126) posts a new movement; the first one stays in the ledger.
+    function g2MovementId(id, next) {
+      return next.get('corrections', []).size() == 0
+        ? 'movement-' + id : 'movement-' + id + '-v' + string(next.version);
+    }
+
     function g2AppliedMovement(profileId, id, allocation, next) {
-      let path = g2InventoryPath(allocation.household, 'movement-' + id);
+      let path = g2InventoryPath(allocation.household, next.movementId);
       let movement = getAfter(path).data;
       let lot = getAfter(g2InventoryPath(allocation.household, allocation.lot)).data;
-      return next.movementId == 'movement-' + id && !exists(path)
+      return next.movementId == g2MovementId(id, next) && !exists(path)
         && getAfter(g2PostingPath(allocation.household, next.movementId)).data.profileId == profileId
         // The paired writes enforce a valid household WRITE grant for the same actor.
         && (isHouseholdOwner(allocation.household)
@@ -642,10 +650,84 @@ service cloud.firestore {
                 ])
                 && next.recordedAt is int && next.recordedBy == currentUid()
                 && next.selfReported == isProfileOwner(profileId)
-                && ((next.stockPosting == 'POSTED' && next.stockDeducted == true
-                      && old.allocation != null && g2AppliedMovement(profileId, id, old.allocation, next))
-                    || (next.stockDeducted == false && next.movementId == null
-                        && next.stockPosting == (old.allocation == null ? 'UNLINKED' : 'PENDING')))));
+                && (g2HeldMovement(old) != null
+                  ? (next.stockPosting == 'POSTED' && next.stockDeducted == true && next.movementId == g2HeldMovement(old))
+                  : ((next.stockPosting == 'POSTED' && next.stockDeducted == true
+                        && old.allocation != null && g2AppliedMovement(profileId, id, old.allocation, next))
+                      || (next.stockDeducted == false && next.movementId == null
+                          && next.stockPosting == (old.allocation == null ? 'UNLINKED' : 'PENDING'))))));
+    }
+
+    // The movement a corrected record still holds, because its stock could not be given back. Confirming the dose
+    // again has to reuse it, or one dose would leave the lot twice.
+    function g2HeldMovement(old) {
+      let corrections = old.get('corrections', []);
+      return corrections.size() > 0 && corrections[corrections.size() - 1].reversal == 'PENDING'
+        ? corrections[corrections.size() - 1].movementId : null;
+    }
+
+    // C04 CorrectionEvent (#126): a recorded result entered by mistake is withdrawn. The dose is open again, and the
+    // withdrawn record is appended unchanged with a reason. Earlier corrections cannot be edited.
+    function g2Correction(profileId, id, old, next) {
+      let entry = next.corrections[next.corrections.size() - 1];
+      let movementId = old.get('movementId', null);
+      return old.status == 'RECORDED' && next.status == 'SCHEDULED' && next.version == old.version + 1
+        && next.changedAt is int
+        && next.diff(old).affectedKeys().hasOnly([
+          'version', 'status', 'changedAt', 'corrections',
+          'recordedAt', 'recordedBy', 'selfReported', 'stockDeducted', 'stockPosting', 'movementId'
+        ])
+        && !next.keys().hasAny(['recordedAt', 'recordedBy', 'selfReported', 'stockDeducted', 'stockPosting', 'movementId'])
+        && next.corrections.size() <= 20 && next.corrections == old.get('corrections', []).concat([entry])
+        && entry.keys().hasOnly([
+          'version', 'reason', 'correctedAt', 'correctedBy', 'recordedAt', 'recordedBy', 'selfReported',
+          'stockPosting', 'movementId', 'reversal'
+        ])
+        && entry.reason is string && entry.reason.trim() == entry.reason
+        && entry.reason.size() > 0 && entry.reason.size() <= 200
+        && entry.correctedAt is int && entry.correctedBy == currentUid()
+        && entry.version == old.version && entry.recordedAt == old.recordedAt
+        && entry.recordedBy == old.get('recordedBy', null) && entry.selfReported == old.get('selfReported', null)
+        && entry.stockPosting == old.get('stockPosting', null) && entry.movementId == movementId
+        && (movementId == null ? entry.reversal == 'NONE'
+            : (entry.reversal == 'PENDING'
+                || (entry.reversal == 'POSTED' && g2Reversed(old.allocation.household, movementId))));
+    }
+
+    // The reversal is written in the same commit, and its create checks the balances and the household WRITE grant.
+    function g2Reversed(householdId, movementId) {
+      let path = g2InventoryPath(householdId, 'correction-' + movementId);
+      return !exists(path) && getAfter(path).data.g2Kind == 'intakeReversal'
+        && getAfter(path).data.reverses == movementId;
+    }
+
+    // Gives back exactly what one intake movement took, once: its ID follows from that movement and movements are
+    // never deleted. An expired lot still takes it back, so the ledger adds up. The household sees no reason.
+    function g2ReversalCreates(householdId, id, movement) {
+      let path = g2InventoryPath(householdId, movement.lot);
+      let old = get(path).data;
+      let next = getAfter(path).data;
+      let source = get(g2InventoryPath(householdId, movement.reverses)).data;
+      return id == 'correction-' + movement.reverses
+        && movement.keys().hasOnly([
+          'g2Kind', 'reverses', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros'
+        ]) && movement.changedAt is int
+        && source.g2Kind == 'intakeMovement' && source.lot == movement.lot && source.unit == movement.unit
+        && source.amountMicros == movement.amountMicros && g2DecimalMatches(movement.quantity, movement.amountMicros)
+        && old.g2Kind == 'lot' && next.g2Kind == 'lot' && old.unit == movement.unit
+        && g2DecimalMatches(old.quantity, movement.beforeMicros)
+        && movement.beforeMicros == old.get('quantityMicros', movement.beforeMicros)
+        && g2Micros(movement.afterMicros) && movement.afterMicros == movement.beforeMicros + movement.amountMicros
+        && next.quantityMicros == movement.afterMicros && g2DecimalMatches(next.quantity, movement.afterMicros)
+        && next.lastMovementId == id
+        && g2IntakeCorrected(get(g2PostingPath(householdId, movement.reverses)).data, movement.reverses);
+    }
+
+    function g2IntakeCorrected(posting, movementId) {
+      let path = /databases/$(database)/documents/profiles/$(posting.profileId)/medication_intakes/$(posting.occurrenceId);
+      let after = getAfter(path).data;
+      return get(path).data.status == 'RECORDED' && get(path).data.movementId == movementId
+        && after.status == 'SCHEDULED' && after.corrections[after.corrections.size() - 1].reversal == 'POSTED';
     }
 
     function g2LotPayload(data) {
@@ -673,6 +755,7 @@ service cloud.firestore {
           && get(g2InventoryPath(householdId, data.purchaseId)).data.g2Kind == 'purchaseDraft'
           && get(g2InventoryPath(householdId, data.purchaseId)).data.product == data.product)
         || (kind == 'intakeMovement' && g2MovementCreates(householdId, id, data))
+        || (kind == 'intakeReversal' && g2ReversalCreates(householdId, id, data))
         || (kind == 'stockMovement' && g2StockMovementCreates(householdId, id, data));
     }
 
@@ -797,7 +880,8 @@ service cloud.firestore {
       let old = get(path).data;
       let next = getAfter(path).data;
       let posting = g2PostingPath(householdId, id);
-      return !exists(posting) && 'movement-' + getAfter(posting).data.occurrenceId == id
+      // The create rule of the posting ties this ID to the occurrence and version it records.
+      return !exists(posting) && getAfter(posting).data.occurrenceId is string
         && movement.keys().hasOnly([
           'g2Kind', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros'
         ]) && movement.changedAt is int
@@ -815,7 +899,7 @@ service cloud.firestore {
       let movement = getAfter(movementPath).data;
       let changed = next.diff(old).affectedKeys();
       return next.changedAt is int && !exists(movementPath) && movement.lot == id
-        && ((movement.g2Kind == 'intakeMovement'
+        && ((movement.g2Kind in ['intakeMovement', 'intakeReversal']
               && changed.hasOnly(['quantity', 'quantityMicros', 'changedAt', 'lastMovementId']))
             // C05 movements may also move the lot or change its threshold.
             || (movement.g2Kind == 'stockMovement' && changed.hasOnly([
@@ -1080,7 +1164,10 @@ service cloud.firestore {
                   || hasProfileScopeAction(profileId, 'MEDICATION', 'WRITE')
                   || hasProfileScopeAction(profileId, 'MEDICATION', 'CONFIRM_INTAKE')));
         allow update: if g2IsIntake(resource.data) && g2IsIntake(request.resource.data)
-          && (request.resource.data.status in ['RECORDED', 'SNOOZED']
+          && (resource.data.status == 'RECORDED'
+              ? (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'CONFIRM_INTAKE', null))
+                && g2Correction(profileId, intakeId, resource.data, request.resource.data)
+              : request.resource.data.status in ['RECORDED', 'SNOOZED']
               ? (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'CONFIRM_INTAKE', null))
                 && g2IntakeUpdate(profileId, intakeId, resource.data, request.resource.data)
               : (isProfileOwner(profileId) || hasDocumentAccess(profileId, 'MEDICATION', 'WRITE', null))

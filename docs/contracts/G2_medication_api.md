@@ -91,7 +91,7 @@ ViewModel nhận repository nội bộ G2 qua DI. FAKE dùng fixture demo. EMULA
 | `profiles/{profileId}/medications/{requestId}` | Một dòng nhập đã xác nhận, `lineId` ổn định, loại `prescription` hoặc `receiptImport`, sản phẩm với trường DAV nguyên văn và tham chiếu C01 nếu có. Với đơn, `medicationId = requestId`. Hóa đơn ghim revision trong hồ sơ và tạo một nháp cùng ID ở kho đã chọn. |
 | `profiles/{profileId}/medication_intakes/{occurrenceId}` | Một lịch một lượt hiện dùng chung ID cho `scheduleId`, `occurrenceId` và bản ghi xác nhận. ID giữ nguyên qua hoãn và xác nhận. Lệnh xác nhận/hoãn dùng ID lượt + version kỳ vọng. Kết quả giữ người xác nhận và trạng thái kho trong hồ sơ. |
 | `profiles/{profileId}/medication_transitions/{changeSetId}` | Kết quả một ChangeSet C17 đã áp dụng: `digest`, `sourceIds`, `prescribedAt`, `appliedAt`, `appliedBy`, `lines`. Chỉ tạo một lần, Rules cấm sửa và xóa. |
-| `households/{householdId}/inventory/{id}` | Nháp hóa đơn dùng ID yêu cầu, lô dùng `lot-{requestId}`, bút toán dùng `movement-{occurrenceId}` với occurrence UUID của ứng dụng. Kho giữ sản phẩm và số lượng theo đơn vị đã chọn, mã bút toán opaque và bằng chứng retry dạng băm. Hồ sơ, UID người dùng thuốc, chi tiết liều, ID/revision C01 và liên kết chứng từ nằm ngoài dữ liệu kho. |
+| `households/{householdId}/inventory/{id}` | Nháp hóa đơn dùng ID yêu cầu, lô dùng `lot-{requestId}`, bút toán dùng `movement-{occurrenceId}` với occurrence UUID của ứng dụng (sau khi sửa: xem mục #126). Kho giữ sản phẩm và số lượng theo đơn vị đã chọn, mã bút toán opaque và bằng chứng retry dạng băm. Hồ sơ, UID người dùng thuốc, chi tiết liều, ID/revision C01 và liên kết chứng từ nằm ngoài dữ liệu kho. |
 | `profiles/{profileId}/vaccinations/{recordId}` | Bản ghi thực hiện ghim `DocumentRevisionRef`. Lịch hẹn có ngày và giờ nhắc riêng. Lệnh sửa/tắt nhắc dùng ID hẹn + version và chỉ thay dữ liệu nhắc. |
 
 - Nhập tay một dòng giữ `line-1` với UUID riêng. Ảnh dùng mã băm từ hồ sơ, loại chứng từ và bytes ảnh làm khóa nhóm. Mỗi dòng dùng `photo-{hash}-line-{n}` với thứ tự OCR từ 1 đến 50. Chọn lại cùng bytes và xác nhận cùng dòng sẽ dùng lại ID. Sửa payload đã ghi với cùng ID trả `Conflict`. Ảnh khác hoặc tệp đã qua biên tập được xem là nguồn mới.
@@ -114,6 +114,28 @@ C04 ghi Firestore trước rồi đối soát với T02a theo version đã lưu.
 C05 giữ thuốc từ đúng dòng `PurchaseDraft`. Người dùng xác nhận số lô trên bao bì, lượng dương, đơn vị và hạn dùng. Mã lô nội bộ vẫn là `lot-{requestId}` để gửi lại không cộng tồn. `batchCode` là trường mới trên lô. Bản ghi và lệnh cũ có thể thiếu trường này. Hạn dùng lấy cuối ngày được chọn theo múi giờ lịch. Nhập liệu chấp nhận dấu phẩy hoặc dấu chấm làm dấu thập phân, với tối đa sáu chữ số lẻ. Firestore Rules kiểm số dư bằng số nguyên theo đơn vị kho đã chọn.
 
 Khi xác nhận một lượt, transaction kiểm version và ràng buộc bút toán theo occurrence. Nếu thiếu quyền kho, lô hoặc đơn vị chưa khớp, lô hết hạn hay hết tồn thì lần uống hợp lệ vẫn được lưu. S04 hiện `PENDING` hoặc `UNLINKED` để thông báo chờ đối soát. Quyền kho chỉ thấy bản ghi kho và bút toán theo mã lô. Ghi nhận và người xác nhận nằm ở hồ sơ. Mỗi bút toán đi cùng biến động số dư trong một commit, với quyền `HOUSEHOLD_INVENTORY × READ/WRITE` khi ghi xuất từ lần uống. Commit đồng thời tạo bản ghi `households/{householdId}/g2_intake_postings/{movementId}` với `profileId` và `occurrenceId`. Rules dùng liên kết này để xác minh occurrence chuyển sang `RECORDED` trong cùng commit. Client không được đọc bản ghi liên kết, kể cả người có quyền kho.
+
+### Sửa lần uống ghi nhầm và số ngày tồn (#126)
+
+Thông báo của lượt C04 có nút **Đã uống** và **Hoãn**. Mỗi nút mở đúng lượt ở S04, không tự ghi kết quả. Danh tính `PendingIntent` gồm action riêng của nút và URI chứa `scheduleId`/`occurrenceId`, không dùng requestCode. Lịch hẹn C21 không có hai nút này.
+
+`CorrectionEvent` rút lại một lần `RECORDED` ghi nhầm. Lệnh gồm `occurrenceId`, version kỳ vọng và lý do bắt buộc (1–200 ký tự), cần `MEDICATION × CONFIRM_INTAKE` và dùng chung khóa `intake-{occurrenceId}-{version}` với xác nhận/hoãn. Trong một giao dịch:
+
+- Lượt về `SCHEDULED` với version + 1, giữ `dueAt`. Các trường kết quả (`recordedAt`, `recordedBy`, `selfReported`, `stockDeducted`, `stockPosting`, `movementId`) được bỏ khỏi bản hiện hành.
+- Kết quả cũ được nối vào `corrections` kèm `version`, `reason`, `correctedAt`, `correctedBy` và `reversal`. Rules cấm sửa phần tử cũ. Tối đa 20 lần sửa mỗi lượt.
+- Nếu lần uống đã trừ kho và người sửa có quyền ghi kho, lô được cộng lại đúng lượng đã trừ bằng bút toán `correction-{movementId}` loại `intakeReversal`. ID suy ra từ bút toán gốc nên chỉ tạo được một lần. Lô đã hết hạn vẫn nhận lại. Lý do và hồ sơ không ghi sang kho.
+- `reversal` là `NONE` (lần uống chưa trừ kho), `POSTED` (đã cộng lại) hoặc `PENDING` (thiếu quyền kho, lô vẫn bị trừ). Lượt `PENDING` khi xác nhận lại dùng lại bút toán cũ, không trừ thêm.
+- `PENDING` chỉ được ghi khi C02 xác nhận người sửa không có quyền kho. Rules từ chối cả lệnh ghi trên số dư đã cũ, nên khi bị từ chối app kiểm lại quyền kho: còn quyền thì chạy lại một lần trên dữ liệu mới, vẫn bị từ chối thì trả `Retryable` và giữ lệnh để thử lại. Lỗi mạng lúc kiểm quyền cũng trả lỗi, không thành `PENDING`.
+- Lượt đang `PENDING` không hủy lịch được, kể cả qua ChangeSet C17 (dừng hoặc đổi thuốc). App và Rules đều chặn, vì lượt đã hủy không còn đường trả kho. Để trả kho, xác nhận lại lượt rồi để người có quyền kho sửa.
+
+Giới hạn đã biết:
+
+- Kiểm kê sau lần ghi nhầm rồi mới sửa thì kho bị cộng dư. Ví dụ tồn 10, ghi nhầm còn 9, kiểm kê đúng 10, sửa thành 11. Cần kiểm kê lại sau khi sửa.
+- S04 chỉ hiện lượt đã xác nhận trong ngày, nên lượt ghi nhầm từ hôm trước chưa sửa được trên màn. Lệnh và Rules không giới hạn ngày.
+
+Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.
+
+Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang chọn, và nhãn trên S05 ghi rõ phạm vi này. Lô dùng chung cho nhiều hồ sơ sẽ hết sớm hơn. App không cộng lịch của hồ sơ khác vì quyền kho không cho đọc lịch uống. Cách tính bắt đầu từ đầu ngày hôm nay, theo đúng thứ tự giờ. Không suy ra lịch lặp và không quy đổi đơn vị. Lượt sau hạn dùng của lô không được tính là đủ thuốc. Thiếu liên kết lô, khác đơn vị, không có lượt nào hoặc không có quyền đọc lịch đều trả "Chưa đủ dữ liệu quy đổi". Kết quả đánh dấu riêng trường hợp lịch kết thúc trước khi hết lô.
 
 ### Vòng đời C21 từ #74
 

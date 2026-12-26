@@ -93,13 +93,11 @@ private fun DayIntake.state(now: Long): S04State = when (occurrence.status) {
 @Composable
 internal fun S04ScheduleSections(
     schedule: DaySchedule,
-    selectedId: String?,
-    onSelectOccurrence: (String?) -> Unit,
+    onSelectOccurrence: (String) -> Unit,
     selectedTab: Int,
     onSelectedTabChange: (Int) -> Unit,
     query: String = "",
     inventoryAction: (() -> Unit)? = null,
-    content: @Composable (DaySchedule) -> Unit,
 ) {
     val referenceTime = LocalG2ReviewTime.current
     val currentTime by produceState(referenceTime ?: System.currentTimeMillis(), referenceTime, schedule.rows) {
@@ -137,7 +135,7 @@ internal fun S04ScheduleSections(
                 FrameText(stringResource(R.string.g2_s04_count, open.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
             }
             Gap(11)
-            S04Rows(open.sortedBy { it.occurrence.dueAtEpochMillis }, true, currentTime, schedule.demo) { onSelectOccurrence(it) }
+            S04Rows(open.sortedBy { it.occurrence.dueAtEpochMillis }, true, currentTime, schedule.demo, onSelectOccurrence)
         }
     }
     if (selectedTab != 2) {
@@ -155,26 +153,12 @@ internal fun S04ScheduleSections(
             }
             Gap(10)
             val sorted = filtered.sortedBy { it.occurrence.dueAtEpochMillis }
-            S04Rows(if (selectedTab == 0) sorted.takeLast(PAST_PREVIEW) else sorted, false, currentTime, schedule.demo) { onSelectOccurrence(it) }
+            S04Rows(if (selectedTab == 0) sorted.takeLast(PAST_PREVIEW) else sorted, false, currentTime, schedule.demo, onSelectOccurrence)
             if (selectedTab == 0) {
                 Gap(10)
                 FrameOutlineButton(stringResource(R.string.showcase_s04_view_full), { onSelectedTabChange(1) }, Modifier.fillMaxWidth().padding(horizontal = 10.dp))
             }
         }
-    }
-    val selected = schedule.rows.firstOrNull { it.occurrence.occurrenceId == selectedId }
-    if (selected != null) {
-        AlertDialog(
-            onDismissRequest = { onSelectOccurrence(null) },
-            title = { Text(selected.occurrence.product.displayName) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    content(schedule.copy(rows = listOf(selected)))
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { onSelectOccurrence(null) }) { Text(stringResource(R.string.g2_back)) } },
-        )
     }
     if (details) S04DetailsDialog(states, schedule.demo, inventoryAction, onDismiss = { details = false })
 }

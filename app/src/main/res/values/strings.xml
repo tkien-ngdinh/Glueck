@@ -519,9 +519,9 @@
     <string name="g2_due_time">%1$s · %2$s</string>
     <string name="g2_dose_missing">Hồ sơ chưa ghi hướng dẫn dùng.</string>
     <string name="g2_confirm_intake">Xác nhận đã uống</string>
-    <string name="g2_snooze">Dời giờ nhắc 10 phút</string>
-    <string name="g2_lot_deducted">Đã trừ số lượng ở lô liên kết.</string>
-    <string name="g2_lot_pending">Đã ghi lần uống. Kho chờ đối soát quyền, lô, đơn vị hoặc số tồn.</string>
+    <string name="g2_snooze">Hoãn 10 phút</string>
+    <string name="g2_lot_deducted">Đã trừ ở lô liên kết</string>
+    <string name="g2_lot_pending">Chờ đối soát quyền, lô, đơn vị hoặc số tồn</string>
     <string name="g2_lot">Lô %1$s</string>
     <string name="g2_tablet">viên</string>
     <string name="g2_expired">Đã hết hạn</string>
@@ -553,6 +553,8 @@
     <string name="g2_reminder_inexact">Nhắc lịch có thể đến muộn.</string>
     <string name="g2_reminder_enable_exact">Cho phép nhắc đúng giờ</string>
     <string name="g2_reminder_opened">Lần dùng thuốc từ thông báo nhắc</string>
+    <string name="g2_reminder_action_taken">Đã uống</string>
+    <string name="g2_reminder_action_snooze">Hoãn</string>
 
     <!-- G3 tracking and family chat -->
     <string name="g3_home">Theo dõi &amp; chăm sóc</string>
@@ -1129,14 +1131,13 @@
     <string name="g2_photo_attachment_off">Lưu ảnh làm chứng từ</string>
     <string name="g2_import_read_only">Bạn cần quyền ghi thuốc của hồ sơ này để nhập và lưu dữ liệu.</string>
     <string name="g2_ocr_limit">Ảnh có hơn 50 dòng. Hãy chọn ảnh theo từng phần nếu cần rà thêm.</string>
-    <string name="g2_edit_schedule">Sửa lịch uống</string>
+    <string name="g2_edit_schedule">Sửa lịch</string>
     <string name="g2_save_schedule_change">Lưu giờ và liều đã sửa</string>
     <string name="g2_cancel_schedule">Hủy lịch uống</string>
     <string name="g2_cancel_schedule_prompt">Hủy lượt %1$s? Lượt chưa xác nhận sẽ được giữ lại với trạng thái đã hủy.</string>
     <string name="g2_keep_schedule">Giữ lịch hiện tại</string>
     <string name="g2_schedule_canceled">Đã hủy lịch</string>
-    <string name="g2_original_schedule_time">Giờ đã đặt: %1$s · %2$s</string>
-    <string name="g2_stock_unlinked">Đã ghi lần uống. Chưa liên kết lô, kho chờ đối soát.</string>
+    <string name="g2_stock_unlinked">Chưa liên kết lô, chờ đối soát</string>
     <string name="g2_enter_batch_code">Số lô trên bao bì</string>
     <string name="g2_batch_code">Số lô trên bao bì: %1$s</string>
     <string name="g2_stock_decimal_invalid">Nhập số lượng dương, tối đa 6 chữ số thập phân và không có dấu phân cách hàng nghìn.</string>
@@ -1584,6 +1585,7 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_dose_due">Có lượt uống vừa đến giờ</string>
     <string name="g2_s17_dose_due_body">Lượt này không còn nằm trong phần chuyển tiếp. Hãy tải lại rồi kiểm tra; các mục không đổi vẫn giữ lựa chọn của bạn.</string>
     <string name="g2_s17_reload">Tải lại lịch</string>
+    <string name="g2_s17_stock_held_error">Một lượt đang chờ trả thuốc về kho nên chưa áp dụng thay đổi nào. Hãy xử lý lượt đó ở lịch uống trước.</string>
     <string name="g2_s17_dose_due_error">Một lượt uống vừa đến giờ nên chưa áp dụng thay đổi nào. Lịch đã được tải lại, hãy kiểm tra rồi áp dụng.</string>
     <string name="g2_s21_doses">%1$d mũi</string>
     <string name="g2_s21_new_evidence">có chứng từ mới</string>
@@ -1794,6 +1796,40 @@ trước khi chuyển ca.</string>
     <string name="g2_stock_move_transfer">Chuyển chỗ / đổi ngưỡng</string>
     <string name="g2_stock_move_count">Kiểm kê</string>
     <string name="g2_stock_move_intake">Dùng theo lịch</string>
+    <string name="g2_stock_move_intake_reversed">Trả lại kho do sửa lần uống</string>
+    <string name="g2_correction_reason_required">Cần lý do sửa, tối đa 200 ký tự.</string>
+    <string name="g2_cancel_schedule_short">Hủy lịch</string>
+    <string name="g2_cancel_stock_held_title">Chưa hủy được lịch</string>
+    <string name="g2_cancel_stock_held">Kho vẫn đang trừ thuốc của lượt này. Người có quyền kho cần bấm “%1$s” rồi “%2$s” để trả thuốc về kho, sau đó mới hủy lịch.</string>
+    <string name="g2_intake_time">Giờ uống</string>
+    <string name="g2_intake_reminder_time">Giờ nhắc</string>
+    <string name="g2_intake_planned_time">Giờ đã đặt</string>
+    <string name="g2_intake_stock">Kho</string>
+    <string name="g2_reminder_chosen">Bạn vừa chọn “%1$s” từ thông báo</string>
+    <string name="g2_reminder_not_recorded">Chưa ghi gì cả. Xem lại tên thuốc và giờ, rồi xác nhận.</string>
+    <string name="g2_correction_title">Ghi nhầm, chưa uống</string>
+    <string name="g2_correction_result">Kết quả của lượt này</string>
+    <string name="g2_correction_before">Đang ghi</string>
+    <string name="g2_correction_after">Sau khi sửa</string>
+    <string name="g2_correction_reason">Lý do sửa</string>
+    <string name="g2_correction_reason_hint">Ví dụ: bấm nhầm lượt</string>
+    <string name="g2_correction_save">Lưu sửa đổi</string>
+    <string name="g2_correction_stock_returned">Lượng đã trừ được trả lại kho</string>
+    <string name="g2_correction_stock_waiting">Kho chưa đổi, chờ người có quyền kho</string>
+    <string name="g2_correction_stock_none">Không có gì để trả lại kho</string>
+    <string name="g2_correction_kept">Lần ghi cũ vẫn nằm trong lịch sử của lượt.</string>
+    <string name="g2_correction_history">Lịch sử sửa</string>
+    <string name="g2_correction_original">Lần ghi cũ: %1$s</string>
+    <string name="g2_correction_returned">Đã trả kho</string>
+    <string name="g2_correction_waiting">Chờ kho</string>
+    <string name="g2_stock_supply">Đủ dùng (hồ sơ đang chọn)</string>
+    <string name="g2_stock_supply_unknown">Chưa đủ dữ liệu quy đổi</string>
+    <plurals name="g2_stock_supply_days">
+        <item quantity="other">%1$d ngày</item>
+    </plurals>
+    <plurals name="g2_stock_supply_schedule">
+        <item quantity="other">Hết lịch đã đặt (%1$d ngày)</item>
+    </plurals>
     <string name="g2_stock_move_reason">Lý do: %1$s</string>
     <string name="g2_stock_move_places">%1$s → %2$s</string>
     <string name="g2_stock_alerts">%1$d lô hết hạn trong %2$d ngày · %3$d lô dưới ngưỡng tồn</string>

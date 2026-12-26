@@ -24,6 +24,7 @@ internal enum class G2WriteKind(val scope: CareScope, val action: CareAction = C
     STOCK_CHANGE(CareScope.HOUSEHOLD_INVENTORY),
     VACCINATION_REVIEW(CareScope.VACCINATION),
     TRANSITION(CareScope.MEDICATION),
+    CORRECTION(CareScope.MEDICATION, CareAction.CONFIRM_INTAKE),
 }
 
 internal sealed interface G2WriteCommand {
@@ -58,6 +59,13 @@ internal sealed interface G2WriteCommand {
         val version: Long,
         val snooze: Boolean,
     ) : G2WriteCommand { override val kind = if (snooze) G2WriteKind.SNOOZE else G2WriteKind.CONFIRM }
+
+    /** C04 CorrectionEvent: withdraws the result recorded at [version] and opens the dose again. */
+    data class Correction(
+        val occurrenceId: String,
+        val version: Long,
+        val reason: String,
+    ) : G2WriteCommand { override val kind = G2WriteKind.CORRECTION }
 
     data class Purchase(
         val purchaseId: String,
@@ -110,6 +118,7 @@ internal sealed interface G2WriteCommand {
     fun requestIdForExistingEntity(): String? = when (this) {
         is Intake -> "intake-$occurrenceId-$version"
         is ScheduleChange -> "intake-$occurrenceId-$version"
+        is Correction -> "intake-$occurrenceId-$version"
         is Purchase -> "purchase-$purchaseId"
         is VaccinationReminder -> "reminder-$planId-$version"
         is VaccinationChange -> "reminder-$planId-$version"
@@ -166,6 +175,11 @@ internal object G2CommandCodec {
                 is G2WriteCommand.Intake -> {
                     out.writeUTF(command.occurrenceId)
                     out.writeLong(command.version)
+                }
+                is G2WriteCommand.Correction -> {
+                    out.writeUTF(command.occurrenceId)
+                    out.writeLong(command.version)
+                    out.writeUTF(command.reason)
                 }
                 is G2WriteCommand.Purchase -> {
                     out.writeUTF(command.purchaseId)
@@ -244,6 +258,7 @@ internal object G2CommandCodec {
             )
             G2WriteKind.CONFIRM, G2WriteKind.SNOOZE ->
                 G2WriteCommand.Intake(input.readUTF(), input.readLong(), kind == G2WriteKind.SNOOZE)
+            G2WriteKind.CORRECTION -> G2WriteCommand.Correction(input.readUTF(), input.readLong(), input.readUTF())
             G2WriteKind.PURCHASE -> G2WriteCommand.Purchase(
                 input.readUTF(), input.readUTF().toBigDecimal(), input.readUTF(), input.readLong(),
                 batchCode = if (input.available() == 0) null else input.readUTF(),

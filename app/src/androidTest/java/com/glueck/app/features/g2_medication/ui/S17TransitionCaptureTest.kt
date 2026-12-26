@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -62,6 +63,8 @@ class S17TransitionCaptureTest {
         val drafts = mutableStateMapOf<String, LineDraft>()
         var review by mutableStateOf(review())
         var applied = 0
+        var action by mutableStateOf(G2ActionState())
+        var held = true
         var reloads = 0
         var time by mutableStateOf(NOW)
         compose.activityRule.scenario.onActivity {
@@ -69,11 +72,11 @@ class S17TransitionCaptureTest {
                 CompositionLocalProvider(LocalG2ReviewTime provides time) {
                     GlueckTheme(darkTheme = dark, easyMode = easy) {
                         TransitionReviewPage(
-                            review, mayWrite = true, action = G2ActionState(), waiting = false,
+                            review, mayWrite = true, action = action, waiting = false,
                             callbacks = TransitionCallbacks(
                                 draft = { line -> drafts[line.key] ?: LineDraft(line.suggested) },
                                 save = { line, draft -> drafts[line.key] = draft },
-                                apply = { applied++; review = applied() }, reload = { reloads++; time = NOW }, openSchedule = {},
+                                apply = { if (held) action = G2ActionState(errorRes = R.string.g2_s17_stock_held_error) else { applied++; review = applied() } }, reload = { reloads++; time = NOW }, openSchedule = {},
                             ),
                             onBack = {},
                         )
@@ -107,6 +110,13 @@ class S17TransitionCaptureTest {
 
         tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
         save("S17-PREVIEW", suffix)
+        // #126: a dose still waits to give its stock back, so nothing is applied and the review explains it.
+        tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
+        compose.onNode(hasText(text(R.string.g2_s17_stock_held_error))).performScrollTo().assertIsDisplayed()
+        assertEquals(0, applied)
+        save("S17-HELD", suffix)
+        compose.runOnIdle { held = false; action = G2ActionState() }
+        tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
         tap(hasText(text(R.string.g2_s17_apply)) and hasClickAction())
         assertEquals(1, applied)
         save("S17-APPLIED", suffix)

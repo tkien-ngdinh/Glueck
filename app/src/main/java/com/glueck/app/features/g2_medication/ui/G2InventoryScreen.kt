@@ -62,6 +62,7 @@ import com.glueck.app.core.designsystem.Yellow400
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.LocalGlueckEasyMode
 import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
+import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g1_profile_comms.ui.common.RoundButton
 import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
@@ -74,6 +75,7 @@ import com.glueck.app.features.g2_medication.data.StockAlertKind
 import com.glueck.app.features.g2_medication.data.stockAlerts
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovement
+import com.glueck.app.features.g2_medication.data.SupplyEstimate
 import com.glueck.app.features.g2_medication.data.demoWatchedLots
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -124,6 +126,7 @@ internal fun HouseholdInventoryContent(
     stock: StockCallbacks? = null,
     history: StockHistory? = null,
     onCloseHistory: () -> Unit = {},
+    supply: UiState<Map<String, SupplyEstimate>> = UiState.Empty,
 ) {
     val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
     val states = lots.associate { it.lotId to it.state(now) }
@@ -173,7 +176,7 @@ internal fun HouseholdInventoryContent(
     }
     lots.firstOrNull { it.lotId == opened }?.let { lot ->
         val (badge, tone) = states.getValue(lot.lotId).badge()
-        StockLotPage(lot, badge, tone, number, stock, { startAction?.invoke(it, lot.lotId) }) { opened = null }
+        StockLotPage(lot, badge, tone, number, supplyText(supply, lot.lotId), stock, { startAction?.invoke(it, lot.lotId) }) { opened = null }
     }
     val chosen = mode
     if (stock != null && chosen != null && lots.isNotEmpty()) {

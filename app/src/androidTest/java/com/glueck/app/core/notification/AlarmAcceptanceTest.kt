@@ -203,7 +203,7 @@ class AlarmAcceptanceTest {
             if (++writes == 2) throw java.io.IOException("injected post acknowledgement failure")
             android.system.Os.rename(staged.path, target.path)
         }
-        val notifications = ReminderNotifications(context)
+        val notifications = ReminderNotifications(context) { false }
         notifications.createChannel()
         val alarm = ReminderAlarm(desired.scheduleId, item.occurrenceId, due, desired.scheduleVersion)
         val result = AndroidLocalReminderScheduler(failingStore, AndroidReminderAlarms(context, AndroidExactAlarmPermission(context)))

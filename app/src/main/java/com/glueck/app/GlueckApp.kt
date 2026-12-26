@@ -109,7 +109,10 @@ fun GlueckApp(
         if (reminder.profileId.isNotBlank()) {
             val screen = GlueckScreen.byScreenId(if (reminder.vaccination) ScreenId.S21 else ScreenId.S04)
             navController.navigate(screen.createRoute(reminder.profileId)) { launchSingleTop = true }
-            navController.currentBackStackEntry?.savedStateHandle?.set("reminderOccurrence", reminder.occurrenceId)
+            navController.currentBackStackEntry?.savedStateHandle?.let { handle ->
+                handle["reminderAction"] = reminder.action?.name
+                handle["reminderOccurrence"] = reminder.occurrenceId
+            }
         }
         onReminderOpened(reminder)
     }

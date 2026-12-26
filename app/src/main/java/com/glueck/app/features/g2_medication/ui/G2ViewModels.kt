@@ -31,6 +31,10 @@ import com.glueck.app.features.g2_medication.data.parseG2Quantity
 import com.glueck.app.features.g2_medication.data.StockChange
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.StockMovementRecord
+import com.glueck.app.features.g2_medication.data.SupplyEstimate
+import com.glueck.app.features.g2_medication.data.dropsHeldStock
+import com.glueck.app.features.g2_medication.data.estimateSupply
+import com.glueck.app.features.g2_medication.data.MAX_CORRECTION_REASON
 import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.VaccinationDraft
@@ -105,6 +109,8 @@ internal data class DaySchedule(
     val maySchedule: Boolean = false,
     val reminderError: Boolean = false,
     val demo: Boolean = true,
+    /** Recorded doses whose stock goes back at once when this person corrects them; the others wait for a stock writer. */
+    val returnsStock: Set<String> = emptySet(),
 )
 internal data class G2ActionState(val busyId: String? = null, val errorRes: Int? = null)
 
@@ -179,7 +185,7 @@ internal class MedicationTodayViewModel @Inject constructor(
     scheduler: LocalReminderScheduler,
     writes: G2PendingWrites,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
-    setOf(G2WriteKind.SCHEDULE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CONFIRM, G2WriteKind.SNOOZE)) {
+    setOf(G2WriteKind.SCHEDULE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.CORRECTION)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
     val demo = access.demo
     val registrations = scheduler.scheduledReminders
@@ -191,9 +197,13 @@ internal class MedicationTodayViewModel @Inject constructor(
         val maySchedule = !access.demo &&
             g2Result { access.require(profileId, CareScope.MEDICATION, CareAction.WRITE) }.isSuccess
         val data = repository.today(profileId)
+        val writable = data.rows.filter { it.tookStock() }.mapNotNull { it.stockHouseholdId }.distinct().filter { household ->
+            access.demo || g2Result { access.require(household, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE) }.isSuccess
+        }
+        val returnsStock = data.rows.filter { it.tookStock() && it.stockHouseholdId in writable }.map { it.occurrence.occurrenceId }.toSet()
         access.requireCurrentSession(session)
         if (access.demo && data.rows.isEmpty()) null
-        else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo)
+        else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo, returnsStock)
     }
 
     fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) =
@@ -203,6 +213,13 @@ internal class MedicationTodayViewModel @Inject constructor(
         submit(G2WriteCommand.ScheduleChange(occurrenceId, version, at, doseText?.trim()?.ifBlank { null }))
 
     fun confirm(occurrenceId: String, version: Long) = submit(G2WriteCommand.Intake(occurrenceId, version, snooze = false))
+
+    /** Withdraws a recorded result. The reason is mandatory and kept with the withdrawn record. */
+    fun correct(occurrenceId: String, version: Long, reason: String) {
+        val text = reason.trim()
+        if (text.length !in 1..MAX_CORRECTION_REASON) return actionError(R.string.g2_correction_reason_required)
+        submit(G2WriteCommand.Correction(occurrenceId, version, text))
+    }
 
     fun snooze(occurrenceId: String, version: Long) = submit(G2WriteCommand.Intake(occurrenceId, version, snooze = true))
 }
@@ -218,6 +235,7 @@ internal class HouseholdInventoryViewModel @Inject constructor(
     private val access: G2Access,
     private val repository: G2Repository,
     private val writes: G2PendingWrites,
+    private val clock: G2Clock,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("householdId").orEmpty(),
     setOf(G2WriteKind.PURCHASE, G2WriteKind.STOCK_CHANGE)) {
     private val householdId = savedState.get<String>("householdId").orEmpty()
@@ -234,6 +252,23 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         }
         access.requireCurrentSession(session)
         StockActions(mayWrite, recipient)
+    }
+
+    /**
+     * C05-T06 days left per lot, from the doses of the active profile only. A lot is missing here, and shows as not
+     * enough data, when the caller may not read that profile: household access never reveals a schedule.
+     */
+    val supply: StateFlow<UiState<Map<String, SupplyEstimate>>> = load(repository.changes) {
+        val session = access.session.value
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        val profileId = session.activeProfileId?.takeIf { profile ->
+            g2Result { access.require(profile, CareScope.MEDICATION, CareAction.READ) }.isSuccess
+        } ?: return@load emptyMap()
+        val planned = repository.plannedUse(profileId)
+        val lots = repository.lots(householdId)
+        access.requireCurrentSession(session)
+        val now = clock.now()
+        lots.associate { it.lotId to estimateSupply(it, planned, now) }
     }
     private val historyState = MutableStateFlow<StockHistory?>(null)
     val history = historyState.asStateFlow()
@@ -347,6 +382,7 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
             actionError(review.errorRes(ContractError.Conflict()))
             return reload()
         }
+        if (review.lines.any { it.dropsHeldStock(drafts.value.of(it)) }) return actionError(R.string.g2_s17_stock_held_error)
         execute(G2WriteKind.TRANSITION.name, { review.errorRes(it) }) {
             writes.submit(review.profileId, G2WriteCommand.Transition(review.id, review.sources.map(SavedPrescription::id), confirmed))
         }

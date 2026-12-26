@@ -188,7 +188,7 @@ class C05InventoryFlowTest {
     }
 
     private fun inventory() = HouseholdInventoryViewModel(
-        SavedStateHandle(mapOf("householdId" to DEMO_HOUSEHOLD_ID)), access, repository, writes(),
+        SavedStateHandle(mapOf("householdId" to DEMO_HOUSEHOLD_ID)), access, repository, writes(), G2Clock { now },
     ).also { viewModels += it }
 
     private fun lot(viewModel: HouseholdInventoryViewModel) = viewModel.screen.value.data().single { it.lotId == DEMO_LOT_ID }
