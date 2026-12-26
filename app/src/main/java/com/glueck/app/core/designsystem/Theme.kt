@@ -259,6 +259,7 @@ internal val GlueckDarkColorScheme = darkColorScheme(
 )
 
 val LocalGlueckEasyMode = staticCompositionLocalOf { false }
+val LocalGlueckDarkTheme = staticCompositionLocalOf { false }
 
 object GlueckTheme {
     val colors: GlueckExtendedColors
@@ -275,6 +276,11 @@ object GlueckTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalGlueckEasyMode.current
+
+    val isDark: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalGlueckDarkTheme.current
 }
 
 @Composable
@@ -300,6 +306,7 @@ fun GlueckTheme(
         LocalGlueckExtendedColors provides extendedColors,
         LocalGlueckSpacing provides spacing,
         LocalGlueckEasyMode provides easyMode,
+        LocalGlueckDarkTheme provides darkTheme,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

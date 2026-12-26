@@ -1874,6 +1874,73 @@ before shift transfer.</string>
     <string name="g4_c10_btn_post_event">Post Community Event</string>
     <string name="g4_c10_msg_event_posted">Event recorded on the coordination board.</string>
     <string name="g4_c10_err_blank_event">Please enter an event title before posting.</string>
+
+    <!-- C22 QR Scanner, Device Pairing & Remote Revocation (#114) -->
+    <string name="g4_c22_scanner_title">Scan QR Code</string>
+    <string name="g4_c22_scanner_guide_line1">Point at a device pairing QR or care asset code</string>
+    <string name="g4_c22_scanner_guide_line2">inside the frame for automatic detection</string>
+    <string name="g4_c22_scanner_status_live">Automatic QR detection active</string>
+    <string name="g4_c22_scanner_perm_title">Camera permission is needed to scan QR codes</string>
+    <string name="g4_c22_scanner_perm_btn">Grant camera permission</string>
+    <string name="g4_c22_scanner_manual_title">Or enter code manually</string>
+    <string name="g4_c22_scanner_manual_sub">Use this when the camera is unavailable or you received the code by message.</string>
+    <string name="g4_c22_scanner_manual_hint">Enter pairing code or asset QR</string>
+    <string name="g4_c22_scanner_confirm_btn">Confirm code</string>
+    <string name="g4_c22_scanner_scope_note">Supports expiring care-device pairing codes and shared household care asset QR codes.</string>
+    <string name="g4_c22_scanner_flash_desc">Toggle flashlight</string>
+    <string name="g4_c22_sheet_title">Devices &amp; Handoff</string>
+    <string name="g4_c22_btn_new_pair_code">New code</string>
+    <string name="g4_c22_pair_token_title">Device pairing code · Valid 15 min</string>
+    <string name="g4_c22_pair_token_active">Active</string>
+    <string name="g4_c22_pair_token_meta">Code: %1$s · Expires at %2$s</string>
+    <string name="g4_c22_pair_token_empty">No active pairing code. Tap New code to generate a single-use QR.</string>
+    <string name="g4_c22_devices_section">Paired devices (%1$d)</string>
+    <string name="g4_c22_devices_empty">No paired devices registered in this household yet.</string>
+    <string name="g4_c22_device_active_meta">Paired at %1$s · Active</string>
+    <string name="g4_c22_device_revoked_meta">Revoked at %1$s</string>
+    <string name="g4_c22_btn_revoke_device">Revoke</string>
+    <string name="g4_c22_badge_revoked">Revoked</string>
+    <string name="g4_c22_assets_section_clean">Care assets (%1$d)</string>
+    <string name="g4_c22_quick_handover_title">Quick code handoff</string>
+    <string name="g4_c22_condition_hint_clean">Device condition note (optional)</string>
+    <string name="g4_c22_btn_checkin_clean">Confirm asset check-in</string>
+    <string name="g4_c22_btn_return_ok_clean">Confirm good return</string>
+    <string name="g4_c22_btn_reserve_clean">Reserve 10:00 - 12:00</string>
+    <string name="g4_c22_msg_token_created">Generated new single-use QR pairing code (valid 15 min).</string>
+    <string name="g4_c22_msg_device_paired">Care device paired successfully.</string>
+    <string name="g4_c22_msg_device_revoked">Remote device access revoked immediately.</string>
+    <string name="g4_c22_err_invalid_qr">Invalid or empty QR code.</string>
+    <string name="g4_c22_err_token_expired">Pairing code has expired. Generate a new QR code.</string>
+    <string name="g4_c22_err_token_used">Pairing code was already used or revoked.</string>
+    <string name="g4_c22_banner_self_revoked">This device has been remotely revoked. Contact the household owner to pair again.</string>
+
+    <!-- C23 Shift Replacement Detail & Decline (#114) -->
+    <string name="g4_c23_status_open">Open</string>
+    <string name="g4_c23_status_pending_confirm">Pending confirm</string>
+    <string name="g4_c23_status_replaced">Replaced</string>
+    <string name="g4_c23_status_unfilled">Unfilled</string>
+    <string name="g4_c23_status_canceled">Canceled</string>
+    <string name="g4_c23_giver_meta">From: %1$s · %2$s</string>
+    <string name="g4_c23_handoff_sync_label">Handoff note (synced to Handoff log)</string>
+    <string name="g4_c23_handoff_sync_empty">No handoff note attached to this shift yet.</string>
+    <string name="g4_c23_candidates_section">Replacement candidates (%1$d)</string>
+    <string name="g4_c23_badge_offered_short">Offered</string>
+    <string name="g4_c23_badge_conflict_short">Shift overlap</string>
+    <string name="g4_c23_cand_offered_sub">Ready to cover this shift · No schedule conflict</string>
+    <string name="g4_c23_cand_available_sub">Care helper · Available for this window</string>
+    <string name="g4_c23_cand_conflict_sub">Assigned to another overlapping shift · Cannot send offer.</string>
+    <string name="g4_c23_btn_accept">Accept</string>
+    <string name="g4_c23_btn_decline">Decline</string>
+    <string name="g4_c23_btn_send_offer">Send replacement offer</string>
+    <string name="g4_c23_btn_unfilled_short">Mark unfilled</string>
+    <string name="g4_c23_msg_offer_declined">Replacement offer declined.</string>
+    <string name="g4_c23_history_empty">No shift replacement requests yet.</string>
+
+    <string name="g4_s10_btn_request_replacement">Request replacement</string>
+    <string name="g4_c23_msg_invite_sent">Replacement invitation sent — waiting for candidate confirmation</string>
+    <string name="g4_c23_msg_replaced_handoff_warning">Shift replaced, but this account lacks CARE_TASKS_HANDOFF permission to write the S09 handoff log.</string>
+    <string name="g4_c23_err_no_replacement_candidates">No other authorized helpers are available to invite for shift replacement.</string>
+    <string name="g4_c23_err_request_not_found">Requested shift replacement was not found.</string>
     <string name="g3_loading">Loading…</string>
     <string name="g3_sleep_started_at">Sleep started (YYYY-MM-DD HH:mm)</string>
     <string name="g3_sleep_ended_at">Woke up (YYYY-MM-DD HH:mm)</string>
@@ -1902,4 +1969,5 @@ before shift transfer.</string>
     <string name="g3_link_child_explanation">The child profile has its own sharing permissions.</string>
     <string name="g3_linked_children">Linked child profiles</string>
     <string name="g3_goal_paused_edit_note">This goal is paused; the new target will apply once you resume the goal.</string>
+    <string name="g4_c22_account_scope_note">Care asset access follows the paired account; revoking its active device removes the pairing-granted access for that account.</string>
 </resources>
