@@ -85,16 +85,42 @@ export function firestoreDeviceRevokeStore(): DeviceRevokeStore {
 
         let grantRevoked = false;
         if (grantSnap && grantSnap.exists) {
-          const status = grantSnap.get("status");
-          const pairedDevId = grantSnap.get("pairedDeviceId");
+          const grantData = grantSnap.data() ?? {};
+          const status = grantData.status;
+          const pairedDevId = grantData.pairedDeviceId;
           const tiedToThisDevice = !pairedDevId || pairedDevId === deviceId;
           if (tiedToThisDevice && status !== "REVOKED" && status !== "EXPIRED") {
-            const prevRev = typeof grantSnap.get("revision") === "number" ? (grantSnap.get("revision") as number) : 1;
-            tx.update(grantRef, {
-              status: "REVOKED",
-              revision: prevRev + 1,
-              updatedAt: FieldValue.serverTimestamp(),
-            });
+            const prevRev = typeof grantData.revision === "number" ? (grantData.revision as number) : 1;
+            const currentScopes: Record<string, string[]> =
+              typeof grantData.scopes === "object" && grantData.scopes !== null
+                ? { ...(grantData.scopes as Record<string, string[]>) }
+                : {};
+            const priorShared = Array.isArray(grantData.pairedPreviousSharedAssetsActions)
+              ? (grantData.pairedPreviousSharedAssetsActions as string[]).filter((a) => typeof a === "string")
+              : [];
+
+            if (priorShared.length > 0) {
+              currentScopes["SHARED_ASSETS"] = priorShared;
+            } else {
+              delete currentScopes["SHARED_ASSETS"];
+            }
+
+            if (Object.keys(currentScopes).length > 0) {
+              // Preserve pre-existing household permissions (e.g. HOUSEHOLD_INVENTORY or prior SHARED_ASSETS READ)
+              tx.update(grantRef, {
+                scopes: currentScopes,
+                pairedDeviceId: null,
+                pairedPreviousSharedAssetsActions: null,
+                revision: prevRev + 1,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            } else {
+              tx.update(grantRef, {
+                status: "REVOKED",
+                revision: prevRev + 1,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
             grantRevoked = true;
           }
         }

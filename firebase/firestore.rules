@@ -129,8 +129,9 @@ service cloud.firestore {
         && isValidGrantForAction(get(path).data, 'PROFILE', profileId, get(target).data.ownerAccountId, scope, action);
     }
 
-    function isPairedDeviceActiveIfBound(householdId, grant) {
-      return !('pairedDeviceId' in grant)
+    function isPairedDeviceActiveIfBound(householdId, grant, scope) {
+      return scope != 'SHARED_ASSETS'
+        || !('pairedDeviceId' in grant)
         || grant.pairedDeviceId == null
         || (grant.pairedDeviceId is string
             && grant.pairedDeviceId.size() > 0
@@ -141,7 +142,7 @@ service cloud.firestore {
     function hasActiveHouseholdGrant(householdId, scope, action) {
       let grant = get(householdGrantPath(householdId, currentUid())).data;
       return isValidGrantForAction(grant, 'HOUSEHOLD', householdId, get(householdPath(householdId)).data.ownerAccountId, scope, action)
-        && isPairedDeviceActiveIfBound(householdId, grant);
+        && isPairedDeviceActiveIfBound(householdId, grant, scope);
     }
 
     function hasHouseholdScopeAction(householdId, scope, action) {
@@ -253,7 +254,7 @@ service cloud.firestore {
 
     // Allows a newly paired non-owner device to atomically receive ONLY HOUSEHOLD/SHARED_ASSETS
     // tied to pairedDeviceId when consuming an owner-issued, unexpired, single-use QR token.
-    function isValidQrPairingHouseholdGrant(grantId, data) {
+    function isValidQrPairingGrantCore(grantId, data) {
       let devId = data.get('pairedDeviceId', '');
       let devAfter = getAfter(householdDevicePath(data.profileId, devId)).data;
       let tokPath = devicePairTokenPath(data.profileId, devAfter.pairTokenId);
@@ -263,10 +264,7 @@ service cloud.firestore {
         && exists(householdPath(data.profileId))
         && data.ownerAccountId == get(householdPath(data.profileId)).data.ownerAccountId
         && data.status == 'ACTIVE'
-        && data.effectiveFrom is timestamp && data.effectiveFrom <= request.time
-        && (!('expiresAt' in data) || data.expiresAt == null)
         && data.scopes is map
-        && data.scopes.keys().hasOnly(['SHARED_ASSETS'])
         && data.scopes['SHARED_ASSETS'] == ['READ', 'WRITE']
         && isSafeDocId(devId)
         && devAfter.pairedAccountId == currentUid()
@@ -278,6 +276,69 @@ service cloud.firestore {
         && getAfter(tokPath).data.status == 'USED'
         && getAfter(tokPath).data.consumedByAccountId == currentUid()
         && getAfter(tokPath).data.consumedDeviceId == devId;
+    }
+
+    function isValidQrPairingHouseholdGrantCreate(grantId, data) {
+      return isValidQrPairingGrantCore(grantId, data)
+        && data.role == 'EXTERNAL_HELPER'
+        && data.effectiveFrom is timestamp && data.effectiveFrom <= request.time
+        && (!('expiresAt' in data) || data.expiresAt == null)
+        && data.scopes.keys().hasOnly(['SHARED_ASSETS'])
+        && (!('pairedPreviousSharedAssetsActions' in data)
+            || data.pairedPreviousSharedAssetsActions == null
+            || data.pairedPreviousSharedAssetsActions == []);
+    }
+
+    function isValidQrPairingHouseholdGrantUpdate(grantId, oldData, data) {
+      let wasActive = oldData.status == 'ACTIVE'
+        && (oldData.get('expiresAt', null) == null || oldData.expiresAt > request.time);
+      let hadPrevSnapshot = ('pairedPreviousSharedAssetsActions' in oldData)
+        && oldData.pairedPreviousSharedAssetsActions is list;
+      return isValidQrPairingGrantCore(grantId, data)
+        && (
+          wasActive
+            ? (
+              data.role == oldData.role
+              && data.effectiveFrom == oldData.effectiveFrom
+              && data.get('expiresAt', null) == oldData.get('expiresAt', null)
+              && data.get('purpose', null) == oldData.get('purpose', null)
+              && data.get('engagementId', null) == oldData.get('engagementId', null)
+              && hasOnlyHouseholdScopes(data.scopes)
+              && data.scopes.get('HOUSEHOLD_INVENTORY', null) == oldData.scopes.get('HOUSEHOLD_INVENTORY', null)
+              && (
+                !('pairedPreviousSharedAssetsActions' in data)
+                || data.pairedPreviousSharedAssetsActions == null
+                || (hadPrevSnapshot
+                    ? data.pairedPreviousSharedAssetsActions == oldData.pairedPreviousSharedAssetsActions
+                    : data.pairedPreviousSharedAssetsActions == oldData.scopes.get('SHARED_ASSETS', []))
+              )
+            )
+            : (
+              data.role == 'EXTERNAL_HELPER'
+              && data.effectiveFrom is timestamp && data.effectiveFrom <= request.time
+              && (!('expiresAt' in data) || data.expiresAt == null)
+              && data.scopes.keys().hasOnly(['SHARED_ASSETS'])
+              && (!('pairedPreviousSharedAssetsActions' in data)
+                  || data.pairedPreviousSharedAssetsActions == null
+                  || data.pairedPreviousSharedAssetsActions == [])
+            )
+        );
+    }
+
+    function c23CanCreateReplacement(profileId, data) {
+      let isOwner = isProfileOwner(profileId);
+      let uid = currentUid();
+      let hasShiftRef = data.engagementId is string && isSafeDocId(data.engagementId)
+        && data.shiftId is string && isSafeDocId(data.shiftId);
+      let sPath = shiftPath(profileId, data.engagementId, data.shiftId);
+      return hasShiftRef
+        && (isOwner || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', data.engagementId))
+        && exists(sPath)
+        && get(sPath).data.status == 'CLAIMED'
+        && get(sPath).data.assignedHelperUid is string
+        && get(sPath).data.assignedHelperUid.size() > 0
+        && (isOwner || get(sPath).data.assignedHelperUid == uid)
+        && data.get('originalHelperUid', null) == get(sPath).data.assignedHelperUid;
     }
 
     function c23ShiftTransferred(profileId, oldData) {
@@ -602,13 +663,16 @@ service cloud.firestore {
     function c10ValidDayLockRelease(oldData, newData) {
       let diff = newData.diff(oldData);
       let removed = diff.removedKeys();
+      let removedHours = 'releaseReplacementId' in oldData
+        ? removed.difference(['releaseReplacementId'].toSet())
+        : removed;
       let pId = newData.get('releaseProfileId', '');
       let eId = newData.get('releaseEngagementId', '');
       let sId = newData.get('releaseShiftId', null);
       return diff.addedKeys().hasOnly(['releaseProfileId', 'releaseEngagementId', 'releaseShiftId'])
         && diff.changedKeys().hasOnly(['updatedAt', 'releaseProfileId', 'releaseEngagementId', 'releaseShiftId'])
-        && removed.size() > 0
-        && removed.hasOnly(c10AllHourKeys())
+        && removedHours.size() > 0
+        && removedHours.hasOnly(c10AllHourKeys())
         && pId is string && pId.size() > 0
         && eId is string && eId.size() > 0
         && hasSupportAccess(pId, eId, 'WRITE')
@@ -616,11 +680,11 @@ service cloud.firestore {
           (
             sId == null
             && getAfter(engagementPath(pId, eId)).data.status == 'CLOSED'
-            && c10RemovedBelongToEngagement(oldData, removed, pId, eId)
+            && c10RemovedBelongToEngagement(oldData, removedHours, pId, eId)
           ) || (
             sId is string && sId.size() > 0
             && getAfter(shiftPath(pId, eId, sId)).data.status == 'CANCELED'
-            && c10RemovedMatchToken(oldData, removed, pId + '/' + eId + '/' + sId)
+            && c10RemovedMatchToken(oldData, removedHours, pId + '/' + eId + '/' + sId)
           )
         );
     }
@@ -1108,7 +1172,7 @@ service cloud.firestore {
             && request.resource.data.scopes is map
             && hasValidGrantTargetAndScopes(grantId, request.resource.data)
           ) || (
-            isValidQrPairingHouseholdGrant(grantId, request.resource.data)
+            isValidQrPairingHouseholdGrantCreate(grantId, request.resource.data)
           )
         );
 
@@ -1130,7 +1194,7 @@ service cloud.firestore {
             && request.resource.data.scopes is map
             && hasValidGrantTargetAndScopes(grantId, request.resource.data)
           ) || (
-            isValidQrPairingHouseholdGrant(grantId, request.resource.data)
+            isValidQrPairingHouseholdGrantUpdate(grantId, resource.data, request.resource.data)
           )
         );
 
@@ -1793,11 +1857,7 @@ service cloud.firestore {
           || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId);
 
         allow create: if 'engagementId' in request.resource.data
-          && (request.resource.data.engagementId == null || request.resource.data.engagementId is string)
-          && (
-            isProfileOwner(profileId)
-            || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.engagementId)
-          )
+          && c23CanCreateReplacement(profileId, request.resource.data)
           && request.resource.data.requestId == requestId
           && request.resource.data.profileId == profileId
           && request.resource.data.shiftId is string && request.resource.data.shiftId.size() > 0
@@ -1978,14 +2038,11 @@ service cloud.firestore {
       // G4 C22 (#114): Single-use expiring QR pairing tokens (ACTIVE -> USED | REVOKED).
       match /device_pair_tokens/{tokenId} {
         allow get: if isHouseholdOwner(householdId)
-          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ')
           || (isSignedIn() && resource != null
               && (resource.data.status == 'ACTIVE' || resource.data.consumedByAccountId == currentUid()));
-        allow list: if isHouseholdOwner(householdId)
-          || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'READ');
+        allow list: if isHouseholdOwner(householdId);
 
-        allow create: if (isHouseholdOwner(householdId)
-            || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+        allow create: if isHouseholdOwner(householdId)
           && request.resource.data.tokenId == tokenId
           && request.resource.data.householdId == householdId
           && request.resource.data.ownerAccountId == get(householdPath(householdId)).data.ownerAccountId
@@ -2013,9 +2070,8 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && (
             (
-              // Revoke unused token by owner / authorized writer
-              (isHouseholdOwner(householdId)
-                || hasHouseholdScopeAction(householdId, 'SHARED_ASSETS', 'WRITE'))
+              // Revoke unused token strictly by household owner
+              isHouseholdOwner(householdId)
               && request.resource.data.status == 'REVOKED'
               && request.resource.data.get('consumedByAccountId', null) == null
               && request.resource.data.get('consumedDeviceId', null) == null
@@ -2232,7 +2288,8 @@ service cloud.firestore {
                  request.resource.data.diff(resource.data).addedKeys()
                )
           ) || (
-            !('releaseReplacementId' in request.resource.data)
+            (!('releaseReplacementId' in request.resource.data)
+              || request.resource.data.releaseReplacementId == resource.data.get('releaseReplacementId', null))
             && c10ValidDayLockRelease(resource.data, request.resource.data)
           )
         );

@@ -14,7 +14,12 @@ import {
   type PairedDeviceSnapshot,
 } from "./deviceRevokeCore";
 import { handleRevokeDeviceHttp, type DeviceRevokeHttpDeps } from "./revokeDevice";
-import { validatePairDeviceRequest, type PairDeviceHttpDeps } from "./pairDevice";
+import {
+  createPairAttemptLimiter,
+  handlePairDeviceHttp,
+  validatePairDeviceRequest,
+  type PairDeviceHttpDeps,
+} from "./pairDevice";
 import { createStandalonePushServer } from "../g4_push/standaloneServer";
 import type { HttpLikeResponse } from "../shared/httpAuthMiddleware";
 
@@ -95,6 +100,7 @@ function createMemoryFixture(): MemoryDeviceFixture {
   const pairHttpDeps: PairDeviceHttpDeps = {
     now: () => NOW,
     verifyIdToken,
+    rateLimiter: createPairAttemptLimiter(5, 15, 15 * 60 * 1000),
     store: {
       pairByTokenOrCode: async (uid, req) => {
         if (req.pairCode !== "GLK-PAIR-8492") {
@@ -256,5 +262,59 @@ describe("C22 Remote Device Pairing & Atomic Self-Healing Revocation (#114)", ()
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("rate-limits repeated failed POST /devices/pair attempts with 429 and resets after window or success", async () => {
+    const f = createMemoryFixture();
+    let clockMs = NOW;
+    const limiter = createPairAttemptLimiter(3, 10, 60_000);
+    const deps: PairDeviceHttpDeps = {
+      ...f.pairHttpDeps,
+      now: () => clockMs,
+      rateLimiter: limiter,
+    };
+
+    const callPair = async (pairCode: string, token = "token-stranger") => {
+      let code = 0;
+      let payload: unknown = null;
+      const res: HttpLikeResponse = {
+        status(c: number) {
+          code = c;
+          return res;
+        },
+        json(body: unknown) {
+          payload = body;
+        },
+      };
+      await handlePairDeviceHttp(
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}` },
+          body: {
+            householdId: HOUSEHOLD,
+            pairCode,
+            deviceName: "Pixel 9",
+            pairedDisplayName: "Tester",
+          },
+        },
+        res,
+        deps,
+      );
+      return { code, payload };
+    };
+
+    assert.equal((await callPair("GLK-PAIR-0001")).code, 404);
+    assert.equal((await callPair("GLK-PAIR-0002")).code, 404);
+    assert.equal((await callPair("GLK-PAIR-0003")).code, 404);
+
+    // 4th attempt within window must be blocked with 429 RATE_LIMITED
+    const blocked = await callPair("GLK-PAIR-8492");
+    assert.equal(blocked.code, 429);
+    assert.equal((blocked.payload as Record<string, unknown>).error, "RATE_LIMITED");
+
+    // Advance past 60s window -> valid code succeeds and clears caller bucket
+    clockMs += 61_000;
+    const recovered = await callPair("GLK-PAIR-8492");
+    assert.equal(recovered.code, 200);
   });
 });

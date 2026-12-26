@@ -41,7 +41,7 @@ export interface PairDeviceResult {
 
 export type PairDeviceOutcome =
   | { ok: true; status: 200; device: PairDeviceResult }
-  | { ok: false; status: 400 | 401 | 403 | 404 | 409 | 410; error: string; message: string };
+  | { ok: false; status: 400 | 401 | 403 | 404 | 409 | 410 | 429; error: string; message: string };
 
 export interface PairDeviceStore {
   /** Executes atomic token lookup, consumption, device registration, and SHARED_ASSETS grant. */
@@ -52,11 +52,70 @@ export interface PairDeviceStore {
   ): Promise<PairDeviceOutcome>;
 }
 
+/** Sliding-window brute-force limiter protecting 4-character manual pairing codes. */
+export interface PairAttemptLimiter {
+  checkAllowed(callerUid: string, householdId: string, nowMs: number): boolean;
+  recordFailure(callerUid: string, householdId: string, nowMs: number): void;
+  recordSuccess(callerUid: string, householdId: string): void;
+}
+
 export interface PairDeviceHttpDeps {
   store: PairDeviceStore;
   now: () => number;
   verifyIdToken: (idToken: string) => Promise<string>;
+  rateLimiter?: PairAttemptLimiter;
 }
+
+const DEFAULT_PAIR_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_MAX_FAILS_PER_CALLER = 5;
+const DEFAULT_MAX_FAILS_PER_HOUSEHOLD = 15;
+
+/**
+ * Creates an in-memory sliding-window rate limiter for `POST /devices/pair`.
+ *
+ * @param maxPerCaller Max failed attempts per (callerUid, householdId) in window.
+ * @param maxPerHousehold Max failed attempts across all callers for a household in window.
+ * @param windowMs Sliding window duration in milliseconds.
+ */
+export function createPairAttemptLimiter(
+  maxPerCaller = DEFAULT_MAX_FAILS_PER_CALLER,
+  maxPerHousehold = DEFAULT_MAX_FAILS_PER_HOUSEHOLD,
+  windowMs = DEFAULT_PAIR_WINDOW_MS,
+): PairAttemptLimiter {
+  const callerBuckets = new Map<string, number[]>();
+  const householdBuckets = new Map<string, number[]>();
+
+  const prune = (map: Map<string, number[]>, key: string, nowMs: number): number[] => {
+    const cutoff = nowMs - windowMs;
+    const kept = (map.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (kept.length === 0) map.delete(key);
+    else map.set(key, kept);
+    return kept;
+  };
+
+  return {
+    checkAllowed(callerUid: string, householdId: string, nowMs: number): boolean {
+      const callerKey = `${callerUid}::${householdId}`;
+      const callerHits = prune(callerBuckets, callerKey, nowMs);
+      const hhHits = prune(householdBuckets, householdId, nowMs);
+      return callerHits.length < maxPerCaller && hhHits.length < maxPerHousehold;
+    },
+    recordFailure(callerUid: string, householdId: string, nowMs: number): void {
+      const callerKey = `${callerUid}::${householdId}`;
+      const callerHits = prune(callerBuckets, callerKey, nowMs);
+      callerHits.push(nowMs);
+      callerBuckets.set(callerKey, callerHits);
+      const hhHits = prune(householdBuckets, householdId, nowMs);
+      hhHits.push(nowMs);
+      householdBuckets.set(householdId, hhHits);
+    },
+    recordSuccess(callerUid: string, householdId: string): void {
+      callerBuckets.delete(`${callerUid}::${householdId}`);
+    },
+  };
+}
+
+const defaultPairAttemptLimiter = createPairAttemptLimiter();
 
 const ALLOWED_PAIR_KEYS = new Set<string>([
   "householdId",
@@ -207,26 +266,53 @@ export function firestorePairDeviceStore(): PairDeviceStore {
           const prevRev = grantSnap.exists && typeof grantSnap.get("revision") === "number"
             ? (grantSnap.get("revision") as number)
             : 0;
-          const existingScopes =
-            grantSnap.exists && grantSnap.get("status") === "ACTIVE" && typeof grantSnap.get("scopes") === "object"
-              ? { ...(grantSnap.get("scopes") as Record<string, string[]>) }
+          const prevData = grantSnap.exists ? (grantSnap.data() ?? {}) : {};
+          const prevExpiresAt = prevData.expiresAt instanceof Timestamp ? prevData.expiresAt : null;
+          const isExistingActive =
+            grantSnap.exists &&
+            prevData.status === "ACTIVE" &&
+            (prevExpiresAt === null || prevExpiresAt.toMillis() > nowMs);
+
+          const existingScopes: Record<string, string[]> =
+            isExistingActive && typeof prevData.scopes === "object" && prevData.scopes !== null
+              ? { ...(prevData.scopes as Record<string, string[]>) }
               : {};
+          const priorSharedActions: string[] = isExistingActive
+            ? Array.isArray(prevData.pairedPreviousSharedAssetsActions)
+              ? [...(prevData.pairedPreviousSharedAssetsActions as string[])]
+              : Array.isArray(existingScopes["SHARED_ASSETS"])
+                ? [...existingScopes["SHARED_ASSETS"]]
+                : []
+            : [];
+
           existingScopes["SHARED_ASSETS"] = ["READ", "WRITE"];
 
-          tx.set(grantRef, {
+          const nextGrant: Record<string, unknown> = {
             targetType: "HOUSEHOLD",
             profileId: req.householdId,
             ownerAccountId,
             granteeAccountId: callerUid,
-            role: "EXTERNAL_HELPER",
+            role: isExistingActive && typeof prevData.role === "string" ? prevData.role : "EXTERNAL_HELPER",
             status: "ACTIVE",
             pairedDeviceId: deviceId,
-            effectiveFrom: Timestamp.fromMillis(nowMs),
-            expiresAt: null,
+            pairedPreviousSharedAssetsActions: priorSharedActions,
+            effectiveFrom:
+              isExistingActive && prevData.effectiveFrom instanceof Timestamp
+                ? prevData.effectiveFrom
+                : Timestamp.fromMillis(nowMs),
+            expiresAt: isExistingActive ? prevExpiresAt : null,
             scopes: existingScopes,
             revision: prevRev + 1,
             updatedAt: FieldValue.serverTimestamp(),
-          });
+          };
+          if (isExistingActive && typeof prevData.purpose === "string") {
+            nextGrant.purpose = prevData.purpose;
+          }
+          if (isExistingActive && typeof prevData.engagementId === "string") {
+            nextGrant.engagementId = prevData.engagementId;
+          }
+
+          tx.set(grantRef, nextGrant);
           grantGranted = true;
         }
 
@@ -255,6 +341,7 @@ function defaultPairDeviceDeps(): PairDeviceHttpDeps {
     store: firestorePairDeviceStore(),
     now: Date.now,
     verifyIdToken: async (idToken) => (await defaultVerifyFirebaseIdToken(idToken)).uid,
+    rateLimiter: defaultPairAttemptLimiter,
   };
 }
 
@@ -286,12 +373,26 @@ export async function handlePairDeviceHttp(
     return;
   }
 
+  const nowMs = deps.now();
+  const limiter = deps.rateLimiter ?? defaultPairAttemptLimiter;
+  if (!limiter.checkAllowed(verified.uid, validation.data.householdId, nowMs)) {
+    sendJsonError(
+      res,
+      429,
+      "RATE_LIMITED",
+      "Too many failed pairing attempts. Please wait before trying again.",
+    );
+    return;
+  }
+
   try {
-    const outcome = await deps.store.pairByTokenOrCode(verified.uid, validation.data, deps.now());
+    const outcome = await deps.store.pairByTokenOrCode(verified.uid, validation.data, nowMs);
     if (!outcome.ok) {
+      limiter.recordFailure(verified.uid, validation.data.householdId, nowMs);
       sendJsonError(res, outcome.status, outcome.error, outcome.message);
       return;
     }
+    limiter.recordSuccess(verified.uid, validation.data.householdId);
     res.status(200).json({ ok: true, ...outcome.device });
   } catch (err) {
     const errorClass = err instanceof Error ? err.name : typeof err;
