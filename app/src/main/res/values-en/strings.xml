@@ -1168,6 +1168,10 @@
     <string name="g2_s04_status_overdue">Overdue</string>
     <string name="g2_s04_details_title">Progress details</string>
     <string name="g2_s04_details_upcoming">Upcoming</string>
+    <plurals name="g2_s04_earlier">
+        <item quantity="one">Previous day</item>
+        <item quantity="other">Previous %1$d days</item>
+    </plurals>
     <string name="g2_s04_day_today">Today</string>
     <string name="g2_s04_day_yesterday">Yesterday</string>
     <string name="g2_s04_part_morning">morning</string>

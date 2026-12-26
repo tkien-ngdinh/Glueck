@@ -1167,6 +1167,9 @@
     <string name="g2_s04_status_overdue">Quá giờ</string>
     <string name="g2_s04_details_title">Chi tiết tiến độ</string>
     <string name="g2_s04_details_upcoming">Sắp tới</string>
+    <plurals name="g2_s04_earlier">
+        <item quantity="other">%1$d ngày trước</item>
+    </plurals>
     <string name="g2_s04_day_today">Hôm nay</string>
     <string name="g2_s04_day_yesterday">Hôm qua</string>
     <string name="g2_s04_part_morning">buổi sáng</string>

@@ -111,7 +111,11 @@ internal data class DaySchedule(
     val demo: Boolean = true,
     /** Recorded doses whose stock goes back at once when this person corrects them; the others wait for a stock writer. */
     val returnsStock: Set<String> = emptySet(),
-)
+    /** Doses recorded in the days before today. They can be corrected but do not count for today. */
+    val earlier: List<DayIntake> = emptyList(),
+) {
+    fun row(occurrenceId: String?): DayIntake? = (rows + earlier).firstOrNull { it.occurrence.occurrenceId == occurrenceId }
+}
 internal data class G2ActionState(val busyId: String? = null, val errorRes: Int? = null)
 
 internal abstract class G2WritingViewModel(
@@ -197,13 +201,14 @@ internal class MedicationTodayViewModel @Inject constructor(
         val maySchedule = !access.demo &&
             g2Result { access.require(profileId, CareScope.MEDICATION, CareAction.WRITE) }.isSuccess
         val data = repository.today(profileId)
-        val writable = data.rows.filter { it.tookStock() }.mapNotNull { it.stockHouseholdId }.distinct().filter { household ->
+        val recorded = (data.rows + data.earlier).filter { it.tookStock() }
+        val writable = recorded.mapNotNull { it.stockHouseholdId }.distinct().filter { household ->
             access.demo || g2Result { access.require(household, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE) }.isSuccess
         }
-        val returnsStock = data.rows.filter { it.tookStock() && it.stockHouseholdId in writable }.map { it.occurrence.occurrenceId }.toSet()
+        val returnsStock = recorded.filter { it.stockHouseholdId in writable }.map { it.occurrence.occurrenceId }.toSet()
         access.requireCurrentSession(session)
-        if (access.demo && data.rows.isEmpty()) null
-        else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo, returnsStock)
+        if (access.demo && data.rows.isEmpty() && data.earlier.isEmpty()) null
+        else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo, returnsStock, data.earlier)
     }
 
     fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) =

@@ -154,26 +154,7 @@ class S04IntakeCaptureTest {
     /** Real route: a failed correction keeps the reason, a saved one opens the dose again and shows its history. */
     @Test fun correctsADoseOnTheRoute() {
         val fixture = dependencies.medications()
-        fixture.resetForVisualReview(NOW, 1)
-        runBlocking { dependencies.auth().signOut().getOrThrow() }
-        lateinit var nav: NavHostController
-        compose.activityRule.scenario.onActivity {
-            it.setContent {
-                nav = rememberNavController()
-                CompositionLocalProvider(LocalG2ReviewTime provides NOW) {
-                    GlueckTheme(darkTheme = false, easyMode = false) {
-                        GlueckShell(AppLanguagePreference.VIETNAMESE, onSelectLanguage = {}, navController = nav, easyMode = false)
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        compose.runOnIdle { nav.navigateToTopLevelRoute(AppRoute.ProfilesComms) }
-        compose.onNode(hasContentDescription(text(R.string.g1_home_signed_out))).performClick()
-        waitFor(hasText(text(R.string.g1_account_owner)) and hasClickAction())
-        compose.onNode(hasText(text(R.string.g1_account_owner)) and hasClickAction()).performClick()
-        compose.waitForIdle()
-        compose.runOnIdle { nav.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), "profile-self-001") }
+        openRoute(rows = 1)
         val dose = hasText("Demo A") and hasClickAction()
         waitFor(dose)
         compose.onNode(dose).performScrollTo().performClick()
@@ -200,6 +181,84 @@ class S04IntakeCaptureTest {
         assertEquals(before, stock())
         hideKeyboard()
         save("S04-ROUTE-CORRECTED", "light_normal")
+    }
+
+    /** #139 on the real route: the next day, a dose recorded by mistake is opened from "Đã qua" and corrected. */
+    @Test fun earlierLightNormal() = earlierDay(dark = false, easy = false)
+    @Test fun earlierDarkNormal() = earlierDay(dark = true, easy = false)
+    @Test fun earlierLightEasy() = earlierDay(dark = false, easy = true)
+    @Test fun earlierDarkEasy() = earlierDay(dark = true, easy = true)
+
+    private fun earlierDay(dark: Boolean, easy: Boolean) {
+        val suffix = "${if (dark) "dark" else "light"}_${if (easy) "easy" else "normal"}"
+        val fixture = dependencies.medications()
+        val nav = openRoute(rows = 4, dark, easy)
+        val section = hasText(compose.activity.resources.getQuantityString(R.plurals.g2_s04_earlier, 7, 7))
+        val first = hasText("Demo 1") and hasClickAction()
+        waitFor(first)
+        val before = stock()
+        compose.onNode(first).performScrollTo().performClick()
+        button(R.string.g2_confirm_intake).performClick()
+        waitFor(hasText(text(R.string.g2_status_recorded)))
+        compose.onNode(hasContentDescription(text(R.string.g2_back)) and hasClickAction()).performClick()
+        compose.onNode(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(section).assertDoesNotExist()
+
+        // The next day, S04 opened again.
+        reviewTime = NOW + DAY
+        fixture.moveVisualReviewTo(NOW + DAY)
+        compose.runOnIdle { nav.popBackStack() }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), "profile-self-001") }
+        waitFor(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction())
+        compose.waitForIdle()
+        compose.onNode(section).assertDoesNotExist()
+        compose.onNode(hasText(text(R.string.showcase_s04_tab_past)) and hasClickAction()).performScrollTo().performClick()
+        waitFor(section)
+        save("S04-EARLIER", suffix)
+        compose.onNode(first).performScrollTo().performClick()
+        waitFor(hasText(text(R.string.g2_status_recorded)))
+        save("S04-EARLIER-DOSE", suffix)
+        compose.onNode(hasText(text(R.string.g2_correction_title)) and hasClickAction()).performClick()
+        type("Bấm nhầm hôm qua")
+        assertEquals(before - BigDecimal.ONE, stock())
+        button(R.string.g2_correction_save).performClick()
+        waitFor(hasText(text(R.string.g2_correction_history)))
+        assertEquals(before, stock())
+        hideKeyboard()
+        save("S04-EARLIER-CORRECTED", suffix)
+        compose.onNode(hasContentDescription(text(R.string.g2_back)) and hasClickAction()).performClick()
+        compose.onNode(first).assertDoesNotExist()
+        compose.onNode(hasText(text(R.string.showcase_s04_tab_today)) and hasClickAction()).performScrollTo().performClick()
+        waitFor(first)
+    }
+
+    private var reviewTime by mutableStateOf(NOW)
+
+    /** S04 of the FAKE owner on the app shell. */
+    private fun openRoute(rows: Int, dark: Boolean = false, easy: Boolean = false): NavHostController {
+        reviewTime = NOW
+        dependencies.medications().resetForVisualReview(NOW, rows)
+        runBlocking { dependencies.auth().signOut().getOrThrow() }
+        lateinit var nav: NavHostController
+        compose.activityRule.scenario.onActivity {
+            it.setContent {
+                nav = rememberNavController()
+                CompositionLocalProvider(LocalG2ReviewTime provides reviewTime) {
+                    GlueckTheme(darkTheme = dark, easyMode = easy) {
+                        GlueckShell(AppLanguagePreference.VIETNAMESE, onSelectLanguage = {}, navController = nav, easyMode = easy)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigateToTopLevelRoute(AppRoute.ProfilesComms) }
+        compose.onNode(hasContentDescription(text(R.string.g1_home_signed_out))).performClick()
+        waitFor(hasText(text(R.string.g1_account_owner)) and hasClickAction())
+        compose.onNode(hasText(text(R.string.g1_account_owner)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigateToScreen(GlueckScreen.byScreenId(ScreenId.S04), "profile-self-001") }
+        return nav
     }
 
     private fun stock() = runBlocking {

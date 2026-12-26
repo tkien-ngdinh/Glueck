@@ -135,7 +135,7 @@ Giới hạn đã biết:
 - Kiểm kê ra đúng số đang ghi thì C05 không lưu gì, nên không có dấu kiểm kê và lần sửa sau đó vẫn cộng kho. Kiểm kê từ trước khi có `lastStocktakeId` cũng vậy.
 - Người không có quyền kho xác nhận lại một lượt `PENDING` đã được kiểm kê thì vẫn dùng bút toán cũ, vì app không đọc được lô. Lô khi đó còn dư đúng lượng của lượt này, cần kiểm kê lại.
 - Bản app chưa có `lastStocktakeId` không kiểm kê được sau khi deploy Rules mới, cần cập nhật app trước.
-- S04 chỉ hiện lượt đã xác nhận trong ngày, nên lượt ghi nhầm từ hôm trước chưa sửa được trên màn. Lệnh và Rules không giới hạn ngày.
+- S04 cho mở lại lượt đã xác nhận trong 7 ngày trước hôm nay (#139), ở thẻ riêng của tab **Đã qua**, lần ghi mới nhất nằm trên. Các lượt này không tính vào danh sách và số đếm trong ngày. Khi sửa xong, lượt mở lại và nằm trong danh sách của ngày như mọi lượt chưa uống. Lượt cũ hơn 7 ngày chưa sửa được trên màn; lệnh và Rules không giới hạn ngày.
 
 Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.
 

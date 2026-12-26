@@ -98,7 +98,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class G2ViewModelTest {
-    private val now = 1_800_000_000_000L
+    private var now = 1_800_000_000_000L
     private val dispatcher = StandardTestDispatcher()
     private val cleanup = SessionCleanupRegistry()
     private val auth = FakeAuthRepository(cleanup)
@@ -219,6 +219,32 @@ class G2ViewModelTest {
         saved.reload()
         runCurrent()
         assertEquals(setOf(dose.occurrenceId), saved.screen.value.data().returnsStock)
+    }
+
+    @Test
+    fun aDoseRecordedYesterdayOpensForCorrectionAndLeavesTodayUntouched() = runVmTest {
+        owner()
+        val today = today().track()
+        runCurrent()
+        val dose = today.screen.value.data().rows.single().occurrence
+        today.confirm(dose.occurrenceId, dose.scheduleVersion)
+        runCurrent()
+        assertTrue(today.screen.value.data().earlier.isEmpty())
+        now += 86_400_000L
+        today.reload()
+        runCurrent()
+
+        val next = today.screen.value.data()
+        assertTrue(next.rows.isEmpty())
+        assertEquals(dose.occurrenceId, next.earlier.single().occurrence.occurrenceId)
+        assertEquals(next.earlier.single(), next.row(dose.occurrenceId))
+        assertEquals(setOf(dose.occurrenceId), next.returnsStock)
+
+        today.correct(dose.occurrenceId, dose.scheduleVersion, "Bấm nhầm hôm qua")
+        runCurrent()
+        val corrected = today.screen.value.data()
+        assertTrue(corrected.earlier.isEmpty())
+        assertEquals(MedicationOccurrenceStatus.SCHEDULED, corrected.row(dose.occurrenceId)?.occurrence?.status)
     }
 
     @Test
