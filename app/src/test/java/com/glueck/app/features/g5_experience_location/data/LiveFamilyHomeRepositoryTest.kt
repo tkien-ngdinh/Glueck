@@ -177,6 +177,136 @@ class LiveFamilyHomeRepositoryTest {
         assertTrue(result.exceptionOrNull() is ContractError.Unauthenticated)
     }
 
+    @Test
+    fun sortsDescendingVisitTimelineAscendingAndPicksLatestVitalByOccurredAt() = runTest {
+        val nearestVisit = VisitSummary(profileId, "visit-near", "Khám gấp", now + 2 * 3_600_000L, now, 1L)
+        val midVisit = VisitSummary(profileId, "visit-mid", "Khám định kỳ", now + 36 * 3_600_000L, now, 1L)
+        val farVisit = VisitSummary(profileId, "visit-far", "Khám tuần sau", now + 6 * 24 * 3_600_000L, now, 1L)
+        val visitsById = mapOf(
+            "visit-near" to nearestVisit,
+            "visit-mid" to midVisit,
+            "visit-far" to farVisit,
+        )
+        val repo = LiveFamilyHomeRepository(
+            profileRepository = fakeProfiles(listOf(Profile(profileId, "hh-1", "Ông An", 1950, 1L, actorId, now))),
+            accessChecker = allowAllAccess(),
+            medicationProvider = fakeMeds(emptyList()),
+            visitSummaryProvider = object : VisitSummaryProvider {
+                override suspend fun visitSummary(profileId: String, visitId: String): Result<VisitSummary> =
+                    visitsById[visitId]?.let { Result.success(it) } ?: Result.failure(ContractError.NotFound())
+            },
+            // Descending order (furthest first), matching real C01 TimelineAdapter
+            timelineAdapter = fakeTimeline(
+                listOf(farVisit, midVisit, nearestVisit).map { v ->
+                    TimelineItem(
+                        itemId = "tl-${v.visitId}",
+                        event = TimelineEvent(
+                            targetId = profileId,
+                            scope = CareScope.VISITS_REPORTS,
+                            source = SourceRef(SourceType.VISIT, v.visitId),
+                            sourceRevision = 1L,
+                            timestampUtcEpochMillis = v.scheduledAtEpochMillis,
+                        ),
+                        publishedByAccountId = actorId,
+                        createdByAccountId = actorId,
+                    )
+                },
+            ),
+            healthTimelineQuery = fakeHealthTimeline(
+                listOf(
+                    HealthTimelineEntry(
+                        source = SourceRef(SourceType.HEALTH_LOG, "log-older"),
+                        occurredAtEpochMillis = now - 5 * 3_600_000L,
+                        recordedAtEpochMillis = now - 5 * 3_600_000L,
+                        label = "Huyết áp",
+                        recordedValue = "110/70",
+                        unit = "mmHg",
+                    ),
+                    HealthTimelineEntry(
+                        source = SourceRef(SourceType.HEALTH_LOG, "log-newest"),
+                        occurredAtEpochMillis = now - 30 * 60_000L,
+                        recordedAtEpochMillis = now - 30 * 60_000L,
+                        label = "Huyết áp",
+                        recordedValue = "135/85",
+                        unit = "mmHg",
+                    ),
+                ),
+            ),
+            locationShareContract = fakeLocations(emptyList()),
+            clock = { now },
+        )
+
+        val snapshot = repo.loadHomeSnapshot(actorId, profileId, 0, 0).getOrThrow()
+        val visitIds = snapshot.queue.filter { it.id.startsWith("queue-visit-") }.map { it.id }
+        assertEquals(listOf("queue-visit-visit-near", "queue-visit-visit-mid"), visitIds)
+        assertTrue(snapshot.queue.any { it.id == "queue-health-log-newest" && it.title.contains("135/85") })
+        assertTrue(snapshot.queue.none { it.id == "queue-health-log-older" })
+    }
+
+    @Test
+    fun propagatesVisibleProfilesFailureInsteadOfReturningEmptySuccess() = runTest {
+        val repo = LiveFamilyHomeRepository(
+            profileRepository = object : ProfileRepository {
+                override suspend fun visibleProfiles(): Result<List<Profile>> =
+                    Result.failure(ContractError.Network("Offline"))
+                override suspend fun profile(profileId: String): Result<Profile> =
+                    Result.failure(ContractError.Network("Offline"))
+                override suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate) =
+                    Result.failure<Profile>(ContractError.Forbidden())
+                override suspend fun healthHistory(profileId: String) = Result.success(emptyList<HealthHistoryEntry>())
+                override suspend fun saveHealthHistory(profileId: String, draft: HealthHistoryDraft, baseRevision: Long?) =
+                    Result.failure<HealthHistoryEntry>(ContractError.Forbidden())
+                override suspend fun healthHistoryRevisions(profileId: String, entryId: String) =
+                    Result.success(emptyList<HealthHistoryEntry>())
+            },
+            accessChecker = allowAllAccess(),
+            medicationProvider = fakeMeds(emptyList()),
+            visitSummaryProvider = fakeVisits(null),
+            timelineAdapter = fakeTimeline(emptyList()),
+            healthTimelineQuery = fakeHealthTimeline(emptyList()),
+            locationShareContract = fakeLocations(emptyList()),
+            clock = { now },
+        )
+
+        val result = repo.loadHomeSnapshot(actorId, profileId, 0, 0)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is ContractError.Network)
+    }
+
+    @Test
+    fun blankProfileIdResolvesFirstVisibleProfileWithoutCallingSingleProfileLookup() = runTest {
+        var singleProfileCalls = 0
+        val repo = LiveFamilyHomeRepository(
+            profileRepository = object : ProfileRepository {
+                override suspend fun visibleProfiles(): Result<List<Profile>> = Result.success(
+                    listOf(Profile(profileId, "hh-1", "Ông An", 1950, 1L, actorId, now)),
+                )
+                override suspend fun profile(profileId: String): Result<Profile> {
+                    singleProfileCalls++
+                    return Result.failure(ContractError.Forbidden("Must not query blank profile"))
+                }
+                override suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate) =
+                    Result.failure<Profile>(ContractError.Forbidden())
+                override suspend fun healthHistory(profileId: String) = Result.success(emptyList<HealthHistoryEntry>())
+                override suspend fun saveHealthHistory(profileId: String, draft: HealthHistoryDraft, baseRevision: Long?) =
+                    Result.failure<HealthHistoryEntry>(ContractError.Forbidden())
+                override suspend fun healthHistoryRevisions(profileId: String, entryId: String) =
+                    Result.success(emptyList<HealthHistoryEntry>())
+            },
+            accessChecker = allowAllAccess(),
+            medicationProvider = fakeMeds(emptyList()),
+            visitSummaryProvider = fakeVisits(null),
+            timelineAdapter = fakeTimeline(emptyList()),
+            healthTimelineQuery = fakeHealthTimeline(emptyList()),
+            locationShareContract = fakeLocations(emptyList()),
+            clock = { now },
+        )
+
+        val snapshot = repo.loadHomeSnapshot(actorId, "", 0, 0).getOrThrow()
+        assertEquals(0, singleProfileCalls)
+        assertEquals(profileId, snapshot.profileId)
+    }
+
     private fun occurrence(id: String, name: String, dueAt: Long) = MedicationOccurrence(
         occurrenceId = id,
         scheduleId = "sched-$id",

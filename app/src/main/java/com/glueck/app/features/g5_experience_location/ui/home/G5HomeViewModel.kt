@@ -132,7 +132,7 @@ class G5HomeViewModel internal constructor(
                         return@collectLatest
                     }
                     _conflicts.value = conflictList
-                    val profileId = activeProfile ?: "profile-self-001"
+                    val profileId = activeProfile.orEmpty()
                     repository.loadHomeSnapshot(uid, profileId, pendingCount, conflictList.size)
                         .onSuccess { snapshot ->
                             val resolvedId = snapshot.profileId

@@ -1898,7 +1898,7 @@ before shift transfer.</string>
     <string name="g3_link_child_explanation">The child profile has its own sharing permissions.</string>
     <string name="g3_linked_children">Linked child profiles</string>
     <string name="g3_goal_paused_edit_note">This goal is paused; the new target will apply once you resume the goal.</string>
-    <string name="g5_s13_active_profile_label">Active profile: %1$s</string>
+    <string name="g5_s13_location_shortcut_sub">Time-limited location share</string>
     <string name="g5_s13_switch_profile">Switch</string>
     <string name="g5_s13_switch_profile_title">Select family profile</string>
     <string name="g5_s13_selected_badge">Selected</string>

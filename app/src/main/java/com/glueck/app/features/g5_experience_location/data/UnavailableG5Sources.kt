@@ -7,9 +7,6 @@ import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.LocationShareSession
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
-import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
-import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
-import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 
 private fun <T> unavailable(feature: String): Result<T> =
@@ -33,30 +30,6 @@ internal object UnavailableLocationShareContract : LocationShareContract {
         profileId: String?,
         nowEpochMillis: Long?,
     ): Result<List<LocationShareSession>> = unavailable("C24 LocationShareContract")
-}
-
-internal object UnavailableFamilyHomeRepository : FamilyHomeRepository {
-    override suspend fun loadHomeSnapshot(
-        actorId: String,
-        profileId: String,
-        pendingSyncCount: Int,
-        conflictCount: Int,
-    ): Result<FamilyHomeSnapshot> = Result.success(
-        // C13 has no cloud source yet: show an honest empty home (only real sync counters) instead of an error.
-        FamilyHomeSnapshot(
-            profileId = profileId,
-            profileName = "",
-            queue = emptyList(),
-            widget = WidgetPreviewData(
-                profileName = "",
-                nextMedicationTitle = null,
-                nextMedicationTime = null,
-                pendingSyncCount = pendingSyncCount,
-                conflictCount = conflictCount,
-                activeLocationShareCount = 0,
-            ),
-        ),
-    )
 }
 
 internal object UnavailableVietnameseAssistantRepository : VietnameseAssistantRepository {

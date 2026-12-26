@@ -83,7 +83,7 @@ class G5HomeViewModelTest {
                 conflictCount: Int,
             ): Result<FamilyHomeSnapshot> {
                 loadedProfiles += profileId
-                val resolvedId = if (profileId == "profile-self-001") "profile-real-1" else profileId
+                val resolvedId = if (profileId.isBlank()) "profile-real-1" else profileId
                 val resolvedName = if (resolvedId == "profile-real-1") "Ông An" else "Bé Bông"
                 return Result.success(
                     FamilyHomeSnapshot(

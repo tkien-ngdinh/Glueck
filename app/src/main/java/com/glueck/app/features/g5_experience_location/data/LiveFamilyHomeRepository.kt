@@ -25,6 +25,8 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Live implementation of [FamilyHomeRepository] for S13 (C13) in EMULATOR / FIREBASE modes.
@@ -76,16 +78,34 @@ class LiveFamilyHomeRepository internal constructor(
         }
 
         val now = clock()
-        val visibleProfiles = profileRepository.visibleProfiles()
-            .getOrNull()
+        val visibleResult = profileRepository.visibleProfiles()
+        val visibleProfiles = visibleResult.getOrNull()
             .orEmpty()
             .map { HomeProfileOption(profileId = it.profileId, displayName = it.displayName) }
 
-        val resolvedProfile = visibleProfiles.firstOrNull { it.profileId == profileId }
-            ?: profileRepository.profile(profileId).getOrNull()?.let {
+        val matchInVisible = if (profileId.isNotBlank()) {
+            visibleProfiles.firstOrNull { it.profileId == profileId }
+        } else {
+            null
+        }
+        val singleProfileResult = if (matchInVisible == null && profileId.isNotBlank()) {
+            profileRepository.profile(profileId)
+        } else {
+            null
+        }
+        val resolvedProfile = matchInVisible
+            ?: singleProfileResult?.getOrNull()?.let {
                 HomeProfileOption(profileId = it.profileId, displayName = it.displayName)
             }
             ?: visibleProfiles.firstOrNull()
+
+        if (resolvedProfile == null && (visibleResult.isFailure || singleProfileResult?.isFailure == true)) {
+            return Result.failure(
+                visibleResult.exceptionOrNull()
+                    ?: singleProfileResult?.exceptionOrNull()
+                    ?: ContractError.Network("Failed to load profile"),
+            )
+        }
 
         val activeProfileId = resolvedProfile?.profileId ?: profileId
         val activeProfileName = resolvedProfile?.displayName.orEmpty()
@@ -109,67 +129,120 @@ class LiveFamilyHomeRepository internal constructor(
             )
         }
 
+        // Run independent scope-checked queries concurrently for snappy S13 load & profile switching.
+        val (sortedMeds, activeLocations, visitSummaries, latestVital) = coroutineScope {
+            val medsDeferred = async {
+                if (hasReadAccess(actorId, activeProfileId, CareScope.MEDICATION)) {
+                    medicationProvider.openIntakes(
+                        profileId = activeProfileId,
+                        fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
+                        untilExclusiveEpochMillis = now + TWELVE_HOURS_MILLIS,
+                    ).getOrNull()?.items.orEmpty().sortedBy { it.dueAtEpochMillis }
+                } else {
+                    emptyList()
+                }
+            }
+            val locationsDeferred = async {
+                if (hasReadAccess(actorId, activeProfileId, CareScope.LOCATION_SHARING)) {
+                    locationShareContract.getVisibleSessions(
+                        actorId = actorId,
+                        profileId = activeProfileId,
+                        nowEpochMillis = now,
+                    ).getOrNull().orEmpty().filter { it.status == LocationShareStatus.ACTIVE }
+                } else {
+                    emptyList()
+                }
+            }
+            val visitsDeferred = async {
+                if (hasReadAccess(actorId, activeProfileId, CareScope.VISITS_REPORTS)) {
+                    val visitItems = timelineAdapter.timeline(
+                        TimelineQuery(
+                            targetId = activeProfileId,
+                            fromInclusiveEpochMillis = now - TWO_HOURS_MILLIS,
+                            untilExclusiveEpochMillis = now + SEVEN_DAYS_MILLIS,
+                            sourceTypes = setOf(SourceType.VISIT),
+                            limit = 10,
+                        ),
+                    ).getOrNull()?.items.orEmpty()
+
+                    // TimelineAdapter returns newest/furthest first; sort ascending to surface nearest visits first.
+                    visitItems
+                        .sortedBy { it.event.timestampUtcEpochMillis }
+                        .take(MAX_VISIT_ITEMS)
+                        .mapNotNull { item ->
+                            visitSummaryProvider.visitSummary(
+                                profileId = activeProfileId,
+                                visitId = item.event.source.sourceId,
+                            ).getOrNull()
+                        }
+                } else {
+                    emptyList()
+                }
+            }
+            val vitalDeferred = async {
+                if (hasReadAccess(actorId, activeProfileId, CareScope.HEALTH_TRACKING)) {
+                    healthTimelineQuery.healthTimeline(
+                        profileId = activeProfileId,
+                        fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
+                        untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
+                    ).getOrNull()?.entries?.maxByOrNull { it.occurredAtEpochMillis }
+                } else {
+                    null
+                }
+            }
+
+            Quadruple(
+                medsDeferred.await(),
+                locationsDeferred.await(),
+                visitsDeferred.await(),
+                vitalDeferred.await(),
+            )
+        }
+
         // 2. C04 Medications (overdue first, then upcoming within 12h)
         var nextMedTitle: String? = null
         var nextMedTime: String? = null
-        val canReadMeds = hasReadAccess(actorId, activeProfileId, CareScope.MEDICATION)
-        if (canReadMeds) {
-            val openIntakes = medicationProvider.openIntakes(
-                profileId = activeProfileId,
-                fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
-                untilExclusiveEpochMillis = now + TWELVE_HOURS_MILLIS,
-            ).getOrNull()?.items.orEmpty()
-
-            val sortedMeds = openIntakes.sortedBy { it.dueAtEpochMillis }
-            sortedMeds.take(MAX_MED_ITEMS).forEach { occ ->
-                val isOverdue = occ.dueAtEpochMillis < now
-                val isDueSoon = !isOverdue && (occ.dueAtEpochMillis - now) <= ONE_HOUR_MILLIS
-                val timeLabel = formatTime(occ.dueAtEpochMillis)
-                if (nextMedTitle == null) {
-                    nextMedTitle = "${occ.product.displayName} ${occ.product.strengthText.orEmpty()}".trim()
-                    nextMedTime = timeLabel
-                }
-                val title = "${occ.product.displayName} ${occ.product.strengthText.orEmpty()}".trim()
-                val subtitle = buildString {
-                    append(if (isOverdue) tr("Quá giờ lúc $timeLabel", "Overdue since $timeLabel") else tr("Đến giờ lúc $timeLabel", "Due at $timeLabel"))
-                    occ.doseText?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                }
-                val reason = when {
-                    isOverdue -> tr("Ưu tiên 2 · Liều thuốc quá giờ", "Priority 2 · Overdue medication")
-                    isDueSoon -> tr("Ưu tiên 3 · Liều thuốc sắp đến (< 1 giờ)", "Priority 3 · Due within 1 hour")
-                    else -> tr("Ưu tiên 4 · Liều thuốc trong 12 giờ tới", "Priority 4 · Upcoming within 12 hours")
-                }
-                rawItems.add(
-                    FamilyQueueItem(
-                        id = "queue-med-${occ.occurrenceId}",
-                        title = title,
-                        subtitle = subtitle,
-                        category = QueueCategory.MEDICATION,
-                        urgent = isOverdue || isDueSoon,
-                        targetScreen = ScreenId.S04,
-                        priorityReason = reason,
-                        priorityOrder = when {
-                            isOverdue -> 20
-                            isDueSoon -> 30
-                            else -> 40
-                        },
-                        timeLabel = timeLabel,
-                    ),
-                )
+        sortedMeds.take(MAX_MED_ITEMS).forEach { occ ->
+            val isOverdue = occ.dueAtEpochMillis < now
+            val isDueSoon = !isOverdue && (occ.dueAtEpochMillis - now) <= ONE_HOUR_MILLIS
+            val timeLabel = formatTime(occ.dueAtEpochMillis)
+            if (nextMedTitle == null) {
+                nextMedTitle = "${occ.product.displayName} ${occ.product.strengthText.orEmpty()}".trim()
+                nextMedTime = timeLabel
             }
+            val title = "${occ.product.displayName} ${occ.product.strengthText.orEmpty()}".trim()
+            val subtitle = buildString {
+                append(
+                    if (isOverdue) tr("Quá giờ lúc $timeLabel", "Overdue since $timeLabel")
+                    else tr("Đến giờ lúc $timeLabel", "Due at $timeLabel"),
+                )
+                occ.doseText?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+            }
+            val reason = when {
+                isOverdue -> tr("Ưu tiên 2 · Liều thuốc quá giờ", "Priority 2 · Overdue medication")
+                isDueSoon -> tr("Ưu tiên 3 · Liều thuốc sắp đến (< 1 giờ)", "Priority 3 · Due within 1 hour")
+                else -> tr("Ưu tiên 4 · Liều thuốc trong 12 giờ tới", "Priority 4 · Upcoming within 12 hours")
+            }
+            rawItems.add(
+                FamilyQueueItem(
+                    id = "queue-med-${occ.occurrenceId}",
+                    title = title,
+                    subtitle = subtitle,
+                    category = QueueCategory.MEDICATION,
+                    urgent = isOverdue || isDueSoon,
+                    targetScreen = ScreenId.S04,
+                    priorityReason = reason,
+                    priorityOrder = when {
+                        isOverdue -> 20
+                        isDueSoon -> 30
+                        else -> 40
+                    },
+                    timeLabel = timeLabel,
+                ),
+            )
         }
 
         // 3. C24 Active location sharing sessions
-        val canReadLocation = hasReadAccess(actorId, activeProfileId, CareScope.LOCATION_SHARING)
-        val activeLocations = if (canReadLocation) {
-            locationShareContract.getVisibleSessions(
-                actorId = actorId,
-                profileId = activeProfileId,
-                nowEpochMillis = now,
-            ).getOrNull().orEmpty().filter { it.status == LocationShareStatus.ACTIVE }
-        } else {
-            emptyList()
-        }
         if (activeLocations.isNotEmpty()) {
             val hasSos = activeLocations.any { it.isEmergencySos }
             rawItems.add(
@@ -195,74 +268,47 @@ class LiveFamilyHomeRepository internal constructor(
             )
         }
 
-        // 4. C06 Upcoming visits via TimelineAdapter + VisitSummaryProvider
-        val canReadVisits = hasReadAccess(actorId, activeProfileId, CareScope.VISITS_REPORTS)
-        if (canReadVisits) {
-            val visitItems = timelineAdapter.timeline(
-                TimelineQuery(
-                    targetId = activeProfileId,
-                    fromInclusiveEpochMillis = now - TWO_HOURS_MILLIS,
-                    untilExclusiveEpochMillis = now + SEVEN_DAYS_MILLIS,
-                    sourceTypes = setOf(SourceType.VISIT),
-                    limit = 5,
+        // 4. C06 Upcoming visits
+        visitSummaries.forEach { summary ->
+            val within24h = (summary.scheduledAtEpochMillis - now) <= TWENTY_FOUR_HOURS_MILLIS
+            rawItems.add(
+                FamilyQueueItem(
+                    id = "queue-visit-${summary.visitId}",
+                    title = summary.title,
+                    subtitle = tr(
+                        "Lịch khám lúc ${formatDateTime(summary.scheduledAtEpochMillis)}",
+                        "Visit at ${formatDateTime(summary.scheduledAtEpochMillis)}",
+                    ),
+                    category = QueueCategory.HEALTH,
+                    urgent = within24h,
+                    targetScreen = ScreenId.S06,
+                    priorityReason = if (within24h) {
+                        tr("Ưu tiên 3 · Lịch khám trong 24 giờ tới", "Priority 3 · Visit within 24 hours")
+                    } else {
+                        tr("Ưu tiên 5 · Lịch khám 7 ngày tới", "Priority 5 · Visit within 7 days")
+                    },
+                    priorityOrder = if (within24h) 35 else 55,
+                    timeLabel = formatTime(summary.scheduledAtEpochMillis),
                 ),
-            ).getOrNull()?.items.orEmpty()
-
-            visitItems.take(MAX_VISIT_ITEMS).forEach { item ->
-                val summary = visitSummaryProvider.visitSummary(
-                    profileId = activeProfileId,
-                    visitId = item.event.source.sourceId,
-                ).getOrNull()
-                if (summary != null) {
-                    val within24h = (summary.scheduledAtEpochMillis - now) <= TWENTY_FOUR_HOURS_MILLIS
-                    rawItems.add(
-                        FamilyQueueItem(
-                            id = "queue-visit-${summary.visitId}",
-                            title = summary.title,
-                            subtitle = tr(
-                                "Lịch khám lúc ${formatDateTime(summary.scheduledAtEpochMillis)}",
-                                "Visit at ${formatDateTime(summary.scheduledAtEpochMillis)}",
-                            ),
-                            category = QueueCategory.HEALTH,
-                            urgent = within24h,
-                            targetScreen = ScreenId.S06,
-                            priorityReason = if (within24h) {
-                                tr("Ưu tiên 3 · Lịch khám trong 24 giờ tới", "Priority 3 · Visit within 24 hours")
-                            } else {
-                                tr("Ưu tiên 5 · Lịch khám 7 ngày tới", "Priority 5 · Visit within 7 days")
-                            },
-                            priorityOrder = if (within24h) 35 else 55,
-                            timeLabel = formatTime(summary.scheduledAtEpochMillis),
-                        ),
-                    )
-                }
-            }
+            )
         }
 
         // 5. C07 Latest vital reading
-        val canReadTracking = hasReadAccess(actorId, activeProfileId, CareScope.HEALTH_TRACKING)
-        if (canReadTracking) {
-            val latestVital = healthTimelineQuery.healthTimeline(
-                profileId = activeProfileId,
-                fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
-                untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
-            ).getOrNull()?.entries?.firstOrNull()
-            if (latestVital != null) {
-                val unit = latestVital.unit?.let { " $it" }.orEmpty()
-                rawItems.add(
-                    FamilyQueueItem(
-                        id = "queue-health-${latestVital.source.sourceId}",
-                        title = "${latestVital.label}: ${latestVital.recordedValue}$unit",
-                        subtitle = tr("Chỉ số sức khỏe ghi nhận gần nhất", "Most recent health reading"),
-                        category = QueueCategory.HEALTH,
-                        urgent = false,
-                        targetScreen = ScreenId.S07,
-                        priorityReason = tr("Ưu tiên 6 · Nhật ký sức khỏe gần nhất", "Priority 6 · Latest health reading"),
-                        priorityOrder = 60,
-                        timeLabel = formatTime(latestVital.occurredAtEpochMillis),
-                    ),
-                )
-            }
+        if (latestVital != null) {
+            val unit = latestVital.unit?.let { " $it" }.orEmpty()
+            rawItems.add(
+                FamilyQueueItem(
+                    id = "queue-health-${latestVital.source.sourceId}",
+                    title = "${latestVital.label}: ${latestVital.recordedValue}$unit",
+                    subtitle = tr("Chỉ số sức khỏe ghi nhận gần nhất", "Most recent health reading"),
+                    category = QueueCategory.HEALTH,
+                    urgent = false,
+                    targetScreen = ScreenId.S07,
+                    priorityReason = tr("Ưu tiên 6 · Nhật ký sức khỏe gần nhất", "Priority 6 · Latest health reading"),
+                    priorityOrder = 60,
+                    timeLabel = formatTime(latestVital.occurredAtEpochMillis),
+                ),
+            )
         }
 
         // 6. T03 Pending outbox indicator (if no conflict card already surfaced)
@@ -325,6 +371,8 @@ class LiveFamilyHomeRepository internal constructor(
 
     private fun tr(vi: String, en: String): String =
         if (Locale.getDefault().language == "en") en else vi
+
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private companion object {
         const val ONE_HOUR_MILLIS = 60L * 60L * 1000L

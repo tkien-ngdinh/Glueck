@@ -1073,12 +1073,12 @@ fun G5HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(spacing.sm))
                         Text(
-                            text = stringResource(R.string.showcase_s13_profile_2_name),
+                            text = stringResource(R.string.screen_s24_title),
                             style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = stringResource(R.string.showcase_s13_profile_2_sub),
+                            text = stringResource(R.string.g5_s13_location_shortcut_sub),
                             style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                             color = extended.textMuted,
                         )

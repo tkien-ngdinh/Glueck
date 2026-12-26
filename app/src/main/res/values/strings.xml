@@ -1897,7 +1897,7 @@ trước khi chuyển ca.</string>
     <string name="g3_link_child_explanation">Hồ sơ bé có quyền chia sẻ riêng.</string>
     <string name="g3_linked_children">Hồ sơ bé đã liên kết</string>
     <string name="g3_goal_paused_edit_note">Mục tiêu đang tạm dừng; mức mới sẽ áp dụng khi bạn tiếp tục mục tiêu.</string>
-    <string name="g5_s13_active_profile_label">Hồ sơ đang xem: %1$s</string>
+    <string name="g5_s13_location_shortcut_sub">Chia sẻ vị trí có thời hạn</string>
     <string name="g5_s13_switch_profile">Đổi</string>
     <string name="g5_s13_switch_profile_title">Chọn hồ sơ gia đình</string>
     <string name="g5_s13_selected_badge">Đang chọn</string>

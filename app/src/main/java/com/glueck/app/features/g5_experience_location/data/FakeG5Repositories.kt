@@ -202,22 +202,23 @@ class FakeFamilyHomeRepository internal constructor(
     ): Result<FamilyHomeSnapshot> {
         if (actorId.isBlank()) return Result.failure(ContractError.Unauthenticated())
 
+        val effectiveProfileId = profileId.ifBlank { "profile-self-001" }
         val now = clock()
         val upcoming = medicationProvider.openIntakes(
-            profileId = profileId,
+            profileId = effectiveProfileId,
             fromInclusiveEpochMillis = now - 4 * ONE_HOUR_MILLIS,
             untilExclusiveEpochMillis = now + 12 * ONE_HOUR_MILLIS,
         ).getOrNull()
 
         val timeline = healthTimelineQuery.healthTimeline(
-            profileId = profileId,
+            profileId = effectiveProfileId,
             fromInclusiveEpochMillis = now - TWENTY_FOUR_HOURS_MILLIS,
             untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
         ).getOrNull()
 
         val visibleLocations = locationShareContract.getVisibleSessions(
             actorId = actorId,
-            profileId = profileId,
+            profileId = effectiveProfileId,
             nowEpochMillis = now,
         ).getOrNull().orEmpty().count { it.status == LocationShareStatus.ACTIVE }
 
