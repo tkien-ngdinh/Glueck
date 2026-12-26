@@ -1,6 +1,7 @@
 package com.glueck.app.features.g4_care_coordination.ui
 
 import androidx.annotation.StringRes
+import android.os.Build
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,7 +19,13 @@ import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.contracts.PushEventPayload
 import com.glueck.app.core.contracts.PushEventType
 import com.glueck.app.core.contracts.PushGenericTitleKey
+import com.glueck.app.features.g4_care_coordination.data.C22QrCodec
+import com.glueck.app.features.g4_care_coordination.data.C22ScannedCode
 import com.glueck.app.features.g4_care_coordination.data.CareAssetItem
+import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenItem
+import com.glueck.app.features.g4_care_coordination.data.DevicePairTokenStatus
+import com.glueck.app.features.g4_care_coordination.data.PairedDeviceItem
+import com.glueck.app.features.g4_care_coordination.data.PairedDeviceStatus
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
 import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
 import com.glueck.app.features.g4_care_coordination.data.CreateGrantRequest
@@ -819,6 +826,16 @@ data class S10UiState(
             S10ScheduleDefaults.timeSlots[1]
         }
 
+    /** True when the signed-in user is the profile owner or the currently assigned helper of [shift]. */
+    fun canRequestReplacementFor(shift: SupportShiftItem): Boolean {
+        if (shift.status != com.glueck.app.features.g4_care_coordination.data.ShiftStatus.CLAIMED) return false
+        if (engagement?.status == com.glueck.app.features.g4_care_coordination.data.EngagementStatus.CLOSED) return false
+        if (currentActorUid.isBlank()) return true
+        val isOwner = currentActorSide == "OWNER_SIDE" ||
+            (engagement?.ownerAccountId?.isNotBlank() == true && engagement.ownerAccountId == currentActorUid)
+        return isOwner || shift.assignedHelperUid == currentActorUid
+    }
+
     /** True when the signed-in user is on the opposite party allowed to accept the pending proposal. */
     val canCurrentActorAcceptProposal: Boolean
         get() {
@@ -1326,6 +1343,88 @@ class S10SupportShiftsViewModel internal constructor(
         }
     }
 
+    /**
+     * Creates a real C23 shift replacement request from a CLAIMED C10 shift using verified
+     * active helper accounts from C02 grants, then invokes [onCreated] with the new requestId.
+     */
+    fun requestShiftReplacement(
+        shift: SupportShiftItem,
+        onCreated: (String) -> Unit,
+    ) {
+        val currentEng = uiState.value.engagement
+        viewModelScope.launch {
+            val session = authRepository.currentSession.value
+            val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+            val origUid = shift.assignedHelperUid.orEmpty()
+            val candidates = buildList<ReplacementCandidate> {
+                grants.forEach { grant ->
+                    val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                    val sameEng = grant.engagementId == null || grant.engagementId == shift.engagementId
+                    val canShift = CareScope.SUPPORT_SHIFTS in grant.scopes
+                    val uid = grant.granteeAccountId
+                    if (active && sameEng && canShift && uid.isNotBlank() && uid != origUid && uid != session.uid) {
+                        add(
+                            ReplacementCandidate(
+                                candidateId = "cand-${uid.take(12)}",
+                                displayName = if (uid == currentEng?.acceptedByAccountId && currentEng.helperName.isNotBlank()) currentEng.helperName else "Người hỗ trợ · ${uid.take(8)}",
+                                hasOverlapConflict = false,
+                                offered = false,
+                                accountId = uid,
+                                invited = true,
+                            ),
+                        )
+                    }
+                }
+                val ownerUid = currentEng?.ownerAccountId?.takeIf { it.isNotBlank() }
+                    ?: grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                if (isEmpty() && !ownerUid.isNullOrBlank() && ownerUid != origUid && ownerUid != session.uid) {
+                    add(
+                        ReplacementCandidate(
+                            candidateId = "cand-owner",
+                            displayName = "Chủ hồ sơ",
+                            hasOverlapConflict = false,
+                            offered = false,
+                            accountId = ownerUid,
+                            invited = true,
+                        ),
+                    )
+                }
+            }.distinctBy { it.accountId }
+
+            if (candidates.isEmpty()) {
+                localState.update {
+                    it.copy(feedback = G4FeedbackMessage(R.string.g4_c23_err_no_replacement_candidates, isError = true))
+                }
+                return@launch
+            }
+
+            repository.createReplacementRequest(
+                profileId = profileId,
+                engagementId = shift.engagementId,
+                shiftId = shift.shiftId,
+                shiftTimeLabel = "${shift.dayLabel} · ${shift.timeWindowLabel()}",
+                originalHelperName = shift.assignedHelperName ?: resolvedActorName("Người hỗ trợ"),
+                reason = "Cần người hỗ trợ thay ca",
+                handoffNote = "",
+                scopePreview = currentEng?.scopeSummary ?: "Hỗ trợ theo ca và bàn giao chăm sóc",
+                pendingTasksCount = 0,
+                candidates = candidates,
+                shiftDayLabel = shift.dayLabel,
+                shiftStartHour = shift.startHour,
+                shiftEndHour = shift.endHour,
+                originalHelperUid = origUid,
+            ).fold(
+                onSuccess = { created ->
+                    notifySyncHintPush(shift.engagementId)
+                    onCreated(created.requestId)
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
     private fun notifySyncHintPush(engagementId: String) {
         val dispatcher = backendPushDispatcher ?: return
         val session = authRepository.currentSession.value
@@ -1377,39 +1476,231 @@ class S10SupportShiftsViewModel internal constructor(
 data class S22UiState(
     val householdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
     val assets: List<CareAssetItem> = emptyList(),
+    val activePairToken: DevicePairTokenItem? = null,
+    val pairedDevices: List<PairedDeviceItem> = emptyList(),
+    val lastPairedDeviceId: String? = null,
+    val isCurrentDeviceRevoked: Boolean = false,
+    val canCreatePairToken: Boolean = true,
     val qrInput: String = "",
     val conditionNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 )
 
 @HiltViewModel
-class S22SharedAssetsViewModel @Inject constructor(
+class S22SharedAssetsViewModel internal constructor(
     private val repository: G4CareRepository,
+    private val authRepository: AuthRepository?,
+    private val accessRepository: G4AccessManagementRepository?,
+    private val backendPushDispatcher: GlueckBackendPushDispatcher?,
     savedStateHandle: SavedStateHandle,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository,
+        accessRepository: G4AccessManagementRepository,
+        backendPushDispatcher: GlueckBackendPushDispatcher,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        backendPushDispatcher = backendPushDispatcher,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
+
+    constructor(
+        repository: G4CareRepository,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = null,
+        accessRepository = null,
+        backendPushDispatcher = null,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
 
     private val householdId: String =
         savedStateHandle.get<String>("householdId") ?: FakeAccessChecker.DEFAULT_HOUSEHOLD_ID
 
     private val localState = MutableStateFlow(S22UiState(householdId = householdId))
+    private val streamRefreshTrigger = MutableStateFlow(0)
+
+    private val expiryTick = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val assetsFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observeAssets(householdId).catch { emit(emptyList()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pairTokenFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observeActivePairToken(householdId).catch { emit(null) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pairedDevicesFlow = streamRefreshTrigger.flatMapLatest {
+        repository.observePairedDevices(householdId).catch { emit(emptyList()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val canCreatePairTokenFlow = streamRefreshTrigger.flatMapLatest {
+        flow {
+            val allowed = if (authRepository == null) true else repository.isHouseholdOwner(householdId)
+            emit(allowed)
+        }
+    }
+
+    private val ownerAndLocalFlow = combine(canCreatePairTokenFlow, localState) { isOwner, local ->
+        isOwner to local
+    }
 
     val uiState: StateFlow<S22UiState> = combine(
-        repository.observeAssets(householdId),
-        localState,
-    ) { assets, local ->
-        local.copy(assets = assets)
+        assetsFlow,
+        pairTokenFlow,
+        pairedDevicesFlow,
+        expiryTick,
+        ownerAndLocalFlow,
+    ) { assets, activePairToken, pairedDevices, _, ownerAndLocal ->
+        val (canCreateToken, local) = ownerAndLocal
+        val nowMillis = clock()
+        val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
+        val trackedDevice = local.lastPairedDeviceId?.let { id ->
+            pairedDevices.firstOrNull { it.deviceId == id }
+        }
+        val selfDevices = if (!sessionUid.isNullOrBlank()) {
+            pairedDevices.filter { it.pairedAccountId == sessionUid && it.ownerAccountId != sessionUid }
+        } else {
+            emptyList()
+        }
+        val revokedNow = (trackedDevice?.status == PairedDeviceStatus.REVOKED) ||
+            (selfDevices.isNotEmpty() && selfDevices.all { it.status == PairedDeviceStatus.REVOKED })
+        val liveToken = activePairToken?.takeIf {
+            it.status == DevicePairTokenStatus.ACTIVE && it.expiresAtEpochMillis > nowMillis
+        }
+        local.copy(
+            assets = assets,
+            activePairToken = liveToken,
+            pairedDevices = pairedDevices,
+            isCurrentDeviceRevoked = revokedNow,
+            canCreatePairToken = canCreateToken,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = S22UiState(householdId = householdId),
     )
 
+    /** Re-evaluates active pairing token expiration against [clock] without an infinite ticker. */
+    fun refreshPairTokenExpiry() = expiryTick.update { it + 1 }
+
     fun onQrInputChanged(value: String) = localState.update { it.copy(qrInput = value, feedback = null) }
     fun onConditionNoteChanged(value: String) = localState.update { it.copy(conditionNoteInput = value) }
 
+    /** Creates a new single-use QR device-pairing token valid for 15 minutes. */
+    fun generatePairToken() {
+        viewModelScope.launch {
+            repository.createPairToken(householdId = householdId, ttlMinutes = 15).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(feedback = G4FeedbackMessage(R.string.g4_c22_msg_token_created))
+                    }
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
+    /**
+     * Routes a scanned CameraX/ML Kit barcode or manually entered code to either:
+     * - C22 device pairing ('GLUECK-PAIR|...' or 'GLK-PAIR-...')
+     * - Shared care asset QR check-in ('GLUECK-ASSET-...' or asset code)
+     */
+    fun handleScannedOrManualCode(rawCode: String) {
+        when (val parsed = C22QrCodec.parseQrCode(rawCode)) {
+            is C22ScannedCode.PairToken,
+            is C22ScannedCode.ManualPairCode,
+            -> pairDeviceByQr(rawCode)
+
+            is C22ScannedCode.AssetCode -> {
+                localState.update { it.copy(qrInput = parsed.qrCode) }
+                checkInByQr(qrCode = parsed.qrCode, borrowerName = resolvedActorName("Quỳnh"))
+            }
+
+            C22ScannedCode.Invalid -> {
+                localState.update {
+                    it.copy(feedback = G4FeedbackMessage(R.string.g4_c22_err_invalid_qr, isError = true))
+                }
+            }
+        }
+    }
+
+    /** Atomically pairs this Android device via a single-use QR pairing token. */
+    fun pairDeviceByQr(
+        rawQrPayload: String,
+        deviceName: String = resolvedDeviceModelName(),
+        pairedDisplayName: String = resolvedActorName("Người hỗ trợ"),
+    ) {
+        viewModelScope.launch {
+            repository.pairDeviceByQr(
+                rawQrPayload = rawQrPayload,
+                deviceName = deviceName,
+                pairedDisplayName = pairedDisplayName,
+                fallbackHouseholdId = householdId,
+            ).fold(
+                onSuccess = { paired ->
+                    localState.update {
+                        it.copy(
+                            lastPairedDeviceId = paired.deviceId,
+                            isCurrentDeviceRevoked = false,
+                            feedback = G4FeedbackMessage(R.string.g4_c22_msg_device_paired),
+                        )
+                    }
+                    // Re-subscribe Firestore listeners now that HOUSEHOLD/SHARED_ASSETS grant is active.
+                    streamRefreshTrigger.update { it + 1 }
+                },
+                onFailure = { err ->
+                    val res = when (err) {
+                        is ContractError.Expired -> R.string.g4_c22_err_token_expired
+                        is ContractError.Conflict -> R.string.g4_c22_err_token_used
+                        is ContractError.NotFound -> R.string.g4_s22_err_qr_not_found
+                        is ContractError.Forbidden -> R.string.g4_common_err_forbidden
+                        is ContractError.Unauthenticated -> R.string.g4_common_err_unauthenticated
+                        else -> R.string.g4_common_err_action_failed
+                    }
+                    localState.update { it.copy(feedback = G4FeedbackMessage(res, isError = true)) }
+                },
+            )
+        }
+    }
+
+    /** Remotely revokes a paired device via Render '/devices/revoke' (with Firestore fallback) and T02b push. */
+    fun revokeDevice(deviceId: String, reason: String = "Thu hồi quyền truy cập từ xa") {
+        val targetDevice = uiState.value.pairedDevices.firstOrNull { it.deviceId == deviceId }
+        viewModelScope.launch {
+            repository.revokePairedDevice(householdId, deviceId, reason).fold(
+                onSuccess = { revoked ->
+                    localState.update {
+                        it.copy(feedback = G4FeedbackMessage(R.string.g4_c22_msg_device_revoked))
+                    }
+                    notifyAccessRevokedPush(targetDevice?.pairedAccountId ?: revoked.pairedAccountId, deviceId)
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
     fun reserveAsset(assetId: String, borrowerName: String, startHour: Int, endHour: Int) {
         viewModelScope.launch {
-            repository.reserveAsset(assetId, borrowerName, startHour, endHour).fold(
+            repository.reserveAsset(assetId, borrowerName, startHour, endHour, householdId).fold(
                 onSuccess = {
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s22_msg_reserved)) }
                 },
@@ -1426,9 +1717,9 @@ class S22SharedAssetsViewModel @Inject constructor(
         }
     }
 
-    fun checkInByQr(qrCode: String = localState.value.qrInput, borrowerName: String = "Quỳnh") {
+    fun checkInByQr(qrCode: String = localState.value.qrInput, borrowerName: String = resolvedActorName("Quỳnh")) {
         viewModelScope.launch {
-            repository.checkInAssetByQr(qrCode, borrowerName).fold(
+            repository.checkInAssetByQr(qrCode, borrowerName, householdId).fold(
                 onSuccess = {
                     localState.update {
                         it.copy(qrInput = "", feedback = G4FeedbackMessage(R.string.g4_s22_msg_checked_in))
@@ -1453,7 +1744,7 @@ class S22SharedAssetsViewModel @Inject constructor(
     ) {
         val note = localState.value.conditionNoteInput
         viewModelScope.launch {
-            repository.returnAssetByQr(qrCode, note, needsCheck, outOfService).fold(
+            repository.returnAssetByQr(qrCode, note, needsCheck, outOfService, householdId).fold(
                 onSuccess = {
                     localState.update {
                         it.copy(
@@ -1471,6 +1762,45 @@ class S22SharedAssetsViewModel @Inject constructor(
             )
         }
     }
+
+    private fun notifyAccessRevokedPush(pairedAccountId: String, deviceId: String) {
+        val dispatcher = backendPushDispatcher ?: return
+        val session = authRepository?.currentSession?.value ?: return
+        if (!session.isSignedIn || session.uid.isBlank()) return
+        if (pairedAccountId.isBlank() || pairedAccountId == session.uid) return
+        val profileId = session.activeProfileId ?: FakeAccessChecker.DEFAULT_PROFILE_ID
+        viewModelScope.launch {
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = listOf(pairedAccountId),
+                payload = PushEventPayload(
+                    eventId = "evt-c22-revoke-${deviceId}-${UUID.randomUUID()}",
+                    type = PushEventType.ACCESS_CHANGED,
+                    targetRouteId = profileId,
+                    genericTitleKey = PushGenericTitleKey.ACCESS_CHANGED,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                ),
+            )
+        }
+    }
+
+    private fun resolvedActorName(fallback: String): String {
+        val session = authRepository?.currentSession?.value
+        return if (session != null && session.isSignedIn && session.displayName.isNotBlank()) {
+            session.displayName
+        } else {
+            fallback
+        }
+    }
+
+    private fun resolvedDeviceModelName(): String {
+        val model = runCatching { Build.MODEL?.trim() }.getOrNull().orEmpty()
+        return if (model.isNotEmpty() && !model.equals("unknown", ignoreCase = true)) {
+            model.take(80)
+        } else {
+            "Android Device"
+        }
+    }
 }
 
 // ============================================================================
@@ -1479,15 +1809,62 @@ class S22SharedAssetsViewModel @Inject constructor(
 
 data class S23UiState(
     val replacement: ShiftReplacementItem? = null,
+    val replacements: List<ShiftReplacementItem> = emptyList(),
     val selectedCandidateId: String? = null,
+    val currentAccountUid: String? = null,
+    val isProfileOwner: Boolean = true,
     val handoffNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 ) {
+    /** True when the signed-in user is the profile owner or original requester allowed to manage the request. */
+    val canManageReplacement: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return isProfileOwner || req.createdByAccountId == uid
+        }
+
+    /** True when the signed-in user may confirm the currently offered candidate (never self-confirm). */
+    val canConfirmCandidateOffer: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return canManageReplacement && req.offeredCandidateUid != uid
+        }
+
+    /** True when the signed-in user may decline/withdraw the pending offer (requester/owner or offered candidate). */
+    val canDeclineCandidateOffer: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return canManageReplacement || req.offeredCandidateUid == uid
+        }
+
+    /** True when the signed-in user may record an acceptance offer for [candidate]. */
+    fun canAcceptAsCandidate(candidate: ReplacementCandidate): Boolean {
+        if (candidate.hasOverlapConflict || candidate.offered) return false
+        val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+        val req = replacement ?: return false
+        return candidate.accountId == uid &&
+            uid != req.createdByAccountId &&
+            uid != req.originalHelperUid
+    }
+
     /** Currently selected candidate resolved strictly by [selectedCandidateId] from [replacement]. */
     val selectedCandidate: ReplacementCandidate?
         get() = replacement?.candidates?.firstOrNull { it.candidateId == selectedCandidateId }
 
-    /** True when the primary CTA can send/record a replacement offer for [selectedCandidate]. */
+    /** True when the signed-in user IS the invited candidate who can accept the replacement offer. */
+    val isCurrentUserCandidate: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return false
+            val req = replacement ?: return false
+            return req.candidates.any { it.accountId == uid && !it.hasOverlapConflict } &&
+                uid != req.createdByAccountId &&
+                uid != req.originalHelperUid
+        }
+
+    /** True when the primary CTA can send an invitation or record an offer for [selectedCandidate]. */
     val canSubmitReplacementOffer: Boolean
         get() {
             val req = replacement ?: return false
@@ -1500,20 +1877,91 @@ data class S23UiState(
 }
 
 @HiltViewModel
-class S23ShiftReplacementViewModel @Inject constructor(
+class S23ShiftReplacementViewModel internal constructor(
     private val repository: G4CareRepository,
+    private val authRepository: AuthRepository?,
+    private val accessRepository: G4AccessManagementRepository?,
+    private val backendPushDispatcher: GlueckBackendPushDispatcher?,
     savedStateHandle: SavedStateHandle,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
-    private val requestId: String =
+    @Inject
+    constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository,
+        accessRepository: G4AccessManagementRepository,
+        backendPushDispatcher: GlueckBackendPushDispatcher,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        backendPushDispatcher = backendPushDispatcher,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
+
+    constructor(
+        repository: G4CareRepository,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = null,
+        accessRepository = null,
+        backendPushDispatcher = null,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
+
+    private val profileId: String =
+        savedStateHandle.get<String>("profileId") ?: FakeAccessChecker.DEFAULT_PROFILE_ID
+
+    private val initialRequestId: String =
         savedStateHandle.get<String>("requestId") ?: "shift-req-01"
 
+    private val selectedRequestId = MutableStateFlow(initialRequestId)
     private val localState = MutableStateFlow(S23UiState())
 
+    private val sessionKeyFlow = (authRepository?.currentSession ?: MutableStateFlow(null))
+        .map { it?.uid.orEmpty() }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val replacementsFlow = sessionKeyFlow.flatMapLatest { uid ->
+        flow {
+            val scopedEngagementId = resolveScopedEngagementId(uid)
+            emitAll(
+                repository.observeReplacements(profileId, scopedEngagementId).catch { error ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                    emit(emptyList())
+                },
+            )
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val activeReplacementFlow = selectedRequestId.flatMapLatest { reqId ->
+        repository.observeReplacement(reqId, profileId).catch { emit(null) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isProfileOwnerFlow = sessionKeyFlow.flatMapLatest { uid ->
+        flow {
+            val owner = if (authRepository == null || uid.isBlank()) true else repository.isProfileOwner(profileId)
+            emit(owner)
+        }
+    }
+
     val uiState: StateFlow<S23UiState> = combine(
-        repository.observeReplacement(requestId),
+        activeReplacementFlow,
+        replacementsFlow,
+        sessionKeyFlow,
+        isProfileOwnerFlow,
         localState,
-    ) { replacement, local ->
+    ) { directReplacement, allReplacements, uid, isOwner, local ->
+        // Never silently jump to an unrelated replacement when an explicit requestId is missing.
+        val replacement = directReplacement
         val matchingExisting = local.selectedCandidateId?.takeIf { id ->
             replacement?.candidates?.any { it.candidateId == id } == true
         }
@@ -1522,13 +1970,34 @@ class S23ShiftReplacementViewModel @Inject constructor(
             ?: replacement?.candidates?.firstOrNull()?.candidateId
         local.copy(
             replacement = replacement,
+            replacements = allReplacements,
             selectedCandidateId = effectiveCandidateId,
+            currentAccountUid = uid.ifBlank { null },
+            isProfileOwner = isOwner,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = S23UiState(),
     )
+
+    private suspend fun resolveScopedEngagementId(uid: String): String? {
+        if (uid.isBlank() || accessRepository == null) return null
+        val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+        return grants.firstOrNull {
+            it.granteeAccountId == uid &&
+                it.profileId == profileId &&
+                it.status == GrantStatus.ACTIVE &&
+                !it.engagementId.isNullOrBlank()
+        }?.engagementId
+    }
+
+    /** Explicitly switches to a replacement request selected by the user. */
+    fun selectReplacement(requestId: String) {
+        if (requestId.isBlank()) return
+        selectedRequestId.value = requestId
+        localState.update { it.copy(selectedCandidateId = null, feedback = null) }
+    }
 
     /** Selects a candidate by real [candidateId] for the S23 offer action. */
     fun selectCandidate(candidateId: String) {
@@ -1541,8 +2010,9 @@ class S23ShiftReplacementViewModel @Inject constructor(
     }
 
     /**
-     * Records a replacement offer strictly for the currently selected candidate without
-     * auto-confirming the replacement or falling back to a different candidate.
+     * In two-party Firestore mode:
+     * - If caller is the requester/owner inviting another real account -> sends invitation (keeps OPEN) + T02b push.
+     * - If caller is the candidate account (or isolated FAKE unit test) -> records candidate acceptance (OFFER_RECEIVED).
      */
     fun sendReplacementOfferForSelected() {
         val state = uiState.value
@@ -1560,19 +2030,39 @@ class S23ShiftReplacementViewModel @Inject constructor(
             }
             return
         }
-        recordCandidateOffer(candidate.candidateId, state.handoffNoteInput)
+        val uid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
+        val isTwoPartyInvite = authRepository != null &&
+            candidate.accountId.isNotBlank() &&
+            uid != null &&
+            candidate.accountId != uid
+        if (isTwoPartyInvite) {
+            inviteSelectedCandidate(req.requestId, candidate, state.handoffNoteInput)
+        } else {
+            recordCandidateOffer(candidate.candidateId, state.handoffNoteInput)
+        }
     }
 
-    fun recordCandidateOffer(candidateId: String, handoffNote: String = "") {
+    private fun inviteSelectedCandidate(
+        requestId: String,
+        candidate: ReplacementCandidate,
+        handoffNote: String,
+    ) {
         viewModelScope.launch {
-            repository.recordCandidateOffer(requestId, candidateId, handoffNote).fold(
-                onSuccess = {
+            repository.inviteCandidate(requestId, candidate.candidateId, handoffNote, profileId).fold(
+                onSuccess = { updated ->
                     localState.update {
                         it.copy(
                             handoffNoteInput = "",
-                            feedback = G4FeedbackMessage(R.string.g4_s23_msg_offer_recorded),
+                            feedback = G4FeedbackMessage(R.string.g4_c23_msg_invite_sent),
                         )
                     }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.HELP_REQUEST_CLAIMED,
+                        titleKey = PushGenericTitleKey.HELP_REQUEST,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                        explicitRecipientUid = candidate.accountId,
+                    )
                 },
                 onFailure = { err ->
                     val res = when (err) {
@@ -1586,11 +2076,77 @@ class S23ShiftReplacementViewModel @Inject constructor(
         }
     }
 
-    fun confirmReplacement(candidateId: String, expectedRevision: Long) {
+    fun recordCandidateOffer(candidateId: String, handoffNote: String = "") {
+        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
-            repository.confirmReplacement(requestId, candidateId, expectedRevision).fold(
-                onSuccess = {
-                    localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s23_msg_replaced)) }
+            repository.recordCandidateOffer(activeReqId, candidateId, handoffNote, profileId).fold(
+                onSuccess = { updated ->
+                    localState.update {
+                        it.copy(
+                            handoffNoteInput = "",
+                            feedback = G4FeedbackMessage(R.string.g4_s23_msg_offer_recorded),
+                        )
+                    }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.HELP_REQUEST_CLAIMED,
+                        titleKey = PushGenericTitleKey.HELP_REQUEST,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                    )
+                },
+                onFailure = { err ->
+                    val res = when (err) {
+                        is ContractError.Conflict -> R.string.g4_s23_err_candidate_overlap
+                        is ContractError.Forbidden -> R.string.g4_common_err_forbidden
+                        is ContractError.NotFound -> R.string.g4_common_not_found
+                        else -> R.string.g4_common_err_action_failed
+                    }
+                    localState.update { it.copy(feedback = G4FeedbackMessage(res, isError = true)) }
+                },
+            )
+        }
+    }
+
+    /** Declines a candidate's replacement offer and notifies the counterpart via T02b. */
+    fun declineCandidateOffer(candidateId: String) {
+        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
+        viewModelScope.launch {
+            repository.declineCandidateOffer(activeReqId, candidateId, profileId).fold(
+                onSuccess = { updated ->
+                    localState.update {
+                        it.copy(feedback = G4FeedbackMessage(R.string.g4_c23_msg_offer_declined))
+                    }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.HELP_REQUEST_UNCLAIMED,
+                        titleKey = PushGenericTitleKey.HELP_REQUEST,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                    )
+                },
+                onFailure = { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err)) }
+                },
+            )
+        }
+    }
+
+    fun confirmReplacement(candidateId: String, expectedRevision: Long) {
+        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
+        viewModelScope.launch {
+            repository.confirmReplacement(activeReqId, candidateId, expectedRevision, profileId).fold(
+                onSuccess = { updated ->
+                    val feedbackMsg = if (updated.handoffSyncWarning) {
+                        G4FeedbackMessage(R.string.g4_c23_msg_replaced_handoff_warning, isError = true)
+                    } else {
+                        G4FeedbackMessage(R.string.g4_s23_msg_replaced)
+                    }
+                    localState.update { it.copy(feedback = feedbackMsg) }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.SYNC_HINT,
+                        titleKey = PushGenericTitleKey.SYNC_HINT,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                    )
                 },
                 onFailure = { err ->
                     val res = when (err) {
@@ -1606,10 +2162,17 @@ class S23ShiftReplacementViewModel @Inject constructor(
     }
 
     fun markUnfilled() {
+        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
-            repository.markReplacementUnfilled(requestId).fold(
-                onSuccess = {
+            repository.markReplacementUnfilled(activeReqId, profileId).fold(
+                onSuccess = { updated ->
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s23_msg_unfilled)) }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.HELP_REQUEST_UNCLAIMED,
+                        titleKey = PushGenericTitleKey.HELP_REQUEST,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                    )
                 },
                 onFailure = {
                     localState.update {
@@ -1621,16 +2184,71 @@ class S23ShiftReplacementViewModel @Inject constructor(
     }
 
     fun cancelReplacement() {
+        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
-            repository.cancelReplacement(requestId).fold(
-                onSuccess = {
+            repository.cancelReplacement(activeReqId, profileId).fold(
+                onSuccess = { updated ->
                     localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s23_msg_canceled)) }
+                    notifyShiftReplacementPush(
+                        eventType = PushEventType.SYNC_HINT,
+                        titleKey = PushGenericTitleKey.SYNC_HINT,
+                        requestId = updated.requestId,
+                        engagementId = updated.engagementId,
+                    )
                 },
                 onFailure = {
                     localState.update {
                         it.copy(feedback = G4FeedbackMessage(R.string.g4_common_not_found, isError = true))
                     }
                 },
+            )
+        }
+    }
+
+    private fun notifyShiftReplacementPush(
+        eventType: PushEventType,
+        titleKey: PushGenericTitleKey,
+        requestId: String,
+        engagementId: String?,
+        explicitRecipientUid: String? = null,
+    ) {
+        val dispatcher = backendPushDispatcher ?: return
+        val session = authRepository?.currentSession?.value ?: return
+        val accRepo = accessRepository ?: return
+        if (!session.isSignedIn || session.uid.isBlank()) return
+        viewModelScope.launch {
+            val recipients = if (!explicitRecipientUid.isNullOrBlank() && explicitRecipientUid != session.uid) {
+                listOf(explicitRecipientUid)
+            } else {
+                val grants = accRepo.listGrants(profileId, "").getOrDefault(emptyList())
+                buildSet {
+                    grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { add(it) }
+                    grants.forEach { grant ->
+                        val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                        val sameEng = engagementId.isNullOrBlank() || grant.engagementId == null || grant.engagementId == engagementId
+                        val hasScope = CareScope.SUPPORT_SHIFTS in grant.scopes ||
+                            CareScope.CARE_TASKS_HANDOFF in grant.scopes
+                        if (active && sameEng && hasScope && grant.granteeAccountId.isNotBlank()) {
+                            add(grant.granteeAccountId)
+                        }
+                    }
+                    remove(session.uid)
+                }.take(20)
+            }
+            if (recipients.isEmpty()) return@launch
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = recipients,
+                payload = PushEventPayload(
+                    eventId = "evt-c23-${requestId}-${UUID.randomUUID()}",
+                    type = eventType,
+                    targetRouteId = requestId,
+                    genericTitleKey = titleKey,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                    engagementId = engagementId,
+                ),
             )
         }
     }

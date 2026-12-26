@@ -2,6 +2,8 @@ package com.glueck.app.features.g4_care_coordination.data
 
 import com.glueck.app.core.contracts.ContractError
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -207,6 +209,12 @@ object C10ShiftLockLogic {
  * S02 directly consumes C02 [com.glueck.app.core.contracts.AccessChecker].
  */
 interface G4CareRepository {
+    /** Returns true if the signed-in account owns [householdId] (defaults true in FAKE mode). */
+    suspend fun isHouseholdOwner(householdId: String): Boolean = true
+
+    /** Returns true if the signed-in account owns [profileId] (defaults true in FAKE mode). */
+    suspend fun isProfileOwner(profileId: String): Boolean = true
+
     // S09
     fun observeTasks(profileId: String): Flow<List<CareTaskItem>>
     fun observeHandoffs(profileId: String): Flow<List<CareHandoffItem>>
@@ -337,6 +345,122 @@ interface G4CareRepository {
     ): Result<ShiftReplacementItem>
     suspend fun markReplacementUnfilled(requestId: String): Result<ShiftReplacementItem>
     suspend fun cancelReplacement(requestId: String): Result<ShiftReplacementItem>
+
+    // S22 (C22) — Household-aware asset overloads + QR Device Pairing & Remote Revocation (#114)
+    suspend fun reserveAsset(
+        assetId: String,
+        borrowerName: String,
+        startHour: Int,
+        endHour: Int,
+        householdId: String,
+    ): Result<CareAssetItem> = reserveAsset(assetId, borrowerName, startHour, endHour)
+
+    suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+    ): Result<CareAssetItem> = checkInAssetByQr(qrCode, borrowerName)
+
+    suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+    ): Result<CareAssetItem> = returnAssetByQr(qrCode, conditionNote, needsCheck, outOfService)
+
+    fun observeActivePairToken(householdId: String): Flow<DevicePairTokenItem?> = flowOf(null)
+
+    suspend fun createPairToken(
+        householdId: String,
+        ttlMinutes: Int = 15,
+    ): Result<DevicePairTokenItem> =
+        Result.failure(ContractError.NotFound("Device pairing not configured"))
+
+    fun observePairedDevices(householdId: String): Flow<List<PairedDeviceItem>> = emptyFlow()
+
+    suspend fun pairDeviceByQr(
+        rawQrPayload: String,
+        deviceName: String,
+        pairedDisplayName: String,
+        fallbackHouseholdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+    ): Result<PairedDeviceItem> =
+        Result.failure(ContractError.NotFound("Device pairing not configured"))
+
+    suspend fun revokePairedDevice(
+        householdId: String,
+        deviceId: String,
+        reason: String = "",
+    ): Result<PairedDeviceItem> =
+        Result.failure(ContractError.NotFound("Device revocation not configured"))
+
+    // S23 (C23) — Profile-aware shift replacement & decline/creation (#114)
+    fun observeReplacements(
+        profileId: String,
+        scopedEngagementId: String? = null,
+    ): Flow<List<ShiftReplacementItem>> = emptyFlow()
+
+    fun observeReplacement(
+        requestId: String,
+        profileId: String,
+    ): Flow<ShiftReplacementItem?> = observeReplacement(requestId)
+
+    suspend fun createReplacementRequest(
+        profileId: String,
+        engagementId: String?,
+        shiftId: String,
+        shiftTimeLabel: String,
+        originalHelperName: String,
+        reason: String,
+        handoffNote: String,
+        scopePreview: String,
+        pendingTasksCount: Int,
+        candidates: List<ReplacementCandidate>,
+        shiftDayLabel: String = "",
+        shiftStartHour: Int = 14,
+        shiftEndHour: Int = 18,
+        originalHelperUid: String = "",
+    ): Result<ShiftReplacementItem> =
+        Result.failure(ContractError.NotFound("Replacement creation not configured"))
+
+    /** Requester/owner invites a candidate while keeping request OPEN until that candidate accepts. */
+    suspend fun inviteCandidate(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String = "",
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(requestId, candidateId, handoffNote, profileId)
+
+    suspend fun recordCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = recordCandidateOffer(requestId, candidateId, handoffNote)
+
+    suspend fun declineCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+    ): Result<ShiftReplacementItem> =
+        Result.failure(ContractError.NotFound("Decline offer not configured"))
+
+    suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = confirmReplacement(requestId, candidateId, expectedRevision)
+
+    suspend fun markReplacementUnfilled(
+        requestId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = markReplacementUnfilled(requestId)
+
+    suspend fun cancelReplacement(
+        requestId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = cancelReplacement(requestId)
 }
 
 /**
@@ -356,6 +480,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     private val supportEventsFlow = MutableStateFlow(seedSupportEvents())
     private val assetsFlow = MutableStateFlow(seedAssets())
     private val replacementsFlow = MutableStateFlow(seedReplacements())
+    private val pairTokensFlow = MutableStateFlow(seedPairTokens())
+    private val pairedDevicesFlow = MutableStateFlow(seedPairedDevices())
 
     override fun observeTasks(profileId: String): Flow<List<CareTaskItem>> =
         tasksFlow.map { list -> list.filter { it.profileId == profileId } }
@@ -826,6 +952,280 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         return item
     }
 
+    override fun observeActivePairToken(householdId: String): Flow<DevicePairTokenItem?> =
+        pairTokensFlow.map { list ->
+            val now = System.currentTimeMillis()
+            list.firstOrNull {
+                it.householdId == householdId &&
+                    it.status == DevicePairTokenStatus.ACTIVE &&
+                    it.expiresAtEpochMillis > now
+            }
+        }
+
+    override suspend fun createPairToken(
+        householdId: String,
+        ttlMinutes: Int,
+    ): Result<DevicePairTokenItem> = mutex.withLock {
+        val hId = householdId.trim()
+        if (hId.isEmpty() || ttlMinutes !in 1..60) {
+            return@withLock Result.failure(ContractError.Forbidden("Invalid household or TTL"))
+        }
+        val tokenId = "tok-${idCounter.incrementAndGet()}"
+        val pairCode = C22QrCodec.generatePairCode()
+        val expiresAt = System.currentTimeMillis() + ttlMinutes * 60_000L
+        val created = DevicePairTokenItem(
+            tokenId = tokenId,
+            householdId = hId,
+            pairCode = pairCode,
+            qrPayload = C22QrCodec.encodePairPayload(hId, tokenId, pairCode),
+            status = DevicePairTokenStatus.ACTIVE,
+            expiresAtEpochMillis = expiresAt,
+            expiresAtLabel = "14:45",
+        )
+        pairTokensFlow.value = listOf(created) + pairTokensFlow.value.map { existing ->
+            if (existing.householdId == hId && existing.status == DevicePairTokenStatus.ACTIVE) {
+                existing.copy(status = DevicePairTokenStatus.REVOKED)
+            } else {
+                existing
+            }
+        }
+        Result.success(created)
+    }
+
+    override fun observePairedDevices(householdId: String): Flow<List<PairedDeviceItem>> =
+        pairedDevicesFlow.map { list -> list.filter { it.householdId == householdId } }
+
+    override suspend fun pairDeviceByQr(
+        rawQrPayload: String,
+        deviceName: String,
+        pairedDisplayName: String,
+        fallbackHouseholdId: String,
+    ): Result<PairedDeviceItem> = mutex.withLock {
+        val trimmedDevice = deviceName.trim().take(80)
+        val trimmedName = pairedDisplayName.trim().take(80)
+        if (trimmedDevice.isEmpty() || trimmedName.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Device name and display name required"))
+        }
+        val parsed = C22QrCodec.parseQrCode(rawQrPayload)
+        val matchedToken = when (parsed) {
+            is C22ScannedCode.PairToken -> pairTokensFlow.value.firstOrNull {
+                it.householdId == parsed.householdId &&
+                    it.tokenId == parsed.tokenId &&
+                    it.pairCode.equals(parsed.pairCode, ignoreCase = true)
+            }
+            is C22ScannedCode.ManualPairCode -> pairTokensFlow.value.firstOrNull {
+                it.householdId == fallbackHouseholdId &&
+                    it.pairCode.equals(parsed.pairCode, ignoreCase = true)
+            }
+            else -> return@withLock Result.failure(ContractError.Forbidden("QR code is not a valid pairing token"))
+        } ?: return@withLock Result.failure(ContractError.NotFound("Pairing token not found"))
+
+        if (matchedToken.status != DevicePairTokenStatus.ACTIVE) {
+            return@withLock Result.failure(ContractError.Conflict(message = "Pairing token already used or revoked"))
+        }
+        if (System.currentTimeMillis() >= matchedToken.expiresAtEpochMillis) {
+            pairTokensFlow.value = pairTokensFlow.value.map {
+                if (it.tokenId == matchedToken.tokenId) it.copy(status = DevicePairTokenStatus.EXPIRED) else it
+            }
+            return@withLock Result.failure(ContractError.Expired("Pairing token has expired"))
+        }
+
+        val deviceId = "dev-${idCounter.incrementAndGet()}"
+        val pairedAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER
+        val pairedDevice = PairedDeviceItem(
+            deviceId = deviceId,
+            householdId = matchedToken.householdId,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            deviceName = trimmedDevice,
+            pairedAccountId = pairedAccountId,
+            pairedDisplayName = trimmedName,
+            pairTokenId = matchedToken.tokenId,
+            status = PairedDeviceStatus.ACTIVE,
+            pairedAtLabel = "14:25",
+        )
+        pairTokensFlow.value = pairTokensFlow.value.map {
+            if (it.tokenId == matchedToken.tokenId) {
+                it.copy(
+                    status = DevicePairTokenStatus.USED,
+                    consumedByAccountId = pairedAccountId,
+                    consumedDeviceId = deviceId,
+                )
+            } else {
+                it
+            }
+        }
+        pairedDevicesFlow.value = listOf(pairedDevice) + pairedDevicesFlow.value
+        Result.success(pairedDevice)
+    }
+
+    override suspend fun revokePairedDevice(
+        householdId: String,
+        deviceId: String,
+        reason: String,
+    ): Result<PairedDeviceItem> = mutex.withLock {
+        val existing = pairedDevicesFlow.value.firstOrNull {
+            it.householdId == householdId && it.deviceId == deviceId
+        } ?: return@withLock Result.failure(ContractError.NotFound("Paired device not found: $deviceId"))
+        if (existing.status == PairedDeviceStatus.REVOKED) {
+            return@withLock Result.success(existing)
+        }
+        val revoked = existing.copy(
+            status = PairedDeviceStatus.REVOKED,
+            revokedAtLabel = "14:30",
+            revocationReason = reason.trim().ifEmpty { null },
+        )
+        pairedDevicesFlow.value = pairedDevicesFlow.value.map {
+            if (it.deviceId == deviceId && it.householdId == householdId) revoked else it
+        }
+        Result.success(revoked)
+    }
+
+    override fun observeReplacements(
+        profileId: String,
+        scopedEngagementId: String?,
+    ): Flow<List<ShiftReplacementItem>> = replacementsFlow.map { list ->
+        list.filter { item ->
+            item.profileId == profileId &&
+                (scopedEngagementId.isNullOrBlank() || item.engagementId == scopedEngagementId)
+        }
+    }
+
+    override suspend fun createReplacementRequest(
+        profileId: String,
+        engagementId: String?,
+        shiftId: String,
+        shiftTimeLabel: String,
+        originalHelperName: String,
+        reason: String,
+        handoffNote: String,
+        scopePreview: String,
+        pendingTasksCount: Int,
+        candidates: List<ReplacementCandidate>,
+        shiftDayLabel: String,
+        shiftStartHour: Int,
+        shiftEndHour: Int,
+        originalHelperUid: String,
+    ): Result<ShiftReplacementItem> = mutex.withLock {
+        val reqId = "shift-req-${idCounter.incrementAndGet()}"
+        val item = ShiftReplacementItem(
+            requestId = reqId,
+            shiftId = shiftId,
+            shiftTimeLabel = shiftTimeLabel,
+            originalHelperName = originalHelperName,
+            reason = reason,
+            handoffNote = handoffNote,
+            scopePreview = scopePreview,
+            pendingTasksCount = pendingTasksCount,
+            revision = 1L,
+            status = ReplacementStatus.OPEN,
+            candidates = candidates,
+            profileId = profileId,
+            engagementId = engagementId,
+            shiftDayLabel = shiftDayLabel,
+            shiftStartHour = shiftStartHour,
+            shiftEndHour = shiftEndHour,
+            originalHelperUid = originalHelperUid,
+        )
+        replacementsFlow.value = listOf(item) + replacementsFlow.value
+        Result.success(item)
+    }
+
+    override suspend fun inviteCandidate(
+        requestId: String,
+        candidateId: String,
+        handoffNote: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = mutex.withLock {
+        val current = replacementsFlow.value
+        val existing = current.firstOrNull { it.requestId == requestId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
+        val cand = existing.candidates.firstOrNull { it.candidateId == candidateId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Candidate not found: $candidateId"))
+        if (cand.hasOverlapConflict) {
+            return@withLock Result.failure(ContractError.Conflict(message = "Candidate has a shift overlap"))
+        }
+        val nextNote = handoffNote.trim().ifEmpty { existing.handoffNote }
+        val updated = existing.copy(
+            handoffNote = nextNote,
+            candidates = existing.candidates.map {
+                if (it.candidateId == candidateId) it.copy(invited = true) else it
+            },
+            revision = existing.revision + 1L,
+        )
+        replacementsFlow.value = current.map { if (it.requestId == existing.requestId) updated else it }
+        Result.success(updated)
+    }
+
+    override suspend fun declineCandidateOffer(
+        requestId: String,
+        candidateId: String,
+        profileId: String,
+    ): Result<ShiftReplacementItem> = mutex.withLock {
+        val current = replacementsFlow.value
+        val existing = current.firstOrNull { it.requestId == requestId }
+            ?: return@withLock Result.failure(ContractError.NotFound("Replacement request not found: $requestId"))
+        if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
+            return@withLock Result.failure(ContractError.Forbidden("Replacement request is already finalized"))
+        }
+        if (existing.candidates.none { it.candidateId == candidateId }) {
+            return@withLock Result.failure(ContractError.NotFound("Candidate not found: $candidateId"))
+        }
+        val updatedCandidates = existing.candidates.map {
+            if (it.candidateId == candidateId) it.copy(offered = false) else it
+        }
+        val hasRemainingOffers = updatedCandidates.any { it.offered && !it.hasOverlapConflict }
+        val updated = existing.copy(
+            status = if (hasRemainingOffers) ReplacementStatus.OFFER_RECEIVED else ReplacementStatus.OPEN,
+            revision = existing.revision + 1L,
+            candidates = updatedCandidates,
+        )
+        replacementsFlow.value = current.map { if (it.requestId == existing.requestId) updated else it }
+        Result.success(updated)
+    }
+
+    private fun seedPairTokens(): List<DevicePairTokenItem> = listOf(
+        DevicePairTokenItem(
+            tokenId = "tok-seed-01",
+            householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+            pairCode = "GLK-PAIR-8492",
+            qrPayload = C22QrCodec.encodePairPayload(
+                FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+                "tok-seed-01",
+                "GLK-PAIR-8492",
+            ),
+            status = DevicePairTokenStatus.ACTIVE,
+            expiresAtEpochMillis = System.currentTimeMillis() + 15 * 60_000L,
+            expiresAtLabel = "14:45",
+        ),
+    )
+
+    private fun seedPairedDevices(): List<PairedDeviceItem> = listOf(
+        PairedDeviceItem(
+            deviceId = "dev-seed-01",
+            householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            deviceName = "Pixel 8",
+            pairedAccountId = FakeAccessChecker.ACTOR_EXTERNAL_HELPER,
+            pairedDisplayName = "Cô Mai",
+            pairTokenId = "tok-seed-prev-01",
+            status = PairedDeviceStatus.ACTIVE,
+            pairedAtLabel = "14:20",
+        ),
+        PairedDeviceItem(
+            deviceId = "dev-seed-02",
+            householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            deviceName = "Galaxy A54",
+            pairedAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+            pairedDisplayName = "Chị Lan",
+            pairTokenId = "tok-seed-prev-02",
+            status = PairedDeviceStatus.REVOKED,
+            pairedAtLabel = "08:30",
+            revokedAtLabel = "09:10",
+            revocationReason = "Kết thúc ca hỗ trợ",
+        ),
+    )
+
     override fun observeAssets(householdId: String): Flow<List<CareAssetItem>> =
         assetsFlow.map { list -> list.filter { it.householdId == householdId } }
 
@@ -997,8 +1397,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             status = ReplacementStatus.REPLACED,
             revision = existing.revision + 1L,
             confirmedReplacementName = candidate.displayName,
+            confirmedReplacementUid = candidate.accountId.ifBlank { null },
         )
         replacementsFlow.value = current.map { if (it.requestId == existing.requestId) updated else it }
+        shiftsFlow.value = shiftsFlow.value.map { shift ->
+            if (shift.shiftId == existing.shiftId) {
+                shift.copy(
+                    status = ShiftStatus.CLAIMED,
+                    assignedHelperName = candidate.displayName,
+                    assignedHelperUid = candidate.accountId.ifBlank { shift.assignedHelperUid },
+                    lockVersion = shift.lockVersion + 1L,
+                )
+            } else {
+                shift
+            }
+        }
         Result.success(updated)
     }
 

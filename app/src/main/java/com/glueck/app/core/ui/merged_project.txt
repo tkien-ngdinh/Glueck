@@ -1,0 +1,2236 @@
+=== CẤU TRÚC THƯ MỤC DỰ ÁN ===
+
+├── ROOT/
+    └── DesignSystemShowcase.kt
+    └── DisclaimerBanner.kt
+    └── GlueckBottomBar.kt
+    └── GlueckButton.kt
+    └── GlueckCard.kt
+    └── GlueckEffects.kt
+    └── GlueckGradientBackground.kt
+    └── GlueckStatusBadge.kt
+    └── GlueckTextField.kt
+    └── LanguagePickerDialog.kt
+    └── ModulePlaceholderScreen.kt
+    └── SyncConflictDialog.kt
+    └── UiState.kt
+    └── UiStateHost.kt
+    └── merge_files.py
+
+============================================================
+=== CHI TIẾT NỘI DUNG TỪNG FILE ===
+============================================================
+
+
+============================================================
+FILE: DesignSystemShowcase.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Reference UI showcase screens (S04 List, S07 Form, S12 Priority Info) with mock data
+ * so all 5 feature packages can align on hierarchy, spacing, Light/Dark, and EasyMode.
+ */
+
+@Composable
+fun ShowcaseS04MedicationSchedule(
+    modifier: Modifier = Modifier,
+) {
+    val spacing = GlueckTheme.spacing
+    GlueckGradientBackground(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(spacing.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Text(
+                text = stringResource(R.string.showcase_s04_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            // Primary focal point: next due medication dose
+            GlueckCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.showcase_s04_due_time),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.showcase_s04_due_soon),
+                            tone = GlueckBadgeTone.Warning,
+                            icon = Icons.Rounded.Schedule,
+                        )
+                    }
+                    Text(
+                        text = "Metformin 500mg",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.showcase_s04_due_dose),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        GlueckButton(
+                            text = stringResource(R.string.showcase_s04_action_taken),
+                            onClick = {},
+                            variant = GlueckButtonVariant.Primary,
+                            leadingIcon = Icons.Rounded.Check,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlueckButton(
+                            text = stringResource(R.string.showcase_s04_action_snooze),
+                            onClick = {},
+                            variant = GlueckButtonVariant.Secondary,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.showcase_s04_other_doses),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = stringResource(R.string.showcase_s04_progress),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            // Grouped medication list inside a single card separated by HorizontalDivider
+            GlueckCard {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Medication,
+                                contentDescription = null,
+                                modifier = Modifier.padding(spacing.sm),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Amlodipine 5mg",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.showcase_s04_dose_1_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.showcase_s04_action_taken),
+                            tone = GlueckBadgeTone.Success,
+                            icon = Icons.Rounded.Check,
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Medication,
+                                contentDescription = null,
+                                modifier = Modifier.padding(spacing.sm),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Atorvastatin 20mg",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.showcase_s04_dose_2_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.showcase_s04_waiting),
+                            tone = GlueckBadgeTone.Neutral,
+                        )
+                    }
+                }
+            }
+
+            DisclaimerBanner()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ShowcaseS07HealthLogForm(
+    modifier: Modifier = Modifier,
+) {
+    val spacing = GlueckTheme.spacing
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Text(
+            text = stringResource(R.string.showcase_s07_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            val chipShape = RoundedCornerShape(999.dp)
+            FilterChip(
+                selected = true,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_bp)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
+            FilterChip(
+                selected = false,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_glucose)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
+            FilterChip(
+                selected = false,
+                onClick = {},
+                shape = chipShape,
+                label = { Text(stringResource(R.string.showcase_s07_chip_hr)) },
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            )
+        }
+
+        GlueckTextField(
+            value = "128",
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_systolic_label),
+            supportingText = stringResource(R.string.showcase_s07_systolic_hint),
+        )
+        GlueckTextField(
+            value = "210",
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_diastolic_label),
+            errorMessage = stringResource(R.string.showcase_s07_diastolic_error),
+        )
+        GlueckTextField(
+            value = stringResource(R.string.showcase_s07_note_sample),
+            onValueChange = {},
+            label = stringResource(R.string.showcase_s07_note_label),
+            singleLine = false,
+        )
+
+        Spacer(modifier = Modifier.height(spacing.xs))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = {},
+                modifier = Modifier.heightIn(min = spacing.minTouchTarget),
+            ) {
+                Text(
+                    text = stringResource(R.string.showcase_s07_action_cancel),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            GlueckButton(
+                text = stringResource(R.string.showcase_s07_action_save),
+                onClick = {},
+                variant = GlueckButtonVariant.Primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ShowcaseS12EmergencyCard(
+    modifier: Modifier = Modifier,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Text(
+            text = stringResource(R.string.showcase_s12_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                Text(
+                    text = stringResource(R.string.showcase_s12_patient),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = extended.danger,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.showcase_s12_allergy_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extended.danger,
+                        )
+                    }
+                    Text(
+                        text = "Penicillin",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text(
+                        text = stringResource(R.string.showcase_s12_blood_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "O+",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Text(
+                        text = stringResource(R.string.showcase_s12_contact_sub),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    GlueckButton(
+                        text = stringResource(R.string.showcase_s12_action_call),
+                        onClick = {},
+                        variant = GlueckButtonVariant.Danger,
+                        leadingIcon = Icons.Rounded.Call,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        GlueckCard {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.showcase_s12_meds_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Metformin 500mg",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.showcase_s12_med_1_schedule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Amlodipine 5mg",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.showcase_s12_med_2_schedule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        DisclaimerBanner()
+    }
+}
+
+@Preview(name = "S04 Light Normal", showBackground = true)
+@Composable
+private fun PreviewS04LightNormal() {
+    GlueckTheme(darkTheme = false, easyMode = false) { ShowcaseS04MedicationSchedule() }
+}
+
+@Preview(name = "S04 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS04DarkNormal() {
+    GlueckTheme(darkTheme = true, easyMode = false) { ShowcaseS04MedicationSchedule() }
+}
+
+@Preview(name = "S04 Light EasyMode", showBackground = true)
+@Composable
+private fun PreviewS04LightEasy() {
+    GlueckTheme(darkTheme = false, easyMode = true) { ShowcaseS04MedicationSchedule() }
+}
+
+@Preview(name = "S04 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS04DarkEasy() {
+    GlueckTheme(darkTheme = true, easyMode = true) { ShowcaseS04MedicationSchedule() }
+}
+
+@Preview(name = "S07 Light Normal", showBackground = true)
+@Composable
+private fun PreviewS07LightNormal() {
+    GlueckTheme(darkTheme = false, easyMode = false) { ShowcaseS07HealthLogForm() }
+}
+
+@Preview(name = "S07 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS07DarkNormal() {
+    GlueckTheme(darkTheme = true, easyMode = false) { ShowcaseS07HealthLogForm() }
+}
+
+@Preview(name = "S07 Light EasyMode", showBackground = true)
+@Composable
+private fun PreviewS07LightEasy() {
+    GlueckTheme(darkTheme = false, easyMode = true) { ShowcaseS07HealthLogForm() }
+}
+
+@Preview(name = "S07 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS07DarkEasy() {
+    GlueckTheme(darkTheme = true, easyMode = true) { ShowcaseS07HealthLogForm() }
+}
+
+@Preview(name = "S12 Light Normal", showBackground = true)
+@Composable
+private fun PreviewS12LightNormal() {
+    GlueckTheme(darkTheme = false, easyMode = false) { ShowcaseS12EmergencyCard() }
+}
+
+@Preview(name = "S12 Dark Normal", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS12DarkNormal() {
+    GlueckTheme(darkTheme = true, easyMode = false) { ShowcaseS12EmergencyCard() }
+}
+
+@Preview(name = "S12 Light EasyMode", showBackground = true)
+@Composable
+private fun PreviewS12LightEasy() {
+    GlueckTheme(darkTheme = false, easyMode = true) { ShowcaseS12EmergencyCard() }
+}
+
+@Preview(name = "S12 Dark EasyMode", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewS12DarkEasy() {
+    GlueckTheme(darkTheme = true, easyMode = true) { ShowcaseS12EmergencyCard() }
+}
+
+
+============================================================
+FILE: DisclaimerBanner.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Mandatory medical/personal-data disclaimer block (proposal_v2 section III).
+ */
+@Composable
+fun DisclaimerBanner(modifier: Modifier = Modifier) {
+    val spacing = GlueckTheme.spacing
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 1.dp,
+    ) {
+        Column(modifier = Modifier.padding(spacing.md)) {
+            Text(
+                text = stringResource(R.string.disclaimer_medical_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(spacing.xs))
+            Text(
+                text = stringResource(R.string.disclaimer_medical_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+
+============================================================
+FILE: GlueckBottomBar.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.glueck.app.core.designsystem.GlueckTheme
+
+@Immutable
+data class GlueckNavItem(
+    val id: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    @param:DrawableRes val iconRes: Int? = null,
+    @param:DrawableRes val selectedIconRes: Int? = iconRes,
+)
+
+/**
+ * Floating Pill Bottom Bar with soft shadow, filled active Lucide icons,
+ * close label spacing, and Option A Radial Glow indicator.
+ */
+@Composable
+fun GlueckBottomBar(
+    items: List<GlueckNavItem>,
+    selectedId: String,
+    onSelect: (GlueckNavItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = GlueckTheme.colors
+    val spacing = GlueckTheme.spacing
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = spacing.md, vertical = spacing.md),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = extended.navPillSurface,
+            border = BorderStroke(1.dp, extended.cardBorder),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.sm, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    GlueckNavBarItem(
+                        item = item,
+                        isSelected = item.id == selectedId,
+                        onClick = { onSelect(item) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlueckNavBarItem(
+    item: GlueckNavItem,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = GlueckTheme.colors
+    val spacing = GlueckTheme.spacing
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        label = "navGlowAlpha",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isSelected) extended.onNavGlow else MaterialTheme.colorScheme.onSurface,
+        label = "navIconTint",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        label = "navLabelColor",
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = spacing.minTouchTarget)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                role = Role.Tab
+                selected = isSelected
+            }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .glueckRadialGlow(alpha = glowAlpha, glowRadius = 28.dp),
+        ) {
+            val iconSize = if (isSelected) 27.dp else 25.dp
+            val activeRes = if (isSelected) (item.selectedIconRes ?: item.iconRes) else item.iconRes
+            if (activeRes != null) {
+                Icon(
+                    painter = painterResource(activeRes),
+                    contentDescription = item.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                    contentDescription = item.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = item.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = labelColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+
+============================================================
+FILE: GlueckButton.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+
+enum class GlueckButtonVariant {
+    Primary,
+    Secondary,
+    Danger,
+}
+
+/**
+ * Shared Glueck button enforcing Token-by-Intent (Primary / Secondary / Danger),
+ * distinct Loading vs Disabled states, and accessible touch targets (48dp / 56dp in EasyMode).
+ */
+@Composable
+fun GlueckButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: GlueckButtonVariant = GlueckButtonVariant.Primary,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+) {
+    val spacing = GlueckTheme.spacing
+    val extendedColors = GlueckTheme.colors
+    val loadingStateText = stringResource(R.string.state_loading)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val buttonModifier = modifier
+        .heightIn(min = spacing.minTouchTarget)
+        .glueckPressScale(
+            interactionSource = interactionSource,
+            enabled = enabled && !loading,
+        )
+        .semantics {
+            role = Role.Button
+            if (loading) {
+                stateDescription = loadingStateText
+            }
+        }
+
+    val contentPadding = PaddingValues(
+        horizontal = spacing.lg,
+        vertical = spacing.md,
+    )
+
+    if (variant == GlueckButtonVariant.Secondary) {
+        val contentColor = if (enabled || loading) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = spacing.disabledAlpha)
+        }
+        OutlinedButton(
+            onClick = { if (!loading) onClick() },
+            enabled = enabled || loading,
+            interactionSource = interactionSource,
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (enabled || loading) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = contentColor,
+            ),
+            contentPadding = contentPadding,
+            modifier = buttonModifier,
+        ) {
+            GlueckButtonContent(
+                text = text,
+                loading = loading,
+                leadingIcon = leadingIcon,
+                indicatorColor = MaterialTheme.colorScheme.primary,
+            )
+        }
+        return
+    }
+
+    val containerColor = when (variant) {
+        GlueckButtonVariant.Primary -> MaterialTheme.colorScheme.primary
+        GlueckButtonVariant.Danger -> extendedColors.danger
+        GlueckButtonVariant.Secondary -> MaterialTheme.colorScheme.surface
+    }
+    val contentColor = when (variant) {
+        GlueckButtonVariant.Primary -> MaterialTheme.colorScheme.onPrimary
+        GlueckButtonVariant.Danger -> extendedColors.onDanger
+        GlueckButtonVariant.Secondary -> MaterialTheme.colorScheme.primary
+    }
+
+    // Loading keeps full container strength instead of borrowing disabled dimming.
+    Button(
+        onClick = { if (!loading) onClick() },
+        enabled = enabled || loading,
+        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = containerColor.copy(alpha = spacing.disabledAlpha),
+            disabledContentColor = contentColor.copy(alpha = spacing.disabledAlpha),
+        ),
+        contentPadding = contentPadding,
+        modifier = buttonModifier,
+    ) {
+        GlueckButtonContent(
+            text = text,
+            loading = loading,
+            leadingIcon = leadingIcon,
+            indicatorColor = contentColor,
+        )
+    }
+}
+
+@Composable
+private fun GlueckButtonContent(
+    text: String,
+    loading: Boolean,
+    leadingIcon: ImageVector?,
+    indicatorColor: androidx.compose.ui.graphics.Color,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                color = indicatorColor,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        } else if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+
+============================================================
+FILE: GlueckCard.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Clean solid surface card with 1dp border and generous padding (16dp / 20dp in EasyMode).
+ */
+@Composable
+fun GlueckCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    val border = BorderStroke(1.dp, GlueckTheme.colors.cardBorder)
+
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .fillMaxWidth()
+                .glueckPressScale(
+                    interactionSource = interactionSource,
+                    pressedScale = GlueckMotionTokens.CardPressedScale,
+                ),
+            shape = MaterialTheme.shapes.medium,
+            color = containerColor,
+            border = border,
+            tonalElevation = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(spacing.cardPadding),
+                content = content,
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = containerColor,
+            border = border,
+            tonalElevation = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(spacing.cardPadding),
+                content = content,
+            )
+        }
+    }
+}
+
+
+============================================================
+FILE: GlueckEffects.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import android.provider.Settings
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Calming, purposeful motion timing tokens for Glueck (medical & family care UX).
+ */
+object GlueckMotionTokens {
+    const val QuickMs = 140
+    const val StandardMs = 220
+    const val GentleMs = 300
+    const val UrgentPulseMs = 1600
+    const val PressedScale = 0.97f
+    const val CardPressedScale = 0.985f
+}
+
+/**
+ * Returns true if the user disabled animations in Android system accessibility settings.
+ */
+@Composable
+fun rememberPrefersReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        val scale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        scale == 0f
+    }
+}
+
+/**
+ * Draws the signature soft radial Cyan glow behind the active bottom navigation icon
+ * while remaining compatible with minSdk = 24 without heavy RenderEffect blur.
+ */
+fun Modifier.glueckRadialGlow(
+    alpha: Float = 1f,
+    glowRadius: Dp = 28.dp,
+    glowColor: Color? = null,
+): Modifier = composed {
+    val resolvedColor = glowColor ?: GlueckTheme.colors.navGlowCenter
+    drawBehind {
+        if (alpha > 0.01f) {
+            val radiusPx = glowRadius.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to resolvedColor.copy(alpha = 0.72f * alpha),
+                        0.38f to resolvedColor.copy(alpha = 0.44f * alpha),
+                        0.70f to resolvedColor.copy(alpha = 0.16f * alpha),
+                        1.0f to Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radiusPx,
+                ),
+                radius = radiusPx,
+                center = center,
+            )
+        }
+    }
+}
+
+/**
+ * Subtle tactile press scale (1f -> 0.97f) for buttons and interactive cards.
+ * Automatically disables when [enabled] is false or reduced motion is active.
+ */
+fun Modifier.glueckPressScale(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true,
+    pressedScale: Float = GlueckMotionTokens.PressedScale,
+): Modifier = composed {
+    val reducedMotion = rememberPrefersReducedMotion()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val targetScale = if (enabled && isPressed && !reducedMotion) pressedScale else 1f
+    val scale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = if (reducedMotion) snap() else tween(
+            durationMillis = GlueckMotionTokens.QuickMs,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "glueckPressScale",
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Slow, gentle breathing pulse reserved strictly for emergency / SOS indicators (C12, C18).
+ */
+fun Modifier.glueckUrgentPulse(
+    enabled: Boolean = true,
+): Modifier = composed {
+    val reducedMotion = rememberPrefersReducedMotion()
+    if (!enabled || reducedMotion) return@composed this
+
+    val transition = rememberInfiniteTransition(label = "glueckUrgentPulse")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.78f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = GlueckMotionTokens.UrgentPulseMs,
+                easing = FastOutSlowInEasing,
+            ),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "urgentPulseAlpha",
+    )
+    this.graphicsLayer { alpha = pulseAlpha }
+}
+
+fun glueckScreenEnterTransition(reducedMotion: Boolean): EnterTransition =
+    if (reducedMotion) {
+        EnterTransition.None
+    } else {
+        fadeIn(animationSpec = tween(GlueckMotionTokens.StandardMs, easing = FastOutSlowInEasing)) +
+            slideInVertically(
+                animationSpec = tween(GlueckMotionTokens.GentleMs, easing = FastOutSlowInEasing),
+                initialOffsetY = { fullHeight -> fullHeight / 28 },
+            )
+    }
+
+fun glueckScreenExitTransition(reducedMotion: Boolean): ExitTransition =
+    if (reducedMotion) {
+        ExitTransition.None
+    } else {
+        fadeOut(animationSpec = tween(GlueckMotionTokens.QuickMs, easing = FastOutSlowInEasing))
+    }
+
+
+============================================================
+FILE: GlueckGradientBackground.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Full-screen subtle vertical gradient (Mint Mist -> White in Light, Deep Teal -> Dark Surface in Dark).
+ */
+@Composable
+fun GlueckGradientBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = GlueckTheme.colors
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        colors.backgroundGradientTop,
+                        colors.backgroundGradientBottom,
+                    ),
+                ),
+            ),
+        content = content,
+    )
+}
+
+
+============================================================
+FILE: GlueckStatusBadge.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.glueck.app.core.designsystem.GlueckTheme
+
+enum class GlueckBadgeTone {
+    Success,
+    Warning,
+    Danger,
+    Info,
+    Neutral,
+}
+
+/**
+ * Semantic status pill using WCAG AA container/onContainer pairs (never raw emojis).
+ */
+@Composable
+fun GlueckStatusBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: GlueckBadgeTone = GlueckBadgeTone.Info,
+    icon: ImageVector? = null,
+) {
+    val extended = GlueckTheme.colors
+    val spacing = GlueckTheme.spacing
+
+    val (containerColor, contentColor) = when (tone) {
+        GlueckBadgeTone.Success -> extended.successContainer to extended.onSuccessContainer
+        GlueckBadgeTone.Warning -> extended.warningContainer to extended.onWarningContainer
+        GlueckBadgeTone.Danger -> extended.dangerContainer to extended.onDangerContainer
+        GlueckBadgeTone.Info -> extended.infoContainer to extended.onInfoContainer
+        GlueckBadgeTone.Neutral -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+
+============================================================
+FILE: GlueckTextField.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Standard Glueck input field with explicit error guidance and accessible touch height.
+ */
+@Composable
+fun GlueckTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    errorMessage: String? = null,
+    supportingText: String? = null,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    singleLine: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val spacing = GlueckTheme.spacing
+    val isError = !errorMessage.isNullOrBlank()
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            placeholder = placeholder?.let {
+                {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            },
+            isError = isError,
+            enabled = enabled,
+            readOnly = readOnly,
+            singleLine = singleLine,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            shape = MaterialTheme.shapes.small,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                errorBorderColor = MaterialTheme.colorScheme.error,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                errorContainerColor = Color.Transparent,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = spacing.minTouchTarget),
+        )
+
+        val helper = if (isError) errorMessage else supportingText
+        if (!helper.isNullOrBlank()) {
+            Text(
+                text = helper,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(start = spacing.sm, top = spacing.xs),
+            )
+        }
+    }
+}
+
+
+============================================================
+FILE: LanguagePickerDialog.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.glueck.app.R
+import com.glueck.app.core.data.AppLanguagePreference
+import com.glueck.app.core.designsystem.GlueckTheme
+
+@Composable
+fun LanguagePickerDialog(
+    currentPreference: AppLanguagePreference,
+    onSelectPreference: (AppLanguagePreference) -> Unit,
+    onDismiss: () -> Unit,
+    easyMode: Boolean = false,
+    onToggleEasyMode: ((Boolean) -> Unit)? = null,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extended.cardBorder),
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_globe),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_language_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_language_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    LanguageChoiceCard(
+                        label = stringResource(R.string.language_option_system),
+                        selected = currentPreference == AppLanguagePreference.SYSTEM,
+                        onClick = { onSelectPreference(AppLanguagePreference.SYSTEM) },
+                    )
+                    LanguageChoiceCard(
+                        label = stringResource(R.string.language_option_vi),
+                        selected = currentPreference == AppLanguagePreference.VIETNAMESE,
+                        onClick = { onSelectPreference(AppLanguagePreference.VIETNAMESE) },
+                    )
+                    LanguageChoiceCard(
+                        label = stringResource(R.string.language_option_en),
+                        selected = currentPreference == AppLanguagePreference.ENGLISH,
+                        onClick = { onSelectPreference(AppLanguagePreference.ENGLISH) },
+                    )
+                }
+
+                if (onToggleEasyMode != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    EasyModeToggleRow(
+                        easyMode = easyMode,
+                        onToggleEasyMode = onToggleEasyMode,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                GlueckButton(
+                    text = stringResource(R.string.action_close),
+                    onClick = onDismiss,
+                    variant = GlueckButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EasyModeToggleRow(
+    easyMode: Boolean,
+    onToggleEasyMode: (Boolean) -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    Surface(
+        onClick = { onToggleEasyMode(!easyMode) },
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = spacing.minTouchTarget),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_easy_mode_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_easy_mode_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = easyMode,
+                onCheckedChange = onToggleEasyMode,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguageChoiceCard(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val border = if (selected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = spacing.minTouchTarget)
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            if (selected) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+============================================================
+FILE: ModulePlaceholderScreen.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ModulePlaceholderScreen(
+    @StringRes titleRes: Int,
+    @StringRes descriptionRes: Int,
+    @StringRes ownerRes: Int,
+    @StringRes featuresRes: Int,
+    packageName: String,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = GlueckTheme.spacing
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        GlueckCard(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    text = stringResource(descriptionRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Text(
+                    text = stringResource(
+                        R.string.placeholder_owner_label,
+                        stringResource(ownerRes),
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    GlueckStatusBadge(
+                        text = stringResource(R.string.placeholder_package_label, packageName),
+                        tone = GlueckBadgeTone.Info,
+                    )
+                    GlueckStatusBadge(
+                        text = stringResource(
+                            R.string.placeholder_features_label,
+                            stringResource(featuresRes),
+                        ),
+                        tone = GlueckBadgeTone.Neutral,
+                    )
+                }
+            }
+        }
+
+        GlueckCard {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                Text(
+                    text = stringResource(R.string.state_empty_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.state_empty_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        DisclaimerBanner()
+    }
+}
+
+
+============================================================
+FILE: SyncConflictDialog.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.SyncProblem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.glueck.app.R
+import com.glueck.app.core.contracts.SyncConflictItem
+import com.glueck.app.core.contracts.SyncConflictResolution
+import com.glueck.app.core.designsystem.GlueckTheme
+
+/**
+ * Shared app-wide dialog for resolving T03 offline sync conflicts.
+ * Consumes Glueck semantic tokens, supports EasyMode typography & touch targets,
+ * and presents clear Local vs Server comparison without hardcoded colors or emojis.
+ */
+@Composable
+fun SyncConflictDialog(
+    conflict: SyncConflictItem,
+    onKeepLocal: () -> Unit,
+    onKeepServer: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    localSummary: String = conflict.localPayloadJson,
+    serverSummary: String = conflict.serverPayloadJson,
+    baseSummary: String? = conflict.basePayloadJson,
+    resolvingAction: SyncConflictResolution? = null,
+) {
+    val isResolving = resolvingAction != null
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+
+    val badgeText = if (conflict.serverRevision != null) {
+        stringResource(
+            R.string.sync_conflict_badge_with_server,
+            conflict.entityType,
+            conflict.baseRevision,
+            conflict.serverRevision,
+        )
+    } else {
+        stringResource(
+            R.string.sync_conflict_badge,
+            conflict.entityType,
+            conflict.baseRevision,
+        )
+    }
+
+    Dialog(onDismissRequest = { if (!isResolving) onDismiss() }) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extended.cardBorder),
+            tonalElevation = 2.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = extended.warningContainer,
+                        contentColor = extended.onWarningContainer,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.SyncProblem,
+                                contentDescription = stringResource(R.string.sync_conflict_icon_desc),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.sync_conflict_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+
+                GlueckStatusBadge(
+                    text = badgeText,
+                    tone = GlueckBadgeTone.Warning,
+                )
+
+                Text(
+                    text = stringResource(R.string.sync_conflict_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                ConflictVersionCard(
+                    title = stringResource(R.string.sync_conflict_local_label),
+                    summary = localSummary,
+                    icon = Icons.Rounded.PhoneAndroid,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                )
+
+                ConflictVersionCard(
+                    title = stringResource(R.string.sync_conflict_server_label),
+                    summary = serverSummary,
+                    icon = Icons.Rounded.CloudDone,
+                    containerColor = extended.infoContainer.copy(alpha = 0.55f),
+                )
+
+                if (!baseSummary.isNullOrBlank()) {
+                    ConflictVersionCard(
+                        title = stringResource(R.string.sync_conflict_base_label),
+                        summary = baseSummary,
+                        icon = Icons.Rounded.History,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    GlueckButton(
+                        text = stringResource(R.string.sync_conflict_keep_local),
+                        onClick = onKeepLocal,
+                        variant = GlueckButtonVariant.Primary,
+                        enabled = !isResolving,
+                        loading = resolvingAction == SyncConflictResolution.KEEP_LOCAL,
+                        leadingIcon = Icons.Rounded.PhoneAndroid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    GlueckButton(
+                        text = stringResource(R.string.sync_conflict_keep_server),
+                        onClick = onKeepServer,
+                        variant = GlueckButtonVariant.Secondary,
+                        enabled = !isResolving,
+                        loading = resolvingAction == SyncConflictResolution.KEEP_SERVER,
+                        leadingIcon = Icons.Rounded.CloudDone,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isResolving,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = spacing.minTouchTarget),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sync_conflict_defer),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConflictVersionCard(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    containerColor: androidx.compose.ui.graphics.Color,
+) {
+    val spacing = GlueckTheme.spacing
+    GlueckCard(containerColor = containerColor) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+
+============================================================
+FILE: UiState.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+/**
+ * Standard UI state model supporting Loading / Empty / Error / Success across all 25 flows.
+ */
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data object Empty : UiState<Nothing>
+    data class Error(val messageResId: Int? = null, val fallbackMessage: String? = null) : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+}
+
+
+============================================================
+FILE: UiStateHost.kt
+============================================================
+
+package com.glueck.app.core.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
+
+@Composable
+fun <T> UiStateHost(
+    state: UiState<T>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    val reducedMotion = rememberPrefersReducedMotion()
+
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                fadeIn(tween(GlueckMotionTokens.StandardMs)) togetherWith
+                    fadeOut(tween(GlueckMotionTokens.QuickMs))
+            }
+        },
+        label = "uiStateTransition",
+        modifier = modifier,
+    ) { currentState ->
+        when (currentState) {
+            UiState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(spacing.xxl),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = stringResource(R.string.state_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            UiState.Empty -> {
+                GlueckCard(
+                    modifier = Modifier.padding(spacing.lg),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.state_empty_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(R.string.state_empty_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            is UiState.Error -> {
+                val errorText = when {
+                    currentState.messageResId != null -> stringResource(currentState.messageResId)
+                    !currentState.fallbackMessage.isNullOrBlank() -> currentState.fallbackMessage
+                    else -> stringResource(R.string.state_error_generic)
+                }
+                GlueckCard(
+                    modifier = Modifier.padding(spacing.lg),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Text(
+                            text = errorText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        GlueckButton(
+                            text = stringResource(R.string.action_retry),
+                            onClick = onRetry,
+                        )
+                    }
+                }
+            }
+
+            is UiState.Success -> content(currentState.data)
+        }
+    }
+}
+
+
+============================================================
+FILE: merge_files.py
+============================================================
+
+import os
+
+# Cấu hình tên file xuất ra và các thư mục/file cần bỏ qua
+OUTPUT_FILE = "merged_project.txt"
+IGNORE_DIRS = {'.git', '.gradle', '.idea', 'build', 'node_modules', '__pycache__', 'venv'}
+IGNORE_EXTS = {'.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.zip', '.jar', '.apk', '.class', '.DS_Store'}
+
+def generate_tree(startpath):
+    lines = ["=== CẤU TRÚC THƯ MỤC DỰ ÁN ===\n"]
+    for root, dirs, files in os.walk(startpath):
+        # Lọc bỏ thư mục rác
+        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+        level = root.replace(startpath, '').count(os.sep)
+        indent = '    ' * level
+        folder_name = os.path.basename(root) if os.path.basename(root) != '.' else 'ROOT'
+        lines.append(f"{indent}├── {folder_name}/")
+        
+        subindent = '    ' * (level + 1)
+        for f in sorted(files):
+            if f in {OUTPUT_FILE, 'merge_code.py'} or any(f.endswith(ext) for ext in IGNORE_EXTS):
+                continue
+            lines.append(f"{subindent}└── {f}")
+    return "\n".join(lines) + "\n\n"
+
+def merge_files(startpath):
+    tree_content = generate_tree(startpath)
+    
+    with open(OUTPUT_FILE, 'w', encoding='utf-8') as outfile:
+        outfile.write(tree_content)
+        outfile.write("=" * 60 + "\n")
+        outfile.write("=== CHI TIẾT NỘI DUNG TỪNG FILE ===\n")
+        outfile.write("=" * 60 + "\n\n")
+        
+        for root, dirs, files in os.walk(startpath):
+            dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+            for f in sorted(files):
+                if f in {OUTPUT_FILE, 'merge_code.py'} or any(f.endswith(ext) for ext in IGNORE_EXTS):
+                    continue
+                
+                filepath = os.path.join(root, f)
+                rel_path = os.path.relpath(filepath, startpath)
+                
+                # Ghi phần tiêu đề và phân cách file
+                outfile.write(f"\n{'=' * 60}\n")
+                outfile.write(f"FILE: {rel_path}\n")
+                outfile.write(f"{'=' * 60}\n\n")
+                
+                # Đọc và ghi nội dung file
+                try:
+                    with open(filepath, 'r', encoding='utf-8') as infile:
+                        outfile.write(infile.read())
+                        outfile.write("\n")
+                except UnicodeDecodeError:
+                    outfile.write("[Không thể đọc nội dung: File nhị phân hoặc sai bảng mã]\n")
+
+    print(f"✅ Đã gộp xong toàn bộ source code vào file: {OUTPUT_FILE}")
+
+if __name__ == "__main__":
+    merge_files(".")
