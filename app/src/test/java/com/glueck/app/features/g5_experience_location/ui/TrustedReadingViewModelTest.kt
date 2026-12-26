@@ -111,4 +111,25 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
         auth.signOut()
         assertTrue(vm2.savedArticleIds.value.isEmpty())
     }
+
+    @Test
+    fun duplicateSaveScrollPositionSkipsRedundantRepositoryWrites() = runTest(dispatcher) {
+        var saveCalls = 0
+        val countingRepo = object : com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository by readingRepo {
+            override suspend fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int): Result<Unit> {
+                saveCalls++
+                return readingRepo.saveScrollPosition(articleId, itemIndex, offsetPx)
+            }
+        }
+        val vm = com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel(auth, countingRepo)
+        val key = com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel.FEED_SCROLL_KEY
+
+        vm.saveScrollPosition(key, 0, 250)
+        vm.saveScrollPosition(key, 0, 250)
+        vm.saveScrollPosition(key, -1, 250) // coerces to (0, 250) -> still duplicate
+        assertEquals(1, saveCalls)
+
+        vm.saveScrollPosition(key, 0, 480)
+        assertEquals(2, saveCalls)
+    }
 }

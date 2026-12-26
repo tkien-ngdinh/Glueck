@@ -180,15 +180,24 @@ class TrustedReadingViewModel @Inject constructor(
     }
 
     fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int) {
+        val coercedIndex = itemIndex.coerceAtLeast(0)
+        val coercedOffset = offsetPx.coerceAtLeast(0)
+        val existing = _scrollPositions.value[articleId]
+        if (existing != null &&
+            existing.scrollItemIndex == coercedIndex &&
+            existing.scrollOffsetPx == coercedOffset
+        ) {
+            return
+        }
         val next = ArticleReadingState(
             articleId = articleId,
             isBookmarked = articleId in _savedArticleIds.value,
-            scrollItemIndex = itemIndex.coerceAtLeast(0),
-            scrollOffsetPx = offsetPx.coerceAtLeast(0),
+            scrollItemIndex = coercedIndex,
+            scrollOffsetPx = coercedOffset,
         )
         _scrollPositions.update { it + (articleId to next) }
         viewModelScope.launch {
-            repository.saveScrollPosition(articleId, itemIndex, offsetPx)
+            repository.saveScrollPosition(articleId, coercedIndex, coercedOffset)
         }
     }
 

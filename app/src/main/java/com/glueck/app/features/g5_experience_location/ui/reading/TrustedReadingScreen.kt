@@ -54,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -239,17 +241,21 @@ fun TrustedReadingScreen(
     val listScrollState = rememberScrollState()
     var hasRestoredScroll by remember { mutableStateOf(false) }
 
-    // Restore saved reading scroll offset once content is ready.
+    // Restore saved reading scroll offset once content is measured and ready.
     LaunchedEffect(hasRestoredScroll, state is UiState.Success, savedScrollOffsetPx) {
-        if (!hasRestoredScroll && state is UiState.Success && savedScrollOffsetPx > 0) {
-            listScrollState.scrollTo(savedScrollOffsetPx)
-            hasRestoredScroll = true
-        } else if (state is UiState.Success && savedScrollOffsetPx == 0) {
-            hasRestoredScroll = true
+        if (hasRestoredScroll || state !is UiState.Success) return@LaunchedEffect
+        if (savedScrollOffsetPx > 0) {
+            withTimeoutOrNull(1_500L) {
+                snapshotFlow { listScrollState.maxValue }.first { it > 0 }
+            }
+            if (listScrollState.maxValue > 0) {
+                listScrollState.scrollTo(savedScrollOffsetPx.coerceAtMost(listScrollState.maxValue))
+            }
         }
+        hasRestoredScroll = true
     }
 
-    // Persist scroll position when scrolling settles and on screen exit.
+    // Persist scroll position when scrolling settles and on screen exit (only after restore).
     LaunchedEffect(listScrollState) {
         snapshotFlow { listScrollState.isScrollInProgress }
             .distinctUntilChanged()
@@ -262,7 +268,9 @@ fun TrustedReadingScreen(
     }
     DisposableEffect(listScrollState) {
         onDispose {
-            onSaveScrollOffset(listScrollState.value)
+            if (hasRestoredScroll) {
+                onSaveScrollOffset(listScrollState.value)
+            }
         }
     }
 
