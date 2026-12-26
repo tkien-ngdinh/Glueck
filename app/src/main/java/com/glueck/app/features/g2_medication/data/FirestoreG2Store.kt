@@ -307,11 +307,15 @@ internal class FirestoreG2Store @Inject constructor(
             requireOpen(current, version)
             val now = System.currentTimeMillis()
             val allocation = permittedAllocation?.takeIf { it == current.allocation }
-            // The lot still counts this dose when a correction could not give the stock back.
-            val held = current.heldMovementId
+            // The lot still counts this dose when a correction could not give the stock back, unless it was counted since.
+            val held = current.heldMovementId?.takeUnless { id ->
+                allocation != null && inventory(allocation.householdId).let { items ->
+                    countedSince(txn.get(items.document(id)), txn.get(items.document(allocation.lotId)))
+                }
+            }
             val lotRef = allocation?.takeIf { held == null }?.let { inventory(it.householdId).document(it.lotId) }
-            val lot = lotRef?.let { txn.get(it) }?.takeIf { it.getString(G2_KIND) == LOT }
-                ?.let { snapshot -> runCatching { snapshot.lot() }.getOrNull() }
+            val lotSnapshot = lotRef?.let { txn.get(it) }?.takeIf { it.getString(G2_KIND) == LOT }
+            val lot = lotSnapshot?.let { snapshot -> runCatching { snapshot.lot() }.getOrNull() }
             val before = lot?.quantity?.g2Micros()
             val amount = allocation?.quantity?.g2Micros()
             val deduct = allocation != null && lot != null && before != null && amount != null &&
@@ -335,6 +339,7 @@ internal class FirestoreG2Store @Inject constructor(
                         G2_KIND to MOVEMENT, "lot" to lot.lotId, "quantity" to amount.g2Quantity().toPlainString(),
                         "amountMicros" to amount, "beforeMicros" to before, "afterMicros" to remaining,
                         "unit" to allocation.unit, "changedAt" to now,
+                        LAST_STOCKTAKE to lotSnapshot.getString(LAST_STOCKTAKE),
                     ),
                 )
             }
@@ -386,11 +391,14 @@ internal class FirestoreG2Store @Inject constructor(
             val now = System.currentTimeMillis()
             val movementId = current.movementId
             val items = current.allocation?.takeIf { useStock && movementId != null }?.let { inventory(it.householdId) }
-            if (items != null && movementId != null) {
-                val movement = txn.get(items.document(movementId)).stockMovement()
-                val lotRef = items.document(movement.lotId)
+            val movementSnapshot = if (items != null && movementId != null) txn.get(items.document(movementId)) else null
+            val lotSnapshot = movementSnapshot?.let { txn.get(items!!.document(it.text("lot"))) }
+            val counted = movementSnapshot != null && lotSnapshot != null && countedSince(movementSnapshot, lotSnapshot)
+            if (items != null && movementId != null && movementSnapshot != null && lotSnapshot != null && !counted) {
+                val movement = movementSnapshot.stockMovement()
+                val lotRef = lotSnapshot.reference
                 val reversalRef = items.document(reversalId(movementId))
-                val lot = txn.get(lotRef).lotBalance()
+                val lot = lotSnapshot.lotBalance()
                 if (txn.get(reversalRef).exists() || movement.unit != lot.unit) throw ContractError.Conflict()
                 val amount = movement.amount.g2Micros() ?: throw ContractError.Conflict()
                 val after = (lot.quantityMicros + amount).also { it.g2Quantity().g2Micros() ?: throw ContractError.Conflict() }
@@ -410,6 +418,7 @@ internal class FirestoreG2Store @Inject constructor(
                 current.selfReported, current.stockPosting, movementId,
                 when {
                     movementId == null -> StockReversal.NONE
+                    counted -> StockReversal.COUNTED
                     items != null -> StockReversal.POSTED
                     else -> StockReversal.PENDING
                 },
@@ -531,6 +540,7 @@ internal class FirestoreG2Store @Inject constructor(
                     "quantity" to plan.afterMicros.g2Quantity().toPlainString(), "quantityMicros" to plan.afterMicros,
                     "changedAt" to now, "lastMovementId" to movementId,
                 )
+                if (plan.type == StockChangeType.STOCKTAKE) lotChange[LAST_STOCKTAKE] = movementId
                 if (plan.toLocation != lot.location) lotChange["location"] = plan.toLocation
                 if (plan.minQuantityMicros != lot.minQuantityMicros) lotChange["minQuantityMicros"] = plan.minQuantityMicros
                 job?.ensureActive()
@@ -816,6 +826,13 @@ internal suspend fun commitWithStock(
         again = true
     }
 }
+
+/** ID of the last stocktake of a lot. An intake movement keeps the one it was posted after. */
+private const val LAST_STOCKTAKE = "lastStocktakeId"
+
+/** The lot was counted after [movement] took its stock. IDs are compared, because device clocks can differ. */
+private fun countedSince(movement: DocumentSnapshot, lot: DocumentSnapshot) =
+    movement.getString(LAST_STOCKTAKE) != lot.getString(LAST_STOCKTAKE)
 
 private val RECORD_FIELDS = listOf("recordedAt", "recordedBy", "selfReported", "stockDeducted", "stockPosting", "movementId")
 

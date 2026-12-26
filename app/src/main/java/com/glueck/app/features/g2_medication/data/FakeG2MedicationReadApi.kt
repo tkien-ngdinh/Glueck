@@ -428,14 +428,19 @@ class FakeG2MedicationReadApi internal constructor(
         if (previous.size >= MAX_CORRECTIONS) throw ContractError.Conflict()
         val now = clock()
         val deducted = snapshot.recordedMovements[id] == true
-        val restored = if (deducted) snapshot.restoreStock(id, now) ?: throw ContractError.Conflict() else snapshot
+        val counted = deducted && snapshot.countedSince(id)
+        val restored = if (deducted && !counted) snapshot.restoreStock(id, now) ?: throw ContractError.Conflict() else snapshot
         val record = snapshot.records[id]
         val correction = IntakeCorrection(
             record?.number ?: (previous.size + 1L), reason, now, authRepository.currentSession.value.uid,
             record?.recordedAt ?: profile.updatedAtEpochMillis, record?.recordedBy, record?.selfReported,
             if (deducted) StockPosting.POSTED else StockPosting.UNLINKED,
             if (deducted) snapshot.movementId(id) else null,
-            if (deducted) StockReversal.POSTED else StockReversal.NONE,
+            when {
+                counted -> StockReversal.COUNTED
+                deducted -> StockReversal.POSTED
+                else -> StockReversal.NONE
+            },
         )
         val open = occurrence.copy(status = MedicationOccurrenceStatus.SCHEDULED)
         if (open.dueAtEpochMillis > now) {
@@ -580,6 +585,13 @@ internal data class FakeG2MedicationFixtures(
     fun movementId(occurrenceId: String): String {
         val corrected = corrections[occurrenceId].orEmpty().size
         return "movement-" + occurrenceId + if (corrected == 0) "" else "-v" + (corrected + 1)
+    }
+
+    /** The lot was counted after [occurrenceId] took its stock; the list keeps the commit order. */
+    fun countedSince(occurrenceId: String): Boolean {
+        val movements = stockMovements[allocations[occurrenceId]?.householdId].orEmpty()
+        val taken = movements.indexOfFirst { it.id == movementId(occurrenceId) }
+        return taken >= 0 && movements.drop(taken).any { it.lotId == movements[taken].lotId && it.type == StockChangeType.STOCKTAKE }
     }
 
     /** Gives back what [occurrenceId] took. The lot may have expired since; the ledger still has to add up. */

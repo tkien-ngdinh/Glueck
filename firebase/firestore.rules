@@ -650,12 +650,21 @@ service cloud.firestore {
                 ])
                 && next.recordedAt is int && next.recordedBy == currentUid()
                 && next.selfReported == isProfileOwner(profileId)
-                && (g2HeldMovement(old) != null
-                  ? (next.stockPosting == 'POSTED' && next.stockDeducted == true && next.movementId == g2HeldMovement(old))
-                  : ((next.stockPosting == 'POSTED' && next.stockDeducted == true
+                && ((g2HeldMovement(old) != null && next.stockPosting == 'POSTED' && next.stockDeducted == true
+                      && next.movementId == g2HeldMovement(old))
+                  || ((g2HeldMovement(old) == null || g2CountedSince(old.allocation.household, g2HeldMovement(old)))
+                    && ((next.stockPosting == 'POSTED' && next.stockDeducted == true
                         && old.allocation != null && g2AppliedMovement(profileId, id, old.allocation, next))
                       || (next.stockDeducted == false && next.movementId == null
-                          && next.stockPosting == (old.allocation == null ? 'UNLINKED' : 'PENDING'))))));
+                          && next.stockPosting == (old.allocation == null ? 'UNLINKED' : 'PENDING')))))));
+    }
+
+    // The lot was counted after this movement took its stock, so the balance no longer contains it (#138). Every
+    // stocktake leaves its ID on the lot and an intake movement keeps the one it found; no clock is compared.
+    function g2CountedSince(householdId, movementId) {
+      let movement = get(g2InventoryPath(householdId, movementId)).data;
+      let lot = get(g2InventoryPath(householdId, movement.lot)).data;
+      return movement.get('lastStocktakeId', null) != lot.get('lastStocktakeId', null);
     }
 
     // The movement a corrected record still holds, because its stock could not be given back. Confirming the dose
@@ -691,6 +700,9 @@ service cloud.firestore {
         && entry.stockPosting == old.get('stockPosting', null) && entry.movementId == movementId
         && (movementId == null ? entry.reversal == 'NONE'
             : (entry.reversal == 'PENDING'
+                || (entry.reversal == 'COUNTED' && g2CountedSince(old.allocation.household, movementId)
+                    && (isHouseholdOwner(old.allocation.household)
+                        || hasHouseholdScopeAction(old.allocation.household, 'HOUSEHOLD_INVENTORY', 'WRITE')))
                 || (entry.reversal == 'POSTED' && g2Reversed(old.allocation.household, movementId))));
     }
 
@@ -703,6 +715,7 @@ service cloud.firestore {
 
     // Gives back exactly what one intake movement took, once: its ID follows from that movement and movements are
     // never deleted. An expired lot still takes it back, so the ledger adds up. The household sees no reason.
+    // A lot counted in the meantime keeps its counted balance.
     function g2ReversalCreates(householdId, id, movement) {
       let path = g2InventoryPath(householdId, movement.lot);
       let old = get(path).data;
@@ -713,6 +726,7 @@ service cloud.firestore {
           'g2Kind', 'reverses', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros'
         ]) && movement.changedAt is int
         && source.g2Kind == 'intakeMovement' && source.lot == movement.lot && source.unit == movement.unit
+        && source.get('lastStocktakeId', null) == old.get('lastStocktakeId', null)
         && source.amountMicros == movement.amountMicros && g2DecimalMatches(movement.quantity, movement.amountMicros)
         && old.g2Kind == 'lot' && next.g2Kind == 'lot' && old.unit == movement.unit
         && g2DecimalMatches(old.quantity, movement.beforeMicros)
@@ -733,7 +747,8 @@ service cloud.firestore {
     function g2LotPayload(data) {
       return data.keys().hasOnly([
           'g2Kind', 'product', 'purchaseId', 'quantity', 'initialQuantity', 'unit', 'expiresAt', 'savedAt', 'changedAt',
-          'quantityMicros', 'initialQuantityMicros', 'lastMovementId', 'batchCode', 'location', 'minQuantityMicros'
+          'quantityMicros', 'initialQuantityMicros', 'lastMovementId', 'batchCode', 'location', 'minQuantityMicros',
+          'lastStocktakeId'
         ]) && g2OptionalText(data.get('location', null))
         && (data.get('minQuantityMicros', null) == null || g2Micros(data.minQuantityMicros))
         && (data.get('batchCode', null) == null
@@ -750,7 +765,7 @@ service cloud.firestore {
           && data.requestProof is string && data.requestProof.matches('[0-9a-f]{64}') && data.savedAt is int)
         || (kind == 'lot' && g2LotPayload(data) && id == 'lot-' + data.purchaseId
           && data.quantityMicros > 0 && data.initialQuantityMicros == data.quantityMicros
-          && data.initialQuantity == data.quantity && !('lastMovementId' in data)
+          && data.initialQuantity == data.quantity && !data.keys().hasAny(['lastMovementId', 'lastStocktakeId'])
           && data.expiresAt > request.time.toMillis()
           && get(g2InventoryPath(householdId, data.purchaseId)).data.g2Kind == 'purchaseDraft'
           && get(g2InventoryPath(householdId, data.purchaseId)).data.product == data.product)
@@ -883,8 +898,9 @@ service cloud.firestore {
       // The create rule of the posting ties this ID to the occurrence and version it records.
       return !exists(posting) && getAfter(posting).data.occurrenceId is string
         && movement.keys().hasOnly([
-          'g2Kind', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros'
+          'g2Kind', 'lot', 'quantity', 'unit', 'changedAt', 'amountMicros', 'beforeMicros', 'afterMicros', 'lastStocktakeId'
         ]) && movement.changedAt is int
+        && movement.get('lastStocktakeId', null) == old.get('lastStocktakeId', null)
         && old.g2Kind == 'lot' && next.g2Kind == 'lot' && old.expiresAt > request.time.toMillis()
         && movement.unit == old.unit && g2DecimalMatches(old.quantity, movement.beforeMicros)
         && movement.beforeMicros == old.get('quantityMicros', movement.beforeMicros)
@@ -901,10 +917,11 @@ service cloud.firestore {
       return next.changedAt is int && !exists(movementPath) && movement.lot == id
         && ((movement.g2Kind in ['intakeMovement', 'intakeReversal']
               && changed.hasOnly(['quantity', 'quantityMicros', 'changedAt', 'lastMovementId']))
-            // C05 movements may also move the lot or change its threshold.
+            // C05 movements may also move the lot or change its threshold. Only a stocktake renews the count mark.
             || (movement.g2Kind == 'stockMovement' && changed.hasOnly([
-                  'quantity', 'quantityMicros', 'changedAt', 'lastMovementId', 'location', 'minQuantityMicros'
-                ])));
+                  'quantity', 'quantityMicros', 'changedAt', 'lastMovementId', 'location', 'minQuantityMicros', 'lastStocktakeId'
+                ]) && next.get('lastStocktakeId', null)
+                  == (movement.type == 'STOCKTAKE' ? next.lastMovementId : old.get('lastStocktakeId', null))));
     }
 
     // Allows transaction pre-read (`tx.get`) on a non-existent deterministic grant slot

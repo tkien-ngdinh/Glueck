@@ -77,6 +77,39 @@ class C04CorrectionTest {
         assertEquals(4, source.stockHistory(DEMO_HOUSEHOLD_ID, DEMO_LOT_ID).getOrThrow().map { it.id }.toSet().size)
     }
 
+    /** #138: 3 in the lot, one recorded by mistake, counted as 3 again, then corrected. */
+    @Test fun aLotCountedAfterTheMistakenRecordKeepsTheCountedBalance() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val version = confirm().occurrence.scheduleVersion
+        assertEquals(BigDecimal(2), lot().quantity)
+        count(BigDecimal(3), "count-1")
+
+        correct(version, "Bấm nhầm")
+        correct(version, "Bấm nhầm") // Replay of an unacknowledged request.
+
+        assertEquals(BigDecimal(3), lot().quantity)
+        assertEquals(BigDecimal(8), source.stock(DEMO_HOUSEHOLD_ID).getOrThrow().items.single().availableQuantity)
+        assertEquals(StockReversal.COUNTED, row().corrections.single().reversal)
+        assertTrue(source.stockHistory(DEMO_HOUSEHOLD_ID, DEMO_LOT_ID).getOrThrow().none { it.reversal })
+
+        // The next record is made after the count, so it takes one and gives it back.
+        val again = confirm().occurrence.scheduleVersion
+        assertEquals(BigDecimal(2), lot().quantity)
+        correct(again, "Sai người")
+        assertEquals(BigDecimal(3), lot().quantity)
+        assertEquals(listOf(StockReversal.COUNTED, StockReversal.POSTED), row().corrections.map { it.reversal })
+    }
+
+    @Test fun aCountBeforeTheRecordOrOfAnotherLotStillReturnsTheStock() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        count(BigDecimal(5), "count-1")
+        val version = confirm().occurrence.scheduleVersion
+        count(BigDecimal(1), "count-2", "LOT-002")
+        correct(version, "Bấm nhầm")
+        assertEquals(StockReversal.POSTED, row().corrections.single().reversal)
+        assertEquals(BigDecimal(5), lot().quantity)
+    }
+
     @Test fun aDoseCorrectedAfterItsTimeStaysOpenAndCanBeSnoozed() = runTest {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
         val dose = confirm().occurrence
@@ -189,6 +222,9 @@ class C04CorrectionTest {
 
     private suspend fun row() = source.today(DEMO_PROFILE_ID, scheduler).single()
     private fun lot() = source.lots(DEMO_HOUSEHOLD_ID).getOrThrow().single { it.lotId == DEMO_LOT_ID }
+
+    private suspend fun count(quantity: BigDecimal, id: String, lot: String = DEMO_LOT_ID) =
+        source.changeStock(DEMO_HOUSEHOLD_ID, id, StockChange(StockChangeType.STOCKTAKE, lot, quantity = quantity, reason = "Đếm lại"))
 
     private suspend fun confirm(): DayIntake {
         val dose = row().occurrence

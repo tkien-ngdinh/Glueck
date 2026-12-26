@@ -124,13 +124,17 @@ Thông báo của lượt C04 có nút **Đã uống** và **Hoãn**. Mỗi nút
 - Lượt về `SCHEDULED` với version + 1, giữ `dueAt`. Các trường kết quả (`recordedAt`, `recordedBy`, `selfReported`, `stockDeducted`, `stockPosting`, `movementId`) được bỏ khỏi bản hiện hành.
 - Kết quả cũ được nối vào `corrections` kèm `version`, `reason`, `correctedAt`, `correctedBy` và `reversal`. Rules cấm sửa phần tử cũ. Tối đa 20 lần sửa mỗi lượt.
 - Nếu lần uống đã trừ kho và người sửa có quyền ghi kho, lô được cộng lại đúng lượng đã trừ bằng bút toán `correction-{movementId}` loại `intakeReversal`. ID suy ra từ bút toán gốc nên chỉ tạo được một lần. Lô đã hết hạn vẫn nhận lại. Lý do và hồ sơ không ghi sang kho.
-- `reversal` là `NONE` (lần uống chưa trừ kho), `POSTED` (đã cộng lại) hoặc `PENDING` (thiếu quyền kho, lô vẫn bị trừ). Lượt `PENDING` khi xác nhận lại dùng lại bút toán cũ, không trừ thêm.
+- `reversal` là `NONE` (lần uống chưa trừ kho), `POSTED` (đã cộng lại), `PENDING` (thiếu quyền kho, lô vẫn bị trừ) hoặc `COUNTED` (lô đã kiểm kê sau lần ghi, số tồn giữ nguyên). Lượt `PENDING` khi xác nhận lại dùng lại bút toán cũ, không trừ thêm.
+- `COUNTED` (#138): mỗi lần kiểm kê ghi ID bút toán của nó vào `lastStocktakeId` của lô, và bút toán trừ kho của lần uống chép lại giá trị đang có trên lô. Hai giá trị khác nhau nghĩa là lô đã được đếm lại sau lần ghi, nên số đếm đã đúng và không cộng thêm. App và Rules cùng so ID, không so giờ máy. Rules cấm cộng kho khi hai giá trị khác nhau, cấm ghi `COUNTED` khi chúng bằng nhau, và `COUNTED` cần `HOUSEHOLD_INVENTORY × WRITE`. Lịch sử sửa trên S04 hiện "Đã kiểm kê".
+- Lượt `PENDING` mà lô được kiểm kê sau đó thì khi xác nhận lại, người có quyền kho tạo bút toán trừ mới, vì số đếm đã gồm lượng của lượt này.
 - `PENDING` chỉ được ghi khi C02 xác nhận người sửa không có quyền kho. Rules từ chối cả lệnh ghi trên số dư đã cũ, nên khi bị từ chối app kiểm lại quyền kho: còn quyền thì chạy lại một lần trên dữ liệu mới, vẫn bị từ chối thì trả `Retryable` và giữ lệnh để thử lại. Lỗi mạng lúc kiểm quyền cũng trả lỗi, không thành `PENDING`.
 - Lượt đang `PENDING` không hủy lịch được, kể cả qua ChangeSet C17 (dừng hoặc đổi thuốc). App và Rules đều chặn, vì lượt đã hủy không còn đường trả kho. Để trả kho, xác nhận lại lượt rồi để người có quyền kho sửa.
 
 Giới hạn đã biết:
 
-- Kiểm kê sau lần ghi nhầm rồi mới sửa thì kho bị cộng dư. Ví dụ tồn 10, ghi nhầm còn 9, kiểm kê đúng 10, sửa thành 11. Cần kiểm kê lại sau khi sửa.
+- Kiểm kê ra đúng số đang ghi thì C05 không lưu gì, nên không có dấu kiểm kê và lần sửa sau đó vẫn cộng kho. Kiểm kê từ trước khi có `lastStocktakeId` cũng vậy.
+- Người không có quyền kho xác nhận lại một lượt `PENDING` đã được kiểm kê thì vẫn dùng bút toán cũ, vì app không đọc được lô. Lô khi đó còn dư đúng lượng của lượt này, cần kiểm kê lại.
+- Bản app chưa có `lastStocktakeId` không kiểm kê được sau khi deploy Rules mới, cần cập nhật app trước.
 - S04 cho mở lại lượt đã xác nhận trong 7 ngày trước hôm nay (#139), ở thẻ riêng của tab **Đã qua**, lần ghi mới nhất nằm trên. Các lượt này không tính vào danh sách và số đếm trong ngày. Khi sửa xong, lượt mở lại và nằm trong danh sách của ngày như mọi lượt chưa uống. Lượt cũ hơn 7 ngày chưa sửa được trên màn; lệnh và Rules không giới hạn ngày.
 
 Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.

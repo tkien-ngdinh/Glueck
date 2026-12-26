@@ -183,6 +183,40 @@ class C04CorrectionInstrumentedTest {
         entry.auth().signOut().getOrThrow()
     }
 
+    /** #138: 10 in the lot, one recorded by mistake, counted as 10 again, then corrected. It has to stay 10. */
+    @Test
+    fun aLotCountedAfterTheMistakenRecordKeepsItsBalance() = runBlocking<Unit> {
+        requirePhase("counted")
+        val (profile, household) = signInOwner()
+        val store = entry.store()
+        val product = MedicationProduct("Thuốc mẫu 138", null, null, null)
+        store.saveImport(MedicationImport("bill", profile, ImportKind.RECEIPT, product, null, null, false, household))
+        store.postPurchase(household, "bill", BigDecimal(10), "viên", System.currentTimeMillis() + 90 * DAY, "L138")
+        store.saveImport(MedicationImport("rx", profile, ImportKind.PRESCRIPTION, product, null, null, false))
+        val dose = "counted-" + UUID.randomUUID()
+        store.createIntake(profile, ScheduleInput(dose, "rx", System.currentTimeMillis() + DAY, null,
+            IntakeAllocation(household, "lot-bill", BigDecimal.ONE, "viên")))
+        suspend fun reversals() = store.intake(profile, dose).corrections.map { it.reversal }
+
+        store.confirm(profile, dose, 1L)
+        assertStock(household, "9")
+        val count = StockChange(StockChangeType.STOCKTAKE, "lot-bill", quantity = BigDecimal.TEN, reason = "Đếm lại")
+        store.changeStock(household, "count-1", count)
+        store.changeStock(household, "count-1", count)
+        repeat(2) { store.correct(profile, G2WriteCommand.Correction(dose, 2L, "Bấm nhầm")) }
+        assertStock(household, "10")
+        assertEquals(listOf(StockReversal.COUNTED), reversals())
+
+        // Recorded after the count: taken once and given back once.
+        store.confirm(profile, dose, 3L)
+        assertStock(household, "9")
+        store.correct(profile, G2WriteCommand.Correction(dose, 4L, "Sai người"))
+        assertStock(household, "10")
+        assertEquals(listOf(StockReversal.COUNTED, StockReversal.POSTED), reversals())
+        assertEquals(1, store.stockHistory(household, "lot-bill").count { it.reversal })
+        entry.auth().signOut().getOrThrow()
+    }
+
     private suspend fun assertStock(household: String, quantity: String) {
         assertEquals(0, BigDecimal(quantity).compareTo(entry.store().lots(household).single().quantity))
     }

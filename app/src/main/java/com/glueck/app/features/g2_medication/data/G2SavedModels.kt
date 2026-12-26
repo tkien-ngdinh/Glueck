@@ -40,6 +40,9 @@ internal enum class StockReversal {
 
     /** The actor may not write the household stock, so the lot still counts the dose as used. */
     PENDING,
+
+    /** The lot was counted after the record took its stock, so the counted balance is already right and stays. */
+    COUNTED,
 }
 
 /**

@@ -101,6 +101,8 @@ class Issue126StatesCaptureTest {
         show("S04-DOSE-CORRECTED") { Dose(due.copy(corrections = corrected)) }
         compose.onNode(hasText(text(R.string.g2_correction_returned))).assertExists()
         capture(text(R.string.g2_correction_waiting))
+        show("S04-DOSE-COUNTED") { Dose(due.copy(corrections = listOf(correction(StockReversal.COUNTED)))) }
+        capture(text(R.string.g2_correction_counted))
         show("S04-EDIT") { Dose(due) }
         tap(R.string.g2_edit_schedule)
         capture(text(R.string.g2_save_schedule_change))
@@ -118,6 +120,9 @@ class Issue126StatesCaptureTest {
         show("S04-CORRECT-WAITING") { Dose(recorded(StockPosting.POSTED)) }
         tap(R.string.g2_correction_title)
         capture(text(R.string.g2_correction_stock_waiting))
+        show("S04-CORRECT-STOCK") { Dose(recorded(StockPosting.POSTED), returnsStock = true) }
+        tap(R.string.g2_correction_title)
+        capture(text(R.string.g2_correction_kept_counted))
         show("S04-CORRECT-NONE") { Dose(recorded(StockPosting.UNLINKED)) }
         tap(R.string.g2_correction_title)
         capture(text(R.string.g2_correction_stock_none))
