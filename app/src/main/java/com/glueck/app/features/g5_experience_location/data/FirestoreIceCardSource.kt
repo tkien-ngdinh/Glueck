@@ -408,10 +408,7 @@ class FirestoreIceCardRepository internal constructor(
     ): Pair<List<String>, Long?> {
         val snapshot = medicationProvider.currentMedications(profileId).getOrNull()
         val meds = snapshot?.items.orEmpty()
-        val latestUpdatedAt = listOfNotNull(
-            snapshot?.updatedAtEpochMillis,
-            meds.maxOfOrNull { it.source.updatedAtEpochMillis },
-        ).maxOrNull()
+        val latestUpdatedAt = meds.maxOfOrNull { it.source.updatedAtEpochMillis }
         if (meds.isNotEmpty()) {
             val formatted = meds.map { med ->
                 val strength = med.product.strengthText?.let { " $it" }.orEmpty()
@@ -433,11 +430,9 @@ class FirestoreIceCardRepository internal constructor(
             fromInclusiveEpochMillis = now - SEVEN_DAYS_MILLIS,
             untilExclusiveEpochMillis = now + ONE_HOUR_MILLIS,
         ).getOrNull()
-        val entry = snapshot?.entries?.firstOrNull()
-        val updatedAt = listOfNotNull(
-            snapshot?.updatedAtEpochMillis,
-            entry?.recordedAtEpochMillis,
-        ).maxOrNull()
+        val entries = snapshot?.entries.orEmpty()
+        val entry = entries.maxByOrNull { it.occurredAtEpochMillis }
+        val updatedAt = entries.maxOfOrNull { it.recordedAtEpochMillis }
         if (entry != null) {
             val unit = entry.unit?.let { " $it" }.orEmpty()
             return "${entry.label}: ${entry.recordedValue}$unit" to updatedAt

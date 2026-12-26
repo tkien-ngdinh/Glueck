@@ -39,6 +39,8 @@ import com.glueck.app.features.g5_experience_location.model.EmergencyCardReposit
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.ui.emergency.AndroidEmergencyCardPdfStrings
+import com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings
 import com.glueck.app.features.g5_experience_location.sync.OutboxSyncScheduler
 import com.glueck.app.features.g5_experience_location.sync.WorkManagerOutboxSyncScheduler
 import dagger.Binds
@@ -80,6 +82,10 @@ abstract class G5DiModule {
     @Binds
     @Singleton
     abstract fun bindLocationShareRemoteGateway(impl: FirestoreLocationShareRemoteGateway): LocationShareRemoteGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindEmergencyCardPdfStrings(impl: AndroidEmergencyCardPdfStrings): EmergencyCardPdfStrings
 
     companion object {
         @Provides

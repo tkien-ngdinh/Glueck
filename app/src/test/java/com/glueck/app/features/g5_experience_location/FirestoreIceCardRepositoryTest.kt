@@ -237,7 +237,24 @@ class FirestoreIceCardRepositoryTest {
         }
         val dynamicMeds = object : MedicationSummaryProvider {
             override suspend fun currentMedications(profileId: String) = Result.success(
-                MedicationSnapshot(profileId, emptyList<ActiveMedication>(), 1L, medUpdatedAt),
+                MedicationSnapshot(
+                    profileId = profileId,
+                    items = listOf(
+                        ActiveMedication(
+                            medicationId = "med-stale-1",
+                            product = com.glueck.app.core.contracts.MedicationProduct("Metformin", "500mg", "Viên", null),
+                            doseText = "1 viên",
+                            source = com.glueck.app.core.contracts.MedicationUseSource(
+                                com.glueck.app.core.contracts.MedicationUseSourceKind.CONFIRMED_PRESCRIPTION,
+                                "rx-stale",
+                                medUpdatedAt,
+                            ),
+                            lastRecordedIntake = null,
+                        ),
+                    ),
+                    revision = 1L,
+                    updatedAtEpochMillis = cardSavedAt + 999_999L, // query-time snapshot timestamp must NOT trigger false stale
+                ),
             )
             override suspend fun upcomingIntakes(profileId: String, untilExclusiveEpochMillis: Long) =
                 Result.success(MedicationSnapshot<MedicationOccurrence>(profileId, emptyList(), 1L, medUpdatedAt))
@@ -247,7 +264,37 @@ class FirestoreIceCardRepositoryTest {
         val dynamicTimeline = object : HealthTimelineQuery {
             override suspend fun healthTimeline(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long) =
                 Result.success(
-                    HealthTimelineSnapshot(profileId, fromInclusiveEpochMillis, untilExclusiveEpochMillis, emptyList(), 1L, timelineUpdatedAt),
+                    HealthTimelineSnapshot(
+                        profileId = profileId,
+                        fromInclusiveEpochMillis = fromInclusiveEpochMillis,
+                        untilExclusiveEpochMillis = untilExclusiveEpochMillis,
+                        entries = listOf(
+                            com.glueck.app.core.contracts.HealthTimelineEntry(
+                                source = com.glueck.app.core.contracts.SourceRef(
+                                    com.glueck.app.core.contracts.SourceType.HEALTH_LOG,
+                                    "bp-old",
+                                ),
+                                occurredAtEpochMillis = timelineUpdatedAt - 1_000L,
+                                recordedAtEpochMillis = timelineUpdatedAt - 1_000L,
+                                label = "Huyết áp",
+                                recordedValue = "120/80",
+                                unit = "mmHg",
+                            ),
+                            com.glueck.app.core.contracts.HealthTimelineEntry(
+                                source = com.glueck.app.core.contracts.SourceRef(
+                                    com.glueck.app.core.contracts.SourceType.HEALTH_LOG,
+                                    "bp-new",
+                                ),
+                                occurredAtEpochMillis = timelineUpdatedAt,
+                                recordedAtEpochMillis = timelineUpdatedAt,
+                                label = "Huyết áp",
+                                recordedValue = "135/85",
+                                unit = "mmHg",
+                            ),
+                        ),
+                        revision = 1L,
+                        updatedAtEpochMillis = cardSavedAt + 999_999L, // query-time snapshot timestamp must NOT trigger false stale
+                    ),
                 )
         }
         val dynamicProfiles = object : com.glueck.app.core.contracts.ProfileRepository {

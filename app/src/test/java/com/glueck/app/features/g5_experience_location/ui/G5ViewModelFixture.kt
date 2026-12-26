@@ -144,13 +144,23 @@ abstract class G5ViewModelFixture {
     protected fun emergencyViewModel(
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
         customAccessChecker: com.glueck.app.core.contracts.AccessChecker = accessChecker,
+        customRepository: com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository = emergencyRepo,
+        customShortReportRenderer: com.glueck.app.core.contracts.ShortReportRenderer = fakeShortReportRenderer,
+        pdfStrings: com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings =
+            object : com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings {
+                override fun copy() = com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings.forLocale(
+                    java.util.Locale.forLanguageTag("vi"),
+                )
+            },
     ) =
         EmergencyCardViewModel(
             savedState = SavedStateHandle(mapOf("profileId" to profileId)),
             auth = auth,
-            repository = emergencyRepo,
-            shortReportRenderer = fakeShortReportRenderer,
+            repository = customRepository,
+            shortReportRenderer = customShortReportRenderer,
             accessChecker = customAccessChecker,
+            pdfStrings = pdfStrings,
+            marker = Unit,
         )
 
     protected val fakeShortReportRenderer = object : com.glueck.app.core.contracts.ShortReportRenderer {

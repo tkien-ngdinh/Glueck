@@ -34,13 +34,51 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class EmergencyCardViewModel @Inject constructor(
+class EmergencyCardViewModel internal constructor(
     savedState: SavedStateHandle,
     private val auth: AuthRepository,
     private val repository: EmergencyCardRepository,
     private val shortReportRenderer: ShortReportRenderer,
     private val accessChecker: AccessChecker,
+    private val pdfStrings: EmergencyCardPdfStrings,
+    @Suppress("UNUSED_PARAMETER") marker: Unit,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        savedState: SavedStateHandle,
+        auth: AuthRepository,
+        repository: EmergencyCardRepository,
+        shortReportRenderer: ShortReportRenderer,
+        accessChecker: AccessChecker,
+        pdfStrings: EmergencyCardPdfStrings,
+    ) : this(
+        savedState = savedState,
+        auth = auth,
+        repository = repository,
+        shortReportRenderer = shortReportRenderer,
+        accessChecker = accessChecker,
+        pdfStrings = pdfStrings,
+        marker = Unit,
+    )
+
+    internal constructor(
+        savedState: SavedStateHandle,
+        auth: AuthRepository,
+        repository: EmergencyCardRepository,
+        shortReportRenderer: ShortReportRenderer,
+        accessChecker: AccessChecker,
+    ) : this(
+        savedState = savedState,
+        auth = auth,
+        repository = repository,
+        shortReportRenderer = shortReportRenderer,
+        accessChecker = accessChecker,
+        pdfStrings = object : EmergencyCardPdfStrings {
+            override fun copy() = EmergencyCardPdfStrings.forLocale()
+        },
+        marker = Unit,
+    )
 
     private val requestedProfileId: String? = savedState["profileId"]
     private val reload = MutableStateFlow(0)
@@ -90,7 +128,8 @@ class EmergencyCardViewModel @Inject constructor(
                 reload,
             ) { session, stale, _ -> session to stale }.collectLatest { (session, stale) ->
                 val (signedIn, uid, activeProfile) = session
-                val nextKey = if (signedIn && uid.isNotBlank()) uid to activeProfile else null
+                val resolvedTarget = if (signedIn && uid.isNotBlank()) resolveProfileId(activeProfile) else null
+                val nextKey = if (signedIn && uid.isNotBlank()) uid to resolvedTarget else null
                 if (nextKey != lastSessionKey) {
                     lastSessionKey = nextKey
                     _shortCardPreview.value = null
@@ -281,75 +320,76 @@ class EmergencyCardViewModel @Inject constructor(
                         action = CareAction.READ,
                     ).isSuccess
 
+                val copy = pdfStrings.copy()
                 val lines = buildList {
-                    add("Họ tên: $displayName")
+                    add("${copy.fullNameLabel}: $displayName")
                     if (snapshot.bloodType.isNotBlank()) {
-                        add("Nhóm máu: ${snapshot.bloodType}")
+                        add("${copy.bloodTypeLabel}: ${snapshot.bloodType}")
                     }
                     if (canReadCore && includeAllergies && snapshot.allergies.isNotEmpty()) {
-                        add("Dị ứng: ${snapshot.allergies.joinToString(", ")}")
+                        add("${copy.allergyLabel}: ${snapshot.allergies.joinToString(", ")}")
                     }
                     if (canReadCore && !minimal && snapshot.conditions.isNotEmpty()) {
-                        add("Bệnh nền: ${snapshot.conditions.joinToString(", ")}")
+                        add("${copy.conditionLabel}: ${snapshot.conditions.joinToString(", ")}")
                     }
                     if (canReadMeds && snapshot.activeMedications.isNotEmpty()) {
-                        add("Thuốc đang dùng: ${snapshot.activeMedications.joinToString("; ")}")
+                        add("${copy.medicationLabel}: ${snapshot.activeMedications.joinToString("; ")}")
                     }
                     if (canReadTracking && !snapshot.latestVitalsSummary.isNullOrBlank()) {
-                        add("Chỉ số gần nhất: ${snapshot.latestVitalsSummary}")
+                        add("${copy.vitalLabel}: ${snapshot.latestVitalsSummary}")
                     }
                     snapshot.contacts.firstOrNull()?.let { contact ->
-                        add("Liên hệ khẩn cấp: ${contact.name} (${contact.phone})")
+                        add("${copy.contactLabel}: ${contact.name} (${contact.phone})")
                     }
                 }
 
                 val sections = buildList {
                     if (canReadCore) {
                         val coreLines = buildList {
-                            add(ShortReportLine("Họ tên", displayName, sourceScope = CareScope.PROFILE_CORE))
+                            add(ShortReportLine(copy.fullNameLabel, displayName, sourceScope = CareScope.PROFILE_CORE))
                             if (snapshot.bloodType.isNotBlank()) {
-                                add(ShortReportLine("Nhóm máu", snapshot.bloodType, sourceScope = CareScope.PROFILE_CORE))
+                                add(ShortReportLine(copy.bloodTypeLabel, snapshot.bloodType, sourceScope = CareScope.PROFILE_CORE))
                             }
                             if (includeAllergies) {
                                 snapshot.allergies.forEach { allergy ->
-                                    add(ShortReportLine("Dị ứng", allergy, sourceScope = CareScope.PROFILE_CORE))
+                                    add(ShortReportLine(copy.allergyLabel, allergy, sourceScope = CareScope.PROFILE_CORE))
                                 }
                             }
                             if (!minimal) {
                                 snapshot.conditions.forEach { condition ->
-                                    add(ShortReportLine("Bệnh nền", condition, sourceScope = CareScope.PROFILE_CORE))
+                                    add(ShortReportLine(copy.conditionLabel, condition, sourceScope = CareScope.PROFILE_CORE))
                                 }
                             }
                         }
                         add(
                             ShortReportSection(
-                                heading = "Thông tin hồ sơ & dị ứng",
+                                heading = copy.sectionCoreHeading,
                                 scope = CareScope.PROFILE_CORE,
                                 lines = coreLines,
-                                emptyPlaceholder = "Chưa khai báo dị ứng (không có nghĩa là không có).",
+                                emptyPlaceholder = copy.emptyAllergyPlaceholder,
                             ),
                         )
                     }
                     if (canReadMeds) {
                         add(
                             ShortReportSection(
-                                heading = "Thuốc đang sử dụng",
+                                heading = copy.sectionMedsHeading,
                                 scope = CareScope.MEDICATION,
                                 lines = snapshot.activeMedications.map { med ->
-                                    ShortReportLine("Thuốc", med, sourceScope = CareScope.MEDICATION)
+                                    ShortReportLine(copy.medicationItemLabel, med, sourceScope = CareScope.MEDICATION)
                                 },
-                                emptyPlaceholder = "Chưa có thuốc đang dùng được xác nhận.",
+                                emptyPlaceholder = copy.emptyMedsPlaceholder,
                             ),
                         )
                     }
                     if (canReadTracking && !snapshot.latestVitalsSummary.isNullOrBlank()) {
                         add(
                             ShortReportSection(
-                                heading = "Chỉ số gần nhất",
+                                heading = copy.sectionVitalsHeading,
                                 scope = CareScope.HEALTH_TRACKING,
                                 lines = listOf(
                                     ShortReportLine(
-                                        "Chỉ số",
+                                        copy.vitalItemLabel,
                                         snapshot.latestVitalsSummary,
                                         sourceScope = CareScope.HEALTH_TRACKING,
                                     ),
@@ -359,15 +399,15 @@ class EmergencyCardViewModel @Inject constructor(
                     }
                     val iceLines = buildList {
                         if (!canReadCore) {
-                            add(ShortReportLine("Họ tên", displayName, sourceScope = CareScope.EMERGENCY_CARD))
+                            add(ShortReportLine(copy.fullNameLabel, displayName, sourceScope = CareScope.EMERGENCY_CARD))
                             if (snapshot.bloodType.isNotBlank()) {
-                                add(ShortReportLine("Nhóm máu", snapshot.bloodType, sourceScope = CareScope.EMERGENCY_CARD))
+                                add(ShortReportLine(copy.bloodTypeLabel, snapshot.bloodType, sourceScope = CareScope.EMERGENCY_CARD))
                             }
                         }
                         snapshot.contacts.forEach { contact ->
                             add(
                                 ShortReportLine(
-                                    label = contact.relation.ifBlank { "Liên hệ" },
+                                    label = contact.relation.ifBlank { copy.contactFallbackRelation },
                                     value = "${contact.name} (${contact.phone})",
                                     sourceScope = CareScope.EMERGENCY_CARD,
                                 ),
@@ -377,10 +417,10 @@ class EmergencyCardViewModel @Inject constructor(
                     if (iceLines.isNotEmpty() || isEmpty()) {
                         add(
                             ShortReportSection(
-                                heading = "Liên hệ khẩn cấp (ICE)",
+                                heading = copy.sectionIceHeading,
                                 scope = CareScope.EMERGENCY_CARD,
                                 lines = iceLines,
-                                emptyPlaceholder = "Chưa khai báo đầu mối liên hệ khẩn cấp.",
+                                emptyPlaceholder = copy.emptyIcePlaceholder,
                             ),
                         )
                     }
@@ -389,11 +429,11 @@ class EmergencyCardViewModel @Inject constructor(
                 val request = ShortReportRequest(
                     profileId = snapshot.profileId,
                     purpose = ShortReportPurpose.EMERGENCY_CARD,
-                    title = "Thẻ thông tin khẩn cấp (ICE)",
+                    title = copy.reportTitle,
                     subtitle = if (minimal) {
-                        "$displayName · Bản chia sẻ tối thiểu"
+                        copy.subtitleMinimal(displayName)
                     } else if (snapshot.bloodType.isNotBlank()) {
-                        "$displayName · Nhóm máu ${snapshot.bloodType}"
+                        copy.subtitleWithBloodType(displayName, snapshot.bloodType)
                     } else {
                         displayName
                     },
@@ -401,7 +441,7 @@ class EmergencyCardViewModel @Inject constructor(
                     reviewedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,
                     isStaleSource = snapshot.isStaleSource,
                     staleWarningText = if (snapshot.isStaleSource) {
-                        "Nguồn dữ liệu đã thay đổi hoặc cũ — cần rà lại trước khi sử dụng."
+                        copy.staleWarningText
                     } else {
                         null
                     },
@@ -415,7 +455,7 @@ class EmergencyCardViewModel @Inject constructor(
                         _shortCardPreview.value = ShortEmergencyCard(
                             profileId = snapshot.profileId,
                             title = displayName,
-                            subtitle = if (minimal) "Bản chia sẻ tối thiểu (PDF)" else "Bản ngắn thẻ khẩn cấp (PDF)",
+                            subtitle = if (minimal) copy.previewSubtitleMinimal else copy.previewSubtitleCompact,
                             summaryLines = lines,
                             isStaleSource = snapshot.isStaleSource,
                             sourceUpdatedAtEpochMillis = snapshot.sourceUpdatedAtEpochMillis,

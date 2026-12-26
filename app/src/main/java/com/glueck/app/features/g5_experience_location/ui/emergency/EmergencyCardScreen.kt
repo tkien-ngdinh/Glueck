@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.ui.emergency
 
+import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
@@ -553,6 +554,7 @@ fun EmergencyCardScreen(
             if (shortCardPreview != null) {
                 val staleBadgeText = stringResource(R.string.g5_s12_short_card_stale_badge)
                 val exportTitle = stringResource(R.string.g5_s12_short_card_export_open)
+                var isSharingPdf by remember(shortCardPreview) { mutableStateOf(false) }
                 AlertDialog(
                     onDismissRequest = onCloseShortCardPreview,
                     icon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
@@ -573,55 +575,62 @@ fun EmergencyCardScreen(
                     },
                     confirmButton = {
                         TextButton(
-                            enabled = renderedPdf != null,
+                            enabled = renderedPdf != null && !isSharingPdf,
                             onClick = {
+                                if (isSharingPdf) return@TextButton
                                 val pdf = renderedPdf ?: run {
                                     onSharePdfFailed()
                                     onCloseShortCardPreview()
                                     return@TextButton
                                 }
                                 val subject = shortCardPreview.title
+                                isSharingPdf = true
                                 scope.launch {
-                                    val shareIntent = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val dir = File(context.cacheDir, "c12-reports").apply { mkdirs() }
-                                            // Prune previous exported PDFs to avoid accumulating PHI copies in cache.
-                                            dir.listFiles()?.forEach { old -> old.delete() }
-                                            val safeName = pdf.fileName
-                                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                                                .ifBlank { "ice_card.pdf" }
-                                            val pdfFile = File(dir, safeName)
-                                            val canonicalDir = dir.canonicalPath + File.separator
-                                            check(pdfFile.canonicalPath.startsWith(canonicalDir)) {
-                                                "Invalid PDF output path"
-                                            }
-                                            pdfFile.writeBytes(pdf.pdfBytes)
-                                            val uri = FileProvider.getUriForFile(
-                                                context,
-                                                "${context.packageName}.c12.report",
-                                                pdfFile,
-                                            )
-                                            Intent(Intent.ACTION_SEND).apply {
-                                                type = "application/pdf"
-                                                putExtra(Intent.EXTRA_SUBJECT, subject)
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                        }.getOrNull()
-                                    }
-                                    if (shareIntent == null) {
-                                        onSharePdfFailed()
-                                    } else {
-                                        val launched = runCatching {
-                                            context.startActivity(
-                                                Intent.createChooser(shareIntent, exportTitle),
-                                            )
-                                        }.isSuccess
-                                        if (!launched) {
-                                            onSharePdfFailed()
+                                    try {
+                                        val shareIntent = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val dir = File(context.cacheDir, "c12-reports").apply { mkdirs() }
+                                                // Prune previous exported PDFs to avoid accumulating PHI copies in cache.
+                                                dir.listFiles()?.forEach { old -> old.delete() }
+                                                val safeName = pdf.fileName
+                                                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                                    .ifBlank { "ice_card.pdf" }
+                                                val pdfFile = File(dir, safeName)
+                                                val canonicalDir = dir.canonicalPath + File.separator
+                                                check(pdfFile.canonicalPath.startsWith(canonicalDir)) {
+                                                    "Invalid PDF output path"
+                                                }
+                                                pdfFile.writeBytes(pdf.pdfBytes)
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.c12.report",
+                                                    pdfFile,
+                                                )
+                                                Intent(Intent.ACTION_SEND).apply {
+                                                    type = "application/pdf"
+                                                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    clipData = ClipData.newRawUri("", uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                            }.getOrNull()
                                         }
+                                        if (shareIntent == null) {
+                                            onSharePdfFailed()
+                                        } else {
+                                            val launched = runCatching {
+                                                context.startActivity(
+                                                    Intent.createChooser(shareIntent, exportTitle),
+                                                )
+                                            }.isSuccess
+                                            if (!launched) {
+                                                onSharePdfFailed()
+                                            }
+                                        }
+                                        onCloseShortCardPreview()
+                                    } finally {
+                                        isSharingPdf = false
                                     }
-                                    onCloseShortCardPreview()
                                 }
                             },
                         ) {
