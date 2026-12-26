@@ -1925,4 +1925,5 @@ before shift transfer.</string>
     <string name="g3_link_child_explanation">The child profile has its own sharing permissions.</string>
     <string name="g3_linked_children">Linked child profiles</string>
     <string name="g3_goal_paused_edit_note">This goal is paused; the new target will apply once you resume the goal.</string>
+    <string name="g4_c22_account_scope_note">Care asset access follows the paired account; revoking its active device removes the pairing-granted access for that account.</string>
 </resources>

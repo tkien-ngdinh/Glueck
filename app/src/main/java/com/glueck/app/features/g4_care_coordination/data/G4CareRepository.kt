@@ -209,6 +209,12 @@ object C10ShiftLockLogic {
  * S02 directly consumes C02 [com.glueck.app.core.contracts.AccessChecker].
  */
 interface G4CareRepository {
+    /** Returns true if the signed-in account owns [householdId] (defaults true in FAKE mode). */
+    suspend fun isHouseholdOwner(householdId: String): Boolean = true
+
+    /** Returns true if the signed-in account owns [profileId] (defaults true in FAKE mode). */
+    suspend fun isProfileOwner(profileId: String): Boolean = true
+
     // S09
     fun observeTasks(profileId: String): Flow<List<CareTaskItem>>
     fun observeHandoffs(profileId: String): Flow<List<CareHandoffItem>>

@@ -826,6 +826,16 @@ data class S10UiState(
             S10ScheduleDefaults.timeSlots[1]
         }
 
+    /** True when the signed-in user is the profile owner or the currently assigned helper of [shift]. */
+    fun canRequestReplacementFor(shift: SupportShiftItem): Boolean {
+        if (shift.status != com.glueck.app.features.g4_care_coordination.data.ShiftStatus.CLAIMED) return false
+        if (engagement?.status == com.glueck.app.features.g4_care_coordination.data.EngagementStatus.CLOSED) return false
+        if (currentActorUid.isBlank()) return true
+        val isOwner = currentActorSide == "OWNER_SIDE" ||
+            (engagement?.ownerAccountId?.isNotBlank() == true && engagement.ownerAccountId == currentActorUid)
+        return isOwner || shift.assignedHelperUid == currentActorUid
+    }
+
     /** True when the signed-in user is on the opposite party allowed to accept the pending proposal. */
     val canCurrentActorAcceptProposal: Boolean
         get() {
@@ -1470,6 +1480,7 @@ data class S22UiState(
     val pairedDevices: List<PairedDeviceItem> = emptyList(),
     val lastPairedDeviceId: String? = null,
     val isCurrentDeviceRevoked: Boolean = false,
+    val canCreatePairToken: Boolean = true,
     val qrInput: String = "",
     val conditionNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
@@ -1536,13 +1547,26 @@ class S22SharedAssetsViewModel internal constructor(
         repository.observePairedDevices(householdId).catch { emit(emptyList()) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val canCreatePairTokenFlow = streamRefreshTrigger.flatMapLatest {
+        flow {
+            val allowed = if (authRepository == null) true else repository.isHouseholdOwner(householdId)
+            emit(allowed)
+        }
+    }
+
+    private val ownerAndLocalFlow = combine(canCreatePairTokenFlow, localState) { isOwner, local ->
+        isOwner to local
+    }
+
     val uiState: StateFlow<S22UiState> = combine(
         assetsFlow,
         pairTokenFlow,
         pairedDevicesFlow,
         expiryTick,
-        localState,
-    ) { assets, activePairToken, pairedDevices, _, local ->
+        ownerAndLocalFlow,
+    ) { assets, activePairToken, pairedDevices, _, ownerAndLocal ->
+        val (canCreateToken, local) = ownerAndLocal
         val nowMillis = clock()
         val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
         val trackedDevice = local.lastPairedDeviceId?.let { id ->
@@ -1563,6 +1587,7 @@ class S22SharedAssetsViewModel internal constructor(
             activePairToken = liveToken,
             pairedDevices = pairedDevices,
             isCurrentDeviceRevoked = revokedNow,
+            canCreatePairToken = canCreateToken,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1787,9 +1812,44 @@ data class S23UiState(
     val replacements: List<ShiftReplacementItem> = emptyList(),
     val selectedCandidateId: String? = null,
     val currentAccountUid: String? = null,
+    val isProfileOwner: Boolean = true,
     val handoffNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 ) {
+    /** True when the signed-in user is the profile owner or original requester allowed to manage the request. */
+    val canManageReplacement: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return isProfileOwner || req.createdByAccountId == uid
+        }
+
+    /** True when the signed-in user may confirm the currently offered candidate (never self-confirm). */
+    val canConfirmCandidateOffer: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return canManageReplacement && req.offeredCandidateUid != uid
+        }
+
+    /** True when the signed-in user may decline/withdraw the pending offer (requester/owner or offered candidate). */
+    val canDeclineCandidateOffer: Boolean
+        get() {
+            val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+            val req = replacement ?: return false
+            return canManageReplacement || req.offeredCandidateUid == uid
+        }
+
+    /** True when the signed-in user may record an acceptance offer for [candidate]. */
+    fun canAcceptAsCandidate(candidate: ReplacementCandidate): Boolean {
+        if (candidate.hasOverlapConflict || candidate.offered) return false
+        val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
+        val req = replacement ?: return false
+        return candidate.accountId == uid &&
+            uid != req.createdByAccountId &&
+            uid != req.originalHelperUid
+    }
+
     /** Currently selected candidate resolved strictly by [selectedCandidateId] from [replacement]. */
     val selectedCandidate: ReplacementCandidate?
         get() = replacement?.candidates?.firstOrNull { it.candidateId == selectedCandidateId }
@@ -1885,12 +1945,21 @@ class S23ShiftReplacementViewModel internal constructor(
         repository.observeReplacement(reqId, profileId).catch { emit(null) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isProfileOwnerFlow = sessionKeyFlow.flatMapLatest { uid ->
+        flow {
+            val owner = if (authRepository == null || uid.isBlank()) true else repository.isProfileOwner(profileId)
+            emit(owner)
+        }
+    }
+
     val uiState: StateFlow<S23UiState> = combine(
         activeReplacementFlow,
         replacementsFlow,
         sessionKeyFlow,
+        isProfileOwnerFlow,
         localState,
-    ) { directReplacement, allReplacements, uid, local ->
+    ) { directReplacement, allReplacements, uid, isOwner, local ->
         // Never silently jump to an unrelated replacement when an explicit requestId is missing.
         val replacement = directReplacement
         val matchingExisting = local.selectedCandidateId?.takeIf { id ->
@@ -1904,6 +1973,7 @@ class S23ShiftReplacementViewModel internal constructor(
             replacements = allReplacements,
             selectedCandidateId = effectiveCandidateId,
             currentAccountUid = uid.ifBlank { null },
+            isProfileOwner = isOwner,
         )
     }.stateIn(
         scope = viewModelScope,

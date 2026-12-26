@@ -793,7 +793,7 @@ fun S10SupportShiftsContent(
                                         text = stringResource(R.string.g4_s10_btn_claim_shift),
                                         onClick = { onClaimShift(shift.shiftId) },
                                     )
-                                } else if (shift.status == ShiftStatus.CLAIMED) {
+                                } else if (state.canRequestReplacementFor(shift)) {
                                     G4TealOutlinedPillButton(
                                         text = stringResource(R.string.g4_s10_btn_request_replacement),
                                         onClick = { onRequestReplacement(shift) },

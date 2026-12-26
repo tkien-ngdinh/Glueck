@@ -729,6 +729,24 @@ class FirestoreG4CareRepository @Inject constructor(
         }.await()
     }
 
+    override suspend fun isHouseholdOwner(householdId: String): Boolean {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank() || householdId.isBlank()) return false
+        return runCatching {
+            val snap = householdRef(householdId.trim()).get(Source.SERVER).await()
+            snap.exists() && snap.getString("ownerAccountId") == session.uid
+        }.getOrDefault(false)
+    }
+
+    override suspend fun isProfileOwner(profileId: String): Boolean {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank() || profileId.isBlank()) return false
+        return runCatching {
+            val snap = firestore.collection(COLLECTION_PROFILES).document(profileId.trim()).get(Source.SERVER).await()
+            snap.exists() && snap.getString("ownerAccountId") == session.uid
+        }.getOrDefault(false)
+    }
+
     override suspend fun closeEngagement(
         engagementId: String,
         profileId: String,
@@ -802,6 +820,7 @@ class FirestoreG4CareRepository @Inject constructor(
                     "releaseProfileId" to profileId,
                     "releaseEngagementId" to engagementId,
                     "releaseShiftId" to null,
+                    "releaseReplacementId" to FieldValue.delete(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 for (hKey in hourKeys) {
@@ -1331,6 +1350,9 @@ class FirestoreG4CareRepository @Inject constructor(
         val hhSnap = hhRef.get(Source.SERVER).await()
         val ownerAccountId = hhSnap.getString("ownerAccountId")?.takeIf { it.isNotBlank() }
             ?: throw ContractError.NotFound("Household not found: $hId")
+        if (ownerAccountId != uid) {
+            throw ContractError.Forbidden("Only the household owner can generate pairing tokens")
+        }
 
         val tokensCol = hhRef.collection(COLLECTION_DEVICE_PAIR_TOKENS)
         val existingActive = runCatching {
@@ -1547,20 +1569,49 @@ class FirestoreG4CareRepository @Inject constructor(
 
             if (uid != ownerAccountId && grantSnap != null) {
                 val prevRev = if (grantSnap.exists()) grantSnap.getLong("revision") ?: 1L else 0L
+                val prevExpiresTs = if (grantSnap.exists()) grantSnap.getTimestamp("expiresAt") else null
+                val nowMs = System.currentTimeMillis()
+                val isExistingActive = grantSnap.exists() &&
+                    grantSnap.getString("status") == "ACTIVE" &&
+                    (prevExpiresTs == null || prevExpiresTs.toDate().time > nowMs)
+
+                val mergedScopes = linkedMapOf<String, List<String>>()
+                if (isExistingActive) {
+                    val rawScopes = grantSnap.get("scopes") as? Map<*, *>
+                    rawScopes?.forEach { (k, v) ->
+                        val key = k as? String ?: return@forEach
+                        val actions = (v as? List<*>)?.mapNotNull { it as? String } ?: return@forEach
+                        mergedScopes[key] = actions
+                    }
+                }
+                val priorSharedActions: List<String> = if (isExistingActive) {
+                    val existingSnap = (grantSnap.get("pairedPreviousSharedAssetsActions") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                    existingSnap ?: mergedScopes["SHARED_ASSETS"].orEmpty()
+                } else {
+                    emptyList()
+                }
+                mergedScopes["SHARED_ASSETS"] = listOf("READ", "WRITE")
+
                 val grantPayload = linkedMapOf<String, Any?>(
                     "targetType" to "HOUSEHOLD",
                     "profileId" to targetHouseholdId,
                     "ownerAccountId" to ownerAccountId,
                     "granteeAccountId" to uid,
-                    "role" to "EXTERNAL_HELPER",
+                    "role" to (if (isExistingActive) grantSnap.getString("role") ?: "EXTERNAL_HELPER" else "EXTERNAL_HELPER"),
                     "status" to "ACTIVE",
                     "pairedDeviceId" to deviceId,
-                    "effectiveFrom" to FieldValue.serverTimestamp(),
-                    "expiresAt" to null,
-                    "scopes" to mapOf("SHARED_ASSETS" to listOf("READ", "WRITE")),
+                    "pairedPreviousSharedAssetsActions" to priorSharedActions,
+                    "effectiveFrom" to (if (isExistingActive) grantSnap.getTimestamp("effectiveFrom") ?: FieldValue.serverTimestamp() else FieldValue.serverTimestamp()),
+                    "expiresAt" to (if (isExistingActive) prevExpiresTs else null),
+                    "scopes" to mergedScopes,
                     "revision" to (prevRev + 1L),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
+                if (isExistingActive) {
+                    grantSnap.getString("purpose")?.let { grantPayload["purpose"] = it }
+                    grantSnap.getString("engagementId")?.let { grantPayload["engagementId"] = it }
+                }
                 if (grantSnap.exists()) {
                     tx.update(grantRef, grantPayload)
                 } else {
@@ -1669,14 +1720,43 @@ class FirestoreG4CareRepository @Inject constructor(
                 val tiedToThisDevice = boundDevice.isNullOrBlank() || boundDevice == dId
                 if (tiedToThisDevice && grantStatus != "REVOKED" && grantStatus != "EXPIRED") {
                     val prevRev = grantSnap.getLong("revision") ?: 1L
-                    tx.update(
-                        grantRef,
-                        mapOf(
-                            "status" to "REVOKED",
-                            "revision" to (prevRev + 1L),
-                            "updatedAt" to FieldValue.serverTimestamp(),
-                        ),
-                    )
+                    val restoredScopes = linkedMapOf<String, List<String>>()
+                    val rawScopes = grantSnap.get("scopes") as? Map<*, *>
+                    rawScopes?.forEach { (k, v) ->
+                        val key = k as? String ?: return@forEach
+                        val actions = (v as? List<*>)?.mapNotNull { it as? String } ?: return@forEach
+                        restoredScopes[key] = actions
+                    }
+                    val priorShared = (grantSnap.get("pairedPreviousSharedAssetsActions") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                        .orEmpty()
+                    if (priorShared.isNotEmpty()) {
+                        restoredScopes["SHARED_ASSETS"] = priorShared
+                    } else {
+                        restoredScopes.remove("SHARED_ASSETS")
+                    }
+
+                    if (restoredScopes.isNotEmpty()) {
+                        tx.update(
+                            grantRef,
+                            linkedMapOf<String, Any?>(
+                                "scopes" to restoredScopes,
+                                "pairedDeviceId" to null,
+                                "pairedPreviousSharedAssetsActions" to null,
+                                "revision" to (prevRev + 1L),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    } else {
+                        tx.update(
+                            grantRef,
+                            mapOf(
+                                "status" to "REVOKED",
+                                "revision" to (prevRev + 1L),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -2215,29 +2295,8 @@ class FirestoreG4CareRepository @Inject constructor(
     override suspend fun markReplacementUnfilled(
         requestId: String,
         profileId: String,
-    ): Result<ShiftReplacementItem> = runFirestoreOp {
-        requireSignedInUid()
-        val ref = replacementRef(profileId, requestId)
-        firestore.runTransaction { tx ->
-            val snap = tx.get(ref)
-            if (!snap.exists()) throw ContractError.NotFound("Replacement request not found: $requestId")
-            val existing = snap.toShiftReplacementItem(profileId)?.second
-                ?: throw ContractError.NotFound("Invalid replacement document: $requestId")
-            if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
-                throw ContractError.Forbidden("Replacement already finalized")
-            }
-            val nextRevision = existing.revision + 1L
-            tx.update(
-                ref,
-                mapOf(
-                    "status" to ReplacementStatus.UNFILLED.name,
-                    "revision" to nextRevision,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
-            existing.copy(status = ReplacementStatus.UNFILLED, revision = nextRevision)
-        }.await()
-    }
+    ): Result<ShiftReplacementItem> =
+        transitionReplacementReleasingOfferLock(requestId, profileId, ReplacementStatus.UNFILLED)
 
     override suspend fun cancelReplacement(requestId: String): Result<ShiftReplacementItem> =
         cancelReplacement(requestId, FakeAccessChecker.DEFAULT_PROFILE_ID)
@@ -2245,6 +2304,17 @@ class FirestoreG4CareRepository @Inject constructor(
     override suspend fun cancelReplacement(
         requestId: String,
         profileId: String,
+    ): Result<ShiftReplacementItem> =
+        transitionReplacementReleasingOfferLock(requestId, profileId, ReplacementStatus.CANCELED)
+
+    /**
+     * Transitions a non-finalized replacement request to [targetStatus] (UNFILLED or CANCELED),
+     * atomically releasing any pending candidate day-lock reservation when leaving OFFER_RECEIVED.
+     */
+    private suspend fun transitionReplacementReleasingOfferLock(
+        requestId: String,
+        profileId: String,
+        targetStatus: ReplacementStatus,
     ): Result<ShiftReplacementItem> = runFirestoreOp {
         requireSignedInUid()
         val ref = replacementRef(profileId, requestId)
@@ -2256,16 +2326,62 @@ class FirestoreG4CareRepository @Inject constructor(
             if (existing.status == ReplacementStatus.REPLACED || existing.status == ReplacementStatus.CANCELED) {
                 throw ContractError.Forbidden("Replacement already finalized")
             }
+
+            val hadOffer = existing.status == ReplacementStatus.OFFER_RECEIVED
+            val engId = existing.engagementId?.takeIf { it.isNotBlank() }
+            val offeredUid = existing.offeredCandidateUid?.takeIf { it.isNotBlank() }
+            val shiftRef = if (hadOffer && engId != null) {
+                engagementRef(profileId, engId).collection(COLLECTION_SHIFTS).document(existing.shiftId)
+            } else {
+                null
+            }
+            val shiftSnap = shiftRef?.let { tx.get(it) }
+            val dayLabel = shiftSnap?.getString("dayLabel")?.takeIf { it.isNotBlank() } ?: existing.shiftDayLabel
+            val startHour = shiftSnap?.getLong("startHour")?.toInt() ?: existing.shiftStartHour
+            val endHour = shiftSnap?.getLong("endHour")?.toInt() ?: existing.shiftEndHour
+
+            val nextCandidates = if (hadOffer) {
+                existing.candidates.map { it.copy(offered = false) }
+            } else {
+                existing.candidates
+            }
             val nextRevision = existing.revision + 1L
-            tx.update(
-                ref,
-                mapOf(
-                    "status" to ReplacementStatus.CANCELED.name,
-                    "revision" to nextRevision,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
+            val updatePayload = linkedMapOf<String, Any?>(
+                "status" to targetStatus.name,
+                "revision" to nextRevision,
+                "updatedAt" to FieldValue.serverTimestamp(),
             )
-            existing.copy(status = ReplacementStatus.CANCELED, revision = nextRevision)
+            if (hadOffer) {
+                updatePayload["candidates"] = nextCandidates.map { it.toFirestoreMap() }
+                updatePayload["offeredCandidateId"] = null
+                updatePayload["offeredCandidateUid"] = null
+                updatePayload["offeredCandidateName"] = null
+            }
+            tx.update(ref, updatePayload)
+
+            if (hadOffer && engId != null && offeredUid != null && dayLabel.isNotBlank()) {
+                buildShiftLockSlices(dayLabel, startHour, endHour).forEach { slice ->
+                    val lockRef = userShiftDayLocksCol(offeredUid).document(slice.epochDay.toString())
+                    val releaseMap = linkedMapOf<String, Any>(
+                        "releaseProfileId" to profileId,
+                        "releaseEngagementId" to engId,
+                        "releaseShiftId" to existing.shiftId,
+                        "releaseReplacementId" to existing.requestId,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    slice.hours.forEach { hour -> releaseMap["h$hour"] = FieldValue.delete() }
+                    tx.update(lockRef, releaseMap)
+                }
+            }
+
+            existing.copy(
+                status = targetStatus,
+                candidates = nextCandidates,
+                offeredCandidateId = if (hadOffer) null else existing.offeredCandidateId,
+                offeredCandidateUid = if (hadOffer) null else existing.offeredCandidateUid,
+                offeredCandidateName = if (hadOffer) null else existing.offeredCandidateName,
+                revision = nextRevision,
+            )
         }.await()
     }
 

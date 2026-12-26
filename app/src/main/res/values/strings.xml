@@ -1926,4 +1926,5 @@ trước khi chuyển ca.</string>
     <string name="g3_link_child_explanation">Hồ sơ bé có quyền chia sẻ riêng.</string>
     <string name="g3_linked_children">Hồ sơ bé đã liên kết</string>
     <string name="g3_goal_paused_edit_note">Mục tiêu đang tạm dừng; mức mới sẽ áp dụng khi bạn tiếp tục mục tiêu.</string>
+    <string name="g4_c22_account_scope_note">Quyền dụng cụ gắn theo tài khoản ghép cặp; thu hồi thiết bị đang dùng sẽ gỡ phần quyền ghép cặp của tài khoản đó.</string>
 </resources>

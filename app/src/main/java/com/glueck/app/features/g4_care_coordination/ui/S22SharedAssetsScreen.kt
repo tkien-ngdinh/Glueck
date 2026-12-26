@@ -434,7 +434,7 @@ fun S22SharedAssetsContent(
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            modifier = Modifier.fillMaxHeight(0.90f),
+            modifier = Modifier.padding(top = 92.dp),
         ) {
             Column(
                 modifier = Modifier
@@ -455,21 +455,23 @@ fun S22SharedAssetsContent(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = headerPillBg,
-                        onClick = onGeneratePairToken,
-                        modifier = Modifier.heightIn(min = 36.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    if (state.canCreatePairToken) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = headerPillBg,
+                            onClick = onGeneratePairToken,
+                            modifier = Modifier.heightIn(min = 36.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.g4_c22_btn_new_pair_code),
-                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
-                                color = headerPillText,
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.g4_c22_btn_new_pair_code),
+                                    style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                    color = headerPillText,
+                                )
+                            }
                         }
                     }
                 }
@@ -522,6 +524,11 @@ fun S22SharedAssetsContent(
                 }
 
                 // Block 2: Paired care devices list with remote revocation
+                Text(
+                    text = stringResource(R.string.g4_c22_account_scope_note),
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                )
                 Text(
                     text = stringResource(R.string.g4_c22_devices_section, state.pairedDevices.size),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),

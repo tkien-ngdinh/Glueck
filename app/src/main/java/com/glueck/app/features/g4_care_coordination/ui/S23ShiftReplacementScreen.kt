@@ -372,29 +372,23 @@ fun S23ShiftReplacementContent(
                             )
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "#",
-                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-                                color = extended.textMuted,
-                            )
-                            Text(
-                                text = req?.shiftId
-                                    ?.filter { it.isDigit() }
-                                    ?.takeLast(3)
-                                    ?.ifBlank { req.shiftId.takeLast(4).uppercase() }
-                                    ?: "--",
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontSize = 48.sp,
-                                    lineHeight = 50.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                        val heroShiftWindow = when {
+                            req != null && (req.shiftStartHour != 0 || req.shiftEndHour != 0) ->
+                                String.format(java.util.Locale.US, "%02d:00 – %02d:00", req.shiftStartHour, req.shiftEndHour)
+                            !req?.shiftTimeLabel.isNullOrBlank() ->
+                                req!!.shiftTimeLabel.substringAfter("·").trim().ifBlank { req.shiftTimeLabel }
+                            else -> "--:--"
                         }
+                        Text(
+                            text = heroShiftWindow,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 34.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -531,6 +525,10 @@ fun S23ShiftReplacementContent(
                     onDecline = onDeclineOffer,
                     onMarkUnfilled = onMarkUnfilled,
                     onCancel = onCancel,
+                    canAcceptOfferForCandidate = { cand -> state.canAcceptAsCandidate(cand) },
+                    canConfirmOffer = state.canConfirmCandidateOffer,
+                    canDeclineOffer = state.canDeclineCandidateOffer,
+                    canManageRequest = state.canManageReplacement,
                 )
             } else {
                 Surface(
@@ -589,6 +587,10 @@ private fun S23ReplacementDetailView(
     onDecline: (String) -> Unit,
     onMarkUnfilled: () -> Unit,
     onCancel: () -> Unit,
+    canAcceptOfferForCandidate: (ReplacementCandidate) -> Boolean = { true },
+    canConfirmOffer: Boolean = true,
+    canDeclineOffer: Boolean = true,
+    canManageRequest: Boolean = true,
 ) {
     val isDark = GlueckTheme.isDark
     val extended = GlueckTheme.colors
@@ -734,34 +736,40 @@ private fun S23ReplacementDetailView(
 
                         if (!isFinalized && !cand.hasOverlapConflict) {
                             if (cand.offered) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    G4TealPrimaryPillButton(
-                                        text = stringResource(R.string.g4_c23_btn_accept),
-                                        onClick = { onAccept(cand.candidateId) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (isDark) Charcoal850 else Color.White,
-                                        border = BorderStroke(1.dp, if (isDark) Charcoal700 else Slate300),
-                                        onClick = { onDecline(cand.candidateId) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = spacing.minTouchTarget),
+                                if (canConfirmOffer || canDeclineOffer) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = stringResource(R.string.g4_c23_btn_decline),
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = if (isDark) Zinc150 else Slate700,
+                                        if (canConfirmOffer) {
+                                            G4TealPrimaryPillButton(
+                                                text = stringResource(R.string.g4_c23_btn_accept),
+                                                onClick = { onAccept(cand.candidateId) },
+                                                modifier = Modifier.weight(1f),
                                             )
+                                        }
+                                        if (canDeclineOffer) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isDark) Charcoal850 else Color.White,
+                                                border = BorderStroke(1.dp, if (isDark) Charcoal700 else Slate300),
+                                                onClick = { onDecline(cand.candidateId) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = spacing.minTouchTarget),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = stringResource(R.string.g4_c23_btn_decline),
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = if (isDark) Zinc150 else Slate700,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                            } else {
+                            } else if (canAcceptOfferForCandidate(cand)) {
                                 G4TealOutlinedPillButton(
                                     text = stringResource(R.string.g4_c23_btn_send_offer),
                                     onClick = { onRecordOffer(cand.candidateId) },
@@ -775,7 +783,7 @@ private fun S23ReplacementDetailView(
     }
 
     // Bottom Management Row ("Chưa có người nhận" | "Hủy yêu cầu")
-    if (!isFinalized) {
+    if (!isFinalized && canManageRequest) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
