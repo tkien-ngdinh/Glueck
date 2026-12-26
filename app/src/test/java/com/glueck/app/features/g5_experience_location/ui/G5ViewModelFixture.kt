@@ -141,12 +141,55 @@ abstract class G5ViewModelFixture {
         auth.signInDemo(role).getOrThrow()
     }
 
-    protected fun emergencyViewModel(profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID) =
+    protected fun emergencyViewModel(
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        customAccessChecker: com.glueck.app.core.contracts.AccessChecker = accessChecker,
+        customRepository: com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository = emergencyRepo,
+        customShortReportRenderer: com.glueck.app.core.contracts.ShortReportRenderer = fakeShortReportRenderer,
+        pdfStrings: com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings =
+            object : com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings {
+                override fun copy() = com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings.forLocale(
+                    java.util.Locale.forLanguageTag("vi"),
+                )
+            },
+    ) =
         EmergencyCardViewModel(
             savedState = SavedStateHandle(mapOf("profileId" to profileId)),
             auth = auth,
-            repository = emergencyRepo,
+            repository = customRepository,
+            shortReportRenderer = customShortReportRenderer,
+            accessChecker = customAccessChecker,
+            pdfStrings = pdfStrings,
+            marker = Unit,
         )
+
+    protected val fakeShortReportRenderer = object : com.glueck.app.core.contracts.ShortReportRenderer {
+        override suspend fun renderCompactPdf(
+            request: com.glueck.app.core.contracts.ShortReportRequest,
+        ): Result<com.glueck.app.core.contracts.RenderedPdfReport> {
+            // Verify contract scope parity just like G3ShortReportRenderer does
+            val invalidSection = request.sections.any { section ->
+                section.scope == null ||
+                    section.scope !in request.purpose.allowedSectionScopes ||
+                    section.lines.any { it.sourceScope != section.scope }
+            }
+            if (invalidSection || request.sections.isEmpty()) {
+                return Result.failure(com.glueck.app.core.contracts.ContractError.Conflict(message = "Invalid report scopes"))
+            }
+            return Result.success(
+                com.glueck.app.core.contracts.RenderedPdfReport(
+                    fileName = "ice_${request.profileId}.pdf",
+                    mimeType = "application/pdf",
+                    pdfBytes = "%PDF-1.4\n%test".toByteArray(),
+                    pageCount = 1,
+                    checksumSha256 = "test-sha256",
+                    generatedAtEpochMillis = request.generatedAtEpochMillis,
+                    includedScopes = request.sections.mapNotNull { it.scope }.toSet(),
+                    excludedPrivateNotes = true,
+                ),
+            )
+        }
+    }
 
     protected fun assistantViewModel(profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID) =
         AssistantViewModel(
@@ -155,7 +198,7 @@ abstract class G5ViewModelFixture {
             repository = assistantRepo,
         )
 
-    protected fun readingViewModel() = TrustedReadingViewModel(readingRepo)
+    protected fun readingViewModel() = TrustedReadingViewModel(auth, readingRepo)
 
     protected fun locationViewModel() = LocationSharingViewModel(auth, locationContract)
 

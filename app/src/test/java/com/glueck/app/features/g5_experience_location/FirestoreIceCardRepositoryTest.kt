@@ -212,6 +212,166 @@ class FirestoreIceCardRepositoryTest {
         assertEquals(null, dao.getByProfileId(FakeAccessChecker.DEFAULT_PROFILE_ID))
     }
 
+    @Test
+    fun upstreamMedicationAllergyOrTimelineUpdateMarksCardStaleUntilReviewedSave() = runTest {
+        var medUpdatedAt = nowMillis - 10_000L
+        var historyUpdatedAt = nowMillis - 10_000L
+        var timelineUpdatedAt = nowMillis - 10_000L
+        val cardSavedAt = nowMillis
+
+        val remote = object : IceCardRemoteGateway {
+            var stored: RemoteIceCard? = RemoteIceCard(
+                displayName = "Nguyễn Minh Anh",
+                bloodType = "O+",
+                allergies = listOf("Penicillin"),
+                conditions = emptyList(),
+                contacts = listOf(EmergencyContact("Mẹ", "Gia đình", "0903112233")),
+                lockScreenShareEnabled = false,
+                updatedAtEpochMillis = cardSavedAt,
+            )
+            override suspend fun fetchCard(profileId: String) = Result.success(stored)
+            override suspend fun saveCard(uid: String, profileId: String, card: RemoteIceCard): Result<Long> {
+                stored = card
+                return Result.success(card.updatedAtEpochMillis)
+            }
+        }
+        val dynamicMeds = object : MedicationSummaryProvider {
+            override suspend fun currentMedications(profileId: String) = Result.success(
+                MedicationSnapshot(
+                    profileId = profileId,
+                    items = listOf(
+                        ActiveMedication(
+                            medicationId = "med-stale-1",
+                            product = com.glueck.app.core.contracts.MedicationProduct("Metformin", "500mg", "Viên", null),
+                            doseText = "1 viên",
+                            source = com.glueck.app.core.contracts.MedicationUseSource(
+                                com.glueck.app.core.contracts.MedicationUseSourceKind.CONFIRMED_PRESCRIPTION,
+                                "rx-stale",
+                                medUpdatedAt,
+                            ),
+                            lastRecordedIntake = null,
+                        ),
+                    ),
+                    revision = 1L,
+                    updatedAtEpochMillis = cardSavedAt + 999_999L, // query-time snapshot timestamp must NOT trigger false stale
+                ),
+            )
+            override suspend fun upcomingIntakes(profileId: String, untilExclusiveEpochMillis: Long) =
+                Result.success(MedicationSnapshot<MedicationOccurrence>(profileId, emptyList(), 1L, medUpdatedAt))
+            override suspend fun openIntakes(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long) =
+                Result.success(MedicationSnapshot<MedicationOccurrence>(profileId, emptyList(), 1L, medUpdatedAt))
+        }
+        val dynamicTimeline = object : HealthTimelineQuery {
+            override suspend fun healthTimeline(profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long) =
+                Result.success(
+                    HealthTimelineSnapshot(
+                        profileId = profileId,
+                        fromInclusiveEpochMillis = fromInclusiveEpochMillis,
+                        untilExclusiveEpochMillis = untilExclusiveEpochMillis,
+                        entries = listOf(
+                            com.glueck.app.core.contracts.HealthTimelineEntry(
+                                source = com.glueck.app.core.contracts.SourceRef(
+                                    com.glueck.app.core.contracts.SourceType.HEALTH_LOG,
+                                    "bp-old",
+                                ),
+                                occurredAtEpochMillis = timelineUpdatedAt - 1_000L,
+                                recordedAtEpochMillis = timelineUpdatedAt - 1_000L,
+                                label = "Huyết áp",
+                                recordedValue = "120/80",
+                                unit = "mmHg",
+                            ),
+                            com.glueck.app.core.contracts.HealthTimelineEntry(
+                                source = com.glueck.app.core.contracts.SourceRef(
+                                    com.glueck.app.core.contracts.SourceType.HEALTH_LOG,
+                                    "bp-new",
+                                ),
+                                occurredAtEpochMillis = timelineUpdatedAt,
+                                recordedAtEpochMillis = timelineUpdatedAt,
+                                label = "Huyết áp",
+                                recordedValue = "135/85",
+                                unit = "mmHg",
+                            ),
+                        ),
+                        revision = 1L,
+                        updatedAtEpochMillis = cardSavedAt + 999_999L, // query-time snapshot timestamp must NOT trigger false stale
+                    ),
+                )
+        }
+        val dynamicProfiles = object : com.glueck.app.core.contracts.ProfileRepository {
+            override suspend fun visibleProfiles() = Result.success(emptyList<com.glueck.app.core.contracts.Profile>())
+            override suspend fun profile(profileId: String) = Result.failure<com.glueck.app.core.contracts.Profile>(ContractError.NotFound())
+            override suspend fun updateProfile(profileId: String, baseRevision: Long, update: com.glueck.app.core.contracts.ProfileUpdate) =
+                Result.failure<com.glueck.app.core.contracts.Profile>(ContractError.Forbidden())
+            override suspend fun healthHistory(profileId: String) = Result.success(
+                listOf(
+                    com.glueck.app.core.contracts.HealthHistoryEntry(
+                        profileId = profileId,
+                        draft = com.glueck.app.core.contracts.HealthHistoryDraft(
+                            entryId = "alg-1",
+                            kind = com.glueck.app.core.contracts.HealthHistoryKind.ALLERGY,
+                            text = "Hải sản",
+                            sourceKind = com.glueck.app.core.contracts.RecordSourceKind.USER_DECLARED,
+                        ),
+                        revision = 1L,
+                        recordedByAccountId = FakeAccessChecker.ACTOR_OWNER,
+                        recordedAtEpochMillis = historyUpdatedAt,
+                    ),
+                ),
+            )
+            override suspend fun saveHealthHistory(
+                profileId: String,
+                draft: com.glueck.app.core.contracts.HealthHistoryDraft,
+                baseRevision: Long?,
+            ) = Result.failure<com.glueck.app.core.contracts.HealthHistoryEntry>(ContractError.Forbidden())
+            override suspend fun healthHistoryRevisions(profileId: String, entryId: String) =
+                Result.success(emptyList<com.glueck.app.core.contracts.HealthHistoryEntry>())
+        }
+
+        val repo = FirestoreIceCardRepository(
+            accessChecker = accessChecker,
+            iceCardDao = dao,
+            remote = remote,
+            medicationProvider = dynamicMeds,
+            healthTimelineQuery = dynamicTimeline,
+            clock = clock,
+            profileRepository = dynamicProfiles,
+        )
+
+        // Fresh when all upstream timestamps <= cardSavedAt
+        assertFalse(repo.loadEmergencyCard(FakeAccessChecker.ACTOR_OWNER, FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow().isStaleSource)
+
+        // (a) Newer G2 medication -> stale
+        medUpdatedAt = cardSavedAt + 5_000L
+        assertTrue(repo.loadEmergencyCard(FakeAccessChecker.ACTOR_OWNER, FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow().isStaleSource)
+        medUpdatedAt = cardSavedAt - 1_000L
+
+        // (b) Newer C01 allergy -> stale
+        historyUpdatedAt = cardSavedAt + 6_000L
+        assertTrue(repo.loadEmergencyCard(FakeAccessChecker.ACTOR_OWNER, FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow().isStaleSource)
+        historyUpdatedAt = cardSavedAt - 1_000L
+
+        // (c) Newer C07 timeline -> stale
+        timelineUpdatedAt = cardSavedAt + 7_000L
+        assertTrue(repo.loadEmergencyCard(FakeAccessChecker.ACTOR_OWNER, FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow().isStaleSource)
+
+        // (d) Saving/re-reviewing ICE card at newer clock resets isStaleSource to false
+        nowMillis = cardSavedAt + 10_000L
+        val saved = repo.saveEmergencyCard(
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            update = EmergencyCardUpdate(
+                profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+                displayName = "Nguyễn Minh Anh",
+                bloodType = "O+",
+                allergies = listOf("Penicillin", "Hải sản"),
+                conditions = emptyList(),
+                contacts = listOf(EmergencyContact("Mẹ", "Gia đình", "0903112233")),
+                lockScreenShareEnabled = false,
+            ),
+        ).getOrThrow()
+        assertFalse(saved.isStaleSource)
+        assertFalse(repo.loadEmergencyCard(FakeAccessChecker.ACTOR_OWNER, FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow().isStaleSource)
+    }
+
     private class InMemoryIceCardDao : IceCardDao {
         private val map = mutableMapOf<String, IceCardEntity>()
         override suspend fun getByProfileId(profileId: String): IceCardEntity? = map[profileId]

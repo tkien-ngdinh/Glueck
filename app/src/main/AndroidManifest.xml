@@ -66,6 +66,16 @@
                 android:resource="@xml/c06_report_paths" />
         </provider>
 
+        <provider
+            android:name=".features.g5_experience_location.data.G5ReportFileProvider"
+            android:authorities="${applicationId}.c12.report"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/c12_report_paths" />
+        </provider>
+
         <receiver
             android:name=".core.notification.BootCompletedReceiver"
             android:exported="false">

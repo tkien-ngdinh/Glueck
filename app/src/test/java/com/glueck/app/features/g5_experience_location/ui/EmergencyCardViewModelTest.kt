@@ -62,13 +62,54 @@ class EmergencyCardViewModelTest : G5ViewModelFixture() {
 
         val preview = vm.shortCardPreview.value!!
         assertTrue(preview.isStaleSource)
+        assertFalse(preview.subtitle.contains("fixture C12"))
         assertTrue(preview.summaryLines.any { it.contains("Nhóm máu: O+") })
         assertTrue(preview.summaryLines.any { it.contains("Dị ứng:") })
         assertFalse(preview.summaryLines.any { it.contains("Thuốc đang dùng:") })
         assertFalse(preview.summaryLines.any { it.contains("Bệnh nền:") })
 
+        val pdf = vm.renderedPdf.value!!
+        assertEquals("application/pdf", pdf.mimeType)
+        assertTrue(pdf.excludedPrivateNotes)
+        assertTrue(pdf.pdfBytes.isNotEmpty())
+
         vm.closeShortCardPreview()
         assertEquals(null, vm.shortCardPreview.value)
+        assertEquals(null, vm.renderedPdf.value)
+    }
+
+    @Test
+    fun exportOmitsUnauthorizedOptionalMedicationScopeAndClearsPhiOnSignOut() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val denyMedAccess = object : com.glueck.app.core.contracts.AccessChecker by accessChecker {
+            override suspend fun checkAccess(
+                actorId: String,
+                profileId: String,
+                scope: com.glueck.app.core.contracts.CareScope,
+                action: com.glueck.app.core.contracts.CareAction,
+                engagementId: String?,
+                serverNowEpochMillis: Long?,
+            ): Result<com.glueck.app.core.contracts.AccessDecision> =
+                if (scope == com.glueck.app.core.contracts.CareScope.MEDICATION) {
+                    Result.failure(com.glueck.app.core.contracts.ContractError.Forbidden("Medication scope denied"))
+                } else {
+                    accessChecker.checkAccess(actorId, profileId, scope, action, engagementId, serverNowEpochMillis)
+                }
+        }
+        val vm = emergencyViewModel(customAccessChecker = denyMedAccess)
+        vm.setMedsShared(true)
+        vm.exportAndOpenShortCard()
+
+        val pdf = vm.renderedPdf.value!!
+        assertFalse(com.glueck.app.core.contracts.CareScope.MEDICATION in pdf.includedScopes)
+        assertTrue(com.glueck.app.core.contracts.CareScope.PROFILE_CORE in pdf.includedScopes)
+        assertTrue(pdf.excludedPrivateNotes)
+
+        // Sign out immediately clears preview and rendered PDF bytes from memory
+        auth.signOut()
+        assertEquals(null, vm.shortCardPreview.value)
+        assertEquals(null, vm.renderedPdf.value)
+        assertEquals(UiState.Error(R.string.g5_error_signed_out), vm.state.value)
     }
 
     @Test
@@ -92,5 +133,91 @@ class EmergencyCardViewModelTest : G5ViewModelFixture() {
         assertEquals("B+", updated.bloodType)
         assertEquals(listOf("Aspirin", "Tôm"), updated.allergies)
         assertEquals("Minh", updated.contacts.first().name)
+    }
+
+    @Test
+    fun exportForDifferentRequestedProfilePreservesPreviewAndPdfAfterActiveProfileSync() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val otherProfileId = "profile-other-02"
+        val ownerGrantAccess = object : com.glueck.app.core.contracts.AccessChecker by accessChecker {
+            override suspend fun checkAccess(
+                actorId: String,
+                profileId: String,
+                scope: com.glueck.app.core.contracts.CareScope,
+                action: com.glueck.app.core.contracts.CareAction,
+                engagementId: String?,
+                serverNowEpochMillis: Long?,
+            ): Result<com.glueck.app.core.contracts.AccessDecision> =
+                if (profileId == otherProfileId) {
+                    Result.success(
+                        com.glueck.app.core.contracts.AccessDecision(
+                            grantId = "grant-other",
+                            actorId = actorId,
+                            profileId = profileId,
+                            role = CareRole.OWNER,
+                            scope = scope,
+                            action = action,
+                            evaluatedAtEpochMillis = nowMillis,
+                            grantRevision = 1L,
+                        ),
+                    )
+                } else {
+                    accessChecker.checkAccess(actorId, profileId, scope, action, engagementId, serverNowEpochMillis)
+                }
+        }
+        val customRepo = com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository(
+            accessChecker = ownerGrantAccess,
+            medicationProvider = medicationProvider,
+            healthTimelineQuery = healthTimelineQuery,
+            clock = { nowMillis },
+        )
+        val vm = emergencyViewModel(
+            profileId = otherProfileId,
+            customAccessChecker = ownerGrantAccess,
+            customRepository = customRepo,
+        )
+        assertEquals(otherProfileId, vm.state.value.data<EmergencyCardSnapshot>().profileId)
+        assertTrue(auth.currentSession.value.activeProfileId != otherProfileId)
+
+        vm.exportAndOpenShortCard()
+
+        assertEquals(otherProfileId, auth.currentSession.value.activeProfileId)
+        assertEquals(otherProfileId, vm.shortCardPreview.value?.profileId)
+        assertTrue(vm.renderedPdf.value != null)
+        assertEquals(otherProfileId, vm.state.value.data<EmergencyCardSnapshot>().profileId)
+    }
+
+    @Test
+    fun exportUsesEnglishStringsWhenEnglishPdfStringsProvided() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        var capturedRequest: com.glueck.app.core.contracts.ShortReportRequest? = null
+        val capturingRenderer = object : com.glueck.app.core.contracts.ShortReportRenderer {
+            override suspend fun renderCompactPdf(
+                request: com.glueck.app.core.contracts.ShortReportRequest,
+            ): Result<com.glueck.app.core.contracts.RenderedPdfReport> {
+                capturedRequest = request
+                return fakeShortReportRenderer.renderCompactPdf(request)
+            }
+        }
+        val enStrings = object : com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings {
+            override fun copy() = com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings.forLocale(
+                java.util.Locale.ENGLISH,
+            )
+        }
+        val vm = emergencyViewModel(
+            customShortReportRenderer = capturingRenderer,
+            pdfStrings = enStrings,
+        )
+        vm.toggleSimulateStale()
+        vm.exportAndOpenShortCard()
+
+        val req = capturedRequest!!
+        assertEquals("Emergency Information Card (ICE)", req.title)
+        assertTrue(req.subtitle.orEmpty().contains("Blood type"))
+        assertTrue(req.staleWarningText.orEmpty().contains("Source data has changed"))
+        assertTrue(req.sections.any { it.heading == "Profile & allergies" })
+        val preview = vm.shortCardPreview.value!!
+        assertEquals("Compact emergency card (PDF)", preview.subtitle)
+        assertTrue(preview.summaryLines.any { it.startsWith("Full name:") })
     }
 }

@@ -76,4 +76,60 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
         val elderlyOnly = vm.state.value.data<List<TrustedArticle>>()
         assertTrue(elderlyOnly.all { it.targetAgeGroup == "ELDERLY" || it.targetAgeGroup == "ALL" })
     }
+
+    @Test
+    fun bookmarkScrollAndHiddenTopicPersistAcrossViewModelRecreationAndResetOnAccountSwitch() = runTest(dispatcher) {
+        signIn(com.glueck.app.core.auth.CareRole.OWNER)
+        val vm1 = readingViewModel()
+        val firstArticle = vm1.state.value.data<List<TrustedArticle>>().first()
+        vm1.toggleSaveArticle(firstArticle.articleId)
+        vm1.saveScrollPosition(
+            articleId = com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel.FEED_SCROLL_KEY,
+            itemIndex = 0,
+            offsetPx = 420,
+        )
+        vm1.hideTopic(ReadingTopic.FALL_PREVENTION, "Theo phản hồi của bạn")
+
+        // Simulate killing and reopening S15 with a fresh ViewModel backed by the same repository
+        val vm2 = readingViewModel()
+        assertTrue(firstArticle.articleId in vm2.savedArticleIds.value)
+        assertEquals(
+            420,
+            vm2.scrollPositions.value[com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel.FEED_SCROLL_KEY]?.scrollOffsetPx,
+        )
+        assertTrue(vm2.topicPreferences.value[ReadingTopic.FALL_PREVENTION]?.hidden == true)
+        val visibleAfterHide = vm2.state.value.data<List<TrustedArticle>>()
+        assertTrue(visibleAfterHide.none { it.topic == ReadingTopic.FALL_PREVENTION })
+
+        // Restoring the hidden topic brings those articles back
+        vm2.restoreTopic(ReadingTopic.FALL_PREVENTION)
+        val visibleAfterRestore = vm2.state.value.data<List<TrustedArticle>>()
+        assertTrue(visibleAfterRestore.any { it.topic == ReadingTopic.FALL_PREVENTION })
+
+        // Switching account clears in-memory state when repository is wiped on logout
+        readingRepo.setBookmarked(firstArticle.articleId, false)
+        auth.signOut()
+        assertTrue(vm2.savedArticleIds.value.isEmpty())
+    }
+
+    @Test
+    fun duplicateSaveScrollPositionSkipsRedundantRepositoryWrites() = runTest(dispatcher) {
+        var saveCalls = 0
+        val countingRepo = object : com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository by readingRepo {
+            override suspend fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int): Result<Unit> {
+                saveCalls++
+                return readingRepo.saveScrollPosition(articleId, itemIndex, offsetPx)
+            }
+        }
+        val vm = com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel(auth, countingRepo)
+        val key = com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel.FEED_SCROLL_KEY
+
+        vm.saveScrollPosition(key, 0, 250)
+        vm.saveScrollPosition(key, 0, 250)
+        vm.saveScrollPosition(key, -1, 250) // coerces to (0, 250) -> still duplicate
+        assertEquals(1, saveCalls)
+
+        vm.saveScrollPosition(key, 0, 480)
+        assertEquals(2, saveCalls)
+    }
 }

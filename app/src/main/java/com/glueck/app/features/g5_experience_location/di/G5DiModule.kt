@@ -25,6 +25,7 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRemot
 import com.glueck.app.features.g5_experience_location.data.FirestoreIceCardRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreLocationShareRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.FirestoreLocationSource
+import com.glueck.app.features.g5_experience_location.data.LiveFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.IceCardRemoteGateway
@@ -33,12 +34,13 @@ import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
-import com.glueck.app.features.g5_experience_location.data.UnavailableFamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.data.UnavailableVietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
+import com.glueck.app.features.g5_experience_location.ui.emergency.AndroidEmergencyCardPdfStrings
+import com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings
 import com.glueck.app.features.g5_experience_location.sync.OutboxSyncScheduler
 import com.glueck.app.features.g5_experience_location.sync.WorkManagerOutboxSyncScheduler
 import dagger.Binds
@@ -80,6 +82,10 @@ abstract class G5DiModule {
     @Binds
     @Singleton
     abstract fun bindLocationShareRemoteGateway(impl: FirestoreLocationShareRemoteGateway): LocationShareRemoteGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindEmergencyCardPdfStrings(impl: AndroidEmergencyCardPdfStrings): EmergencyCardPdfStrings
 
     companion object {
         @Provides
@@ -135,6 +141,7 @@ abstract class G5DiModule {
         @Provides
         @Singleton
         fun provideEmergencyCardRepository(
+            @ApplicationContext context: Context,
             mode: DataSourceMode,
             fake: Provider<FakeEmergencyCardRepository>,
             live: Provider<FirestoreIceCardRepository>,
@@ -145,6 +152,7 @@ abstract class G5DiModule {
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
                 cleanupRegistry.get().register("g5_ice_cards_cache") {
                     iceCardDao.get().deleteAll()
+                    java.io.File(context.cacheDir, "c12-reports").deleteRecursively()
                 }
                 live.get()
             }
@@ -155,9 +163,10 @@ abstract class G5DiModule {
         fun provideFamilyHomeRepository(
             mode: DataSourceMode,
             fake: Provider<FakeFamilyHomeRepository>,
+            live: Provider<LiveFamilyHomeRepository>,
         ): FamilyHomeRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableFamilyHomeRepository
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
         }
 
         @Provides
@@ -182,7 +191,10 @@ abstract class G5DiModule {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
                 cleanupRegistry.get().register("g5_care_article_history") {
-                    careArticleDao.get().clearReadHistory()
+                    val dao = careArticleDao.get()
+                    dao.clearReadHistory()
+                    dao.clearReadingStates()
+                    dao.clearTopicPreferences()
                 }
                 live.get()
             }

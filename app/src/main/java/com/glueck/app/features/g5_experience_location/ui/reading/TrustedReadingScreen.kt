@@ -51,6 +51,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +86,7 @@ import com.glueck.app.core.ui.UiState
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.glueckProfileHeroMesh
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.ui.common.G5BodyText
 import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
@@ -101,6 +107,9 @@ fun TrustedReadingRoute(
     val showSavedOnly by viewModel.showSavedOnly.collectAsStateWithLifecycle()
     val selectedSource by viewModel.selectedSourceArticle.collectAsStateWithLifecycle()
     val speakingId by viewModel.speakingArticleId.collectAsStateWithLifecycle()
+    val topicPreferences by viewModel.topicPreferences.collectAsStateWithLifecycle()
+    val scrollPositions by viewModel.scrollPositions.collectAsStateWithLifecycle()
+    val savedScrollOffsetPx = scrollPositions[TrustedReadingViewModel.FEED_SCROLL_KEY]?.scrollOffsetPx ?: 0
 
     val context = LocalContext.current
     var ttsReady by remember { mutableStateOf(false) }
@@ -169,6 +178,8 @@ fun TrustedReadingRoute(
         showSavedOnly = showSavedOnly,
         selectedSourceArticle = selectedSource,
         speakingArticleId = speakingId,
+        topicPreferences = topicPreferences,
+        savedScrollOffsetPx = savedScrollOffsetPx,
         onBack = onBack,
         onRetry = viewModel::retry,
         onSelectTopic = viewModel::selectTopic,
@@ -180,6 +191,15 @@ fun TrustedReadingRoute(
         onOpenSource = viewModel::openArticleSource,
         onCloseSource = viewModel::closeArticleSource,
         onToggleSpeak = viewModel::toggleSpeakArticle,
+        onHideTopic = viewModel::hideTopic,
+        onRestoreTopic = viewModel::restoreTopic,
+        onSaveScrollOffset = { offsetPx ->
+            viewModel.saveScrollPosition(
+                articleId = TrustedReadingViewModel.FEED_SCROLL_KEY,
+                itemIndex = 0,
+                offsetPx = offsetPx,
+            )
+        },
     )
 }
 
@@ -194,6 +214,8 @@ fun TrustedReadingScreen(
     showSavedOnly: Boolean = false,
     selectedSourceArticle: TrustedArticle? = null,
     speakingArticleId: String? = null,
+    topicPreferences: Map<ReadingTopic, TopicPreference> = emptyMap(),
+    savedScrollOffsetPx: Int = 0,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onSelectTopic: (ReadingTopic) -> Unit,
@@ -205,6 +227,9 @@ fun TrustedReadingScreen(
     onOpenSource: (TrustedArticle) -> Unit = {},
     onCloseSource: () -> Unit = {},
     onToggleSpeak: (String) -> Unit = {},
+    onHideTopic: (ReadingTopic, String) -> Unit = { _, _ -> },
+    onRestoreTopic: (ReadingTopic) -> Unit = {},
+    onSaveScrollOffset: (Int) -> Unit = {},
 ) {
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
@@ -213,6 +238,41 @@ fun TrustedReadingScreen(
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val onScreenBg = if (isDark) Color(0xFFF5F5F7) else Color(0xFF101828)
     val pillBorderColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE4E7EC)
+    val listScrollState = rememberScrollState()
+    var hasRestoredScroll by remember { mutableStateOf(false) }
+
+    // Restore saved reading scroll offset once content is measured and ready.
+    LaunchedEffect(hasRestoredScroll, state is UiState.Success, savedScrollOffsetPx) {
+        if (hasRestoredScroll || state !is UiState.Success) return@LaunchedEffect
+        if (savedScrollOffsetPx > 0) {
+            withTimeoutOrNull(1_500L) {
+                snapshotFlow { listScrollState.maxValue }.first { it > 0 }
+            }
+            if (listScrollState.maxValue > 0) {
+                listScrollState.scrollTo(savedScrollOffsetPx.coerceAtMost(listScrollState.maxValue))
+            }
+        }
+        hasRestoredScroll = true
+    }
+
+    // Persist scroll position when scrolling settles and on screen exit (only after restore).
+    LaunchedEffect(listScrollState) {
+        snapshotFlow { listScrollState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (hasRestoredScroll) {
+                    onSaveScrollOffset(listScrollState.value)
+                }
+            }
+    }
+    DisposableEffect(listScrollState) {
+        onDispose {
+            if (hasRestoredScroll) {
+                onSaveScrollOffset(listScrollState.value)
+            }
+        }
+    }
 
     // Maintain topic state parameter hook cleanly
     val activeTopicFilter = selectedTopic
@@ -233,7 +293,7 @@ fun TrustedReadingScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(listScrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 11.dp),
         ) {
             // Top bar: Back + centered brand box (Figma S15 2062:6173 / 2062:6310)
@@ -392,23 +452,40 @@ fun TrustedReadingScreen(
                 )
             }
 
+            val hiddenTopics = topicPreferences.values.filter { it.hidden }
+            if (hiddenTopics.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    hiddenTopics.forEach { pref ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.g5_s15_hidden_topic_banner,
+                                    stringResource(readingTopicLabelRes(pref.topic)),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.textMuted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { onRestoreTopic(pref.topic) }) {
+                                Text(text = stringResource(R.string.g5_s15_restore_topic_action))
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             G5StateHost(state = state, onRetry = onRetry, emptyRes = R.string.g5_s15_empty) { articles ->
                 Column {
-                val topicFiltered = if (showSavedOnly || searchQuery.isNotBlank() || activeTopicFilter == ReadingTopic.ALL) {
-                    articles
-                } else {
-                    articles.filter { it.topic == activeTopicFilter }
-                }
-                val filtered = topicFiltered.filter { article ->
-                    val matchesSaved = !showSavedOnly || savedArticleIds.contains(article.articleId)
-                    val query = searchQuery.trim()
-                    val matchesSearch = query.isEmpty() ||
-                        article.title.contains(query, ignoreCase = true) ||
-                        article.summary.contains(query, ignoreCase = true)
-                    matchesSaved && matchesSearch
-                }
+                val filtered = articles
+                val recommendReasonText = stringResource(R.string.g5_s15_recommend_reason)
+                val hideReasonText = stringResource(R.string.g5_s15_hide_topic_reason)
 
                 if (filtered.isEmpty()) {
                     Surface(
@@ -504,8 +581,30 @@ fun TrustedReadingScreen(
 
                             AnimatedVisibility(visible = featuredExpanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "${stringResource(readingTopicLabelRes(featured.topic))} · $recommendReasonText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extended.textMuted,
+                                    )
                                     G5BodyText(text = featured.summary)
                                     G5BodyText(text = featured.body, muted = true)
+                                    val isFeaturedHidden = topicPreferences[featured.topic]?.hidden == true
+                                    TextButton(
+                                        onClick = {
+                                            if (isFeaturedHidden) {
+                                                onRestoreTopic(featured.topic)
+                                            } else {
+                                                onHideTopic(featured.topic, hideReasonText)
+                                            }
+                                        },
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (isFeaturedHidden) R.string.g5_s15_restore_topic_action
+                                                else R.string.g5_s15_hide_topic_action,
+                                            ),
+                                        )
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -707,8 +806,30 @@ fun TrustedReadingScreen(
                                                 modifier = Modifier.padding(top = 2.dp),
                                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
+                                                Text(
+                                                    text = "${stringResource(readingTopicLabelRes(article.topic))} · $recommendReasonText",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = extended.textMuted,
+                                                )
                                                 G5BodyText(text = article.summary)
                                                 G5BodyText(text = article.body, muted = true)
+                                                val isArticleHidden = topicPreferences[article.topic]?.hidden == true
+                                                TextButton(
+                                                    onClick = {
+                                                        if (isArticleHidden) {
+                                                            onRestoreTopic(article.topic)
+                                                        } else {
+                                                            onHideTopic(article.topic, hideReasonText)
+                                                        }
+                                                    },
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            if (isArticleHidden) R.string.g5_s15_restore_topic_action
+                                                            else R.string.g5_s15_hide_topic_action,
+                                                        ),
+                                                    )
+                                                }
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -841,6 +962,25 @@ fun TrustedReadingScreen(
                             muted = true,
                         )
                     }
+                    val hideReason = stringResource(R.string.g5_s15_hide_topic_reason)
+                    val isHidden = topicPreferences[selectedSourceArticle.topic]?.hidden == true
+                    TextButton(
+                        onClick = {
+                            if (isHidden) {
+                                onRestoreTopic(selectedSourceArticle.topic)
+                            } else {
+                                onHideTopic(selectedSourceArticle.topic, hideReason)
+                            }
+                            onCloseSource()
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isHidden) R.string.g5_s15_restore_topic_action
+                                else R.string.g5_s15_hide_topic_action,
+                            ),
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -877,6 +1017,14 @@ fun TrustedReadingScreen(
             },
         )
     }
+}
+
+private fun readingTopicLabelRes(topic: ReadingTopic): Int = when (topic) {
+    ReadingTopic.ALL -> R.string.g5_s15_topic_all
+    ReadingTopic.ELDERLY_CARE -> R.string.g5_s15_topic_elderly
+    ReadingTopic.MEDICATION_SAFETY -> R.string.g5_s15_topic_meds
+    ReadingTopic.CHRONIC_CARE -> R.string.g5_s15_topic_chronic
+    ReadingTopic.FALL_PREVENTION -> R.string.g5_s15_topic_fall
 }
 
 @Composable
