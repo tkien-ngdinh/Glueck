@@ -74,7 +74,6 @@ import com.glueck.app.core.designsystem.Cyan700
 import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.MintTintDark
-import com.glueck.app.core.designsystem.Slate300
 import com.glueck.app.core.designsystem.Slate900
 import com.glueck.app.core.designsystem.Slate950
 import com.glueck.app.core.designsystem.Teal300
@@ -225,7 +224,7 @@ fun C22QrScannerDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // Top bar: Back circle + Title + Flashlight toggle
@@ -275,11 +274,11 @@ fun C22QrScannerDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(0.75f))
 
-                    // Center 232dp QR reticle or camera permission request card
+                    // Center 252dp QR reticle matching Figma S22 · SCANNER · C22
                     if (hasCameraPermission && !cameraUnavailable) {
-                        C22ScannerReticle(modifier = Modifier.size(228.dp))
+                        C22ScannerReticle(modifier = Modifier.size(252.dp))
                     } else {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
@@ -308,7 +307,7 @@ fun C22QrScannerDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     Text(
                         text = stringResource(R.string.g4_c22_scanner_guide_line1),
@@ -323,7 +322,7 @@ fun C22QrScannerDialog(
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -363,31 +362,26 @@ fun C22QrScannerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 38.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .size(width = 40.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (isDark) Color(0xFF475467) else Slate300),
-                    )
                     Text(
                         text = stringResource(R.string.g4_c22_scanner_manual_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.g4_c22_scanner_manual_sub),
                         style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
                     G4FilledInputBox(
                         value = manualCode,
                         onValueChange = { manualCode = it },
                         placeholder = stringResource(R.string.g4_c22_scanner_manual_hint),
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
                     G4TealPrimaryPillButton(
                         text = stringResource(R.string.g4_c22_scanner_confirm_btn),
                         enabled = manualCode.trim().isNotEmpty(),
@@ -398,13 +392,14 @@ fun C22QrScannerDialog(
                             }
                         },
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (isDark) MintTintDark else Teal50,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -433,8 +428,8 @@ private fun C22ScannerReticle(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val corner = 24.dp.toPx()
-        val arm = 34.dp.toPx()
+        val corner = 26.dp.toPx()
+        val arm = 38.dp.toPx()
         val strokePx = 4.dp.toPx()
 
         drawRoundRect(
