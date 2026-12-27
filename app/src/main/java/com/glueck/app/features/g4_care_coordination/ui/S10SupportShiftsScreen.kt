@@ -94,6 +94,7 @@ import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
 @Composable
 fun S10SupportShiftsScreen(
     onNavigateBack: () -> Unit,
+    onOpenShiftReplacement: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: S10SupportShiftsViewModel = hiltViewModel(),
 ) {
@@ -118,6 +119,7 @@ fun S10SupportShiftsScreen(
         onNewEventTitleChanged = viewModel::onNewEventTitleChanged,
         onNewEventDetailChanged = viewModel::onNewEventDetailChanged,
         onPostCommunityEvent = viewModel::postCommunityEvent,
+        onRequestReplacement = { shift -> viewModel.requestShiftReplacement(shift, onOpenShiftReplacement) },
         onSelectEngagement = viewModel::selectEngagement,
         onSetShowCreateEngagementForm = viewModel::setShowCreateEngagementForm,
         modifier = modifier,
@@ -146,6 +148,7 @@ fun S10SupportShiftsContent(
     onCreateShift: () -> Unit = {},
     onNewEventTitleChanged: (String) -> Unit = {},
     onNewEventDetailChanged: (String) -> Unit = {},
+    onRequestReplacement: (SupportShiftItem) -> Unit = {},
     onPostCommunityEvent: () -> Unit = {},
     onSelectEngagement: (String) -> Unit = {},
     onSetShowCreateEngagementForm: (Boolean) -> Unit = {},
@@ -789,6 +792,11 @@ fun S10SupportShiftsContent(
                                     G4TealOutlinedPillButton(
                                         text = stringResource(R.string.g4_s10_btn_claim_shift),
                                         onClick = { onClaimShift(shift.shiftId) },
+                                    )
+                                } else if (state.canRequestReplacementFor(shift)) {
+                                    G4TealOutlinedPillButton(
+                                        text = stringResource(R.string.g4_s10_btn_request_replacement),
+                                        onClick = { onRequestReplacement(shift) },
                                     )
                                 }
                             }

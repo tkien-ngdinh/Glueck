@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,7 +82,7 @@ fun G4FilledInputBox(
     insideLabel: String? = null,
     singleLine: Boolean = true,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
     val containerColor = if (isDark) Charcoal800 else Slate100
     val borderColor = if (isDark) Charcoal750 else Slate200
     val labelColor = if (isDark) Zinc500 else Slate500
@@ -164,7 +163,7 @@ fun G4TealPrimaryPillButton(
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
     val spacing = GlueckTheme.spacing
     val bgColor = if (isDark) Cyan600 else Cyan700
 
@@ -220,7 +219,7 @@ fun G4TealOutlinedPillButton(
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
     val spacing = GlueckTheme.spacing
     val tealColor = if (isDark) Teal300 else Cyan700
 
@@ -349,7 +348,7 @@ fun G4CommunityEventsBoard(
 
 @Composable
 private fun G4CommunityEventRow(event: SupportEventItem) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val isDark = GlueckTheme.isDark
     val extended = GlueckTheme.colors
     val rowBg = if (isDark) Charcoal800 else Slate50
     val dotOuter = if (isDark) MintTintDark else Teal50

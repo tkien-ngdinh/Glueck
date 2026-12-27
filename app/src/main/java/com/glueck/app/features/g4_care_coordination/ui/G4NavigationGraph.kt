@@ -54,7 +54,12 @@ fun NavGraphBuilder.g4CareCoordinationGraph(navController: NavHostController) {
         route = GlueckScreen.S10SupportShifts.routePattern,
         arguments = GlueckScreen.S10SupportShifts.navArguments,
     ) {
-        S10SupportShiftsScreen(onNavigateBack = { navController.popBackStackSafe() })
+        S10SupportShiftsScreen(
+            onNavigateBack = { navController.popBackStackSafe() },
+            onOpenShiftReplacement = { requestId ->
+                navController.navigateSafe(GlueckScreen.S23ShiftReplacement.createRoute(requestId))
+            },
+        )
     }
 
     composable(

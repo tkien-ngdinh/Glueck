@@ -683,6 +683,8 @@ class FirebaseAccessManagementStore @Inject constructor(
                                 FIELD_PURPOSE to purpose,
                                 FIELD_STATUS to GrantStatus.ACTIVE.name,
                                 FIELD_SCOPES to encodeScopes(scopes),
+                                "pairedDeviceId" to null,
+                                "pairedPreviousSharedAssetsActions" to null,
                                 FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
                                 FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
                                 FIELD_REVISION to nextRevision,

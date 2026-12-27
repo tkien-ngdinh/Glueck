@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -28,6 +29,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.FigmaPage
 import com.glueck.app.features.g1_profile_comms.ui.common.Gap
 import com.glueck.app.features.g1_profile_comms.ui.common.RoundButton
 import com.glueck.app.features.g2_medication.data.DayIntake
+import com.glueck.app.features.g2_medication.data.EARLIER_DAYS
 import com.glueck.app.features.g2_medication.data.demoScheduleWeek
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -113,7 +115,9 @@ internal fun S04ScheduleSections(
     var pastFilter by rememberSaveable { mutableIntStateOf(0) }
     var details by rememberSaveable { mutableStateOf(false) }
     val needle = query.trim()
-    val visible = schedule.rows.filter { needle.isEmpty() || it.occurrence.product.displayName.contains(needle, ignoreCase = true) }
+    fun List<DayIntake>.matching() = filter { needle.isEmpty() || it.occurrence.product.displayName.contains(needle, ignoreCase = true) }
+    val visible = schedule.rows.matching()
+    val earlier = if (selectedTab == 1) schedule.earlier.matching() else emptyList()
     val open = visible.filter { it.occurrence.status == MedicationOccurrenceStatus.SCHEDULED || it.occurrence.status == MedicationOccurrenceStatus.SNOOZED }
     val past = visible.filterNot { it in open }
     // The overview always describes the whole loaded schedule; the search only narrows the lists.
@@ -124,7 +128,7 @@ internal fun S04ScheduleSections(
         Gap(16)
         S04Overview(states, schedule.rows.firstOrNull()?.occurrence?.dueAtEpochMillis, schedule.demo) { details = true }
     }
-    if (needle.isNotEmpty() && visible.isEmpty()) {
+    if (needle.isNotEmpty() && visible.isEmpty() && earlier.isEmpty()) {
         Text(stringResource(R.string.g2_s04_search_none), Modifier.padding(start = 10.dp, end = 10.dp, top = 16.dp), color = GlueckTheme.colors.textMuted)
     }
     if (selectedTab != 1) {
@@ -158,6 +162,17 @@ internal fun S04ScheduleSections(
                 Gap(10)
                 FrameOutlineButton(stringResource(R.string.showcase_s04_view_full), { onSelectedTabChange(1) }, Modifier.fillMaxWidth().padding(horizontal = 10.dp))
             }
+        }
+    }
+    if (earlier.isNotEmpty()) {
+        Gap(16)
+        FrameCard(padding = PaddingValues(start = 10.dp, end = 10.dp, top = 21.dp, bottom = 14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                FrameTitle(pluralStringResource(R.plurals.g2_s04_earlier, EARLIER_DAYS, EARLIER_DAYS), GlueckTheme.colors.sectionAccentPast)
+                FrameText(stringResource(R.string.g2_s04_count, earlier.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
+            }
+            Gap(11)
+            S04Rows(earlier, false, currentTime, schedule.demo, onSelectOccurrence)
         }
     }
     if (details) S04DetailsDialog(states, schedule.demo, inventoryAction, onDismiss = { details = false })

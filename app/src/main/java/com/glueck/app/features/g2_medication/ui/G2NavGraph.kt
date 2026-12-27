@@ -179,7 +179,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         var shown by remember { mutableStateOf<DaySchedule?>(null) }
         LaunchedEffect(screen) { if (screen != UiState.Loading) shown = (screen as? UiState.Success)?.data }
         val day = shown
-        val row = day?.rows?.firstOrNull { it.occurrence.occurrenceId == selectedOccurrence }
+        val row = day?.row(selectedOccurrence)
         if (day != null && row != null) key(row.occurrence.occurrenceId) {
             IntakePage(
                 row, day,
