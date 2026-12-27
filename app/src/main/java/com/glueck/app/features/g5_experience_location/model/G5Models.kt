@@ -55,6 +55,14 @@ data class FamilyQueueItem(
     val category: QueueCategory,
     val urgent: Boolean,
     val targetScreen: ScreenId,
+    val priorityReason: String? = null,
+    val priorityOrder: Int = 100,
+    val timeLabel: String? = null,
+)
+
+data class HomeProfileOption(
+    val profileId: String,
+    val displayName: String,
 )
 
 data class WidgetPreviewData(
@@ -71,6 +79,7 @@ data class FamilyHomeSnapshot(
     val profileName: String,
     val queue: List<FamilyQueueItem>,
     val widget: WidgetPreviewData,
+    val availableProfiles: List<HomeProfileOption> = emptyList(),
 )
 
 enum class AssistantActionKind {
@@ -172,6 +181,20 @@ interface VietnameseAssistantRepository {
     ): Result<String>
 }
 
+data class ArticleReadingState(
+    val articleId: String,
+    val isBookmarked: Boolean = false,
+    val scrollItemIndex: Int = 0,
+    val scrollOffsetPx: Int = 0,
+)
+
+data class TopicPreference(
+    val topic: ReadingTopic,
+    val hidden: Boolean = false,
+    val reducedFrequency: Boolean = false,
+    val reasonLabel: String = "",
+)
+
 interface TrustedReadingRepository {
     suspend fun listArticles(
         topic: ReadingTopic = ReadingTopic.ALL,
@@ -179,4 +202,16 @@ interface TrustedReadingRepository {
     ): Result<List<TrustedArticle>>
 
     suspend fun markArticleRead(articleId: String): Result<Unit> = Result.success(Unit)
+
+    suspend fun getReadingStates(): Map<String, ArticleReadingState> = emptyMap()
+
+    suspend fun setBookmarked(articleId: String, bookmarked: Boolean): Result<Unit> = Result.success(Unit)
+
+    suspend fun saveScrollPosition(articleId: String, itemIndex: Int, offsetPx: Int): Result<Unit> = Result.success(Unit)
+
+    suspend fun getTopicPreferences(): Map<ReadingTopic, TopicPreference> = emptyMap()
+
+    suspend fun setTopicPreference(preference: TopicPreference): Result<Unit> = Result.success(Unit)
+
+    suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> = Result.success(Unit)
 }

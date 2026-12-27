@@ -74,8 +74,10 @@ interface SyncOutboxDao {
         IceCardEntity::class,
         CareArticleEntity::class,
         ArticleReadHistoryEntity::class,
+        ArticleReadingStateEntity::class,
+        TopicPreferenceEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class GlueckDatabase : RoomDatabase() {

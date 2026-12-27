@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
-    private val MIGRATION_2_3 = object : Migration(2, 3) {
+    internal val MIGRATION_2_3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -71,6 +71,35 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `care_article_reading_state` (
+                    `articleId` TEXT NOT NULL,
+                    `isBookmarked` INTEGER NOT NULL,
+                    `scrollItemIndex` INTEGER NOT NULL,
+                    `scrollOffsetPx` INTEGER NOT NULL,
+                    `updatedAtEpochMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`articleId`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `care_topic_preferences` (
+                    `topic` TEXT NOT NULL,
+                    `hidden` INTEGER NOT NULL,
+                    `reducedFrequency` INTEGER NOT NULL,
+                    `reasonLabel` TEXT NOT NULL,
+                    `updatedAtEpochMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`topic`)
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideGlueckDatabase(@ApplicationContext context: Context): GlueckDatabase =
@@ -79,7 +108,7 @@ object DatabaseModule {
             GlueckDatabase::class.java,
             "glueck.db",
         )
-            .addMigrations(MIGRATION_2_3)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 

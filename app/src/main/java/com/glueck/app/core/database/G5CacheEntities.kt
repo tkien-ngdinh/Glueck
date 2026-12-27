@@ -55,6 +55,30 @@ data class ArticleReadHistoryEntity(
     val readAtEpochMs: Long,
 )
 
+/**
+ * Room local reading state (bookmark + scroll position) for C15 Care Articles.
+ */
+@Entity(tableName = "care_article_reading_state")
+data class ArticleReadingStateEntity(
+    @PrimaryKey val articleId: String,
+    val isBookmarked: Boolean = false,
+    val scrollItemIndex: Int = 0,
+    val scrollOffsetPx: Int = 0,
+    val updatedAtEpochMs: Long,
+)
+
+/**
+ * Room local topic preference ("Hide / Less like this" + recommendation reason) for C15.
+ */
+@Entity(tableName = "care_topic_preferences")
+data class TopicPreferenceEntity(
+    @PrimaryKey val topic: String,
+    val hidden: Boolean = false,
+    val reducedFrequency: Boolean = false,
+    val reasonLabel: String = "",
+    val updatedAtEpochMs: Long,
+)
+
 @Dao
 interface IceCardDao {
     @Query("SELECT * FROM ice_cards WHERE profileId = :profileId LIMIT 1")
@@ -100,4 +124,28 @@ interface CareArticleDao {
 
     @Query("DELETE FROM care_article_read_history")
     suspend fun clearReadHistory()
+
+    @Query("SELECT * FROM care_article_reading_state")
+    suspend fun getReadingStates(): List<ArticleReadingStateEntity>
+
+    @Query("SELECT * FROM care_article_reading_state WHERE articleId = :articleId LIMIT 1")
+    suspend fun getReadingState(articleId: String): ArticleReadingStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingState(entity: ArticleReadingStateEntity)
+
+    @Query("DELETE FROM care_article_reading_state")
+    suspend fun clearReadingStates()
+
+    @Query("SELECT * FROM care_topic_preferences")
+    suspend fun getTopicPreferences(): List<TopicPreferenceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTopicPreference(entity: TopicPreferenceEntity)
+
+    @Query("DELETE FROM care_topic_preferences WHERE topic = :topic")
+    suspend fun deleteTopicPreference(topic: String)
+
+    @Query("DELETE FROM care_topic_preferences")
+    suspend fun clearTopicPreferences()
 }

@@ -2,12 +2,15 @@ package com.glueck.app.features.g5_experience_location
 
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.database.ArticleReadHistoryEntity
+import com.glueck.app.core.database.ArticleReadingStateEntity
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.CareArticleEntity
+import com.glueck.app.core.database.TopicPreferenceEntity
 import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.FakeTrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.data.FirestoreCareArticleRepository
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
+import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -120,9 +123,91 @@ class FirestoreCareArticleRepositoryTest {
         assertTrue(result.exceptionOrNull() is ContractError.Forbidden)
     }
 
+    @Test
+    fun readingStateAndTopicPreferencesPersistInDao() = runTest {
+        val remote = object : CareArticleRemoteGateway {
+            override suspend fun fetchModeratedArticles(): Result<List<TrustedArticle>> =
+                Result.success(emptyList())
+        }
+        val repo = FirestoreCareArticleRepository(
+            careArticleDao = dao,
+            remote = remote,
+            seedFallback = seedFallback,
+            clock = { nowMillis },
+        )
+
+        repo.setBookmarked("art-1", true).getOrThrow()
+        repo.saveScrollPosition("art-1", itemIndex = 4, offsetPx = 120).getOrThrow()
+
+        val states = repo.getReadingStates()
+        assertTrue(states["art-1"]?.isBookmarked == true)
+        assertEquals(4, states["art-1"]?.scrollItemIndex)
+        assertEquals(120, states["art-1"]?.scrollOffsetPx)
+
+        repo.setTopicPreference(
+            TopicPreference(
+                topic = ReadingTopic.FALL_PREVENTION,
+                hidden = true,
+                reducedFrequency = true,
+                reasonLabel = "Theo phản hồi của bạn",
+            ),
+        ).getOrThrow()
+        val prefs = repo.getTopicPreferences()
+        assertTrue(prefs[ReadingTopic.FALL_PREVENTION]?.hidden == true)
+        assertEquals("Theo phản hồi của bạn", prefs[ReadingTopic.FALL_PREVENTION]?.reasonLabel)
+
+        repo.clearTopicPreference(ReadingTopic.FALL_PREVENTION).getOrThrow()
+        assertFalse(repo.getTopicPreferences().containsKey(ReadingTopic.FALL_PREVENTION))
+    }
+
+    @Test
+    fun articlesWithoutSourceOrganizationAreExcluded() = runTest {
+        val remote = object : CareArticleRemoteGateway {
+            override suspend fun fetchModeratedArticles(): Result<List<TrustedArticle>> =
+                Result.success(
+                    listOf(
+                        TrustedArticle(
+                            articleId = "no-src",
+                            title = "Thiếu nguồn",
+                            summary = "Không hợp lệ",
+                            body = "Nội dung",
+                            topic = ReadingTopic.ELDERLY_CARE,
+                            sourceOrganization = "   ",
+                            verifiedBy = "",
+                            publishedDateLabel = "25/12",
+                            referenceCode = "X",
+                            readMinutes = 2,
+                        ),
+                        TrustedArticle(
+                            articleId = "with-src",
+                            title = "Có nguồn rõ ràng",
+                            summary = "Hợp lệ",
+                            body = "Nội dung",
+                            topic = ReadingTopic.ELDERLY_CARE,
+                            sourceOrganization = "Bộ Y tế",
+                            verifiedBy = "BS. A",
+                            publishedDateLabel = "25/12",
+                            referenceCode = "BYT-1",
+                            readMinutes = 3,
+                        ),
+                    ),
+                )
+        }
+        val repo = FirestoreCareArticleRepository(
+            careArticleDao = dao,
+            remote = remote,
+            seedFallback = seedFallback,
+            clock = { nowMillis },
+        )
+        val result = repo.listArticles(ReadingTopic.ALL).getOrThrow()
+        assertEquals(listOf("with-src"), result.map { it.articleId })
+    }
+
     private class InMemoryCareArticleDao : CareArticleDao {
         private val articles = linkedMapOf<String, CareArticleEntity>()
         private val readIds = linkedSetOf<String>()
+        private val readingStates = linkedMapOf<String, ArticleReadingStateEntity>()
+        private val topicPrefs = linkedMapOf<String, TopicPreferenceEntity>()
 
         override suspend fun getAll(): List<CareArticleEntity> = articles.values.toList()
 
@@ -145,6 +230,35 @@ class FirestoreCareArticleRepositoryTest {
 
         override suspend fun clearReadHistory() {
             readIds.clear()
+        }
+
+        override suspend fun getReadingStates(): List<ArticleReadingStateEntity> =
+            readingStates.values.toList()
+
+        override suspend fun getReadingState(articleId: String): ArticleReadingStateEntity? =
+            readingStates[articleId]
+
+        override suspend fun upsertReadingState(entity: ArticleReadingStateEntity) {
+            readingStates[entity.articleId] = entity
+        }
+
+        override suspend fun clearReadingStates() {
+            readingStates.clear()
+        }
+
+        override suspend fun getTopicPreferences(): List<TopicPreferenceEntity> =
+            topicPrefs.values.toList()
+
+        override suspend fun upsertTopicPreference(entity: TopicPreferenceEntity) {
+            topicPrefs[entity.topic] = entity
+        }
+
+        override suspend fun deleteTopicPreference(topic: String) {
+            topicPrefs.remove(topic)
+        }
+
+        override suspend fun clearTopicPreferences() {
+            topicPrefs.clear()
         }
     }
 }

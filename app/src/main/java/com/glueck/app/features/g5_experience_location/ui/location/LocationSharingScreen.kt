@@ -247,14 +247,32 @@ fun LocationSharingRoute(
             )
         },
         onOpenNavigation = { point ->
-            val target = point ?: return@LocationSharingScreen
+            if (point == null) {
+                viewModel.showNavigationUnavailable()
+                return@LocationSharingScreen
+            }
             val opened = LocationHelpers.openExternalNavigation(
                 context = context,
-                latitude = target.latitude,
-                longitude = target.longitude,
+                latitude = point.latitude,
+                longitude = point.longitude,
                 label = navLabel,
             )
             if (!opened) {
+                viewModel.showNavigationUnavailable()
+            }
+        },
+        onShareExternalLink = { point ->
+            if (point == null) {
+                viewModel.showNavigationUnavailable()
+                return@LocationSharingScreen
+            }
+            val shared = LocationHelpers.shareExternalLocationLink(
+                context = context,
+                latitude = point.latitude,
+                longitude = point.longitude,
+                label = navLabel,
+            )
+            if (!shared) {
                 viewModel.showNavigationUnavailable()
             }
         },
@@ -284,6 +302,7 @@ fun LocationSharingScreen(
     onOpenAppSettings: () -> Unit = {},
     onOpenLocationSettings: () -> Unit = {},
     onOpenNavigation: (LocationPoint?) -> Unit = {},
+    onShareExternalLink: (LocationPoint?) -> Unit = {},
 ) {
     val isPreview = LocalInspectionMode.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
@@ -299,6 +318,11 @@ fun LocationSharingScreen(
 
     var actionFeedbackRes by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmStopSosShareId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExternalPoint by remember { mutableStateOf<LocationPoint?>(null) }
+
+    LaunchedEffect(activeSession?.shareId) {
+        pendingExternalPoint = null
+    }
 
     val requestStop: () -> Unit = {
         val current = activeSession
@@ -488,7 +512,14 @@ fun LocationSharingScreen(
                             isEasy = isEasy,
                             onSheetBg = onSheetBg,
                             feedbackRes = actionFeedbackRes,
-                            onOpenNavigation = { onOpenNavigation(activeSession.latestPoint) },
+                            onOpenNavigation = {
+                                val point = activeSession.latestPoint
+                                if (point != null) {
+                                    pendingExternalPoint = point
+                                } else {
+                                    onOpenNavigation(null)
+                                }
+                            },
                             onActionNotConnected = {
                                 actionFeedbackRes = R.string.g5_s24_action_soon
                             },
@@ -518,6 +549,59 @@ fun LocationSharingScreen(
                     }
                 }
             }
+        }
+
+        // Irreversible static-point warning before opening Google Maps or sharing link outside Glueck
+        val externalTarget = pendingExternalPoint
+        if (externalTarget != null) {
+            val minTouchHeight = if (isEasy) 56.dp else 48.dp
+            AlertDialog(
+                onDismissRequest = { pendingExternalPoint = null },
+                title = {
+                    Text(
+                        text = stringResource(R.string.g5_s24_external_share_warning_title),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.g5_s24_external_share_warning_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        GlueckButton(
+                            text = stringResource(R.string.g5_s24_external_share_confirm),
+                            onClick = {
+                                pendingExternalPoint = null
+                                onOpenNavigation(externalTarget)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = minTouchHeight),
+                        )
+                        GlueckButton(
+                            text = stringResource(R.string.g5_s24_external_share_send_link),
+                            onClick = {
+                                pendingExternalPoint = null
+                                onShareExternalLink(externalTarget)
+                            },
+                            variant = GlueckButtonVariant.Secondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = minTouchHeight),
+                        )
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(
+                        onClick = { pendingExternalPoint = null },
+                        modifier = Modifier.heightIn(min = minTouchHeight),
+                    ) {
+                        Text(stringResource(R.string.g5_s24_external_share_cancel))
+                    }
+                },
+            )
         }
 
         // Confirmation dialog shown ONLY when stopping an active emergency SOS session
