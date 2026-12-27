@@ -6,7 +6,11 @@ import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.UserDirectory
 import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.features.g1_profile_comms.data.HelpLocationCard
+import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
@@ -69,6 +73,27 @@ abstract class G1ViewModelFixture {
         override suspend fun displayName(uid: String) = names[uid]
     }
 
+    protected val aiData = AiDataCleanupRegistry()
+
+    /** Stands in for GPS and C24. */
+    protected class FakeLocationSharer : HelpLocationSharer {
+        var available = true
+        val shared = mutableListOf<Set<String>>()
+        val stopped = mutableListOf<String>()
+
+        override suspend fun share(requestId: String, profileId: String, recipients: Set<String>): Result<HelpLocationCard> {
+            if (!available) return Result.failure(ContractError.Retryable("No location"))
+            shared += recipients
+            return Result.success(HelpLocationCard("loc-${shared.size}", "[location]"))
+        }
+
+        override suspend fun stop(shareId: String) {
+            stopped += shareId
+        }
+    }
+
+    protected val location = FakeLocationSharer()
+
     @Before
     fun setMainDispatcher() = Dispatchers.setMain(dispatcher)
 
@@ -116,10 +141,10 @@ abstract class G1ViewModelFixture {
         directory,
     )
 
-    protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace)
+    protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace, aiData)
 
     protected fun helpViewModel(requestId: String = "help-01") = HelpViewModel(
-        SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator, directory,
+        SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator, directory, location,
     )
 
     protected fun offlineViewModel(profileId: String? = null, sources: DocumentRepository = store) =

@@ -4,12 +4,17 @@ import android.content.Context
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.AiDataCleanupRegistry
+import com.glueck.app.core.contracts.PrivacyConsentProvider
 import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.TimelineAdapter
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
+import com.glueck.app.features.g1_profile_comms.data.C24HelpLocationSharer
+import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
+import com.glueck.app.features.g1_profile_comms.data.clearSessionCache
 import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceRepository
 import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.OfflinePackDownloadWorker
@@ -78,6 +83,9 @@ abstract class G1RemoteBindingsModule {
     @Binds
     @Singleton
     abstract fun bindCallRemote(impl: FirebaseCallRemote): CallRemote
+
+    @Binds
+    abstract fun bindHelpLocationSharer(impl: C24HelpLocationSharer): HelpLocationSharer
 }
 
 @Module
@@ -183,6 +191,21 @@ object G1DiModule {
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> EncryptedPrivateSpaceRepository(
             auth.get(), cleanup.get(), cipher.get(), File(context.noBackupFilesDir, "g1/c16"),
         )
+    }
+
+    /** C16 consent for other packages (C14). Reads the same store S16 writes. */
+    @Provides
+    @Singleton
+    fun providePrivacyConsentProvider(repository: PrivateSpaceRepository): PrivacyConsentProvider =
+        PrivacyConsentProvider { repository.aiConsent() }
+
+    @Provides
+    @Singleton
+    fun provideAiDataCleanupRegistry(
+        @ApplicationContext context: Context,
+        @G1IoDispatcher io: CoroutineDispatcher,
+    ): AiDataCleanupRegistry = AiDataCleanupRegistry().apply {
+        register("session-cache") { clearSessionCache(context.cacheDir, io) }
     }
 
     @Provides

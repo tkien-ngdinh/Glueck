@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.UserSession
+import com.glueck.app.core.contracts.AiCleanupReport
+import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.Mood
@@ -41,6 +43,7 @@ data class NoteForm(
 class PrivateSpaceViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val repository: PrivateSpaceRepository,
+    private val aiData: AiDataCleanupRegistry,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<UiState<PrivateSpaceContent>>(UiState.Loading)
@@ -54,6 +57,12 @@ class PrivateSpaceViewModel @Inject constructor(
 
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
+
+    /** Result of the last "erase AI data", until the space locks. */
+    private val _aiCleanup = MutableStateFlow<AiCleanupReport?>(null)
+    val aiCleanup: StateFlow<AiCleanupReport?> = _aiCleanup.asStateFlow()
+
+    private var clearingAiData = false
 
     /** Whether the screen must ask the device (BiometricPrompt) instead of the demo dialog. */
     val deviceAuth: Boolean = repository.requiresDeviceAuth
@@ -105,6 +114,7 @@ class PrivateSpaceViewModel @Inject constructor(
         loading?.cancel()
         _authPrompt.value = false
         _form.value = NoteForm()
+        _aiCleanup.value = null
         _state.value = if (auth.currentSession.value.isSignedIn) {
             UiState.Success(PrivateSpaceContent.Locked)
         } else {
@@ -149,6 +159,21 @@ class PrivateSpaceViewModel @Inject constructor(
     fun setAiConsent(granted: Boolean) {
         if (unlocked() == null) return
         change(null) { repository.setAiConsent(granted) }
+    }
+
+    fun clearAiData() {
+        if (unlocked() == null || clearingAiData) return
+        clearingAiData = true
+        _aiCleanup.value = null
+        val generation = lockGeneration
+        viewModelScope.launch {
+            try {
+                val report = aiData.clearAll()
+                if (generation == lockGeneration) _aiCleanup.value = report
+            } finally {
+                clearingAiData = false
+            }
+        }
     }
 
     private fun unlocked() = (_state.value as? UiState.Success)?.data as? PrivateSpaceContent.Unlocked

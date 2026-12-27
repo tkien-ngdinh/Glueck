@@ -58,3 +58,9 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 - Server: `functions/src/g1_help/` (`helpCore.ts`, `helpRoutes.ts`, test `helpRoutes.test.ts`).
 - App: `features/g1_profile_comms/data/FirestoreHelpRequestRepository.kt` (đọc Firestore, ghi qua `CallBackendApi`).
 - Test: `FirestoreHelpRequestRepositoryTest`, `firebase/tests/help.rules.test.mjs` (rules, cần Firestore Emulator).
+
+## Dự phòng trên S18 (#128)
+
+- `NEED_FOLLOW_UP` là trạng thái **suy ra trên máy**, không lưu server: `status == WAITING` và đã quá `respondByEpochMillis` (`HelpRequest.needsFollowUp`). Người gửi thấy thẻ cảnh báo kèm nút quay số.
+- Nút **Gọi điện thoại** (`Intent.ACTION_DIAL`, không điền sẵn số vì danh bạ chưa có số điện thoại) hiện khi mất mạng, gửi lỗi mạng hoặc cần theo dõi.
+- Đính vị trí: chỉ khi người gửi tự bật cho từng yêu cầu. S18 tạo một phiên C24 `SNAPSHOT` 15 phút với người nhận (tối đa 3) làm người xem. Server C18 không có trường riêng cho thẻ, nên `note` chỉ thêm một dòng báo có kèm vị trí và giờ hết hạn, không có `shareId` hay tọa độ. Không lấy được vị trí thì yêu cầu vẫn được gửi.

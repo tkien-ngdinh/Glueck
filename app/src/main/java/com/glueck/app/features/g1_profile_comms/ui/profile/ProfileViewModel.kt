@@ -6,23 +6,34 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentQuery
+import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryDraft
 import com.glueck.app.core.contracts.HealthHistoryEntry
 import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.NewDocument
 import com.glueck.app.core.contracts.Profile
 import com.glueck.app.core.contracts.ProfileRepository
+import com.glueck.app.core.contracts.ProfileUpdate
 import com.glueck.app.core.contracts.RecordSourceKind
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.contracts.TimelineAdapter
+import com.glueck.app.core.contracts.TimelineEvent
 import com.glueck.app.core.contracts.TimelineItem
 import com.glueck.app.core.contracts.TimelineQuery
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.di.G1IoDispatcher
 import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
+import java.util.Calendar
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -55,13 +66,66 @@ data class HistoryForm(
     val saving: Boolean = false,
     /** Kept until the entry is saved, so a retry cannot create a second one. */
     val entryId: String? = null,
+    /** The evidence the fact was taken from; null when the user simply declares it. */
+    val source: DocumentRevisionRef? = null,
 )
+
+/** The open "edit profile" form. [baseRevision] is the revision the user started from. */
+data class ProfileEdit(
+    val profileId: String,
+    val name: String,
+    val birthYear: String,
+    val baseRevision: Long,
+    val saving: Boolean = false,
+    @StringRes val error: Int? = null,
+)
+
+/** A photo or file picked from the device, held in memory only. */
+class PickedFile(val name: String, val mimeType: String, val bytes: ByteArray)
+
+data class UploadForm(
+    /** Kept until the upload and its timeline entry are done, so a retry cannot store a second copy. */
+    val documentId: String,
+    val profileId: String,
+    val file: PickedFile,
+    val title: String,
+    val type: DocumentType,
+    val saving: Boolean = false,
+    @StringRes val error: Int? = null,
+) {
+    val types: List<DocumentType> = listOfNotNull(
+        DocumentType.PRESCRIPTION,
+        DocumentType.VISIT_NOTE,
+        DocumentType.VISIT_REPORT_PDF.takeIf { file.mimeType == PDF },
+        DocumentType.VACCINATION_CERTIFICATE,
+        DocumentType.PURCHASE_RECEIPT,
+        DocumentType.OTHER,
+    )
+}
+
+/** Null fields mean "any". */
+data class TimelineFilter(
+    val sourceType: SourceType? = null,
+    val fromInclusiveEpochMillis: Long? = null,
+    val untilExclusiveEpochMillis: Long? = null,
+) {
+    val isActive: Boolean get() = this != TimelineFilter()
+}
 
 data class EvidenceView(
     val document: MedicalDocument,
     /** Null when the content is not text. */
     val text: String?,
+    /** For images and PDFs, previewed from memory. */
+    val bytes: ByteArray? = null,
 )
+
+private const val PDF = "application/pdf"
+
+/** The C01 limit for one document. */
+internal const val MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+private const val MAX_TITLE = 120
+private const val MAX_SUMMARY = 200
 
 /** S01: everything shown belongs to the T01 `activeProfileId`. */
 @HiltViewModel
@@ -90,7 +154,17 @@ class ProfileViewModel @Inject constructor(
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
 
+    private val _edit = MutableStateFlow<ProfileEdit?>(null)
+    val edit: StateFlow<ProfileEdit?> = _edit.asStateFlow()
+
+    private val _upload = MutableStateFlow<UploadForm?>(null)
+    val upload: StateFlow<UploadForm?> = _upload.asStateFlow()
+
+    private val _filter = MutableStateFlow(TimelineFilter())
+    val filter: StateFlow<TimelineFilter> = _filter.asStateFlow()
+
     private var evidenceRead: Job? = null
+    private var filePick: Job? = null
 
     init {
         viewModelScope.launch {
@@ -104,6 +178,9 @@ class ProfileViewModel @Inject constructor(
                     shownFor = session
                     _form.value = HistoryForm()
                     closeEvidence()
+                    _edit.value = null
+                    dismissUpload()
+                    _filter.value = TimelineFilter()
                     _message.value = null
                     _state.value = UiState.Loading
                 }
@@ -122,32 +199,231 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch { auth.setActiveProfile(profileId) }
     }
 
-    fun editForm(kind: HealthHistoryKind = _form.value.kind, text: String = _form.value.text) {
+    fun editForm(
+        kind: HealthHistoryKind = _form.value.kind,
+        text: String = _form.value.text,
+        source: DocumentRevisionRef? = _form.value.source,
+    ) {
         val current = _form.value
         if (current.saving) return
-        val changed = kind != current.kind || text != current.text
-        _form.value = current.copy(kind = kind, text = text, entryId = current.entryId.takeUnless { changed })
+        val changed = kind != current.kind || text != current.text || source != current.source
+        _form.value = current.copy(
+            kind = kind,
+            text = text,
+            source = source,
+            entryId = current.entryId.takeUnless { changed },
+        )
     }
 
     fun addHistory() {
-        val profileId = (_state.value as? UiState.Success)?.data?.profile?.profileId ?: return
+        val profileId = content()?.profile?.profileId ?: return
         val current = _form.value
         if (current.saving || current.text.isBlank()) return
         val entryId = current.entryId ?: "history-${UUID.randomUUID()}"
-        _form.value = current.copy(saving = true, entryId = entryId)
+        val pending = current.copy(saving = true, entryId = entryId)
+        _form.value = pending
         viewModelScope.launch {
-            val draft = HealthHistoryDraft(entryId, current.kind, current.text.trim(), RecordSourceKind.USER_DECLARED)
+            val draft = HealthHistoryDraft(
+                entryId,
+                current.kind,
+                current.text.trim(),
+                if (current.source == null) RecordSourceKind.USER_DECLARED else RecordSourceKind.FROM_DOCUMENT,
+                current.source,
+            )
             profiles.saveHealthHistory(profileId, draft, null)
-                .onSuccess {
-                    _form.value = HistoryForm(kind = current.kind)
-                    _message.value = R.string.g1_s01_history_saved
+                .onSuccess { entry ->
+                    val published = timeline.publish(
+                        TimelineEvent(
+                            targetId = profileId,
+                            scope = CareScope.PROFILE_CORE,
+                            source = SourceRef(SourceType.HEALTH_HISTORY, entryId),
+                            sourceRevision = entry.revision,
+                            timestampUtcEpochMillis = entry.recordedAtEpochMillis,
+                            summary = draft.text.take(MAX_SUMMARY),
+                        ),
+                    )
+                    // The account or profile may have changed meanwhile; its form is not ours.
+                    if (_form.value != pending) return@onSuccess
+                    // On a failed publish the draft stays: saving it again only retries the timeline.
+                    _form.value = if (published.isSuccess) {
+                        HistoryForm(kind = current.kind)
+                    } else {
+                        pending.copy(saving = false)
+                    }
+                    _message.value = if (published.isSuccess) {
+                        R.string.g1_s01_history_saved
+                    } else {
+                        R.string.g1_s01_timeline_pending
+                    }
                     retry()
                 }
                 .onFailure {
-                    _form.value = current.copy(saving = false, entryId = entryId)
+                    if (_form.value != pending) return@onFailure
+                    _form.value = pending.copy(saving = false)
                     _message.value = errorMessageRes(it)
                 }
         }
+    }
+
+    fun openProfileEdit() {
+        val profile = content()?.profile ?: return
+        _edit.value = ProfileEdit(
+            profile.profileId,
+            profile.displayName,
+            profile.birthYear?.toString().orEmpty(),
+            profile.revision,
+        )
+    }
+
+    fun editProfile(name: String = _edit.value?.name.orEmpty(), birthYear: String = _edit.value?.birthYear.orEmpty()) {
+        val current = _edit.value ?: return
+        if (current.saving) return
+        _edit.value = current.copy(name = name, birthYear = birthYear.filter(Char::isDigit).take(4), error = null)
+    }
+
+    fun closeProfileEdit() {
+        if (_edit.value?.saving != true) _edit.value = null
+    }
+
+    fun saveProfile() {
+        val current = _edit.value ?: return
+        if (current.saving) return
+        val birthYear = current.birthYear.toIntOrNull()
+        val thisYear = Calendar.getInstance().get(Calendar.YEAR)
+        val invalid = when {
+            current.name.isBlank() -> R.string.g1_s01_name_required
+            current.birthYear.isNotEmpty() && birthYear !in 1900..thisYear -> R.string.g1_s01_birth_year_invalid
+            else -> null
+        }
+        if (invalid != null) {
+            _edit.value = current.copy(error = invalid)
+            return
+        }
+        val pending = current.copy(saving = true, error = null)
+        _edit.value = pending
+        viewModelScope.launch {
+            val result = profiles.updateProfile(
+                current.profileId,
+                current.baseRevision,
+                ProfileUpdate(current.name.trim(), birthYear),
+            )
+            if (_edit.value != pending) return@launch
+            result
+                .onSuccess {
+                    _edit.value = null
+                    _message.value = R.string.g1_s01_profile_saved
+                    retry()
+                }
+                .onFailure {
+                    if (it is ContractError.Conflict) {
+                        // Someone else changed it: keeping the form would overwrite their change.
+                        _edit.value = null
+                        _message.value = R.string.g1_s01_profile_changed
+                        retry()
+                    } else {
+                        _edit.value = pending.copy(saving = false, error = errorMessageRes(it))
+                    }
+                }
+        }
+    }
+
+    /** [load] reads the picked photo or file; it runs off the main thread. */
+    fun pickFile(load: () -> PickedFile) {
+        val profileId = content()?.profile?.profileId ?: return
+        val openedFor = auth.currentSession.value.run { uid to activeProfileId }
+        filePick?.cancel()
+        filePick = viewModelScope.launch {
+            val file = try {
+                withContext(io) { load() }
+            } catch (e: IOException) {
+                null
+            } catch (e: SecurityException) {
+                null
+            }
+            ensureActive()
+            if (auth.currentSession.value.run { uid to activeProfileId } != openedFor) return@launch
+            _message.value = when {
+                file == null || file.bytes.isEmpty() -> R.string.g1_s01_file_unreadable
+                file.bytes.size > MAX_UPLOAD_BYTES -> R.string.g1_s01_file_too_large
+                file.mimeType != PDF && !file.mimeType.startsWith("image/") -> R.string.g1_s01_file_unsupported
+                else -> null
+            }
+            if (_message.value != null || file == null) return@launch
+            _upload.value = UploadForm(
+                documentId = "doc-${UUID.randomUUID()}",
+                profileId = profileId,
+                file = file,
+                title = file.name.substringBeforeLast('.').take(MAX_TITLE),
+                type = if (file.mimeType == PDF) DocumentType.VISIT_REPORT_PDF else DocumentType.PRESCRIPTION,
+            )
+        }
+    }
+
+    fun editUpload(title: String = _upload.value?.title.orEmpty(), type: DocumentType? = _upload.value?.type) {
+        val current = _upload.value ?: return
+        if (current.saving || type == null) return
+        val changed = title != current.title || type != current.type
+        _upload.value = current.copy(
+            title = title.take(MAX_TITLE),
+            type = type,
+            // Different metadata is a different document to C01.
+            documentId = if (changed) "doc-${UUID.randomUUID()}" else current.documentId,
+            error = null,
+        )
+    }
+
+    fun dismissUpload() {
+        filePick?.cancel()
+        _upload.value = null
+    }
+
+    fun saveUpload() {
+        val current = _upload.value ?: return
+        if (current.saving || current.title.isBlank()) return
+        val pending = current.copy(saving = true, error = null)
+        _upload.value = pending
+        viewModelScope.launch {
+            val bytes = current.file.bytes
+            val request = NewDocument(
+                documentId = current.documentId,
+                targetId = current.profileId,
+                scope = current.type.allowedScopes.first(),
+                type = current.type,
+                title = current.title.trim(),
+                mimeType = current.file.mimeType,
+            )
+            val result = documents.addDocument(request, DocumentContentSource { bytes.inputStream() })
+                .mapCatching { document ->
+                    timeline.publish(
+                        TimelineEvent(
+                            targetId = document.targetId,
+                            scope = document.scope,
+                            source = SourceRef(SourceType.DOCUMENT, document.documentId),
+                            sourceRevision = document.revision,
+                            timestampUtcEpochMillis = document.recordedAtEpochMillis,
+                            summary = document.title,
+                        ),
+                    ).isSuccess
+                }
+            // Dismissed, or the account moved on: the form on screen is no longer this upload.
+            if (_upload.value != pending) {
+                retry()
+                return@launch
+            }
+            result
+                .onSuccess { published ->
+                    _upload.value = if (published) null else pending.copy(saving = false, error = R.string.g1_s01_timeline_pending)
+                    if (published) _message.value = R.string.g1_s01_document_saved
+                    retry()
+                }
+                .onFailure { _upload.value = pending.copy(saving = false, error = errorMessageRes(it)) }
+        }
+    }
+
+    fun setTimelineFilter(filter: TimelineFilter) {
+        if (filter == _filter.value) return
+        _filter.value = filter
+        retry()
     }
 
     /**
@@ -163,8 +439,8 @@ class ProfileViewModel @Inject constructor(
                     ?: throw ContractError.NotFound()
                 val stream = documents.openContent(documentId, document.revision).getOrThrow()
                 val bytes = withContext(io) { stream.use { it.readBytes() } }
-                val text = String(bytes).takeIf { document.mimeType.startsWith("text/") }
-                EvidenceView(document, text)
+                val isText = document.mimeType.startsWith("text/")
+                EvidenceView(document, String(bytes).takeIf { isText }, bytes.takeUnless { isText })
             }
             // mapCatching also swallows cancellation, and the session may have moved on while reading.
             ensureActive()
@@ -195,7 +471,15 @@ class ProfileViewModel @Inject constructor(
                 return
             }
             // The timeline has its own state: a source that is down must not hide the profile or its files.
-            val timelineResult = timeline.timeline(TimelineQuery(wanted.profileId))
+            val filter = _filter.value
+            val timelineResult = timeline.timeline(
+                TimelineQuery(
+                    targetId = wanted.profileId,
+                    fromInclusiveEpochMillis = filter.fromInclusiveEpochMillis,
+                    untilExclusiveEpochMillis = filter.untilExclusiveEpochMillis,
+                    sourceTypes = setOfNotNull(filter.sourceType),
+                ),
+            )
             ProfileContent(
                 profiles = visible,
                 profile = wanted,
@@ -210,6 +494,8 @@ class ProfileViewModel @Inject constructor(
             onFailure = { UiState.Error(errorMessageRes(it)) },
         )
     }
+
+    private fun content() = (_state.value as? UiState.Success)?.data
 
     private inline fun <T> runCatchingContract(block: () -> T): Result<T> =
         try {

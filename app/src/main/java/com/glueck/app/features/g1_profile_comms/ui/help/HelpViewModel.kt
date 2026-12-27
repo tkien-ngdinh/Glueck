@@ -11,6 +11,8 @@ import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.HelpLocationCard
+import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
 import com.glueck.app.features.g1_profile_comms.model.Contact
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
 import com.glueck.app.features.g1_profile_comms.model.G1Simulator
@@ -52,7 +54,16 @@ data class HelpForm(
     val sending: Boolean = false,
     /** Kept until the request is sent, so a retry cannot create a second one. */
     val requestId: String? = null,
+    /** The sender's consent to add a C24 location card; off unless ticked for this request. */
+    val attachLocation: Boolean = false,
+    /** Shared once per draft, so a retry sends the same request. */
+    val locationCard: HelpLocationCard? = null,
 )
+
+/** C24 lets this many people view one share. */
+const val MAX_LOCATION_VIEWERS = 3
+
+private const val MAX_NOTE = 500
 
 /** S18. */
 @HiltViewModel
@@ -64,6 +75,7 @@ class HelpViewModel @Inject constructor(
     private val calls: CallLauncher,
     private val simulator: G1Simulator,
     private val directory: UserDirectory,
+    private val location: HelpLocationSharer,
 ) : ViewModel() {
 
     private val routeRequestId: String? = savedState["requestId"]
@@ -112,8 +124,8 @@ class HelpViewModel @Inject constructor(
     fun editForm(reason: HelpReason = _form.value.reason, note: String = _form.value.note) {
         val current = _form.value
         if (current.sending) return
-        val changed = reason != current.reason || note != current.note
-        _form.value = current.copy(reason = reason, note = note, requestId = current.requestId.takeUnless { changed })
+        if (reason == current.reason && note == current.note) return
+        change(current.copy(reason = reason, note = note))
     }
 
     fun toggleRecipient(accountId: String) {
@@ -124,7 +136,23 @@ class HelpViewModel @Inject constructor(
         } else {
             current.recipients + accountId
         }
-        _form.value = current.copy(recipients = next, requestId = null)
+        change(current.copy(recipients = next))
+    }
+
+    fun setAttachLocation(attach: Boolean) {
+        val current = _form.value
+        if (current.sending || attach == current.attachLocation) return
+        change(current.copy(attachLocation = attach))
+    }
+
+    fun onLocationDenied() {
+        _message.value = R.string.g1_s18_location_denied
+    }
+
+    /** A changed draft is a new request, and a share made for the old one must not stay on. */
+    private fun change(next: HelpForm) {
+        _form.value.locationCard?.let { card -> viewModelScope.launch { location.stop(card.shareId) } }
+        _form.value = next.copy(requestId = null, locationCard = null)
     }
 
     fun send() {
@@ -135,20 +163,42 @@ class HelpViewModel @Inject constructor(
             return
         }
         // T02b routes the push by profile, so the server refuses a request without one.
-        if (auth.currentSession.value.activeProfileId == null) {
+        val profileId = auth.currentSession.value.activeProfileId
+        if (profileId == null) {
             _message.value = R.string.g1_s18_need_profile
             return
         }
+        if (current.attachLocation && current.recipients.size > MAX_LOCATION_VIEWERS) {
+            _message.value = R.string.g1_s18_location_limit
+            return
+        }
         val requestId = current.requestId ?: "help-${UUID.randomUUID()}"
-        _form.value = current.copy(sending = true, requestId = requestId)
+        val pending = current.copy(sending = true, requestId = requestId)
+        _form.value = pending
+        val account = auth.currentSession.value.uid
         viewModelScope.launch {
-            repository.create(HelpDraft(requestId, current.reason, current.note.trim(), current.recipients))
+            // Help matters more than the location: without one the request still goes out.
+            val card = current.locationCard ?: if (current.attachLocation) {
+                location.share(requestId, profileId, current.recipients).getOrNull()
+            } else {
+                null
+            }
+            if (auth.currentSession.value.uid != account) return@launch
+            val note = listOfNotNull(
+                current.note.trim().take(MAX_NOTE - (card?.noteLine?.length?.plus(1) ?: 0)).takeIf { it.isNotEmpty() },
+                card?.noteLine,
+            ).joinToString("\n")
+            repository.create(HelpDraft(requestId, current.reason, note, current.recipients))
                 .onSuccess {
                     _form.value = HelpForm()
-                    _message.value = R.string.g1_s18_sent
+                    _message.value = if (current.attachLocation && card == null) {
+                        R.string.g1_s18_sent_without_location
+                    } else {
+                        R.string.g1_s18_sent
+                    }
                 }
                 .onFailure {
-                    _form.value = current.copy(sending = false, requestId = requestId)
+                    _form.value = pending.copy(sending = false, locationCard = card)
                     _message.value = errorMessageRes(it)
                 }
         }

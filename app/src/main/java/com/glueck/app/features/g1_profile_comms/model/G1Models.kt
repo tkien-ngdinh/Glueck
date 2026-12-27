@@ -92,7 +92,11 @@ data class HelpRequest(
     val revision: Long,
     /** The requester's active profile when it was sent; T02b needs it to route the push. Null when unknown. */
     val profileId: String? = null,
-)
+) {
+    /** NEED_FOLLOW_UP: the response window passed and nobody has taken responsibility. */
+    fun needsFollowUp(nowEpochMillis: Long): Boolean =
+        status == HelpStatus.WAITING && nowEpochMillis > respondByEpochMillis
+}
 
 data class HelpDraft(
     /** Caller-generated stable ID; retrying the same draft does not create a second request. */

@@ -94,6 +94,7 @@ fun PrivateSpaceRoute(
     val form by viewModel.form.collectAsStateWithLifecycle()
     val authPrompt by viewModel.authPrompt.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val aiCleanup by viewModel.aiCleanup.collectAsStateWithLifecycle()
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
@@ -219,6 +220,19 @@ fun PrivateSpaceRoute(
                         onCheckedChange = viewModel::setAiConsent,
                     )
                     Text(stringResource(R.string.g1_s16_scope_note), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = viewModel::clearAiData) {
+                        Text(stringResource(R.string.g1_s16_clear_ai))
+                    }
+                    aiCleanup?.let {
+                        Text(
+                            if (it.failed.isEmpty()) {
+                                stringResource(R.string.g1_s16_ai_cleared, it.removedItems)
+                            } else {
+                                stringResource(R.string.g1_s16_ai_clear_failed, it.failed.joinToString())
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     TextButton(
                         onClick = {
                             showData = false
