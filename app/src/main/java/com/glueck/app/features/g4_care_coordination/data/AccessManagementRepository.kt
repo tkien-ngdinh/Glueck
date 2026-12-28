@@ -59,6 +59,38 @@ class G4RecentSessionRegistry @Inject constructor() {
 /**
  * Input request for creating or updating scoped grants (and optional CallPolicy) from S02.
  */
+/**
+ * Zero-PHI action types recorded in `/access_audits/{auditId}` (C02 · #129).
+ */
+enum class AccessAuditAction {
+    GRANT_CREATED,
+    GRANT_UPDATED,
+    SCOPE_REVOKED,
+    CALL_POLICY_REVOKED,
+    GRANT_REVOKED,
+    DEVICE_REVOKED,
+    ENGAGEMENT_CLOSED,
+    GRANT_EXPIRED,
+}
+
+/**
+ * Minimal Zero-PHI access audit entry displayed on S02 ("Nhật ký truy cập").
+ * Never stores medical notes, medication names, vitals, or health records.
+ */
+data class AccessAuditEntry(
+    val auditId: String,
+    val ownerAccountId: String,
+    val actorId: String,
+    val targetType: String,
+    val targetId: String,
+    val subjectAccountId: String = "",
+    val deviceId: String? = null,
+    val engagementId: String? = null,
+    val action: AccessAuditAction,
+    val scopes: List<String> = emptyList(),
+    val occurredAtEpochMillis: Long,
+)
+
 data class CreateGrantRequest(
     val profileId: String,
     val householdId: String,
@@ -149,6 +181,12 @@ interface AccessManagementStore {
 
     /** Marks the decoupled call policy between [granteeUid] and [ownerUid] as revoked if present. */
     suspend fun revokeCallPolicyIfExists(profileId: String, ownerUid: String, granteeUid: String)
+
+    /** Appends an immutable Zero-PHI audit event to `/access_audits/{auditId}` using server timestamp. */
+    suspend fun appendAccessAudit(entry: AccessAuditEntry) {}
+
+    /** Lists immutable Zero-PHI audit events visible to [actorUid] for [targetIds]. */
+    suspend fun listAccessAudits(targetIds: List<String>, actorUid: String): List<AccessAuditEntry> = emptyList()
 }
 
 /**
@@ -203,6 +241,12 @@ interface G4AccessManagementRepository {
      * @return [Result.success] on revocation, or [Result.failure] with [ContractError].
      */
     suspend fun revokeFullGrant(grant: ProfileGrant): Result<Unit>
+
+    /** Lists Zero-PHI C02 access audit entries for [profileId] and [householdId] ordered newest first. */
+    suspend fun listAccessAudits(
+        profileId: String,
+        householdId: String = "",
+    ): Result<List<AccessAuditEntry>> = Result.success(emptyList())
 }
 
 /**
@@ -213,8 +257,74 @@ class FakeG4AccessManagementRepository @Inject constructor(
     private val fakeAccessChecker: FakeAccessChecker,
 ) : G4AccessManagementRepository {
 
+    private val auditLog = mutableListOf(
+        AccessAuditEntry(
+            auditId = "audit-fake-01",
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            targetType = "PROFILE",
+            targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            subjectAccountId = "uid-ha9a2c",
+            action = AccessAuditAction.GRANT_CREATED,
+            scopes = listOf(CareScope.MEDICATION.name),
+            occurredAtEpochMillis = 1798458120000L,
+        ),
+        AccessAuditEntry(
+            auditId = "audit-fake-02",
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            targetType = "PROFILE",
+            targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            subjectAccountId = "uid-mai4f10",
+            action = AccessAuditAction.CALL_POLICY_REVOKED,
+            scopes = emptyList(),
+            occurredAtEpochMillis = 1798452900000L,
+        ),
+        AccessAuditEntry(
+            auditId = "audit-fake-03",
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            targetType = "PROFILE",
+            targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            subjectAccountId = "uid-lan7e31",
+            action = AccessAuditAction.GRANT_CREATED,
+            scopes = listOf(CareScope.SUPPORT_SHIFTS.name),
+            occurredAtEpochMillis = 1798442400000L,
+        ),
+        AccessAuditEntry(
+            auditId = "audit-fake-04",
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            targetType = "HOUSEHOLD",
+            targetId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+            subjectAccountId = "uid-mai4f10",
+            deviceId = "dev-01",
+            action = AccessAuditAction.DEVICE_REVOKED,
+            scopes = listOf(CareScope.SHARED_ASSETS.name),
+            occurredAtEpochMillis = 1798251000000L,
+        ),
+        AccessAuditEntry(
+            auditId = "audit-fake-05",
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            actorId = FakeAccessChecker.ACTOR_OWNER,
+            targetType = "PROFILE",
+            targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            subjectAccountId = "uid-tuanc80b",
+            action = AccessAuditAction.GRANT_EXPIRED,
+            scopes = listOf(CareScope.SUPPORT_SHIFTS.name),
+            occurredAtEpochMillis = 1798131540000L,
+        ),
+    )
+
     override suspend fun ensureOwnerProfileExists(profileId: String): Result<Unit> =
         Result.success(Unit)
+
+    override suspend fun listAccessAudits(
+        profileId: String,
+        householdId: String,
+    ): Result<List<AccessAuditEntry>> = Result.success(
+        auditLog.sortedByDescending { it.occurredAtEpochMillis },
+    )
 
     override suspend fun listGrants(
         profileId: String,
@@ -289,11 +399,39 @@ class FakeG4AccessManagementRepository @Inject constructor(
             fakeAccessChecker.upsertGrant(inventoryGrant, AccessChangeReason.GRANTED)
         }
 
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                actorId = FakeAccessChecker.ACTOR_OWNER,
+                targetType = "PROFILE",
+                targetId = request.profileId,
+                subjectAccountId = request.granteeAccountId,
+                action = AccessAuditAction.GRANT_CREATED,
+                scopes = profileScopes.keys.map { it.name },
+                occurredAtEpochMillis = nextAuditTimestamp(nowEpochMillis),
+            ),
+        )
         return listGrants(request.profileId, request.householdId)
     }
 
     override suspend fun revokeSingleScope(grant: ProfileGrant, scope: CareScope): Result<Unit> {
         fakeAccessChecker.revokeScopes(grant.grantId, setOf(scope))
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = grant.ownerAccountId,
+                actorId = grant.ownerAccountId,
+                targetType = if (grant.grantId.startsWith("HOUSEHOLD__")) "HOUSEHOLD" else "PROFILE",
+                targetId = grant.profileId,
+                subjectAccountId = grant.granteeAccountId,
+                action = AccessAuditAction.SCOPE_REVOKED,
+                scopes = listOf(scope.name),
+                occurredAtEpochMillis = nextAuditTimestamp(),
+            ),
+        )
         return Result.success(Unit)
     }
 
@@ -303,12 +441,44 @@ class FakeG4AccessManagementRepository @Inject constructor(
             calleeAccountId = grant.ownerAccountId,
             profileId = grant.profileId,
         )
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = grant.ownerAccountId,
+                actorId = grant.ownerAccountId,
+                targetType = "PROFILE",
+                targetId = grant.profileId,
+                subjectAccountId = grant.granteeAccountId,
+                action = AccessAuditAction.CALL_POLICY_REVOKED,
+                occurredAtEpochMillis = nextAuditTimestamp(),
+            ),
+        )
         return Result.success(Unit)
     }
 
     override suspend fun revokeFullGrant(grant: ProfileGrant): Result<Unit> {
         fakeAccessChecker.revokeGrant(grant.grantId)
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = grant.ownerAccountId,
+                actorId = grant.ownerAccountId,
+                targetType = if (grant.grantId.startsWith("HOUSEHOLD__")) "HOUSEHOLD" else "PROFILE",
+                targetId = grant.profileId,
+                subjectAccountId = grant.granteeAccountId,
+                action = AccessAuditAction.GRANT_REVOKED,
+                scopes = grant.scopes.keys.map { it.name },
+                occurredAtEpochMillis = nextAuditTimestamp(),
+            ),
+        )
         return Result.success(Unit)
+    }
+
+    private fun nextAuditTimestamp(candidate: Long = System.currentTimeMillis()): Long {
+        val latest = auditLog.maxOfOrNull { it.occurredAtEpochMillis } ?: 0L
+        return maxOf(candidate, latest + 1L)
     }
 
     private companion object {
@@ -415,6 +585,26 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
             )
         }
 
+        runCatching {
+            val allScopes = buildList {
+                addAll(profileScopes.keys.map { it.name })
+                if (request.includeInventoryScope) add(CareScope.HOUSEHOLD_INVENTORY.name)
+            }
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-c02-${UUID.randomUUID()}",
+                    ownerAccountId = ownerUid,
+                    actorId = ownerUid,
+                    targetType = if (profileScopes.isNotEmpty() || request.includeCallPolicy) "PROFILE" else "HOUSEHOLD",
+                    targetId = if (profileScopes.isNotEmpty() || request.includeCallPolicy) request.profileId else request.householdId,
+                    subjectAccountId = request.granteeAccountId,
+                    action = AccessAuditAction.GRANT_CREATED,
+                    scopes = allScopes,
+                    occurredAtEpochMillis = nowEpochMillis,
+                ),
+            )
+        }
+
         listGrants(request.profileId, request.householdId).getOrThrow()
     }
 
@@ -461,12 +651,41 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                     nextRevision = live.revision + 1L,
                 )
             }
+            runCatching {
+                store.appendAccessAudit(
+                    AccessAuditEntry(
+                        auditId = "audit-scope-${UUID.randomUUID()}",
+                        ownerAccountId = ownerUid,
+                        actorId = ownerUid,
+                        targetType = if (grant.grantId.startsWith("HOUSEHOLD__")) "HOUSEHOLD" else "PROFILE",
+                        targetId = grant.profileId,
+                        subjectAccountId = grant.granteeAccountId,
+                        action = AccessAuditAction.SCOPE_REVOKED,
+                        scopes = listOf(scope.name),
+                        occurredAtEpochMillis = verifiedServerNow ?: System.currentTimeMillis(),
+                    ),
+                )
+            }
             Unit
         }
 
     override suspend fun revokeCallPolicyOnly(grant: ProfileGrant): Result<Unit> = runStoreOp {
         val ownerUid = requireSignedInUid()
         store.revokeCallPolicyIfExists(grant.profileId, ownerUid, grant.granteeAccountId)
+        runCatching {
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-call-${UUID.randomUUID()}",
+                    ownerAccountId = ownerUid,
+                    actorId = ownerUid,
+                    targetType = "PROFILE",
+                    targetId = grant.profileId,
+                    subjectAccountId = grant.granteeAccountId,
+                    action = AccessAuditAction.CALL_POLICY_REVOKED,
+                    occurredAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     override suspend fun revokeFullGrant(grant: ProfileGrant): Result<Unit> = runStoreOp {
@@ -491,6 +710,34 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         if (grant.grantId.startsWith("PROFILE__")) {
             store.revokeCallPolicyIfExists(grant.profileId, ownerUid, grant.granteeAccountId)
         }
+        runCatching {
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-revoke-${UUID.randomUUID()}",
+                    ownerAccountId = ownerUid,
+                    actorId = ownerUid,
+                    targetType = if (grant.grantId.startsWith("HOUSEHOLD__")) "HOUSEHOLD" else "PROFILE",
+                    targetId = grant.profileId,
+                    subjectAccountId = grant.granteeAccountId,
+                    action = AccessAuditAction.GRANT_REVOKED,
+                    scopes = grant.scopes.keys.map { it.name },
+                    occurredAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    override suspend fun listAccessAudits(
+        profileId: String,
+        householdId: String,
+    ): Result<List<AccessAuditEntry>> = runStoreOp {
+        val uid = requireSignedInUid()
+        val targets = buildList {
+            if (profileId.isNotBlank()) add(profileId.trim())
+            val hh = householdId.trim()
+            if (hh.isNotEmpty() && hh != profileId.trim()) add(hh)
+        }
+        store.listAccessAudits(targets, uid).sortedByDescending { it.occurredAtEpochMillis }
     }
 
     /**
@@ -830,6 +1077,77 @@ class FirebaseAccessManagementStore @Inject constructor(
         }
     }
 
+    override suspend fun appendAccessAudit(entry: AccessAuditEntry) {
+        val payload = linkedMapOf<String, Any>(
+            "auditId" to entry.auditId,
+            FIELD_OWNER_ID to entry.ownerAccountId,
+            "actorId" to entry.actorId,
+            FIELD_TARGET_TYPE to entry.targetType,
+            "targetId" to entry.targetId,
+            "action" to entry.action.name,
+            "scopes" to entry.scopes.take(16),
+            "occurredAt" to FieldValue.serverTimestamp(),
+        )
+        if (entry.subjectAccountId.isNotBlank()) {
+            payload["subjectAccountId"] = entry.subjectAccountId
+        }
+        entry.deviceId?.takeIf { it.isNotBlank() }?.let { payload["deviceId"] = it }
+        entry.engagementId?.takeIf { it.isNotBlank() }?.let { payload["engagementId"] = it }
+        firestore.collection(COLLECTION_ACCESS_AUDITS)
+            .document(entry.auditId)
+            .set(payload)
+            .await()
+    }
+
+    override suspend fun listAccessAudits(
+        targetIds: List<String>,
+        actorUid: String,
+    ): List<AccessAuditEntry> {
+        val targetSet = targetIds.filter { it.isNotBlank() }.toSet()
+        val collected = linkedMapOf<String, AccessAuditEntry>()
+        val queries = listOf(
+            firestore.collection(COLLECTION_ACCESS_AUDITS)
+                .whereEqualTo(FIELD_OWNER_ID, actorUid),
+            firestore.collection(COLLECTION_ACCESS_AUDITS)
+                .whereEqualTo("actorId", actorUid),
+        )
+        for (q in queries) {
+            val snap = runCatching { q.get(Source.SERVER).await() }.getOrNull() ?: continue
+            for (doc in snap.documents) {
+                val parsed = doc.toAccessAuditEntry() ?: continue
+                if (targetSet.isEmpty() || parsed.targetId in targetSet) {
+                    collected[parsed.auditId] = parsed
+                }
+            }
+        }
+        return collected.values.sortedByDescending { it.occurredAtEpochMillis }
+    }
+
+    private fun DocumentSnapshot.toAccessAuditEntry(): AccessAuditEntry? {
+        val ownerId = getString(FIELD_OWNER_ID) ?: return null
+        val actorId = getString("actorId") ?: return null
+        val rawAction = getString("action") ?: return null
+        val action = AccessAuditAction.entries.firstOrNull { it.name == rawAction } ?: return null
+        val targetType = getString(FIELD_TARGET_TYPE) ?: "PROFILE"
+        val targetId = getString("targetId") ?: getString(FIELD_PROFILE_ID).orEmpty()
+        val subject = getString("subjectAccountId") ?: getString("pairedAccountId").orEmpty()
+        val scopes = (get("scopes") as? Iterable<*>)?.mapNotNull { it?.toString() }.orEmpty()
+        val occurredAt = readEpochMillis("occurredAt") ?: 0L
+        return AccessAuditEntry(
+            auditId = getString("auditId") ?: id,
+            ownerAccountId = ownerId,
+            actorId = actorId,
+            targetType = targetType,
+            targetId = targetId,
+            subjectAccountId = subject,
+            deviceId = getString("deviceId"),
+            engagementId = getString("engagementId"),
+            action = action,
+            scopes = scopes,
+            occurredAtEpochMillis = occurredAt,
+        )
+    }
+
     private fun encodeScopes(scopes: Map<CareScope, Set<CareAction>>): Map<String, List<String>> =
         scopes.entries.associate { (scope, actions) -> scope.name to actions.map { it.name } }
 
@@ -888,6 +1206,7 @@ class FirebaseAccessManagementStore @Inject constructor(
     private companion object {
         const val COLLECTION_PROFILE_GRANTS = "profile_grants"
         const val COLLECTION_CALL_POLICIES = "call_policies"
+        const val COLLECTION_ACCESS_AUDITS = "access_audits"
         const val FIELD_TARGET_TYPE = "targetType"
         const val FIELD_PROFILE_ID = "profileId"
         const val FIELD_OWNER_ID = "ownerAccountId"

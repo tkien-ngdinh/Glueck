@@ -9,6 +9,8 @@ import com.glueck.app.features.g4_care_coordination.data.FirebaseAccessManagemen
 import com.glueck.app.features.g4_care_coordination.data.AuthenticatedSessionProvider
 import com.glueck.app.features.g4_care_coordination.data.BackendHttpTransport
 import com.glueck.app.features.g4_care_coordination.data.BackendIdTokenProvider
+import com.glueck.app.features.g4_care_coordination.data.C10ClosureBackendClient
+import com.glueck.app.features.g4_care_coordination.data.RenderC10ClosureBackendClient
 import com.glueck.app.features.g4_care_coordination.data.C22DeviceRevokeClient
 import com.glueck.app.features.g4_care_coordination.data.RenderC22DeviceRevokeClient
 import com.glueck.app.features.g4_care_coordination.data.FirebaseBackendIdTokenProvider
@@ -101,6 +103,12 @@ abstract class G4DiModule {
     abstract fun bindC22DeviceRevokeClient(
         impl: RenderC22DeviceRevokeClient,
     ): C22DeviceRevokeClient
+
+    @Binds
+    @Singleton
+    abstract fun bindC10ClosureBackendClient(
+        impl: RenderC10ClosureBackendClient,
+    ): C10ClosureBackendClient
 
     @Binds
     @Singleton

@@ -44,6 +44,16 @@ data class CareHandoffItem(
 
 enum class EngagementStatus { PROPOSED, AGREED, ACTIVE, CLOSED }
 
+enum class EngagementClosureMode { COMPLETED, CANCELED }
+
+data class EngagementClosureResult(
+    val engagement: SupportEngagementItem,
+    val mode: EngagementClosureMode = EngagementClosureMode.COMPLETED,
+    val canceledShiftCount: Int = 0,
+    val revokedHelperUids: List<String> = emptyList(),
+    val revokedCallIds: List<String> = emptyList(),
+)
+
 enum class ShiftStatus { OPEN, CLAIMED, CANCELED }
 
 data class SupportEngagementItem(

@@ -19,13 +19,39 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import com.glueck.app.core.designsystem.Charcoal750
+import com.glueck.app.core.designsystem.Charcoal800
+import com.glueck.app.core.designsystem.Cyan700
+import com.glueck.app.core.designsystem.MintTintDark
+import com.glueck.app.core.designsystem.Red200
+import com.glueck.app.core.designsystem.Red25
+import com.glueck.app.core.designsystem.Slate200
+import com.glueck.app.core.designsystem.Slate50
+import com.glueck.app.core.designsystem.Teal300
+import com.glueck.app.core.designsystem.Teal50
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditAction
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
@@ -82,6 +108,8 @@ import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.core.ui.glueckBrandMarkMesh
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g4_care_coordination.ui.common.AppOnboardingStepPill
+import androidx.compose.foundation.background
+import androidx.compose.runtime.remember
 
 /**
  * S02 · Chia sẻ hồ sơ (Figma 2062:2959 Light / 2062:3087 Dark).
@@ -112,11 +140,13 @@ fun S02AccessSharingScreen(
         onRevokeScope = viewModel::revokeSingleScope,
         onRevokeCallPolicy = viewModel::revokeCallPolicyOnly,
         onRevokeAll = viewModel::revokeFullGrant,
+        onSelectAuditFilter = viewModel::selectAuditFilter,
+        onRefreshAuditLogs = viewModel::refreshAuditLogs,
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun S02AccessSharingContent(
     state: S02UiState,
@@ -137,6 +167,8 @@ fun S02AccessSharingContent(
     onRevokeCallPolicy: (ProfileGrant) -> Unit,
     onRevokeAll: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectAuditFilter: (S02AuditFilter) -> Unit = {},
+    onRefreshAuditLogs: () -> Unit = {},
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
@@ -144,6 +176,7 @@ fun S02AccessSharingContent(
 
     var selectedPresetIndex by rememberSaveable { mutableIntStateOf(0) }
     var expiryReminderEnabled by rememberSaveable { mutableStateOf(false) }
+    var showAuditSheet by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -172,10 +205,29 @@ fun S02AccessSharingContent(
                     bordered = false,
                     onClick = onNavigateBack,
                 )
-                AppOnboardingStepPill(
-                    activeStep = 2,
-                    label = stringResource(R.string.app_permissions_step),
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = if (isDark) BorderStroke(1.dp, extended.cardBorder) else null,
+                    onClick = {
+                        onRefreshAuditLogs()
+                        showAuditSheet = true
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("s02_open_audit_btn"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_s02_btn_audit_log),
+                            style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
 
             // Title matching Figma 2062:2959
@@ -559,6 +611,398 @@ fun S02AccessSharingContent(
                     style = MaterialTheme.typography.titleMedium,
                     color = extended.onSaveCta,
                 )
+            }
+        }
+    }
+
+    if (showAuditSheet) {
+        S02AccessAuditSheet(
+            entries = state.filteredAuditEntries,
+            selectedFilter = state.auditFilter,
+            isDark = isDark,
+            onSelectFilter = onSelectAuditFilter,
+            onDismiss = { showAuditSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun S02AccessAuditSheet(
+    entries: List<AccessAuditEntry>,
+    selectedFilter: S02AuditFilter,
+    isDark: Boolean,
+    onSelectFilter: (S02AuditFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val zeroPhiBg = if (isDark) MintTintDark else Teal50
+    val zeroPhiText = if (isDark) Teal300 else Cyan700
+    val cardBg = if (isDark) Charcoal800 else Slate50
+    val cardBorder = if (isDark) Charcoal750 else Slate200
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        contentWindowInsets = { WindowInsets.navigationBars.only(WindowInsetsSides.Bottom) },
+        dragHandle = null,
+        modifier = Modifier.padding(top = 86.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = spacing.screenPadding)
+                .padding(top = 10.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 2.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.g4_s02_audit_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                    onClick = onDismiss,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.g4_s02_audit_close_btn),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            // Zero-PHI shield pill
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = zeroPhiBg,
+                border = BorderStroke(1.dp, zeroPhiText.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = zeroPhiText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.g4_s02_audit_zero_phi_badge),
+                        style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                        color = zeroPhiText,
+                    )
+                }
+            }
+
+            // Filter pills + count
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        S02AuditFilter.ALL to R.string.g4_s02_audit_filter_all,
+                        S02AuditFilter.GRANTED to R.string.g4_s02_audit_filter_granted,
+                        S02AuditFilter.REVOKED to R.string.g4_s02_audit_filter_revoked,
+                    ).forEach { (filter, labelRes) ->
+                        val active = selectedFilter == filter
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) Cyan700 else cardBg,
+                            border = if (active) null else BorderStroke(1.dp, cardBorder),
+                            onClick = { onSelectFilter(filter) },
+                            modifier = Modifier.heightIn(min = 34.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = GlueckTextStyles.label12Medium.copy(
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    ).scaledForEasyMode(),
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.g4_s02_audit_count, entries.size),
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                )
+            }
+
+            if (entries.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = zeroPhiBg,
+                            border = BorderStroke(1.dp, zeroPhiText.copy(alpha = 0.25f)),
+                            modifier = Modifier.size(60.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = zeroPhiText,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.g4_s02_audit_empty_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.g4_s02_audit_empty_sub),
+                            style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, cardBorder),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.g4_s02_audit_empty_pill),
+                                style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, cardBorder),
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.g4_s02_audit_close_btn),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            } else {
+                entries.forEach { entry ->
+                    S02AuditRowCard(entry = entry, isDark = isDark)
+                }
+
+                // Bottom Zero-PHI notice box matching Figma
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = zeroPhiBg,
+                    border = BorderStroke(1.dp, zeroPhiText.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(zeroPhiText),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.g4_s02_audit_footer_title),
+                                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                color = zeroPhiText,
+                            )
+                            Text(
+                                text = stringResource(R.string.g4_s02_audit_footer_sub),
+                                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                color = zeroPhiText.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun S02AuditRowCard(
+    entry: AccessAuditEntry,
+    isDark: Boolean,
+) {
+    val extended = GlueckTheme.colors
+    val cardBg = if (isDark) Charcoal800 else Slate50
+    val cardBorder = if (isDark) Charcoal750 else Slate200
+
+    val isGrant = entry.action == AccessAuditAction.GRANT_CREATED || entry.action == AccessAuditAction.GRANT_UPDATED
+    val isExpired = entry.action == AccessAuditAction.GRANT_EXPIRED
+
+    val iconTint = when {
+        isGrant -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+        isExpired -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+        else -> if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+    }
+    val iconBg = iconTint.copy(alpha = if (isDark) 0.16f else 0.12f)
+    val badgeTone = when {
+        isGrant -> GlueckBadgeTone.Success
+        isExpired -> GlueckBadgeTone.Warning
+        else -> GlueckBadgeTone.Danger
+    }
+    val badgeRes = when {
+        isGrant -> R.string.g4_s02_audit_badge_granted
+        isExpired -> R.string.g4_s02_audit_badge_expired
+        else -> R.string.g4_s02_audit_badge_revoked
+    }
+    val titleRes = when (entry.action) {
+        AccessAuditAction.GRANT_CREATED -> R.string.g4_s02_audit_act_grant_created
+        AccessAuditAction.GRANT_UPDATED -> R.string.g4_s02_audit_act_grant_updated
+        AccessAuditAction.SCOPE_REVOKED -> R.string.g4_s02_audit_act_scope_revoked
+        AccessAuditAction.CALL_POLICY_REVOKED -> R.string.g4_s02_audit_act_call_revoked
+        AccessAuditAction.GRANT_REVOKED -> R.string.g4_s02_audit_act_grant_revoked
+        AccessAuditAction.DEVICE_REVOKED -> R.string.g4_s02_audit_act_device_revoked
+        AccessAuditAction.ENGAGEMENT_CLOSED -> R.string.g4_s02_audit_act_engagement_closed
+        AccessAuditAction.GRANT_EXPIRED -> R.string.g4_s02_audit_act_grant_expired
+    }
+    val shortUid = entry.subjectAccountId.ifBlank { entry.actorId }.let { uid ->
+        if (uid.length > 14) "${uid.take(6)}…${uid.takeLast(4)}" else uid
+    }
+    val subjectLine = if (!entry.deviceId.isNullOrBlank()) {
+        "${entry.deviceId} · $shortUid"
+    } else if (entry.scopes.isNotEmpty()) {
+        "${entry.scopes.first()} · $shortUid"
+    } else {
+        shortUid
+    }
+    val timeText = remember(entry.occurredAtEpochMillis) {
+        if (entry.occurredAtEpochMillis <= 0L) "--:--"
+        else SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.getDefault()).format(Date(entry.occurredAtEpochMillis))
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = iconBg,
+                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.30f)),
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = when {
+                            isGrant -> Icons.Rounded.VerifiedUser
+                            isExpired -> Icons.Rounded.Schedule
+                            else -> Icons.Rounded.GppBad
+                        },
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(titleRes),
+                        style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlueckStatusBadge(
+                        text = stringResource(badgeRes),
+                        tone = badgeTone,
+                    )
+                }
+                Text(
+                    text = subjectLine,
+                    style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                    color = extended.textSecondary,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = extended.textMuted,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.g4_s02_audit_time_server, timeText),
+                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                        color = extended.textMuted,
+                    )
+                }
             }
         }
     }

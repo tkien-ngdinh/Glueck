@@ -28,7 +28,10 @@ import com.glueck.app.features.g4_care_coordination.data.PairedDeviceItem
 import com.glueck.app.features.g4_care_coordination.data.PairedDeviceStatus
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
 import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditAction
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditEntry
 import com.glueck.app.features.g4_care_coordination.data.CreateGrantRequest
+import com.glueck.app.features.g4_care_coordination.data.EngagementClosureMode
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
 import com.glueck.app.features.g4_care_coordination.data.G4AccessManagementRepository
@@ -90,6 +93,8 @@ private fun mapG4ErrorFeedback(
 // S02: Access Sharing & RBAC (C02) — Decoupled Health/Care Scopes vs Inventory vs CallPolicy
 // ============================================================================
 
+enum class S02AuditFilter { ALL, GRANTED, REVOKED }
+
 data class S02UiState(
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     val householdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
@@ -97,6 +102,8 @@ data class S02UiState(
     val currentActorDisplayName: String = "",
     val currentActorRole: CareRole? = null,
     val grants: List<ProfileGrant> = emptyList(),
+    val auditEntries: List<AccessAuditEntry> = emptyList(),
+    val auditFilter: S02AuditFilter = S02AuditFilter.ALL,
     val quickFillUids: Map<CareRole, String> = emptyMap(),
     val inviteeNameInput: String = "",
     val purposeInput: String = "",
@@ -110,7 +117,23 @@ data class S02UiState(
     val careTasksAccessAllowed: Boolean? = null,
     val medicationAccessAllowed: Boolean? = null,
     val feedback: G4FeedbackMessage? = null,
-)
+) {
+    val filteredAuditEntries: List<AccessAuditEntry>
+        get() = when (auditFilter) {
+            S02AuditFilter.ALL -> auditEntries
+            S02AuditFilter.GRANTED -> auditEntries.filter {
+                it.action == AccessAuditAction.GRANT_CREATED || it.action == AccessAuditAction.GRANT_UPDATED
+            }
+            S02AuditFilter.REVOKED -> auditEntries.filter {
+                it.action == AccessAuditAction.SCOPE_REVOKED ||
+                    it.action == AccessAuditAction.CALL_POLICY_REVOKED ||
+                    it.action == AccessAuditAction.GRANT_REVOKED ||
+                    it.action == AccessAuditAction.DEVICE_REVOKED ||
+                    it.action == AccessAuditAction.ENGAGEMENT_CLOSED ||
+                    it.action == AccessAuditAction.GRANT_EXPIRED
+            }
+        }
+}
 
 @HiltViewModel
 class S02AccessSharingViewModel internal constructor(
@@ -184,6 +207,7 @@ class S02AccessSharingViewModel internal constructor(
                     )
                 }
                 refreshGrants()
+                refreshAuditLogs()
             }
         }
         viewModelScope.launch {
@@ -285,6 +309,7 @@ class S02AccessSharingViewModel internal constructor(
                         )
                     }
                     notifyAccessChangedPush(state.profileId, granteeId)
+                    refreshAuditLogs()
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -360,6 +385,7 @@ class S02AccessSharingViewModel internal constructor(
                         )
                     }
                     notifyAccessChangedPush(target.profileId, target.granteeAccountId)
+                    refreshAuditLogs()
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -387,6 +413,19 @@ class S02AccessSharingViewModel internal constructor(
                     profileId = profileId,
                 ),
             )
+        }
+    }
+
+    fun selectAuditFilter(filter: S02AuditFilter) {
+        _uiState.update { it.copy(auditFilter = filter) }
+    }
+
+    fun refreshAuditLogs() {
+        val state = _uiState.value
+        viewModelScope.launch {
+            accessRepository.listAccessAudits(state.profileId, state.householdId).onSuccess { entries ->
+                _uiState.update { it.copy(auditEntries = entries) }
+            }
         }
     }
 
@@ -1267,19 +1306,46 @@ class S10SupportShiftsViewModel internal constructor(
         submitScheduledProposal()
     }
 
-    fun closeEngagement() {
+    fun closeEngagement(mode: EngagementClosureMode = EngagementClosureMode.COMPLETED) {
         val engId = uiState.value.engagement?.engagementId ?: selectedEngagementId.value
         viewModelScope.launch {
-            repository.closeEngagement(engId, profileId).fold(
-                onSuccess = {
-                    localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_closed)) }
+            repository.closeOrCancelEngagement(engId, profileId, mode).fold(
+                onSuccess = { result ->
+                    val msgRes = if (mode == EngagementClosureMode.CANCELED) {
+                        R.string.g4_s10_msg_canceled
+                    } else {
+                        R.string.g4_s10_msg_closed
+                    }
+                    localState.update { it.copy(feedback = G4FeedbackMessage(msgRes)) }
                     notifySyncHintPush(engId)
+                    notifyAccessRevokedOnClosure(engId, result.revokedHelperUids)
                 },
                 onFailure = { err ->
                     localState.update {
                         it.copy(feedback = mapG4ErrorFeedback(err, R.string.g4_common_not_found))
                     }
                 },
+            )
+        }
+    }
+
+    private fun notifyAccessRevokedOnClosure(engagementId: String, helperUids: List<String>) {
+        val dispatcher = backendPushDispatcher ?: return
+        val session = authRepository.currentSession.value
+        val targets = helperUids.filter { it.isNotBlank() && it != session.uid }.distinct().take(20)
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = targets,
+                payload = PushEventPayload(
+                    eventId = "evt-c10-close-${UUID.randomUUID()}",
+                    type = PushEventType.ACCESS_CHANGED,
+                    targetRouteId = profileId,
+                    genericTitleKey = PushGenericTitleKey.ACCESS_CHANGED,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                    engagementId = engagementId,
+                ),
             )
         }
     }

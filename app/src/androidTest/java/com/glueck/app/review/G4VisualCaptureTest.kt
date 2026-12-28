@@ -1,5 +1,6 @@
 package com.glueck.app.review
 
+import android.os.SystemClock
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.height
@@ -148,6 +149,11 @@ class G4VisualCaptureTest {
     @Test fun s23DetailLightNormal() = captureS23Detail(dark = false)
     @Test fun s23DetailDarkNormal() = captureS23Detail(dark = true)
 
+    @Test fun s02AuditLightNormal() = captureS02Audit(dark = false)
+    @Test fun s02AuditDarkNormal() = captureS02Audit(dark = true)
+    @Test fun s10ClosureLightNormal() = captureS10Closure(dark = false)
+    @Test fun s10ClosureDarkNormal() = captureS10Closure(dark = true)
+
     private fun captureS22Scanner(dark: Boolean) {
         val inst = InstrumentationRegistry.getInstrumentation()
         inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.CAMERA)
@@ -170,6 +176,27 @@ class G4VisualCaptureTest {
         Thread.sleep(700L)
         val theme = if (dark) "dark" else "light"
         saveWindowScreenshot("vi_S22-SHEET_${theme}_normal.png")
+    }
+
+    private fun captureS02Audit(dark: Boolean) {
+        mountAndNavigate(s02Route(), dark = dark, easy = false)
+        composeRule.onNodeWithTag("s02_open_audit_btn").performClick()
+        composeRule.waitForIdle()
+        SystemClock.sleep(1500)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S02-AUDIT_${theme}_normal.png")
+    }
+
+    private fun captureS10Closure(dark: Boolean) {
+        mountAndNavigate(s10Route(), dark = dark, easy = false)
+        composeRule.onNodeWithText("Ca chiều", substring = true).performClick()
+        composeRule.waitForIdle()
+        SystemClock.sleep(600)
+        composeRule.onNodeWithTag("s10_open_closure_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        SystemClock.sleep(1500)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S10-CLOSURE_${theme}_normal.png")
     }
 
     private fun captureS23Detail(dark: Boolean) {

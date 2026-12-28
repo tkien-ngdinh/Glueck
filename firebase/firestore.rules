@@ -1296,6 +1296,17 @@ service cloud.firestore {
             && hasValidGrantTargetAndScopes(grantId, request.resource.data)
           ) || (
             isValidQrPairingHouseholdGrantUpdate(grantId, resource.data, request.resource.data)
+          ) || (
+            // C10-T06 (#129): grantee may self-revoke their own engagement-scoped grant on closure
+            resource.data.targetType == 'PROFILE'
+            && resource.data.granteeAccountId == currentUid()
+            && resource.data.get('engagementId', null) is string
+            && request.resource.data.status == 'REVOKED'
+            && request.resource.data.scopes is map
+            && request.resource.data.scopes.size() == 0
+            && request.resource.data.effectiveFrom == resource.data.effectiveFrom
+            && request.resource.data.get('expiresAt', null) == resource.data.get('expiresAt', null)
+            && request.resource.data.get('engagementId', null) == resource.data.get('engagementId', null)
           )
         );
 
@@ -1367,7 +1378,12 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.resource.data.actorId == currentUid()
-        && request.resource.data.occurredAt == request.time;
+        && request.resource.data.occurredAt == request.time
+        && !request.resource.data.keys().hasAny([
+          'note', 'notes', 'summary', 'purpose', 'diagnosis',
+          'medication', 'medicationName', 'vitals', 'message',
+          'content', 'healthHistory', 'body', 'symptoms'
+        ]);
 
       allow update, delete: if false;
     }

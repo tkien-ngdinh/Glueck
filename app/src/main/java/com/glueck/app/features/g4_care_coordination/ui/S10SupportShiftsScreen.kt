@@ -15,7 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.WarningAmber
+import com.glueck.app.features.g4_care_coordination.data.EngagementClosureMode
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -85,6 +91,9 @@ import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
+import com.glueck.app.core.designsystem.Charcoal750
+import com.glueck.app.core.designsystem.Slate200
+import com.glueck.app.core.designsystem.Slate50
 
 /**
  * S10 · Phân ca hỗ trợ (Figma 2062:5347 Light / 2062:5475 Dark).
@@ -109,7 +118,8 @@ fun S10SupportShiftsScreen(
         onAcceptProposal = viewModel::acceptProposal,
         onSubmitScheduledProposal = viewModel::submitScheduledProposal,
         onSubmitCounter = viewModel::submitCounterProposal,
-        onCloseEngagement = viewModel::closeEngagement,
+        onCloseEngagement = { viewModel.closeEngagement(EngagementClosureMode.COMPLETED) },
+        onConfirmClosure = viewModel::closeEngagement,
         onClaimShift = viewModel::claimShift,
         onNewHelperNameChanged = viewModel::onNewHelperNameChanged,
         onNewScopeSummaryChanged = viewModel::onNewScopeSummaryChanged,
@@ -141,6 +151,7 @@ fun S10SupportShiftsContent(
     onCloseEngagement: () -> Unit,
     onClaimShift: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onConfirmClosure: (EngagementClosureMode) -> Unit = { onCloseEngagement() },
     onNewHelperNameChanged: (String) -> Unit = {},
     onNewScopeSummaryChanged: (String) -> Unit = {},
     onNewPeriodLabelChanged: (String) -> Unit = {},
@@ -157,6 +168,8 @@ fun S10SupportShiftsContent(
     val extended = GlueckTheme.colors
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
+    var showClosureSheet by rememberSaveable { mutableStateOf(false) }
+    var closureMode by rememberSaveable { mutableStateOf(EngagementClosureMode.COMPLETED) }
 
     val selectedTime = state.selectedTime
     val caregiverName = state.engagement?.helperName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.g4_figma_s10_caregiver_default)
@@ -192,7 +205,7 @@ fun S10SupportShiftsContent(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface,
                     onClick = { showDetailsSheet = true },
-                    modifier = Modifier.heightIn(min = 40.dp),
+                    modifier = Modifier.heightIn(min = 44.dp),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -746,11 +759,17 @@ fun S10SupportShiftsContent(
                                     )
                                     GlueckButton(
                                         text = stringResource(R.string.g4_s10_btn_close),
-                                        onClick = onCloseEngagement,
+                                        onClick = {
+                                            showDetailsSheet = false
+                                            closureMode = EngagementClosureMode.COMPLETED
+                                            showClosureSheet = true
+                                        },
                                         variant = GlueckButtonVariant.Danger,
                                         leadingIcon = Icons.Rounded.Close,
                                         shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("s10_open_closure_btn"),
                                     )
                                 }
                             }
@@ -830,6 +849,272 @@ fun S10SupportShiftsContent(
 
                 Spacer(modifier = Modifier.height(spacing.lg))
             }
+        }
+    }
+
+    if (showClosureSheet) {
+        val activeEng = state.engagement
+        S10ClosureConfirmSheet(
+            helperName = activeEng?.helperName?.ifBlank { caregiverName } ?: caregiverName,
+            periodLabel = activeEng?.periodLabel.orEmpty(),
+            mode = closureMode,
+            isDark = isDark,
+            onModeSelected = { closureMode = it },
+            onDismiss = { showClosureSheet = false },
+            onConfirm = {
+                showClosureSheet = false
+                onConfirmClosure(closureMode)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun S10ClosureConfirmSheet(
+    helperName: String,
+    periodLabel: String,
+    mode: EngagementClosureMode,
+    isDark: Boolean,
+    onModeSelected: (EngagementClosureMode) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val spacing = GlueckTheme.spacing
+    val extended = GlueckTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val trackBg = if (isDark) Charcoal800 else Slate100
+    val cardBg = if (isDark) Charcoal800 else Slate50
+    val cardBorder = if (isDark) Charcoal750 else Slate200
+    val amberDot = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+    val amberHeader = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val redAccent = if (isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
+    val dangerFill = if (isDark) Color(0xFFB91C1C) else Color(0xFFB91C1C)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        contentWindowInsets = { WindowInsets.navigationBars.only(WindowInsetsSides.Bottom) },
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.screenPadding)
+                .padding(top = 12.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = redAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    border = BorderStroke(1.dp, redAccent.copy(alpha = 0.28f)),
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = redAccent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (mode == EngagementClosureMode.CANCELED) R.string.g4_s10_closure_title_cancel
+                            else R.string.g4_s10_closure_title_end,
+                        ),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (periodLabel.isNotBlank()) "$helperName · $periodLabel" else helperName,
+                        style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
+                        color = extended.textMuted,
+                    )
+                }
+            }
+
+            // Segmented toggle ("Kết thúc đợt" | "Hủy đợt")
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = trackBg,
+                border = BorderStroke(1.dp, cardBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        EngagementClosureMode.COMPLETED to R.string.g4_s10_closure_tab_end,
+                        EngagementClosureMode.CANCELED to R.string.g4_s10_closure_tab_cancel,
+                    ).forEach { (tabMode, labelRes) ->
+                        val selected = mode == tabMode
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) {
+                                if (isDark) Color(0xFF33363C) else Color.White
+                            } else {
+                                Color.Transparent
+                            },
+                            shadowElevation = if (selected && !isDark) 1.dp else 0.dp,
+                            onClick = { onModeSelected(tabMode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else extended.textMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3-item Impact Summary Card matching Figma
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, cardBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(15.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_s10_closure_impact_header),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = amberHeader,
+                    )
+                    S10ClosureImpactRow(
+                        dotColor = amberDot,
+                        title = stringResource(R.string.g4_s10_closure_impact_c02_title),
+                        subtitle = stringResource(R.string.g4_s10_closure_impact_c02_sub),
+                    )
+                    HorizontalDivider(color = cardBorder)
+                    S10ClosureImpactRow(
+                        dotColor = amberDot,
+                        title = stringResource(R.string.g4_s10_closure_impact_shifts_title),
+                        subtitle = stringResource(R.string.g4_s10_closure_impact_shifts_sub),
+                    )
+                    HorizontalDivider(color = cardBorder)
+                    S10ClosureImpactRow(
+                        dotColor = redAccent,
+                        title = stringResource(R.string.g4_s10_closure_impact_c11_title),
+                        subtitle = stringResource(R.string.g4_s10_closure_impact_c11_sub),
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.g4_s10_closure_disclaimer),
+                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                color = extended.textMuted,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isDark) Charcoal800 else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, cardBorder),
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(0.45f)
+                        .heightIn(min = 52.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.g4_s10_closure_btn_back),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                Button(
+                    onClick = onConfirm,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = dangerFill,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .heightIn(min = 52.dp)
+                        .testTag("s10_confirm_closure_btn"),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (mode == EngagementClosureMode.CANCELED) R.string.g4_s10_closure_btn_confirm_cancel
+                            else R.string.g4_s10_closure_btn_confirm_end,
+                        ),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun S10ClosureImpactRow(
+    dotColor: Color,
+    title: String,
+    subtitle: String,
+) {
+    val extended = GlueckTheme.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 5.dp)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                color = extended.textMuted,
+            )
         }
     }
 }

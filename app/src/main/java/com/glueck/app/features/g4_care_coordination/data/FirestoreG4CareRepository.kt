@@ -35,12 +35,13 @@ class FirestoreG4CareRepository @Inject constructor(
     private val clients: G4FirebaseClients,
     private val authRepository: AuthRepository,
     private val deviceRevokeClient: C22DeviceRevokeClient,
+    private val closureBackendClient: C10ClosureBackendClient,
 ) : G4CareRepository {
 
     internal constructor(
         clients: G4FirebaseClients,
         authRepository: AuthRepository,
-    ) : this(clients, authRepository, NoOpC22DeviceRevokeClient)
+    ) : this(clients, authRepository, NoOpC22DeviceRevokeClient, NoOpC10ClosureBackendClient)
 
     private val firestore: FirebaseFirestore
         get() = clients.firestore
@@ -750,7 +751,15 @@ class FirestoreG4CareRepository @Inject constructor(
     override suspend fun closeEngagement(
         engagementId: String,
         profileId: String,
-    ): Result<SupportEngagementItem> = runFirestoreOp {
+    ): Result<SupportEngagementItem> =
+        closeOrCancelEngagement(engagementId, profileId, EngagementClosureMode.COMPLETED)
+            .map { it.engagement }
+
+    override suspend fun closeOrCancelEngagement(
+        engagementId: String,
+        profileId: String,
+        mode: EngagementClosureMode,
+    ): Result<EngagementClosureResult> = runFirestoreOp {
         val uid = requireSignedInUid()
         val actorName = currentActorDisplayName(uid)
         val engRef = engagementRef(profileId, engagementId)
@@ -760,21 +769,56 @@ class FirestoreG4CareRepository @Inject constructor(
             .documents
             .map { it.reference }
 
-        firestore.runTransaction { tx ->
+        // Pre-query C02 grants & call policies scoped to this engagement (owner & self queries respect Rules)
+        val grantRefs = linkedMapOf<String, com.google.firebase.firestore.DocumentReference>()
+        listOf(
+            firestore.collection(COLLECTION_PROFILE_GRANTS)
+                .whereEqualTo("profileId", profileId)
+                .whereEqualTo("ownerAccountId", uid)
+                .whereEqualTo("engagementId", engagementId),
+            firestore.collection(COLLECTION_PROFILE_GRANTS)
+                .whereEqualTo("profileId", profileId)
+                .whereEqualTo("granteeAccountId", uid)
+                .whereEqualTo("engagementId", engagementId),
+        ).forEach { q ->
+            runCatching { q.get(Source.SERVER).await() }.getOrNull()?.documents?.forEach { doc ->
+                grantRefs[doc.id] = doc.reference
+            }
+        }
+
+        val callPolicyRefs = runCatching {
+            firestore.collection("call_policies")
+                .whereEqualTo("profileId", profileId)
+                .whereEqualTo("ownerAccountId", uid)
+                .whereEqualTo("engagementId", engagementId)
+                .get(Source.SERVER)
+                .await()
+                .documents
+                .map { it.reference }
+        }.getOrDefault(emptyList())
+
+        val txResult = firestore.runTransaction { tx ->
             val engSnap = tx.get(engRef)
             if (!engSnap.exists()) throw ContractError.NotFound("Engagement not found: $engagementId")
             val existing = engSnap.toSupportEngagementItem(profileId)
                 ?: throw ContractError.NotFound("Invalid engagement document: $engagementId")
             if (existing.status == EngagementStatus.CLOSED) {
-                return@runTransaction existing
+                return@runTransaction EngagementClosureResult(engagement = existing, mode = mode)
             }
 
-            // Read all shift snapshots before any write (owner does NOT read private helper day locks)
+            // Read all shifts, engagement grants, and call policies before any write
             val shiftSnapshots = shiftRefs.map { tx.get(it) }
+            val grantSnapshots = grantRefs.values.map { tx.get(it) }
+            val callPolicySnapshots = callPolicyRefs.map { tx.get(it) }
+
             val hoursToReleaseByHelperDay = linkedMapOf<Pair<String, Long>, MutableSet<String>>()
+            var canceledShifts = 0
             for (shiftSnap in shiftSnapshots) {
                 val shift = shiftSnap.toSupportShiftItem(engagementId, profileId) ?: continue
                 val helperUid = shift.assignedHelperUid
+                if (shift.status == ShiftStatus.OPEN || shift.status == ShiftStatus.CLAIMED) {
+                    canceledShifts++
+                }
                 if (shift.status == ShiftStatus.CLAIMED && !helperUid.isNullOrBlank()) {
                     val slices = C10ShiftLockLogic.dayHourKeysForShift(
                         shift.dayLabel,
@@ -792,6 +836,7 @@ class FirestoreG4CareRepository @Inject constructor(
                 engRef,
                 mapOf(
                     "status" to EngagementStatus.CLOSED.name,
+                    "closureReason" to mode.name,
                     "proposalRevision" to nextRevision,
                     "updatedAt" to FieldValue.serverTimestamp(),
                     "closedAt" to FieldValue.serverTimestamp(),
@@ -829,19 +874,88 @@ class FirestoreG4CareRepository @Inject constructor(
                 tx.update(lockRef, releasePayload)
             }
 
+            // C10-T06: Atomically revoke C02 grants scoped to this engagement so helpers immediately lose access
+            val revokedHelpers = linkedSetOf<String>()
+            for (gSnap in grantSnapshots) {
+                if (!gSnap.exists()) continue
+                val gStatus = gSnap.getString("status")
+                val gOwner = gSnap.getString("ownerAccountId")
+                val gGrantee = gSnap.getString("granteeAccountId").orEmpty()
+                val canRevoke = gOwner == uid || gGrantee == uid
+                if (canRevoke && gStatus != "REVOKED") {
+                    val prevRev = gSnap.getLong("revision") ?: 1L
+                    tx.update(
+                        gSnap.reference,
+                        mapOf(
+                            "status" to "REVOKED",
+                            "scopes" to emptyMap<String, List<String>>(),
+                            "revision" to (prevRev + 1L),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                    if (gGrantee.isNotBlank()) revokedHelpers.add(gGrantee)
+                }
+            }
+
+            // C10-T06: Revoke CallPolicies bound to this engagement
+            for (pSnap in callPolicySnapshots) {
+                if (!pSnap.exists()) continue
+                if (pSnap.getString("ownerAccountId") == uid && pSnap.getBoolean("isRevoked") != true) {
+                    tx.update(
+                        pSnap.reference,
+                        mapOf(
+                            "isRevoked" to true,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+            }
+
+            // Append immutable Zero-PHI AccessAudit record for engagement closure
+            val auditId = "audit-c10-${UUID.randomUUID()}"
+            val auditRef = firestore.collection("access_audits").document(auditId)
+            tx.set(
+                auditRef,
+                linkedMapOf<String, Any>(
+                    "auditId" to auditId,
+                    "ownerAccountId" to existing.ownerAccountId.ifBlank { uid },
+                    "actorId" to uid,
+                    "targetType" to "PROFILE",
+                    "targetId" to profileId,
+                    "engagementId" to engagementId,
+                    "action" to AccessAuditAction.ENGAGEMENT_CLOSED.name,
+                    "scopes" to listOf("SUPPORT_SHIFTS"),
+                    "occurredAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+
+            val title = if (mode == EngagementClosureMode.CANCELED) {
+                "Đã hủy đợt hỗ trợ"
+            } else {
+                "Đã kết thúc đợt hỗ trợ"
+            }
             appendEventInTransaction(
                 tx = tx,
                 profileId = profileId,
                 engagementId = engagementId,
                 eventType = SupportEventType.ENGAGEMENT_CLOSED,
-                title = "Đã kết thúc đợt hỗ trợ",
-                detail = "Hủy tự động các ca chưa hoàn tất và giải phóng lịch ca.",
+                title = title,
+                detail = "Thu hồi quyền C02 theo đợt, hủy các ca chưa hoàn tất và ngắt phiên gọi C11 liên quan.",
                 actorUid = uid,
                 actorName = actorName,
             )
 
-            existing.copy(status = EngagementStatus.CLOSED, proposalRevision = nextRevision)
+            EngagementClosureResult(
+                engagement = existing.copy(status = EngagementStatus.CLOSED, proposalRevision = nextRevision),
+                mode = mode,
+                canceledShiftCount = canceledShifts,
+                revokedHelperUids = revokedHelpers.toList(),
+            )
         }.await()
+
+        // C10-T06: Immediately ask Render backend to end active C11 calls & close LiveKit rooms
+        val callRevoke = closureBackendClient.revokeEngagementCalls(profileId, engagementId)
+        txResult.copy(revokedCallIds = callRevoke.revokedCallIds)
     }
 
     override suspend fun createShift(
@@ -1717,7 +1831,7 @@ class FirestoreG4CareRepository @Inject constructor(
             if (grantRef != null && grantSnap != null && grantSnap.exists()) {
                 val grantStatus = grantSnap.getString("status")
                 val boundDevice = grantSnap.getString("pairedDeviceId")
-                val tiedToThisDevice = boundDevice.isNullOrBlank() || boundDevice == dId
+                val tiedToThisDevice = !boundDevice.isNullOrBlank() && boundDevice == dId
                 if (tiedToThisDevice && grantStatus != "REVOKED" && grantStatus != "EXPIRED") {
                     val prevRev = grantSnap.getLong("revision") ?: 1L
                     val restoredScopes = linkedMapOf<String, List<String>>()
