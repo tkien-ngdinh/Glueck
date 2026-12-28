@@ -88,7 +88,7 @@ export function firestoreDeviceRevokeStore(): DeviceRevokeStore {
           const grantData = grantSnap.data() ?? {};
           const status = grantData.status;
           const pairedDevId = grantData.pairedDeviceId;
-          const tiedToThisDevice = !pairedDevId || pairedDevId === deviceId;
+          const tiedToThisDevice = typeof pairedDevId === "string" && pairedDevId === deviceId;
           if (tiedToThisDevice && status !== "REVOKED" && status !== "EXPIRED") {
             const prevRev = typeof grantData.revision === "number" ? (grantData.revision as number) : 1;
             const currentScopes: Record<string, string[]> =

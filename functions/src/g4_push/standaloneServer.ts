@@ -32,6 +32,9 @@ import {
   handlePairDeviceHttp,
   type PairDeviceHttpDeps,
 } from "../g4_devices/pairDevice";
+import { createStorageRoutes } from "../g4_storage/storageRoutes";
+import { createAiRoutes } from "../g5_ai/aiRoutes";
+import { createEngagementClosureRoutes } from "./engagementClosureRoute";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 
@@ -40,6 +43,8 @@ export interface StandaloneRouteDefinition {
   path: string;
   requireAuth: boolean;
   handler: AuthenticatedHttpHandler;
+  /** Optional per-route JSON body byte limit (defaults to MAX_BODY_BYTES = 64KB). */
+  maxBodyBytes?: number;
 }
 
 export interface StandaloneServerOptions {
@@ -83,7 +88,7 @@ export function initAdminFromEnv(): void {
   initializeApp({ projectId });
 }
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
+function readJsonBody(req: IncomingMessage, maxBytes: number = MAX_BODY_BYTES): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -98,7 +103,7 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
     req.on("data", (chunk: Buffer) => {
       if (settled) return;
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         chunks.length = 0;
         req.pause();
         fail(new Error("BODY_TOO_LARGE"));
@@ -311,11 +316,12 @@ export function createStandalonePushServer(
 
       let body: unknown = {};
       if (req.method === "POST") {
+        const limit = matchedExtra.maxBodyBytes ?? MAX_BODY_BYTES;
         try {
-          body = await readJsonBody(req);
+          body = await readJsonBody(req, limit);
         } catch (err) {
           if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
-            sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds 64KB limit.");
+            sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", `Request body exceeds ${limit} byte limit.`);
             return;
           }
           sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
@@ -365,7 +371,13 @@ export function startStandalonePushServer(): Server {
   // its ID-token middleware.
   const help = defaultHelpRouteDeps();
   const server = createStandalonePushServer(undefined, {
-    extraRoutes: [...createCallRoutes(), ...createHelpRoutes(help)],
+    extraRoutes: [
+      ...createCallRoutes(),
+      ...createEngagementClosureRoutes(),
+      ...createHelpRoutes(help),
+      ...createStorageRoutes(),
+      ...createAiRoutes(),
+    ],
   });
   const stopCalls = startCallSweeper();
   const stopHelp = startHelpEventSweeper(help);
