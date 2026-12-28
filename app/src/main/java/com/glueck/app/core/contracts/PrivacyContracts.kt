@@ -42,11 +42,6 @@ class AiDataCleanupRegistry {
         cleaners[name] = cleaner
     }
 
-    /** For data that goes away with its holder, such as a transcript kept only in memory. */
-    fun unregister(name: String) {
-        cleaners.remove(name)
-    }
-
     /** One failing cleaner does not stop the others. */
     suspend fun clearAll(accountId: String): AiCleanupReport {
         val removed = mutableMapOf<String, Int>()

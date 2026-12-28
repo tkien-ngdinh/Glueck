@@ -30,4 +30,4 @@ registry.register("c14-history") { accountId -> history.deleteAll(accountId) }
 
 S16 hỏi xác nhận, gọi `clearAll(accountId)` rồi báo số mục theo từng bộ dọn và các bộ bị lỗi. Một bộ dọn lỗi không chặn bộ khác.
 
-Đang đăng ký (tạm, cho tới khi C14 có kho lịch sử ở #133): `AssistantViewModel` của S14 đăng ký hội thoại đang giữ trong RAM và gỡ đăng ký khi màn bị hủy (`unregister`). S16 xóa hội thoại đó và báo số tin đã xóa; câu trả lời đang chờ cũng bị bỏ. Chưa có dữ liệu AI nào được lưu xuống máy. `EMULATOR`/`FIREBASE` chưa có trợ lý thật nên S16 báo "chưa có dữ liệu trợ lý".
+Đang đăng ký: `AssistantSessionStore` (G5) giữ hội thoại S14 **trong RAM**, theo tài khoản và hồ sơ, từ lúc hỏi tới khi đăng xuất/đổi tài khoản hoặc app bị tắt. Rời S14 hội thoại vẫn còn; S16 xóa mọi hội thoại của tài khoản và báo số tin. Câu trả lời hoặc kết quả xác nhận về sau lúc xóa đều bị bỏ, nhưng hành động đã xác nhận vẫn chạy xong. Lưu lịch sử xuống máy là phần của #133 và phải đăng ký thêm ở đây.

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
@@ -79,20 +80,108 @@ class AssistantViewModelTest : G5ViewModelFixture() {
         )
     }
 
+    private fun AssistantViewModel.leave() = ViewModelStore().apply { put("assistant", this@leave) }.clear()
+
+    private fun AssistantViewModel.messages() = state.value.data<List<AssistantMessage>>()
+
     @Test
-    fun privacyEraseRemovesOnlyTheSignedInAccountsTranscript() = runTest(dispatcher) {
+    fun aChatSurvivesLeavingTheScreenUntilPrivacyErasesIt() = runTest(dispatcher) {
         signIn(CareRole.OWNER)
-        val vm = assistantViewModel()
+        val uid = auth.currentSession.value.uid
+        assistantViewModel().apply { sendQuery("Ghi nhận huyết áp 126/78") }.leave()
+
+        assertEquals(2, assistantViewModel().messages().size)
+        assertEquals(0, aiData.clearAll("someone-else").removedItems)
+        assertEquals(2, aiData.clearAll(uid).removedItems)
+        assertEquals(emptyList<AssistantMessage>(), assistantViewModel().messages())
+        assertEquals(0, aiData.clearAll(uid).removedItems)
+    }
+
+    @Test
+    fun aChatEndsWithTheSession() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        assistantViewModel().sendQuery("Ghi nhận huyết áp 126/78")
+
+        auth.signOut()
+        signIn(CareRole.OWNER)
+
+        assertEquals(emptyList<AssistantMessage>(), assistantViewModel().messages())
+    }
+
+    @Test
+    fun aChatIsNotSharedBetweenProfiles() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        assistantViewModel("profile-a").sendQuery("Ghi nhận huyết áp 126/78")
+
+        assertEquals(emptyList<AssistantMessage>(), assistantViewModel("profile-b").messages())
+        assertEquals(2, aiData.clearAll(auth.currentSession.value.uid).removedItems)
+    }
+
+    /** Holds every answer back until [gate] opens. */
+    private inner class SlowConfirm(val answer: Result<String>) : VietnameseAssistantRepository by assistantRepo {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+
+        override suspend fun confirmAction(actorId: String, profileId: String, action: AssistantPendingAction): Result<String> {
+            calls++
+            gate.await()
+            return answer
+        }
+    }
+
+    @Test
+    fun aConfirmationFinishedAfterAnEraseShowsNothing() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        for (answer in listOf(Result.success("done"), Result.failure(ContractError.Network("late")))) {
+            val slow = SlowConfirm(answer)
+            val vm = AssistantViewModel(SavedStateHandle(), auth, slow, chats)
+            vm.sendQuery("Ghi nhận huyết áp 126/78")
+            vm.confirmAction(vm.messages().last().messageId)
+
+            aiData.clearAll(auth.currentSession.value.uid)
+            slow.gate.complete(Unit)
+
+            assertNull(vm.lastFeedback.value)
+            assertNull(vm.errorRes.value)
+            assertEquals(emptyList<AssistantMessage>(), vm.messages())
+        }
+    }
+
+    @Test
+    fun aFailedAnswerToAnErasedQuestionShowsNoError() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : VietnameseAssistantRepository by assistantRepo {
+            override suspend fun ask(actorId: String, profileId: String, query: String): Result<AssistantMessage> {
+                gate.await()
+                return Result.failure(ContractError.Network("late"))
+            }
+        }
+        val vm = AssistantViewModel(SavedStateHandle(), auth, slow, chats)
         vm.sendQuery("Ghi nhận huyết áp 126/78")
 
-        assertEquals(0, aiData.clearAll("someone-else").removedItems)
-        assertEquals(2, vm.state.value.data<List<AssistantMessage>>().size)
+        aiData.clearAll(auth.currentSession.value.uid)
+        gate.complete(Unit)
 
-        assertEquals(2, aiData.clearAll(auth.currentSession.value.uid).removedItems)
-        assertEquals(emptyList<AssistantMessage>(), vm.state.value.data<List<AssistantMessage>>())
+        assertNull(vm.errorRes.value)
+    }
 
-        ViewModelStore().apply { put("assistant", vm) }.clear()
-        assertEquals(emptyMap<String, Int>(), aiData.clearAll(auth.currentSession.value.uid).removed)
+    @Test
+    fun aConfirmationLeftRunningIsNotOfferedAgain() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val slow = SlowConfirm(Result.success("done"))
+        val first = AssistantViewModel(SavedStateHandle(), auth, slow, chats)
+        first.sendQuery("Ghi nhận huyết áp 126/78")
+        val id = first.messages().last().messageId
+        first.confirmAction(id)
+        first.leave()
+
+        val second = AssistantViewModel(SavedStateHandle(), auth, slow, chats)
+        second.confirmAction(id)
+        slow.gate.complete(Unit)
+
+        assertEquals(1, slow.calls)
+        assertEquals(true, second.messages().last().actionConfirmed)
     }
 
     @Test
@@ -103,7 +192,7 @@ class AssistantViewModelTest : G5ViewModelFixture() {
             override suspend fun ask(actorId: String, profileId: String, query: String) =
                 gate.await().let { assistantRepo.ask(actorId, profileId, query) }
         }
-        val vm = AssistantViewModel(SavedStateHandle(), auth, slow, aiData)
+        val vm = AssistantViewModel(SavedStateHandle(), auth, slow, chats)
         vm.sendQuery("Ghi nhận huyết áp 126/78")
 
         aiData.clearAll(auth.currentSession.value.uid)
@@ -135,7 +224,7 @@ class AssistantViewModelTest : G5ViewModelFixture() {
             savedState = SavedStateHandle(mapOf("profileId" to "profile-self-001")),
             auth = auth,
             repository = gatedRepo,
-            aiData = aiData,
+            chats = chats,
         )
 
         vm.sendQuery("Hôm nay cần uống thuốc gì?")
