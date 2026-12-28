@@ -77,29 +77,41 @@ const record = (value: object) => value as unknown as Record<string, unknown>;
 const view = (requestId: string, doc: HelpDoc): HelpRequestView => ({ requestId, ...doc });
 const invalid = () => conflict(`A request needs an ID, 1-${MAX_RECIPIENTS} other recipients and a short note`);
 
-/** The longest C24 TTL. */
-const MAX_SHARE_MS = 60 * 60_000;
-
-/** Only the known fields are kept, so coordinates cannot ride along. */
-function parseCard(raw: unknown): LocationCard | undefined {
+/** Only the ID is taken from the client; everything else is read from the C24 session. */
+function cardShareId(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const { shareId, mode, createdAtEpochMillis, expiresAtEpochMillis } = raw as Record<string, unknown>;
+  const { shareId } = raw as Record<string, unknown>;
+  if (!isValidOpaqueId(shareId)) throw conflict("Malformed location card");
+  return shareId;
+}
+
+/**
+ * C24: the card must be a share that [actor] made on [profileId] and opened to every recipient.
+ * An expired one is still genuine (a late retry); a stopped or revoked one is not.
+ */
+async function verifiedCard(
+  tx: HelpTx,
+  actor: string,
+  profileId: string,
+  shareId: string,
+  recipients: string[],
+): Promise<LocationCard> {
+  const session = await tx.get(`profiles/${profileId}/location_sessions/${shareId}`);
+  const { ownerAccountId, mode, status, createdAtEpochMillis, expiresAtEpochMillis, viewerAccountIds } = session ?? {};
   if (
-    !isValidOpaqueId(shareId) ||
+    !session ||
+    ownerAccountId !== actor ||
+    session.profileId !== profileId ||
+    (status !== "ACTIVE" && status !== "EXPIRED") ||
     (mode !== "SNAPSHOT" && mode !== "LIVE") ||
-    !Number.isSafeInteger(createdAtEpochMillis) ||
-    !Number.isSafeInteger(expiresAtEpochMillis) ||
-    (expiresAtEpochMillis as number) <= (createdAtEpochMillis as number) ||
-    (expiresAtEpochMillis as number) - (createdAtEpochMillis as number) > MAX_SHARE_MS
+    typeof createdAtEpochMillis !== "number" ||
+    typeof expiresAtEpochMillis !== "number" ||
+    !Array.isArray(viewerAccountIds) ||
+    !recipients.every((recipient) => viewerAccountIds.includes(recipient))
   ) {
-    throw conflict("Malformed location card");
+    throw forbidden("Location share not usable for this request");
   }
-  return {
-    shareId,
-    mode,
-    createdAtEpochMillis: createdAtEpochMillis as number,
-    expiresAtEpochMillis: expiresAtEpochMillis as number,
-  };
+  return { shareId, mode, createdAtEpochMillis, expiresAtEpochMillis };
 }
 
 /**
@@ -145,7 +157,7 @@ export async function createHelp(
   if (recipients.length < 1 || recipients.length > MAX_RECIPIENTS || recipients.includes(actor)) throw invalid();
   // Without a profile T02b has nowhere to route the push, so nobody would be told.
   if (!isValidOpaqueId(profileId)) throw forbidden("Choose a profile before asking for help");
-  const locationShare = parseCard(input.locationShare);
+  const shareId = cardShareId(input.locationShare);
 
   const now = deps.now();
   const eventId = `help-created-${requestId}`;
@@ -159,7 +171,7 @@ export async function createHelp(
         existing.profileId === profileId &&
         existing.reason === reason &&
         existing.note === note &&
-        existing.locationShare?.shareId === locationShare?.shareId &&
+        existing.locationShare?.shareId === shareId &&
         JSON.stringify(existing.recipientAccountIds) === JSON.stringify(recipients);
       if (!same) throw conflict("requestId reused for a different request");
       return existing;
@@ -168,6 +180,7 @@ export async function createHelp(
       throw forbidden("Not allowed to ask for help on this profile");
     }
     for (const recipient of recipients) await requireRelationship(tx, actor, recipient, profileId, now);
+    const locationShare = shareId ? await verifiedCard(tx, actor, profileId, shareId, recipients) : undefined;
     const doc: HelpDoc = {
       requesterAccountId: actor,
       recipientAccountIds: recipients,

@@ -36,9 +36,11 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class HelpContent(
     val accountId: String,
@@ -67,6 +69,9 @@ private class Attempt(val account: String, val attach: Boolean, var draft: HelpD
 const val MAX_LOCATION_VIEWERS = 3
 
 private const val MAX_NOTE = 500
+
+/** How long a request with no answer may take to show up before its location share is stopped. */
+internal const val RECONCILE_MILLIS = 60_000L
 
 /** S18. */
 @HiltViewModel
@@ -138,7 +143,7 @@ class HelpViewModel @Inject constructor(
             auth.currentSession.map { it.activeProfileId }.distinctUntilChanged().collect { profileId ->
                 // A request written for another profile is not retried from here.
                 val pending = attempt ?: return@collect
-                if (!_form.value.sending && pending.draft.profileId != profileId) giveUp(pending)
+                if (!_form.value.sending && pending.draft.profileId != profileId) settle(pending)
             }
         }
     }
@@ -175,13 +180,15 @@ class HelpViewModel @Inject constructor(
 
     /** A changed draft is a new request; what was made for the old one is given up. */
     private fun change(next: HelpForm) {
-        attempt?.let(::giveUp)
+        attempt?.let(::settle)
         _form.value = next
     }
 
     fun send() {
         val current = _form.value
         if (current.sending) return
+        // A request written for another profile is never sent again from this one.
+        attempt?.takeIf { it.draft.profileId != auth.currentSession.value.activeProfileId }?.let(::settle)
         val next = attempt ?: newAttempt(current) ?: return
         attempt = next
         _form.value = current.copy(sending = true)
@@ -227,6 +234,7 @@ class HelpViewModel @Inject constructor(
             sent.prepared = true
         }
         if (attempt !== sent || auth.currentSession.value.uid != sent.account) {
+            // Never reached the server, so nothing can be waiting for this share.
             stopShare(sent)
             return
         }
@@ -236,9 +244,18 @@ class HelpViewModel @Inject constructor(
                 if (attempt !== sent) return@onFailure
                 _form.value = _form.value.copy(sending = false)
                 _message.value = errorMessageRes(it)
-                // No answer: the server may have it, so keep the same request for a retry.
+                // No answer: the server may have it.
                 val unknown = it is ContractError.Network || it is ContractError.Retryable
-                if (!unknown || closed) giveUp(sent)
+                val elsewhere = auth.currentSession.value.activeProfileId != sent.draft.profileId
+                when {
+                    !unknown -> giveUp(sent)
+                    elsewhere -> {
+                        _message.value = R.string.g1_s18_unconfirmed
+                        settle(sent)
+                    }
+                    closed -> settle(sent)
+                    // Otherwise the same request is kept for a retry.
+                }
             }
     }
 
@@ -256,9 +273,33 @@ class HelpViewModel @Inject constructor(
         }
     }
 
-    private fun giveUp(abandoned: Attempt) {
+    /** The server refused it: no request exists, so the share goes at once. */
+    private fun giveUp(refused: Attempt) {
+        if (attempt === refused) attempt = null
+        stopShare(refused)
+    }
+
+    /**
+     * Drops an attempt whose outcome is unknown. Its share is stopped only if the request does not
+     * show up; this runs outside the screen, which may be gone by then.
+     */
+    private fun settle(abandoned: Attempt) {
         if (attempt === abandoned) attempt = null
-        stopShare(abandoned)
+        val card = abandoned.draft.locationShare ?: return
+        appScope.launch {
+            val saved = withTimeoutOrNull(RECONCILE_MILLIS) {
+                repository.observeRequests()
+                    .catch { }
+                    .firstOrNull { list ->
+                        list.any {
+                            it.requestId == abandoned.draft.requestId && it.requesterAccountId == abandoned.account
+                        }
+                    }
+            }
+            // Another account: T01 cleanup has already dealt with the share.
+            if (auth.currentSession.value.uid != abandoned.account) return@launch
+            if (saved != null) location.keep(card.shareId) else location.stop(card.shareId)
+        }
     }
 
     private fun stopShare(of: Attempt) {
@@ -269,7 +310,7 @@ class HelpViewModel @Inject constructor(
     override fun onCleared() {
         closed = true
         // A running send decides for itself once it has an answer.
-        if (!_form.value.sending) attempt?.let(::giveUp)
+        if (!_form.value.sending) attempt?.let(::settle)
     }
 
     /** Opens the sender's location, if C24 still shows it to this account. */

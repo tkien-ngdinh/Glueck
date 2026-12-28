@@ -13,6 +13,7 @@ import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.DocumentStatus
 import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryDraft
 import com.glueck.app.core.contracts.HealthHistoryEntry
@@ -36,6 +37,7 @@ import com.glueck.app.features.g1_profile_comms.di.G1IoDispatcher
 import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.UUID
 import javax.inject.Inject
@@ -99,6 +101,8 @@ data class UploadForm(
     val type: DocumentType,
     val saving: Boolean = false,
     @StringRes val error: Int? = null,
+    /** The picked file finishes an upload that stopped halfway, so its details are fixed. */
+    val resuming: Boolean = false,
 ) {
     val types: List<DocumentType> = listOfNotNull(
         DocumentType.PRESCRIPTION,
@@ -128,6 +132,9 @@ data class EvidenceView(
 )
 
 private const val PDF = "application/pdf"
+
+private fun sha256(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 /** The C01 limit for one document. */
 internal const val MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -180,6 +187,8 @@ class ProfileViewModel @Inject constructor(
     private var evidenceRead: Job? = null
     /** The document and revision being read or shown. */
     private var evidenceTarget: Pair<String, Long?>? = null
+    /** Changes with every open and close, so a late answer about an earlier one is ignored. */
+    private var evidenceOpening = 0
     private var historyRead: Job? = null
     private var filePick: Job? = null
 
@@ -328,8 +337,10 @@ class ProfileViewModel @Inject constructor(
         return pendingTimeline.all(account).filter { it.profileId == profileId }.count { owed ->
             // A record that cannot be read now (not saved yet, or access lost) stays noted.
             val event = when (owed.sourceType) {
+                // Not before its bytes are stored: a half-done upload cannot be opened.
                 SourceType.DOCUMENT -> documents.revisions(owed.sourceId).getOrNull()
-                    ?.firstOrNull { it.revision == owed.revision }?.let(::documentEvent)
+                    ?.firstOrNull { it.revision == owed.revision && it.status == DocumentStatus.AVAILABLE }
+                    ?.let(::documentEvent)
                 SourceType.HEALTH_HISTORY -> profiles.healthHistoryRevisions(profileId, owed.sourceId).getOrNull()
                     ?.firstOrNull { it.revision == owed.revision }?.let(::historyEvent)
                 else -> null
@@ -406,8 +417,9 @@ class ProfileViewModel @Inject constructor(
         val openedFor = auth.currentSession.value.run { uid to activeProfileId }
         filePick?.cancel()
         filePick = viewModelScope.launch {
+            var checksum = ""
             val file = try {
-                withContext(io) { load() }
+                withContext(io) { load().also { checksum = sha256(it.bytes) } }
             } catch (e: IOException) {
                 null
             } catch (e: SecurityException) {
@@ -422,19 +434,26 @@ class ProfileViewModel @Inject constructor(
                 else -> null
             }
             if (_message.value != null || file == null) return@launch
+            // The same file picked again finishes the unfinished document instead of adding one.
+            val unfinished = content()?.documents?.firstOrNull {
+                it.status != DocumentStatus.AVAILABLE && it.revision == 1L &&
+                    it.mimeType == file.mimeType && it.checksumSha256 == checksum
+            }
             _upload.value = UploadForm(
-                documentId = "doc-${UUID.randomUUID()}",
+                documentId = unfinished?.documentId ?: "doc-${UUID.randomUUID()}",
                 profileId = profileId,
                 file = file,
-                title = file.name.substringBeforeLast('.').take(MAX_TITLE),
-                type = if (file.mimeType == PDF) DocumentType.VISIT_REPORT_PDF else DocumentType.PRESCRIPTION,
+                title = unfinished?.title ?: file.name.substringBeforeLast('.').take(MAX_TITLE),
+                type = unfinished?.type
+                    ?: if (file.mimeType == PDF) DocumentType.VISIT_REPORT_PDF else DocumentType.PRESCRIPTION,
+                resuming = unfinished != null,
             )
         }
     }
 
     fun editUpload(title: String = _upload.value?.title.orEmpty(), type: DocumentType? = _upload.value?.type) {
         val current = _upload.value ?: return
-        if (current.saving || type == null) return
+        if (current.saving || current.resuming || type == null) return
         val changed = title != current.title || type != current.type
         _upload.value = current.copy(
             title = title.take(MAX_TITLE),
@@ -504,6 +523,7 @@ class ProfileViewModel @Inject constructor(
      */
     fun openEvidence(documentId: String, revision: Long? = null) {
         evidenceTarget = documentId to revision
+        evidenceOpening++
         val openedFor = auth.currentSession.value.run { uid to activeProfileId }
         evidenceRead?.cancel()
         evidenceRead = viewModelScope.launch {
@@ -531,6 +551,7 @@ class ProfileViewModel @Inject constructor(
 
     fun closeEvidence() {
         evidenceRead?.cancel()
+        evidenceOpening++
         evidenceTarget = null
         _evidence.value = null
     }
@@ -556,7 +577,14 @@ class ProfileViewModel @Inject constructor(
     /** C02 changed: anything open must still be allowed, otherwise it is dropped from memory. */
     private suspend fun recheckOpenRecords() {
         evidenceTarget?.let { (documentId, revision) ->
-            documents.document(documentId)
+            val opening = evidenceOpening
+            val session = auth.currentSession.value.run { uid to activeProfileId }
+            val result = documents.document(documentId)
+            // Closed, replaced or another profile meanwhile: this answer is about something else.
+            val current = opening == evidenceOpening &&
+                session == auth.currentSession.value.run { uid to activeProfileId }
+            if (!current) return@let
+            result
                 .onSuccess { if (_evidence.value == null) openEvidence(documentId, revision) }
                 .onFailure {
                     closeEvidence()
@@ -564,7 +592,9 @@ class ProfileViewModel @Inject constructor(
                 }
         }
         _historyView.value?.let { open ->
-            profiles.healthHistoryRevisions(open.profileId, open.draft.entryId).onFailure {
+            val result = profiles.healthHistoryRevisions(open.profileId, open.draft.entryId)
+            if (_historyView.value !== open) return@let
+            result.onFailure {
                 closeHistory()
                 _message.value = errorMessageRes(it)
             }

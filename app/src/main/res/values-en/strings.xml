@@ -2029,6 +2029,8 @@ before shift transfer.</string>
     <string name="g5_s13_conflict_still_open">The server has a newer revision again; please review.</string>
     <string name="g5_s13_conflict_queued_retry">Offline — your choice is saved and will retry automatically.</string>
     <string name="g1_preview_first_pages">Only the first %1$d pages are shown.</string>
+    <string name="g1_s01_upload_unfinished">Upload not finished. Pick the same file again to complete it.</string>
+    <string name="g1_s01_upload_resuming">Finishing an unfinished upload.</string>
     <string name="g1_s01_open_history">Open history entry</string>
     <string name="g1_s01_timeline_waiting">%1$d saved records are not on the timeline yet.</string>
     <string name="g1_preview_pdf_android7">Android 7 cannot preview PDF files. The file is still saved as it is.</string>
@@ -2071,6 +2073,7 @@ before shift transfer.</string>
     <string name="g1_s18_attach_location">Attach my location</string>
     <string name="g1_s18_location_consent">Recipients (up to 3) can see one location point for 15 minutes. Stop it early on the Location sharing screen.</string>
     <string name="g1_s18_location_limit">Location can be attached for up to 3 people.</string>
+    <string name="g1_s18_unconfirmed">It is unknown whether the last request arrived. Check the list before sending again.</string>
     <string name="g1_s18_location_gone">The location is no longer shared.</string>
     <string name="g1_s18_sent_location_expired">Request sent. The attached location has expired.</string>
     <string name="g1_s18_open_location">Show location</string>

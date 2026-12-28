@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryEntry
+import com.glueck.app.core.contracts.DocumentStatus
 import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.RecordSourceKind
 import com.glueck.app.core.contracts.DocumentRevisionRef
@@ -628,11 +629,15 @@ private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewMode
                     ),
                     muted = true,
                 )
-                GlueckButton(
-                    text = stringResource(R.string.g1_s01_open_evidence),
-                    onClick = { viewModel.openEvidence(document.documentId) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
+                if (document.status == DocumentStatus.AVAILABLE) {
+                    GlueckButton(
+                        text = stringResource(R.string.g1_s01_open_evidence),
+                        onClick = { viewModel.openEvidence(document.documentId) },
+                        variant = GlueckButtonVariant.Secondary,
+                    )
+                } else {
+                    BodyText(stringResource(R.string.g1_s01_upload_unfinished), muted = true)
+                }
             }
         }
 

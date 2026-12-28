@@ -2027,6 +2027,8 @@ trước khi chuyển ca.</string>
     <string name="g5_s13_conflict_still_open">Máy chủ tiếp tục có phiên bản mới hơn, vui lòng rà soát lại.</string>
     <string name="g5_s13_conflict_queued_retry">Đang ngoại tuyến — đã lưu lựa chọn và sẽ tự đồng bộ lại.</string>
     <string name="g1_preview_first_pages">Chỉ hiện %1$d trang đầu.</string>
+    <string name="g1_s01_upload_unfinished">Chưa tải xong. Chọn lại đúng tệp này để tải tiếp.</string>
+    <string name="g1_s01_upload_resuming">Tải tiếp bản còn dang dở.</string>
     <string name="g1_s01_open_history">Xem mục tiền sử</string>
     <string name="g1_s01_timeline_waiting">%1$d mục đã lưu chưa lên dòng thời gian.</string>
     <string name="g1_preview_pdf_android7">Android 7 chưa xem trước được PDF. Tệp vẫn được lưu nguyên.</string>
@@ -2069,6 +2071,7 @@ trước khi chuyển ca.</string>
     <string name="g1_s18_attach_location">Đính vị trí của tôi</string>
     <string name="g1_s18_location_consent">Người nhận (tối đa 3) xem được một điểm vị trí trong 15 phút. Tắt sớm ở màn Chia sẻ vị trí.</string>
     <string name="g1_s18_location_limit">Chỉ đính được vị trí khi chọn tối đa 3 người.</string>
+    <string name="g1_s18_unconfirmed">Chưa rõ yêu cầu trước đã đến hay chưa. Kiểm tra danh sách trước khi gửi lại.</string>
     <string name="g1_s18_location_gone">Vị trí không còn chia sẻ.</string>
     <string name="g1_s18_sent_location_expired">Đã gửi yêu cầu. Vị trí đính kèm đã hết hạn.</string>
     <string name="g1_s18_open_location">Xem vị trí</string>
