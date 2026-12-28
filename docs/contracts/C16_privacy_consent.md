@@ -30,4 +30,4 @@ registry.register("c14-history") { accountId -> history.deleteAll(accountId) }
 
 S16 hỏi xác nhận, gọi `clearAll(accountId)` rồi báo số mục theo từng bộ dọn và các bộ bị lỗi. Một bộ dọn lỗi không chặn bộ khác.
 
-Hiện chưa gói nào đăng ký: G1 không giữ dữ liệu AI, C14 chưa lưu hội thoại xuống máy (#133). Lúc này S16 báo "chưa có dữ liệu trợ lý".
+Đang đăng ký (tạm, cho tới khi C14 có kho lịch sử ở #133): `AssistantViewModel` của S14 đăng ký hội thoại đang giữ trong RAM và gỡ đăng ký khi màn bị hủy (`unregister`). S16 xóa hội thoại đó và báo số tin đã xóa; câu trả lời đang chờ cũng bị bỏ. Chưa có dữ liệu AI nào được lưu xuống máy. `EMULATOR`/`FIREBASE` chưa có trợ lý thật nên S16 báo "chưa có dữ liệu trợ lý".

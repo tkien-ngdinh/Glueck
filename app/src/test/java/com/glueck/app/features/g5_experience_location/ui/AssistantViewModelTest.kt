@@ -1,6 +1,7 @@
 package com.glueck.app.features.g5_experience_location.ui
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.ui.UiState
@@ -79,6 +80,39 @@ class AssistantViewModelTest : G5ViewModelFixture() {
     }
 
     @Test
+    fun privacyEraseRemovesOnlyTheSignedInAccountsTranscript() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val vm = assistantViewModel()
+        vm.sendQuery("Ghi nhận huyết áp 126/78")
+
+        assertEquals(0, aiData.clearAll("someone-else").removedItems)
+        assertEquals(2, vm.state.value.data<List<AssistantMessage>>().size)
+
+        assertEquals(2, aiData.clearAll(auth.currentSession.value.uid).removedItems)
+        assertEquals(emptyList<AssistantMessage>(), vm.state.value.data<List<AssistantMessage>>())
+
+        ViewModelStore().apply { put("assistant", vm) }.clear()
+        assertEquals(emptyMap<String, Int>(), aiData.clearAll(auth.currentSession.value.uid).removed)
+    }
+
+    @Test
+    fun aReplyToAnErasedQuestionDoesNotComeBack() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : VietnameseAssistantRepository by assistantRepo {
+            override suspend fun ask(actorId: String, profileId: String, query: String) =
+                gate.await().let { assistantRepo.ask(actorId, profileId, query) }
+        }
+        val vm = AssistantViewModel(SavedStateHandle(), auth, slow, aiData)
+        vm.sendQuery("Ghi nhận huyết áp 126/78")
+
+        aiData.clearAll(auth.currentSession.value.uid)
+        gate.complete(Unit)
+
+        assertEquals(emptyList<AssistantMessage>(), vm.state.value.data<List<AssistantMessage>>())
+    }
+
+    @Test
     fun confirmActionPreservesMessagesSentWhileConfirmationIsInFlight() = runTest(dispatcher) {
         signIn(CareRole.OWNER)
         val confirmGate = CompletableDeferred<Unit>()
@@ -101,6 +135,7 @@ class AssistantViewModelTest : G5ViewModelFixture() {
             savedState = SavedStateHandle(mapOf("profileId" to "profile-self-001")),
             auth = auth,
             repository = gatedRepo,
+            aiData = aiData,
         )
 
         vm.sendQuery("Hôm nay cần uống thuốc gì?")
