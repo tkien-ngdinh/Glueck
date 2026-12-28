@@ -89,11 +89,13 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
         // The store hashes the content on a real IO thread.
         viewModel.message.first { it == R.string.g1_s01_document_saved }
         assertNull(viewModel.upload.value)
+        // A load that overlaps the save may list the document before its event; the reload adds it.
         val content = viewModel.state.first { state ->
-            (state as? UiState.Success)?.data?.documents?.any { it.title == "ket-qua" } == true
+            val data = (state as? UiState.Success)?.data
+            val saved = data?.documents?.firstOrNull { it.title == "ket-qua" }
+            saved != null && data.timeline.any { it.event.source.sourceId == saved.documentId }
         }.data<ProfileContent>()
         val document = content.documents.single { it.title == "ket-qua" }
-        assertTrue(content.timeline.any { it.event.source.sourceId == document.documentId })
         viewModel.openEvidence(document.documentId)
         assertArrayEquals(byteArrayOf(1, 2, 3), viewModel.evidence.value?.bytes)
         assertNull(viewModel.evidence.value?.text)
