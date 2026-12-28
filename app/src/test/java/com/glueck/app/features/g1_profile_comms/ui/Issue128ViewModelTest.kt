@@ -97,8 +97,10 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
         }.data<ProfileContent>()
         val document = content.documents.single { it.title == "ket-qua" }
         viewModel.openEvidence(document.documentId)
-        assertArrayEquals(byteArrayOf(1, 2, 3), viewModel.evidence.value?.bytes)
-        assertNull(viewModel.evidence.value?.text)
+        // The reload after the save may still hold the store, so the bytes can arrive later.
+        val evidence = viewModel.evidence.first { it != null }
+        assertArrayEquals(byteArrayOf(1, 2, 3), evidence?.bytes)
+        assertNull(evidence?.text)
     }
 
     @Test
