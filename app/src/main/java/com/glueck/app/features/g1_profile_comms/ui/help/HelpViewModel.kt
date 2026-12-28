@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,6 +74,7 @@ private const val MAX_NOTE = 500
 
 /** How long a request with no answer may take to show up before its location share is stopped. */
 internal const val RECONCILE_MILLIS = 60_000L
+internal const val RECONCILE_RETRY_MILLIS = 5_000L
 
 /** S18. */
 @HiltViewModel
@@ -289,6 +292,13 @@ class HelpViewModel @Inject constructor(
         appScope.launch {
             val saved = withTimeoutOrNull(RECONCILE_MILLIS) {
                 repository.observeRequests()
+                    // A listener ends at its first error, and one failed read says nothing
+                    // about the request: listen again until the window closes.
+                    .retryWhen { cause, _ ->
+                        val temporary = cause is ContractError.Network || cause is ContractError.Retryable
+                        if (temporary) delay(RECONCILE_RETRY_MILLIS)
+                        temporary
+                    }
                     .catch { }
                     .firstOrNull { list ->
                         list.any {

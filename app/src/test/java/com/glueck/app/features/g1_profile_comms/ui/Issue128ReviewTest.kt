@@ -20,6 +20,8 @@ import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileContent
 import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileViewModel
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_FAMILY_CAREGIVER
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -239,6 +241,35 @@ class Issue128ReviewTest : G1ViewModelFixture() {
         repository.gate?.complete(Unit)
         advance(RECONCILE_MILLIS + 1)
 
+        assertEquals(listOf("loc-1"), location.kept)
+        assertTrue(location.stopped.isEmpty())
+    }
+
+    @Test
+    fun aFailedReadWhileReconcilingKeepsTheShareOfASavedRequest() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        var reads = 0
+        val flaky = FlakyHelp().apply {
+            gate = CompletableDeferred()
+            saveAnyway = true
+        }
+        // Like Firestore: the listener ends with its error, and the next one can read.
+        val repository = object : HelpRequestRepository by flaky {
+            override fun observeRequests() = flow {
+                reads++
+                if (reads == 2) throw ContractError.Network("listener dropped")
+                emitAll(help.observeRequests())
+            }
+        }
+        val viewModel = helpViewModel(repository = repository)
+        viewModel.fillIn()
+        viewModel.send()
+
+        ViewModelStore().apply { put("help", viewModel) }.clear()
+        flaky.gate?.complete(Unit)
+        advance(RECONCILE_MILLIS + 1)
+
+        assertEquals(3, reads)
         assertEquals(listOf("loc-1"), location.kept)
         assertTrue(location.stopped.isEmpty())
     }
