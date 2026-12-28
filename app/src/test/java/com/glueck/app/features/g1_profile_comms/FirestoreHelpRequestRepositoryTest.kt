@@ -4,6 +4,8 @@ import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.LocationShareCardRef
+import com.glueck.app.core.contracts.LocationShareMode
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.CallBackendApi
 import com.glueck.app.features.g1_profile_comms.data.FirestoreHelpRequestRepository
@@ -128,4 +130,25 @@ class FirestoreHelpRequestRepositoryTest {
         assertNull(parseHelpRequest("x", doc - "note"))
         assertNull(parseHelpRequest("x", doc + ("claim" to mapOf("accountId" to "a"))))
     }
+
+    @Test
+    fun theLocationCardTravelsAsAReferenceOnly() = runTest {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val card = LocationShareCardRef("loc-1", "p", LocationShareMode.SNAPSHOT, 10, 20)
+        repo.create(draft.copy(profileId = "p", locationShare = card)).getOrThrow()
+        val body = backend.posted.single().second
+        assertEquals("p", body["profileId"])
+        assertEquals(
+            mapOf("shareId" to "loc-1", "mode" to "SNAPSHOT", "createdAtEpochMillis" to 10L, "expiresAtEpochMillis" to 20L),
+            body["locationShare"],
+        )
+
+        val saved = mapOf(
+            "requesterAccountId" to "a", "reason" to "OTHER", "note" to "", "recipientAccountIds" to listOf("b"),
+            "status" to "WAITING", "createdAtEpochMillis" to 1L, "respondByEpochMillis" to 2L, "revision" to 1L,
+            "profileId" to "p", "locationShare" to body["locationShare"],
+        )
+        assertEquals(card, parseHelpRequest("help-1", saved)?.locationShare)
+    }
+
 }

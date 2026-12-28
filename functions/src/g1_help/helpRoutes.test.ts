@@ -131,6 +131,22 @@ describe("C18 /help/*", () => {
     });
   });
 
+  it("keeps a location card as a reference only, and tells retries apart by it", async () => {
+    const { server, requests, sent } = setup();
+    await withServer(server, async (post) => {
+      const card = { shareId: "loc-1", mode: "SNAPSHOT", createdAtEpochMillis: 1000, expiresAtEpochMillis: 901000 };
+      const first = await post("/help/create", "alice", draft({ locationShare: { ...card, latitude: 10.5 } }));
+      assert.equal(first.status, 200);
+      assert.deepEqual(first.json.request.locationShare, card);
+      assert.deepEqual(requests()[0].locationShare, card);
+      assert.deepEqual((await post("/help/create", "alice", draft({ locationShare: card }))).json.request, first.json.request);
+      assert.equal((await post("/help/create", "alice", draft())).json.contractError, "Conflict");
+      const endless = { ...card, expiresAtEpochMillis: 1000 + 2 * 3600000 };
+      assert.equal((await post("/help/create", "alice", draft({ requestId: "h2", locationShare: endless }))).json.contractError, "Conflict");
+      assert.equal(sent.length, 2);
+    });
+  });
+
   it("ignores a CallPolicy that belongs to another profile", async () => {
     const { server, requests, policyProfile } = setup();
     await withServer(server, async (post) => {

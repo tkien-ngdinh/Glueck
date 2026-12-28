@@ -10,8 +10,9 @@ import com.glueck.app.core.contracts.CallLauncher
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateCallRequest
+import com.glueck.app.core.contracts.LocationPoint
 import com.glueck.app.core.ui.UiState
-import com.glueck.app.features.g1_profile_comms.data.HelpLocationCard
+import com.glueck.app.features.g1_profile_comms.di.G1ApplicationScope
 import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
 import com.glueck.app.features.g1_profile_comms.model.Contact
 import com.glueck.app.features.g1_profile_comms.model.ContactDirectory
@@ -24,6 +25,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -52,13 +54,14 @@ data class HelpForm(
     val note: String = "",
     val recipients: Set<String> = emptySet(),
     val sending: Boolean = false,
-    /** Kept until the request is sent, so a retry cannot create a second one. */
-    val requestId: String? = null,
     /** The sender's consent to add a C24 location card; off unless ticked for this request. */
     val attachLocation: Boolean = false,
-    /** Shared once per draft, so a retry sends the same request. */
-    val locationCard: HelpLocationCard? = null,
 )
+
+/** One request being sent, kept until it is accepted or given up so a retry cannot create a second. */
+private class Attempt(val account: String, val attach: Boolean, var draft: HelpDraft) {
+    var prepared = false
+}
 
 /** C24 lets this many people view one share. */
 const val MAX_LOCATION_VIEWERS = 3
@@ -76,7 +79,15 @@ class HelpViewModel @Inject constructor(
     private val simulator: G1Simulator,
     private val directory: UserDirectory,
     private val location: HelpLocationSharer,
+    @param:G1ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+
+    private var attempt: Attempt? = null
+    private var closed = false
+
+    /** Set when a location may be shown on a map; the screen reports it handled. */
+    private val _openMap = MutableStateFlow<LocationPoint?>(null)
+    val openMap: StateFlow<LocationPoint?> = _openMap.asStateFlow()
 
     private val routeRequestId: String? = savedState["requestId"]
     private val reload = MutableStateFlow(0)
@@ -109,12 +120,25 @@ class HelpViewModel @Inject constructor(
             ) { uid, _ -> uid }.collectLatest { uid ->
                 if (account != uid) {
                     account = uid
+                    // T01 cleanup has already stopped an unconfirmed share of the old account.
+                    attempt = null
+                    _openMap.value = null
                     _form.value = HelpForm()
                     _message.value = null
                     _openCall.value = null
                     _state.value = UiState.Loading
                 }
                 observe(uid)
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            auth.currentSession.map { it.activeProfileId }.distinctUntilChanged().collect { profileId ->
+                // A request written for another profile is not retried from here.
+                val pending = attempt ?: return@collect
+                if (!_form.value.sending && pending.draft.profileId != profileId) giveUp(pending)
             }
         }
     }
@@ -149,59 +173,130 @@ class HelpViewModel @Inject constructor(
         _message.value = R.string.g1_s18_location_denied
     }
 
-    /** A changed draft is a new request, and a share made for the old one must not stay on. */
+    /** A changed draft is a new request; what was made for the old one is given up. */
     private fun change(next: HelpForm) {
-        _form.value.locationCard?.let { card -> viewModelScope.launch { location.stop(card.shareId) } }
-        _form.value = next.copy(requestId = null, locationCard = null)
+        attempt?.let(::giveUp)
+        _form.value = next
     }
 
     fun send() {
         val current = _form.value
         if (current.sending) return
-        if (current.recipients.isEmpty()) {
-            _message.value = R.string.g1_s18_need_recipient
-            return
-        }
+        val next = attempt ?: newAttempt(current) ?: return
+        attempt = next
+        _form.value = current.copy(sending = true)
+        // Not tied to the screen: leaving it must not cut a request off halfway.
+        appScope.launch { deliver(next) }
+    }
+
+    private fun newAttempt(form: HelpForm): Attempt? {
+        val session = auth.currentSession.value
         // T02b routes the push by profile, so the server refuses a request without one.
-        val profileId = auth.currentSession.value.activeProfileId
-        if (profileId == null) {
-            _message.value = R.string.g1_s18_need_profile
-            return
+        val profileId = session.activeProfileId
+        val problem = when {
+            form.recipients.isEmpty() -> R.string.g1_s18_need_recipient
+            profileId == null -> R.string.g1_s18_need_profile
+            form.attachLocation && form.recipients.size > MAX_LOCATION_VIEWERS -> R.string.g1_s18_location_limit
+            else -> null
         }
-        if (current.attachLocation && current.recipients.size > MAX_LOCATION_VIEWERS) {
-            _message.value = R.string.g1_s18_location_limit
-            return
+        if (problem != null || profileId == null) {
+            _message.value = problem
+            return null
         }
-        val requestId = current.requestId ?: "help-${UUID.randomUUID()}"
-        val pending = current.copy(sending = true, requestId = requestId)
-        _form.value = pending
-        val account = auth.currentSession.value.uid
-        viewModelScope.launch {
+        val draft = HelpDraft(
+            "help-${UUID.randomUUID()}",
+            form.reason,
+            form.note.trim().take(MAX_NOTE),
+            form.recipients,
+            profileId,
+        )
+        return Attempt(session.uid, form.attachLocation, draft)
+    }
+
+    private suspend fun deliver(sent: Attempt) {
+        // Decided once: a retry must send exactly what the first try sent.
+        if (!sent.prepared) {
+            val draft = sent.draft
             // Help matters more than the location: without one the request still goes out.
-            val card = current.locationCard ?: if (current.attachLocation) {
-                location.share(requestId, profileId, current.recipients).getOrNull()
+            val card = if (sent.attach) {
+                location.share(draft.requestId, draft.profileId.orEmpty(), draft.recipientAccountIds).getOrNull()
             } else {
                 null
             }
-            if (auth.currentSession.value.uid != account) return@launch
-            val note = listOfNotNull(
-                current.note.trim().take(MAX_NOTE - (card?.noteLine?.length?.plus(1) ?: 0)).takeIf { it.isNotEmpty() },
-                card?.noteLine,
-            ).joinToString("\n")
-            repository.create(HelpDraft(requestId, current.reason, note, current.recipients))
-                .onSuccess {
-                    _form.value = HelpForm()
-                    _message.value = if (current.attachLocation && card == null) {
-                        R.string.g1_s18_sent_without_location
-                    } else {
-                        R.string.g1_s18_sent
-                    }
-                }
-                .onFailure {
-                    _form.value = pending.copy(sending = false, locationCard = card)
-                    _message.value = errorMessageRes(it)
-                }
+            sent.draft = draft.copy(locationShare = card)
+            sent.prepared = true
         }
+        if (attempt !== sent || auth.currentSession.value.uid != sent.account) {
+            stopShare(sent)
+            return
+        }
+        repository.create(sent.draft)
+            .onSuccess { accepted(sent) }
+            .onFailure {
+                if (attempt !== sent) return@onFailure
+                _form.value = _form.value.copy(sending = false)
+                _message.value = errorMessageRes(it)
+                // No answer: the server may have it, so keep the same request for a retry.
+                val unknown = it is ContractError.Network || it is ContractError.Retryable
+                if (!unknown || closed) giveUp(sent)
+            }
+    }
+
+    private fun accepted(sent: Attempt) {
+        if (attempt !== sent) return
+        attempt = null
+        val card = sent.draft.locationShare
+        card?.let { location.keep(it.shareId) }
+        _form.value = HelpForm()
+        _message.value = when {
+            !sent.attach -> R.string.g1_s18_sent
+            card == null -> R.string.g1_s18_sent_without_location
+            card.expiresAtEpochMillis <= System.currentTimeMillis() -> R.string.g1_s18_sent_location_expired
+            else -> R.string.g1_s18_sent
+        }
+    }
+
+    private fun giveUp(abandoned: Attempt) {
+        if (attempt === abandoned) attempt = null
+        stopShare(abandoned)
+    }
+
+    private fun stopShare(of: Attempt) {
+        val card = of.draft.locationShare ?: return
+        appScope.launch { location.stop(card.shareId) }
+    }
+
+    override fun onCleared() {
+        closed = true
+        // A running send decides for itself once it has an answer.
+        if (!_form.value.sending) attempt?.let(::giveUp)
+    }
+
+    /** Opens the sender's location, if C24 still shows it to this account. */
+    fun openLocation(request: HelpRequest) {
+        val card = request.locationShare ?: return
+        if (request.requestId in _busy.value) return
+        _busy.update { it + request.requestId }
+        _message.value = null
+        viewModelScope.launch {
+            try {
+                location.point(card)
+                    .onSuccess { _openMap.value = it }
+                    .onFailure {
+                        _message.value = if (it is ContractError.Expired) {
+                            R.string.g1_s18_location_gone
+                        } else {
+                            errorMessageRes(it)
+                        }
+                    }
+            } finally {
+                _busy.update { it - request.requestId }
+            }
+        }
+    }
+
+    fun onMapOpened() {
+        _openMap.value = null
     }
 
     fun claim(request: HelpRequest) = act(request.requestId, R.string.g1_s18_claimed_by_you) {
@@ -263,6 +358,13 @@ class HelpViewModel @Inject constructor(
         repository.observeRequests()
             .catch { _state.value = UiState.Error(errorMessageRes(it)) }
             .collect { requests ->
+                // A lost answer: the request shows up here even though sending looked like it failed.
+                attempt?.let { sent ->
+                    val saved = requests.any {
+                        it.requestId == sent.draft.requestId && it.requesterAccountId == sent.account
+                    }
+                    if (saved) accepted(sent)
+                }
                 val ordered = requests.sortedByDescending { it.requestId == routeRequestId }
                 if (ordered.isEmpty() && callable.isEmpty()) {
                     _state.value = UiState.Empty

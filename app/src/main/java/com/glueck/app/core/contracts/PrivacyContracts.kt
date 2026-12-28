@@ -15,16 +15,23 @@ fun interface PrivacyConsentProvider {
     suspend fun aiConsent(): Result<Boolean>
 }
 
-/** Removes AI conversation data or session cache that one package holds. Returns how many items went. */
+/**
+ * Removes the AI conversation data or AI cache that one package holds for [clear]'s account, and
+ * nothing else: not other accounts' data and not files another feature is using. Returns how many
+ * items went.
+ */
 fun interface AiDataCleaner {
-    suspend fun clear(): Int
+    suspend fun clear(accountId: String): Int
 }
 
 data class AiCleanupReport(
-    val removedItems: Int,
+    /** Items removed, by cleaner name. */
+    val removed: Map<String, Int>,
     /** Names of the cleaners that failed; their data may still be there. */
     val failed: Set<String>,
-)
+) {
+    val removedItems: Int get() = removed.values.sum()
+}
 
 /** Packages that keep AI data register here, so S16 can erase it all and say what happened. */
 class AiDataCleanupRegistry {
@@ -36,12 +43,12 @@ class AiDataCleanupRegistry {
     }
 
     /** One failing cleaner does not stop the others. */
-    suspend fun clearAll(): AiCleanupReport {
-        var removed = 0
+    suspend fun clearAll(accountId: String): AiCleanupReport {
+        val removed = mutableMapOf<String, Int>()
         val failed = mutableSetOf<String>()
         cleaners.toSortedMap().forEach { (name, cleaner) ->
             try {
-                removed += cleaner.clear()
+                removed[name] = cleaner.clear(accountId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

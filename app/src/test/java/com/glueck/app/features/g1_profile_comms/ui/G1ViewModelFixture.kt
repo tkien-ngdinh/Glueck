@@ -9,11 +9,18 @@ import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
-import com.glueck.app.features.g1_profile_comms.data.HelpLocationCard
 import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
+import com.glueck.app.core.contracts.LocationPoint
+import com.glueck.app.core.contracts.LocationShareCardRef
+import com.glueck.app.core.contracts.LocationShareMode
+import com.glueck.app.core.contracts.TimelineAdapter
+import com.glueck.app.features.g1_profile_comms.data.PendingTimeline
+import com.glueck.app.features.g1_profile_comms.data.PendingTimelineStore
+import com.glueck.app.features.g1_profile_comms.model.HelpRequestRepository
+import kotlinx.coroutines.CoroutineScope
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
 import com.glueck.app.features.g1_profile_comms.data.FakeCallLauncher
@@ -78,21 +85,48 @@ abstract class G1ViewModelFixture {
     /** Stands in for GPS and C24. */
     protected class FakeLocationSharer : HelpLocationSharer {
         var available = true
+        var expiresAt = Long.MAX_VALUE
+        var point: Result<LocationPoint> = Result.success(LocationPoint(10.0, 106.0, 5f, 0, 1))
         val shared = mutableListOf<Set<String>>()
+        val kept = mutableListOf<String>()
         val stopped = mutableListOf<String>()
 
-        override suspend fun share(requestId: String, profileId: String, recipients: Set<String>): Result<HelpLocationCard> {
+        override suspend fun share(requestId: String, profileId: String, recipients: Set<String>): Result<LocationShareCardRef> {
             if (!available) return Result.failure(ContractError.Retryable("No location"))
             shared += recipients
-            return Result.success(HelpLocationCard("loc-${shared.size}", "[location]"))
+            return Result.success(
+                LocationShareCardRef("loc-${shared.size}", profileId, LocationShareMode.SNAPSHOT, 0, expiresAt),
+            )
+        }
+
+        override fun keep(shareId: String) {
+            kept += shareId
         }
 
         override suspend fun stop(shareId: String) {
             stopped += shareId
         }
+
+        override suspend fun point(card: LocationShareCardRef) = point
     }
 
     protected val location = FakeLocationSharer()
+
+    protected class MemoryPendingTimeline : PendingTimelineStore {
+        val entries = mutableListOf<PendingTimeline>()
+
+        override fun all(accountId: String) = entries.filter { it.accountId == accountId }
+
+        override fun add(entry: PendingTimeline) {
+            if (entry !in entries) entries += entry
+        }
+
+        override fun remove(entry: PendingTimeline) {
+            entries -= entry
+        }
+    }
+
+    protected val pendingTimeline = MemoryPendingTimeline()
 
     @Before
     fun setMainDispatcher() = Dispatchers.setMain(dispatcher)
@@ -128,8 +162,14 @@ abstract class G1ViewModelFixture {
         )
     }
 
-    protected fun profileViewModel(profileId: String? = null, io: CoroutineDispatcher = dispatcher) =
-        ProfileViewModel(SavedStateHandle(mapOf("profileId" to profileId)), auth, store, store, store, io)
+    protected fun profileViewModel(
+        profileId: String? = null,
+        io: CoroutineDispatcher = dispatcher,
+        timeline: TimelineAdapter = store,
+        documents: DocumentRepository = store,
+    ) = ProfileViewModel(
+        SavedStateHandle(mapOf("profileId" to profileId)), auth, store, documents, timeline, io, access, pendingTimeline,
+    )
 
     protected fun callViewModel(
         callId: String = "call-01",
@@ -143,8 +183,12 @@ abstract class G1ViewModelFixture {
 
     protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace, aiData)
 
-    protected fun helpViewModel(requestId: String = "help-01") = HelpViewModel(
-        SavedStateHandle(mapOf("requestId" to requestId)), auth, help, contacts, calls, simulator, directory, location,
+    protected fun helpViewModel(
+        requestId: String = "help-01",
+        repository: HelpRequestRepository = help,
+    ) = HelpViewModel(
+        SavedStateHandle(mapOf("requestId" to requestId)), auth, repository, contacts, calls, simulator, directory,
+        location, CoroutineScope(dispatcher),
     )
 
     protected fun offlineViewModel(profileId: String? = null, sources: DocumentRepository = store) =

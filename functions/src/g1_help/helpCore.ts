@@ -26,6 +26,15 @@ export interface HelpDoc {
   createdAtEpochMillis: number;
   respondByEpochMillis: number;
   revision: number;
+  /** C24 card reference of the sender; never coordinates. Absent when none was attached. */
+  locationShare?: LocationCard;
+}
+
+export interface LocationCard {
+  shareId: string;
+  mode: "SNAPSHOT" | "LIVE";
+  createdAtEpochMillis: number;
+  expiresAtEpochMillis: number;
 }
 
 export type HelpRequestView = HelpDoc & { requestId: string };
@@ -68,6 +77,31 @@ const record = (value: object) => value as unknown as Record<string, unknown>;
 const view = (requestId: string, doc: HelpDoc): HelpRequestView => ({ requestId, ...doc });
 const invalid = () => conflict(`A request needs an ID, 1-${MAX_RECIPIENTS} other recipients and a short note`);
 
+/** The longest C24 TTL. */
+const MAX_SHARE_MS = 60 * 60_000;
+
+/** Only the known fields are kept, so coordinates cannot ride along. */
+function parseCard(raw: unknown): LocationCard | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { shareId, mode, createdAtEpochMillis, expiresAtEpochMillis } = raw as Record<string, unknown>;
+  if (
+    !isValidOpaqueId(shareId) ||
+    (mode !== "SNAPSHOT" && mode !== "LIVE") ||
+    !Number.isSafeInteger(createdAtEpochMillis) ||
+    !Number.isSafeInteger(expiresAtEpochMillis) ||
+    (expiresAtEpochMillis as number) <= (createdAtEpochMillis as number) ||
+    (expiresAtEpochMillis as number) - (createdAtEpochMillis as number) > MAX_SHARE_MS
+  ) {
+    throw conflict("Malformed location card");
+  }
+  return {
+    shareId,
+    mode,
+    createdAtEpochMillis: createdAtEpochMillis as number,
+    expiresAtEpochMillis: expiresAtEpochMillis as number,
+  };
+}
+
 /**
  * C02: may [requester] still be helped by [helper] on this profile? Same direction as a call from
  * requester to helper; a policy of another profile does not count.
@@ -86,7 +120,14 @@ async function requireRelationship(
 export async function createHelp(
   deps: HelpDeps,
   actor: string,
-  input: { requestId?: unknown; recipientAccountIds?: unknown; profileId?: unknown; reason?: unknown; note?: unknown },
+  input: {
+    requestId?: unknown;
+    recipientAccountIds?: unknown;
+    profileId?: unknown;
+    reason?: unknown;
+    note?: unknown;
+    locationShare?: unknown;
+  },
 ): Promise<{ request: HelpRequestView; eventId: string }> {
   const { requestId, recipientAccountIds, profileId, reason, note } = input;
   if (
@@ -104,6 +145,7 @@ export async function createHelp(
   if (recipients.length < 1 || recipients.length > MAX_RECIPIENTS || recipients.includes(actor)) throw invalid();
   // Without a profile T02b has nowhere to route the push, so nobody would be told.
   if (!isValidOpaqueId(profileId)) throw forbidden("Choose a profile before asking for help");
+  const locationShare = parseCard(input.locationShare);
 
   const now = deps.now();
   const eventId = `help-created-${requestId}`;
@@ -117,6 +159,7 @@ export async function createHelp(
         existing.profileId === profileId &&
         existing.reason === reason &&
         existing.note === note &&
+        existing.locationShare?.shareId === locationShare?.shareId &&
         JSON.stringify(existing.recipientAccountIds) === JSON.stringify(recipients);
       if (!same) throw conflict("requestId reused for a different request");
       return existing;
@@ -137,6 +180,8 @@ export async function createHelp(
       createdAtEpochMillis: now,
       respondByEpochMillis: now + RESPONSE_WINDOW_MS,
       revision: 1,
+      // Firestore refuses an undefined field.
+      ...(locationShare ? { locationShare } : {}),
     };
     tx.set(requestPath(requestId), record(doc));
     tx.set(

@@ -22,12 +22,12 @@ class AssistantRepository @Inject constructor(private val consent: PrivacyConsen
 
 ## `AiDataCleanupRegistry`
 
-Gói nào giữ hội thoại hoặc cache AI thì đăng ký một `AiDataCleaner` (trả về số mục đã xóa):
+Gói nào giữ hội thoại hoặc cache AI thì đăng ký một `AiDataCleaner`. Cleaner nhận `accountId`, chỉ xóa dữ liệu AI **của tài khoản đó** thuộc miền của gói mình (không đụng tài khoản khác hay tệp tạm luồng khác đang dùng) và trả về số mục đã xóa:
 
 ```kotlin
-registry.register("c14-history") { history.deleteAll() }
+registry.register("c14-history") { accountId -> history.deleteAll(accountId) }
 ```
 
-S16 gọi `clearAll()` và báo số mục đã xóa cùng các bộ dọn bị lỗi. Một bộ dọn lỗi không chặn bộ khác.
+S16 hỏi xác nhận, gọi `clearAll(accountId)` rồi báo số mục theo từng bộ dọn và các bộ bị lỗi. Một bộ dọn lỗi không chặn bộ khác.
 
-Hiện G1 đăng ký `session-cache` (xóa `cacheDir`). C14 chưa lưu hội thoại xuống máy nên chưa đăng ký.
+Hiện chưa gói nào đăng ký: G1 không giữ dữ liệu AI, C14 chưa lưu hội thoại xuống máy (#133). Lúc này S16 báo "chưa có dữ liệu trợ lý".

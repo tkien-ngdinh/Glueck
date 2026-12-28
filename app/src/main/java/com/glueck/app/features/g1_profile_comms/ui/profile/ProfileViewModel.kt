@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentQuery
@@ -29,6 +30,8 @@ import com.glueck.app.core.contracts.TimelineEvent
 import com.glueck.app.core.contracts.TimelineItem
 import com.glueck.app.core.contracts.TimelineQuery
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.PendingTimeline
+import com.glueck.app.features.g1_profile_comms.data.PendingTimelineStore
 import com.glueck.app.features.g1_profile_comms.di.G1IoDispatcher
 import com.glueck.app.features.g1_profile_comms.ui.common.errorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,10 +44,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -58,6 +63,8 @@ data class ProfileContent(
     val timeline: List<TimelineItem>,
     /** False when the timeline source failed; the profile and its documents stay usable. */
     val timelineAvailable: Boolean = true,
+    /** Saved records that are still missing from the timeline. */
+    val pendingTimeline: Int = 0,
 )
 
 data class HistoryForm(
@@ -126,6 +133,7 @@ private const val PDF = "application/pdf"
 internal const val MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 private const val MAX_TITLE = 120
 private const val MAX_SUMMARY = 200
+private const val ACCESS_WATCH_RETRY_MILLIS = 30_000L
 
 /** S01: everything shown belongs to the T01 `activeProfileId`. */
 @HiltViewModel
@@ -136,6 +144,8 @@ class ProfileViewModel @Inject constructor(
     private val documents: DocumentRepository,
     private val timeline: TimelineAdapter,
     @param:G1IoDispatcher private val io: CoroutineDispatcher,
+    private val access: AccessChecker,
+    private val pendingTimeline: PendingTimelineStore,
 ) : ViewModel() {
 
     /** Profile named by the route; becomes the active one once, if the account may read it. */
@@ -151,6 +161,10 @@ class ProfileViewModel @Inject constructor(
     private val _evidence = MutableStateFlow<EvidenceView?>(null)
     val evidence: StateFlow<EvidenceView?> = _evidence.asStateFlow()
 
+    /** A health-history entry opened from the timeline, at the revision the event names. */
+    private val _historyView = MutableStateFlow<HealthHistoryEntry?>(null)
+    val historyView: StateFlow<HealthHistoryEntry?> = _historyView.asStateFlow()
+
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
 
@@ -164,6 +178,9 @@ class ProfileViewModel @Inject constructor(
     val filter: StateFlow<TimelineFilter> = _filter.asStateFlow()
 
     private var evidenceRead: Job? = null
+    /** The document and revision being read or shown. */
+    private var evidenceTarget: Pair<String, Long?>? = null
+    private var historyRead: Job? = null
     private var filePick: Job? = null
 
     init {
@@ -178,6 +195,7 @@ class ProfileViewModel @Inject constructor(
                     shownFor = session
                     _form.value = HistoryForm()
                     closeEvidence()
+                    closeHistory()
                     _edit.value = null
                     dismissUpload()
                     _filter.value = TimelineFilter()
@@ -185,6 +203,24 @@ class ProfileViewModel @Inject constructor(
                     _state.value = UiState.Loading
                 }
                 load(session.second)
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            auth.currentSession.map { it.uid }.distinctUntilChanged().collectLatest { uid ->
+                if (uid.isBlank()) return@collectLatest
+                access.observeAccessChanged(uid)
+                    // Without the events an open record could outlive its permission: drop it and
+                    // start watching again.
+                    .retryWhen { _, _ ->
+                        closeEvidence()
+                        closeHistory()
+                        delay(ACCESS_WATCH_RETRY_MILLIS)
+                        true
+                    }
+                    .collect { recheckOpenRecords() }
             }
         }
     }
@@ -222,6 +258,9 @@ class ProfileViewModel @Inject constructor(
         val entryId = current.entryId ?: "history-${UUID.randomUUID()}"
         val pending = current.copy(saving = true, entryId = entryId)
         _form.value = pending
+        // Noted before the write, so a killed process still knows what to publish.
+        val owed = PendingTimeline(auth.currentSession.value.uid, profileId, SourceType.HEALTH_HISTORY, entryId, 1)
+        pendingTimeline.add(owed)
         viewModelScope.launch {
             val draft = HealthHistoryDraft(
                 entryId,
@@ -232,36 +271,70 @@ class ProfileViewModel @Inject constructor(
             )
             profiles.saveHealthHistory(profileId, draft, null)
                 .onSuccess { entry ->
-                    val published = timeline.publish(
-                        TimelineEvent(
-                            targetId = profileId,
-                            scope = CareScope.PROFILE_CORE,
-                            source = SourceRef(SourceType.HEALTH_HISTORY, entryId),
-                            sourceRevision = entry.revision,
-                            timestampUtcEpochMillis = entry.recordedAtEpochMillis,
-                            summary = draft.text.take(MAX_SUMMARY),
-                        ),
-                    )
+                    val published = publish(owed, historyEvent(entry))
                     // The account or profile may have changed meanwhile; its form is not ours.
                     if (_form.value != pending) return@onSuccess
-                    // On a failed publish the draft stays: saving it again only retries the timeline.
-                    _form.value = if (published.isSuccess) {
-                        HistoryForm(kind = current.kind)
-                    } else {
-                        pending.copy(saving = false)
-                    }
-                    _message.value = if (published.isSuccess) {
-                        R.string.g1_s01_history_saved
-                    } else {
-                        R.string.g1_s01_timeline_pending
-                    }
+                    _form.value = HistoryForm(kind = current.kind)
+                    _message.value =
+                        if (published) R.string.g1_s01_history_saved else R.string.g1_s01_timeline_pending
                     retry()
                 }
                 .onFailure {
+                    forgetIfRefused(owed, it)
                     if (_form.value != pending) return@onFailure
                     _form.value = pending.copy(saving = false)
                     _message.value = errorMessageRes(it)
                 }
+        }
+    }
+
+    /** Publishes what an earlier save could not. The records themselves are not written again. */
+    fun retryTimeline() = retry()
+
+    private fun historyEvent(entry: HealthHistoryEntry) = TimelineEvent(
+        targetId = entry.profileId,
+        scope = CareScope.PROFILE_CORE,
+        source = SourceRef(SourceType.HEALTH_HISTORY, entry.draft.entryId),
+        sourceRevision = entry.revision,
+        timestampUtcEpochMillis = entry.recordedAtEpochMillis,
+        summary = entry.draft.text.take(MAX_SUMMARY),
+    )
+
+    private fun documentEvent(document: MedicalDocument) = TimelineEvent(
+        targetId = document.targetId,
+        scope = document.scope,
+        source = SourceRef(SourceType.DOCUMENT, document.documentId),
+        sourceRevision = document.revision,
+        timestampUtcEpochMillis = document.recordedAtEpochMillis,
+        summary = document.title,
+    )
+
+    private suspend fun publish(owed: PendingTimeline, event: TimelineEvent): Boolean {
+        val failure = timeline.publish(event).exceptionOrNull()
+        // A Conflict means the timeline already holds this revision or a newer one.
+        val done = failure == null || failure is ContractError.Conflict
+        if (done) pendingTimeline.remove(owed)
+        return done
+    }
+
+    /** No answer leaves the record possibly saved, so only a clear refusal drops the note. */
+    private fun forgetIfRefused(owed: PendingTimeline, error: Throwable) {
+        if (error !is ContractError.Network && error !is ContractError.Retryable) pendingTimeline.remove(owed)
+    }
+
+    /** Returns how many saved records of [profileId] are still not on the timeline. */
+    private suspend fun publishPending(profileId: String): Int {
+        val account = auth.currentSession.value.uid
+        return pendingTimeline.all(account).filter { it.profileId == profileId }.count { owed ->
+            // A record that cannot be read now (not saved yet, or access lost) stays noted.
+            val event = when (owed.sourceType) {
+                SourceType.DOCUMENT -> documents.revisions(owed.sourceId).getOrNull()
+                    ?.firstOrNull { it.revision == owed.revision }?.let(::documentEvent)
+                SourceType.HEALTH_HISTORY -> profiles.healthHistoryRevisions(profileId, owed.sourceId).getOrNull()
+                    ?.firstOrNull { it.revision == owed.revision }?.let(::historyEvent)
+                else -> null
+            }
+            event != null && !publish(owed, event)
         }
     }
 
@@ -392,19 +465,17 @@ class ProfileViewModel @Inject constructor(
                 title = current.title.trim(),
                 mimeType = current.file.mimeType,
             )
+            val owed = PendingTimeline(
+                auth.currentSession.value.uid,
+                current.profileId,
+                SourceType.DOCUMENT,
+                current.documentId,
+                1,
+            )
+            pendingTimeline.add(owed)
             val result = documents.addDocument(request, DocumentContentSource { bytes.inputStream() })
-                .mapCatching { document ->
-                    timeline.publish(
-                        TimelineEvent(
-                            targetId = document.targetId,
-                            scope = document.scope,
-                            source = SourceRef(SourceType.DOCUMENT, document.documentId),
-                            sourceRevision = document.revision,
-                            timestampUtcEpochMillis = document.recordedAtEpochMillis,
-                            summary = document.title,
-                        ),
-                    ).isSuccess
-                }
+                .onFailure { forgetIfRefused(owed, it) }
+                .mapCatching { publish(owed, documentEvent(it)) }
             // Dismissed, or the account moved on: the form on screen is no longer this upload.
             if (_upload.value != pending) {
                 retry()
@@ -412,8 +483,9 @@ class ProfileViewModel @Inject constructor(
             }
             result
                 .onSuccess { published ->
-                    _upload.value = if (published) null else pending.copy(saving = false, error = R.string.g1_s01_timeline_pending)
-                    if (published) _message.value = R.string.g1_s01_document_saved
+                    _upload.value = null
+                    _message.value =
+                        if (published) R.string.g1_s01_document_saved else R.string.g1_s01_timeline_pending
                     retry()
                 }
                 .onFailure { _upload.value = pending.copy(saving = false, error = errorMessageRes(it)) }
@@ -431,6 +503,7 @@ class ProfileViewModel @Inject constructor(
      * taken from, so no other revision may stand in for it; null means the current one.
      */
     fun openEvidence(documentId: String, revision: Long? = null) {
+        evidenceTarget = documentId to revision
         val openedFor = auth.currentSession.value.run { uid to activeProfileId }
         evidenceRead?.cancel()
         evidenceRead = viewModelScope.launch {
@@ -439,6 +512,8 @@ class ProfileViewModel @Inject constructor(
                     ?: throw ContractError.NotFound()
                 val stream = documents.openContent(documentId, document.revision).getOrThrow()
                 val bytes = withContext(io) { stream.use { it.readBytes() } }
+                // The permission may have been withdrawn while the bytes were on their way.
+                documents.document(documentId).getOrThrow()
                 val isText = document.mimeType.startsWith("text/")
                 EvidenceView(document, String(bytes).takeIf { isText }, bytes.takeUnless { isText })
             }
@@ -447,13 +522,54 @@ class ProfileViewModel @Inject constructor(
             if (auth.currentSession.value.run { uid to activeProfileId } != openedFor) return@launch
             result
                 .onSuccess { _evidence.value = it }
-                .onFailure { _message.value = errorMessageRes(it) }
+                .onFailure {
+                    evidenceTarget = null
+                    _message.value = errorMessageRes(it)
+                }
         }
     }
 
     fun closeEvidence() {
         evidenceRead?.cancel()
+        evidenceTarget = null
         _evidence.value = null
+    }
+
+    /** Opens the history entry a timeline event points to; C01 checks access. */
+    fun openHistory(entryId: String, revision: Long) {
+        val profileId = content()?.profile?.profileId ?: return
+        historyRead?.cancel()
+        historyRead = viewModelScope.launch {
+            profiles.healthHistoryRevisions(profileId, entryId)
+                .mapCatching { all -> all.firstOrNull { it.revision == revision } ?: throw ContractError.NotFound() }
+                .also { ensureActive() }
+                .onSuccess { _historyView.value = it }
+                .onFailure { _message.value = errorMessageRes(it) }
+        }
+    }
+
+    fun closeHistory() {
+        historyRead?.cancel()
+        _historyView.value = null
+    }
+
+    /** C02 changed: anything open must still be allowed, otherwise it is dropped from memory. */
+    private suspend fun recheckOpenRecords() {
+        evidenceTarget?.let { (documentId, revision) ->
+            documents.document(documentId)
+                .onSuccess { if (_evidence.value == null) openEvidence(documentId, revision) }
+                .onFailure {
+                    closeEvidence()
+                    _message.value = errorMessageRes(it)
+                }
+        }
+        _historyView.value?.let { open ->
+            profiles.healthHistoryRevisions(open.profileId, open.draft.entryId).onFailure {
+                closeHistory()
+                _message.value = errorMessageRes(it)
+            }
+        }
+        retry()
     }
 
     private suspend fun load(activeProfileId: String?) {
@@ -470,6 +586,7 @@ class ProfileViewModel @Inject constructor(
                 auth.setActiveProfile(wanted.profileId).getOrThrow()
                 return
             }
+            val waiting = publishPending(wanted.profileId)
             // The timeline has its own state: a source that is down must not hide the profile or its files.
             val filter = _filter.value
             val timelineResult = timeline.timeline(
@@ -487,6 +604,7 @@ class ProfileViewModel @Inject constructor(
                 documents = documents.documents(DocumentQuery(wanted.profileId)).getOrThrow(),
                 timeline = timelineResult.getOrNull()?.items.orEmpty(),
                 timelineAvailable = timelineResult.isSuccess,
+                pendingTimeline = waiting,
             )
         }
         _state.value = result.fold(

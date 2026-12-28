@@ -25,6 +25,7 @@ Một người trong nhóm chăm sóc nhờ người khác giúp việc (đi mua
 | `reason` | `PICK_UP_ITEMS` `TRANSPORT` `KEEP_COMPANY` `OTHER` |
 | `note` | tối đa 500 ký tự. **Không đưa vào push.** |
 | `status`, `claim {accountId, claimedAtEpochMillis}`, `revision` | trạng thái |
+| `locationShare {shareId, mode, createdAtEpochMillis, expiresAtEpochMillis}` | tùy chọn; thẻ C24 của người gửi, **không có tọa độ**; `profileId` là của yêu cầu |
 | `createdAtEpochMillis`, `respondByEpochMillis` | hạn phản hồi 15 phút; sau đó S18 nhắc người gửi liên hệ người khác |
 
 ## 4. Ghi qua server (`POST /help/*`)
@@ -33,7 +34,7 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 
 | Route | Body | Điều kiện |
 |---|---|---|
-| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` **của đúng `profileId`** cho phép người gửi → từng người nhận |
+| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note`, `locationShare?` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` **của đúng `profileId`** cho phép người gửi → từng người nhận |
 | `/help/claim` | `requestId`, `baseRevision` | là người nhận, C02 người gửi → người nhận còn hiệu lực trên hồ sơ đó, người nhận có `WRITE` (như `/help/create`), còn `WAITING` đúng `revision` |
 | `/help/cancel` | `requestId` | chỉ người gửi |
 | `/help/complete` | `requestId` | người gửi, hoặc người nhận việc khi còn đủ hai điều kiện của `/help/claim` |
@@ -63,4 +64,7 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 
 - `NEED_FOLLOW_UP` là trạng thái **suy ra trên máy**, không lưu server: `status == WAITING` và đã quá `respondByEpochMillis` (`HelpRequest.needsFollowUp`). Người gửi thấy thẻ cảnh báo kèm nút quay số.
 - Nút **Gọi điện thoại** (`Intent.ACTION_DIAL`, không điền sẵn số vì danh bạ chưa có số điện thoại) hiện khi mất mạng, gửi lỗi mạng hoặc cần theo dõi.
-- Đính vị trí: chỉ khi người gửi tự bật cho từng yêu cầu. S18 tạo một phiên C24 `SNAPSHOT` 15 phút với người nhận (tối đa 3) làm người xem. Server C18 không có trường riêng cho thẻ, nên `note` chỉ thêm một dòng báo có kèm vị trí và giờ hết hạn, không có `shareId` hay tọa độ. Không lấy được vị trí thì yêu cầu vẫn được gửi.
+- Đính vị trí: chỉ khi người gửi tự bật cho từng yêu cầu. S18 tạo một phiên C24 `SNAPSHOT` 15 phút với người nhận (tối đa 3) làm người xem và gửi `locationShare` cùng yêu cầu. Không lấy được vị trí thì yêu cầu vẫn được gửi.
+- Người nhận bấm **Xem vị trí** trên thẻ: app đọc đúng `shareId` qua `getVisibleSessions` của C24 rồi mở bản đồ. Phiên hết hạn, bị dừng hoặc thiếu quyền `LOCATION_SHARING` thì không có tọa độ.
+- Một lần gửi giữ cố định `requestId`, hồ sơ, nội dung và thẻ; thử lại gửi đúng bản đó. Không nhận được trả lời thì giữ để thử lại, và coi là thành công khi yêu cầu xuất hiện trong danh sách. Bị từ chối, sửa bản nháp, đổi hồ sơ, rời màn hoặc đổi tài khoản thì dừng phiên vị trí chưa được xác nhận.
+- Đọc vị trí máy qua `core/contracts/CurrentLocationProvider` (không phụ thuộc gói G5).

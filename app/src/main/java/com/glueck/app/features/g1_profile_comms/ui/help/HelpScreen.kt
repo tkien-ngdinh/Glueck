@@ -23,6 +23,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
+import com.glueck.app.core.contracts.LocationPoint
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.GlueckBadgeTone
@@ -116,6 +118,14 @@ fun HelpRoute(
     val openCall by viewModel.openCall.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    val openMap by viewModel.openMap.collectAsStateWithLifecycle()
+    LaunchedEffect(openMap) {
+        openMap?.let {
+            viewModel.onMapOpened()
+            openMapAt(context, it)
+        }
+    }
 
     LaunchedEffect(openCall) {
         openCall?.let {
@@ -478,6 +488,22 @@ private fun RequestCard(
         }
 
         if (request.status.isFinished) return@FigmaCard
+        request.locationShare?.let { card ->
+            if (rememberNow() < card.expiresAtEpochMillis) {
+                BodyText(stringResource(R.string.g1_s18_location_line, formatTime(card.expiresAtEpochMillis)), muted = true)
+                Gap(8)
+                PillButton(
+                    stringResource(R.string.g1_s18_open_location),
+                    { viewModel.openLocation(request) },
+                    style = PillStyle.Outline,
+                    height = 44.dp,
+                    textSize = 14,
+                    loading = busy,
+                )
+            } else {
+                BodyText(stringResource(R.string.g1_s18_location_gone), muted = true)
+            }
+        }
         Gap(10)
         ActionRow {
             @Composable
@@ -515,19 +541,20 @@ private fun rememberNow(): Long {
     return now
 }
 
-/** True while no network can reach the internet. */
+/** True until Android has verified that the default network reaches the internet. */
 @Composable
 private fun rememberIsOffline(): Boolean {
     val context = LocalContext.current
     var offline by remember { mutableStateOf(false) }
     DisposableEffect(context) {
         val manager = context.getSystemService(ConnectivityManager::class.java)
-        val internet = manager.getNetworkCapabilities(manager.activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        offline = !internet
+        // Wi-Fi without internet or behind a captive portal has INTERNET but not VALIDATED.
+        fun validated(capabilities: NetworkCapabilities?) =
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        offline = !validated(manager.getNetworkCapabilities(manager.activeNetwork))
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                offline = false
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                offline = !validated(networkCapabilities)
             }
 
             override fun onLost(network: Network) {
@@ -564,6 +591,20 @@ private fun openDialer(context: Context) {
         context.startActivity(Intent(Intent.ACTION_DIAL))
     } catch (_: ActivityNotFoundException) {
         // Devices without a dialer have nothing to open.
+    }
+}
+
+private fun openMapAt(context: Context, point: LocationPoint) {
+    val at = "${point.latitude},${point.longitude}"
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$at?q=$at")))
+    } catch (_: ActivityNotFoundException) {
+        try {
+            val web = Uri.parse("https://www.google.com/maps/search/?api=1&query=$at")
+            context.startActivity(Intent(Intent.ACTION_VIEW, web))
+        } catch (_: ActivityNotFoundException) {
+            // Nothing on the device can show a map.
+        }
     }
 }
 

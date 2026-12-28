@@ -168,7 +168,7 @@ class PrivateSpaceViewModel @Inject constructor(
         val generation = lockGeneration
         viewModelScope.launch {
             try {
-                val report = aiData.clearAll()
+                val report = aiData.clearAll(auth.currentSession.value.uid)
                 if (generation == lockGeneration) _aiCleanup.value = report
             } finally {
                 clearingAiData = false

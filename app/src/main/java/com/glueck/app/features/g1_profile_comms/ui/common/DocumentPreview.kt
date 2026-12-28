@@ -47,6 +47,8 @@ fun DocumentPreview(mimeType: String, bytes: ByteArray?, description: String) {
     val rendered = pages
     when {
         rendered == null -> Text(stringResource(R.string.g1_s19_rendering), style = MaterialTheme.typography.bodyMedium)
+        rendered.isEmpty() && mimeType == "application/pdf" && Build.VERSION.SDK_INT < Build.VERSION_CODES.O ->
+            Text(stringResource(R.string.g1_preview_pdf_android7), style = MaterialTheme.typography.bodyMedium)
         rendered.isEmpty() ->
             Text(stringResource(R.string.g1_no_preview, mimeType), style = MaterialTheme.typography.bodyMedium)
         else -> {

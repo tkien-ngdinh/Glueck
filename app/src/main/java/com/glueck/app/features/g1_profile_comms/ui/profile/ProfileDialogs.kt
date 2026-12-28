@@ -20,6 +20,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.HealthHistoryEntry
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckButtonVariant
@@ -63,6 +65,38 @@ fun EvidenceDialog(view: EvidenceView, onDismiss: () -> Unit) {
                     stringResource(R.string.g1_checksum, document.checksumSha256.take(16)),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        },
+        confirmButton = { GlueckButton(text = stringResource(R.string.action_close), onClick = onDismiss) },
+    )
+}
+
+/** A history entry at the revision a timeline event names, with its evidence when it has one. */
+@Composable
+fun HistoryDialog(entry: HealthHistoryEntry, onOpenSource: (DocumentRevisionRef) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.g1_s01_history)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm),
+            ) {
+                Text(demoText(entry.draft.entryId, entry.draft.text), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(
+                        R.string.g1_revision_by,
+                        entry.revision,
+                        accountName(entry.recordedByAccountId),
+                        formatTime(entry.recordedAtEpochMillis),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                entry.draft.sourceDocument?.let { source ->
+                    TextButton(onClick = { onOpenSource(source) }) {
+                        Text(stringResource(R.string.g1_s01_open_evidence))
+                    }
+                }
             }
         },
         confirmButton = { GlueckButton(text = stringResource(R.string.action_close), onClick = onDismiss) },

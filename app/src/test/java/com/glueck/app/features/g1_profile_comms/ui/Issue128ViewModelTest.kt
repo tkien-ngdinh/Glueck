@@ -8,7 +8,6 @@ import com.glueck.app.core.contracts.RecordSourceKind
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_VISIT_NOTE_ID
-import com.glueck.app.features.g1_profile_comms.data.clearSessionCache
 import com.glueck.app.features.g1_profile_comms.ui.help.HelpContent
 import com.glueck.app.features.g1_profile_comms.ui.privacy.PrivateSpaceViewModel
 import com.glueck.app.features.g1_profile_comms.ui.profile.MAX_UPLOAD_BYTES
@@ -18,10 +17,8 @@ import com.glueck.app.features.g1_profile_comms.ui.profile.ProfileViewModel
 import com.glueck.app.features.g1_profile_comms.ui.profile.TimelineFilter
 import com.glueck.app.features.g1_profile_comms.ui.profile.localMidnight
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker.Companion.ACTOR_FAMILY_CAREGIVER
-import java.io.File
 import java.io.IOException
 import java.util.TimeZone
-import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -174,7 +171,7 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
         viewModel.setAiConsent(true)
         assertEquals(true, privateSpace.aiConsent().getOrThrow())
 
-        aiData.register("ok") { 2 }
+        aiData.register("ok") { account -> if (account == auth.currentSession.value.uid) 2 else 0 }
         aiData.register("broken") { error("boom") }
         viewModel.clearAiData()
         assertEquals(2, viewModel.aiCleanup.value?.removedItems)
@@ -182,19 +179,6 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
 
         viewModel.lock()
         assertNull(viewModel.aiCleanup.value)
-    }
-
-    @Test
-    fun clearingTheSessionCacheRemovesTheFilesButNotTheDirectory() = runTest(dispatcher) {
-        val cache = createTempDirectory("cache").toFile()
-        File(cache, "a.pdf").writeText("a")
-        File(cache, "sub").mkdirs()
-        File(cache, "sub/b").writeText("b")
-
-        assertEquals(2, clearSessionCache(cache, dispatcher))
-        assertTrue(cache.isDirectory)
-        assertTrue(cache.list().isNullOrEmpty())
-        cache.delete()
     }
 
     @Test
@@ -210,7 +194,10 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
         viewModel.send()
         assertEquals(listOf(setOf(ACTOR_FAMILY_CAREGIVER)), location.shared)
         val sent = viewModel.state.value.data<HelpContent>().requests
-        assertTrue(sent.any { it.note == "[location]" })
+        val card = sent.single { it.locationShare != null }.locationShare
+        assertEquals("loc-1", card?.shareId)
+        assertEquals(listOf("loc-1"), location.kept)
+        assertTrue(location.stopped.isEmpty())
     }
 
     @Test

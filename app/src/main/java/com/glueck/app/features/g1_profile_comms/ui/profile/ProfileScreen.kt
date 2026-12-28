@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -159,6 +160,17 @@ fun ProfileRoute(
     }
 
     evidence?.let { EvidenceDialog(it, viewModel::closeEvidence) }
+    val historyView by viewModel.historyView.collectAsStateWithLifecycle()
+    historyView?.let {
+        HistoryDialog(
+            entry = it,
+            onOpenSource = { source ->
+                viewModel.closeHistory()
+                viewModel.openEvidence(source.documentId, source.revision)
+            },
+            onDismiss = viewModel::closeHistory,
+        )
+    }
     edit?.let { ProfileEditDialog(it, viewModel) }
     upload?.let { UploadDialog(it, viewModel) }
 }
@@ -627,6 +639,10 @@ private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewMode
         SectionTitle(R.string.g1_s01_timeline)
         val filter by viewModel.filter.collectAsStateWithLifecycle()
         TimelineFilters(filter, viewModel::setTimelineFilter)
+        if (content.pendingTimeline > 0) {
+            BodyText(stringResource(R.string.g1_s01_timeline_waiting, content.pendingTimeline), muted = true)
+            TextButton(onClick = viewModel::retryTimeline) { Text(stringResource(R.string.action_retry)) }
+        }
         if (!content.timelineAvailable) {
             BodyText(stringResource(R.string.g1_s01_timeline_unavailable), muted = true)
         } else if (content.timeline.isEmpty()) {
@@ -698,6 +714,13 @@ private fun TimelineCard(item: TimelineItem, viewModel: ProfileViewModel) {
             GlueckButton(
                 text = stringResource(R.string.g1_s01_open_evidence),
                 onClick = { viewModel.openEvidence(source.sourceId, item.event.sourceRevision) },
+                variant = GlueckButtonVariant.Secondary,
+            )
+        }
+        if (source.sourceType == SourceType.HEALTH_HISTORY) {
+            GlueckButton(
+                text = stringResource(R.string.g1_s01_open_history),
+                onClick = { viewModel.openHistory(source.sourceId, item.event.sourceRevision) },
                 variant = GlueckButtonVariant.Secondary,
             )
         }

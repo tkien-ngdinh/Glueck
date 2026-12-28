@@ -96,6 +96,7 @@ fun PrivateSpaceRoute(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val aiCleanup by viewModel.aiCleanup.collectAsStateWithLifecycle()
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmClearAi by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
 
@@ -208,6 +209,25 @@ fun PrivateSpaceRoute(
             visible = windowFocused,
         )
     }
+    if (confirmClearAi && unlocked != null) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAi = false },
+            title = { Text(stringResource(R.string.g1_s16_clear_ai)) },
+            text = { Text(stringResource(R.string.g1_s16_clear_ai_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearAi = false
+                        showData = true
+                        viewModel.clearAiData()
+                    },
+                ) { Text(stringResource(R.string.g1_delete), color = GlueckTheme.colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAi = false }) { Text(stringResource(R.string.g1_cancel)) }
+            },
+        )
+    }
     if (showData && unlocked != null) {
         AlertDialog(
             onDismissRequest = { showData = false },
@@ -220,15 +240,28 @@ fun PrivateSpaceRoute(
                         onCheckedChange = viewModel::setAiConsent,
                     )
                     Text(stringResource(R.string.g1_s16_scope_note), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = viewModel::clearAiData) {
+                    TextButton(
+                        onClick = {
+                            showData = false
+                            confirmClearAi = true
+                        },
+                    ) {
                         Text(stringResource(R.string.g1_s16_clear_ai))
                     }
                     aiCleanup?.let {
                         Text(
-                            if (it.failed.isEmpty()) {
-                                stringResource(R.string.g1_s16_ai_cleared, it.removedItems)
-                            } else {
-                                stringResource(R.string.g1_s16_ai_clear_failed, it.failed.joinToString())
+                            when {
+                                it.failed.isNotEmpty() -> stringResource(
+                                    R.string.g1_s16_ai_clear_failed,
+                                    it.removedItems,
+                                    it.failed.joinToString(),
+                                )
+                                it.removed.isEmpty() -> stringResource(R.string.g1_s16_ai_none)
+                                else -> stringResource(
+                                    R.string.g1_s16_ai_cleared,
+                                    it.removedItems,
+                                    it.removed.entries.joinToString { (name, count) -> "$name: $count" },
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                         )

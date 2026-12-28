@@ -7,6 +7,12 @@ import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.PrivacyConsentProvider
 import com.glueck.app.core.contracts.CallLauncher
+import com.glueck.app.core.contracts.CurrentLocationProvider
+import com.glueck.app.core.location.FusedCurrentLocationProvider
+import com.glueck.app.features.g1_profile_comms.data.AndroidHelpDeviceId
+import com.glueck.app.features.g1_profile_comms.data.HelpDeviceId
+import com.glueck.app.features.g1_profile_comms.data.PendingTimelineStore
+import com.glueck.app.features.g1_profile_comms.data.PrefsPendingTimelineStore
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.TimelineAdapter
@@ -14,7 +20,6 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
 import com.glueck.app.features.g1_profile_comms.data.C24HelpLocationSharer
 import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
-import com.glueck.app.features.g1_profile_comms.data.clearSessionCache
 import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceRepository
 import com.glueck.app.features.g1_profile_comms.data.FileOfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.data.OfflinePackDownloadWorker
@@ -56,12 +61,19 @@ import javax.inject.Provider
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 
 /** Dispatcher for reading document bytes. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class G1IoDispatcher
+
+/** Work that must finish although its screen closed (C18 sending). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class G1ApplicationScope
 
 /** Keystore-backed cipher for data that must survive the process (C16 notes, C19 packs). */
 @Qualifier
@@ -86,6 +98,16 @@ abstract class G1RemoteBindingsModule {
 
     @Binds
     abstract fun bindHelpLocationSharer(impl: C24HelpLocationSharer): HelpLocationSharer
+
+    @Binds
+    @Singleton
+    abstract fun bindPendingTimeline(impl: PrefsPendingTimelineStore): PendingTimelineStore
+
+    @Binds
+    abstract fun bindHelpDeviceId(impl: AndroidHelpDeviceId): HelpDeviceId
+
+    @Binds
+    abstract fun bindCurrentLocation(impl: FusedCurrentLocationProvider): CurrentLocationProvider
 }
 
 @Module
@@ -157,6 +179,11 @@ object G1DiModule {
     }
 
     @Provides
+    @Singleton
+    @G1ApplicationScope
+    fun provideApplicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Provides
     @G1IoDispatcher
     fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
@@ -199,14 +226,10 @@ object G1DiModule {
     fun providePrivacyConsentProvider(repository: PrivateSpaceRepository): PrivacyConsentProvider =
         PrivacyConsentProvider { repository.aiConsent() }
 
+    /** Packages that keep AI data register their own cleaner; G1 keeps none. */
     @Provides
     @Singleton
-    fun provideAiDataCleanupRegistry(
-        @ApplicationContext context: Context,
-        @G1IoDispatcher io: CoroutineDispatcher,
-    ): AiDataCleanupRegistry = AiDataCleanupRegistry().apply {
-        register("session-cache") { clearSessionCache(context.cacheDir, io) }
-    }
+    fun provideAiDataCleanupRegistry(): AiDataCleanupRegistry = AiDataCleanupRegistry()
 
     @Provides
     @Singleton
