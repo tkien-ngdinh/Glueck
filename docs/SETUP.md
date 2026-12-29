@@ -167,3 +167,39 @@ curl -i http://127.0.0.1:5001/glueck-app-60a0d/asia-southeast1/healthz
    curl -i https://glueck.onrender.com/healthz
    # Mong đợi: HTTP/2 200 kèm {"ok":true,"service":"glueck-backend",...}
    ```
+
+
+## 7. Contract Backend Render cho Supabase Storage (`/storage/*`) & Gemini AI (`/ai/*`) (#129)
+
+Tất cả route bên dưới chạy chung trên `https://glueck.onrender.com` (Zero-Blaze · \$0), bắt buộc gửi header `Authorization: Bearer <Firebase ID Token>` và `Content-Type: application/json`.
+
+### Biến môi trường bổ sung trên Render Dashboard
+- `SUPABASE_URL`: Project URL của Supabase (vd: `https://<ref>.supabase.co`)
+- `SUPABASE_SERVICE_ROLE_KEY`: Secret `service_role` key (chỉ đặt trên Render, tuyệt đối không đưa vào APK/repo)
+- `SUPABASE_STORAGE_BUCKET`: Tên bucket riêng tư (mặc định `glueck-private`, tắt Public)
+- `GEMINI_API_KEY`: API key từ Google AI Studio (chỉ đặt trên Render)
+- `GEMINI_MODEL`: Tùy chọn (mặc định `gemini-2.5-flash`)
+
+### A. Supabase Storage Proxy (`#130` — G1/G2/G3/G4)
+
+- **Kiểm quyền C02 phía server trước khi gọi Supabase:**
+  - `targetType = "PROFILE"`: kiểm `profiles/{targetId}.ownerAccountId` hoặc `profile_grants/PROFILE__{targetId}__{uid}` còn hiệu lực (`PROFILE_CORE`, `MEDICATION`, `VISITS_REPORTS`, `HEALTH_TRACKING`, `MATERNAL_CHILD`, `VACCINATION`, `CARE_TASKS_HANDOFF`, `EMERGENCY_CARD`).
+  - `targetType = "HOUSEHOLD"`: kiểm `households/{targetId}.ownerAccountId` hoặc `profile_grants/HOUSEHOLD__{targetId}__{uid}` (`HOUSEHOLD_INVENTORY`, `SHARED_ASSETS` kèm kiểm tra `pairedDeviceId` còn `ACTIVE`).
+  - `targetType = "CHANNEL"`: `scope = "CARE_CHAT"`, kiểm `care_chat_channels/{targetId}/members/{uid}` chưa bị gỡ (và kiểm thêm grant `CARE_CHAT` nếu kênh thuộc `CARE_ENGAGEMENT`).
+
+| Route | Request JSON | Response `200` | Mã lỗi chính |
+|---|---|---|---|
+| `POST /storage/upload` | `{ targetType, targetId, scope, mimeType, contentBase64, objectId?, engagementId?, expectedSha256? }` (file ≤ 10 MB; MIME: `image/jpeg,png,webp,heic`, `application/pdf`, `text/plain`) | `{ ok: true, objectId, targetType, targetId, scope, mimeType, sizeBytes, sha256, uploadedAtUtc }` | `401 UNAUTHENTICATED`, `403 FORBIDDEN` / `GRANT_EXPIRED`, `400 SHA256_MISMATCH` / `UNSUPPORTED_MEDIA_TYPE`, `413 PAYLOAD_TOO_LARGE` |
+| `POST /storage/download` | `{ objectId, mode?: "signed_url" \| "proxy", expiresInSeconds?: 30..300 }` (mặc định `signed_url`, TTL 120s — không cấp public URL vĩnh viễn) | `{ ok: true, objectId, mode, mimeType, sizeBytes, sha256, signedUrl?, expiresInSeconds?, contentBase64? }` | `401`, `403 FORBIDDEN` (ngay khi thu hồi grant), `404 NOT_FOUND` |
+| `POST /storage/delete` | `{ objectId }` (chỉ chủ hồ sơ/hộ gia đình, hoặc chủ kênh/người tải lên với `CARE_CHAT`) | `{ ok: true, objectId, deleted: true }` | `401`, `403 FORBIDDEN`, `404 NOT_FOUND` |
+
+### B. Gemini AI Gateway (`#133` — G5 C14 & C15)
+
+| Route | Request JSON | Response `200` | Mã lỗi chính |
+|---|---|---|---|
+| `POST /ai/assistant` | `{ profileId, query, consentUseProfileContext?: boolean, language?: "vi" \| "en", contextSummary?: { activeMedicationCount?, upcomingDoseWindow?, lowStockCount?, hasEmergencyCard? } }` | `{ ok: true, messageId, profileId, replyText, actionProposal: null \| { actionId, requestId, profileId, targetId, kind, title, summary, detail, targetScreen, items, requiresConfirmation: true, expiresAtEpochMillis }, safetyFiltered, model, generatedAtUtc }` — `kind` allowlist đúng 4 giá trị: `CREATE_MEDICATION_REMINDER`, `LOG_VITAL_NOTE`, `OPEN_EMERGENCY_CARD`, `CHECK_CABINET_STOCK` | `401`, `403 FORBIDDEN`, `400 INVALID_PAYLOAD`, `429 RATE_LIMITED`, `504 AI_TIMEOUT` |
+| `POST /ai/summarize` | `{ articleId, version?, title, body, sourceOrganization?, language?: "vi" \| "en" }` (`body` ≥ 80 ký tự; cache theo `articleId:version:sha256`) | `{ ok: true, articleId, version, contentHash, summary, isAiGenerated: true, cached, model, generatedAtUtc }` | `401`, `422 INSUFFICIENT_CONTENT`, `429 RATE_LIMITED`, `504 AI_TIMEOUT` |
+
+### C. C10-T06 Ngắt phiên gọi C11 khi đóng/hủy đợt hỗ trợ
+
+- `POST /calls/revoke-engagement`: Request `{ profileId, engagementId }` → kiểm quyền đóng đợt, gọi `revokeCall` + đóng phòng LiveKit cho toàn bộ cuộc gọi đang chạy gắn `engagementId`, trả `{ ok: true, profileId, engagementId, revokedCallIds, closedRooms }`.

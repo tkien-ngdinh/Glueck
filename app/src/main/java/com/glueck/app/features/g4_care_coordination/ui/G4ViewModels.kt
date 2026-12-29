@@ -28,7 +28,12 @@ import com.glueck.app.features.g4_care_coordination.data.PairedDeviceItem
 import com.glueck.app.features.g4_care_coordination.data.PairedDeviceStatus
 import com.glueck.app.features.g4_care_coordination.data.CareHandoffItem
 import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditAction
+import com.glueck.app.features.g4_care_coordination.data.AccessAuditEntry
 import com.glueck.app.features.g4_care_coordination.data.CreateGrantRequest
+import com.glueck.app.features.g4_care_coordination.data.EngagementClosureMode
+import com.glueck.app.features.g4_care_coordination.data.G4ClosureSideEffectsCoordinator
+import com.glueck.app.features.g4_care_coordination.data.NoOpC10ClosureBackendClient
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.data.FakeG4AccessManagementRepository
 import com.glueck.app.features.g4_care_coordination.data.G4AccessManagementRepository
@@ -90,6 +95,8 @@ private fun mapG4ErrorFeedback(
 // S02: Access Sharing & RBAC (C02) — Decoupled Health/Care Scopes vs Inventory vs CallPolicy
 // ============================================================================
 
+enum class S02AuditFilter { ALL, GRANTED, REVOKED }
+
 data class S02UiState(
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     val householdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
@@ -97,6 +104,11 @@ data class S02UiState(
     val currentActorDisplayName: String = "",
     val currentActorRole: CareRole? = null,
     val grants: List<ProfileGrant> = emptyList(),
+    val auditEntries: List<AccessAuditEntry> = emptyList(),
+    val auditLoading: Boolean = false,
+    val auditLoadError: G4FeedbackMessage? = null,
+    val auditFilter: S02AuditFilter = S02AuditFilter.ALL,
+    val selectedEngagementId: String? = null,
     val quickFillUids: Map<CareRole, String> = emptyMap(),
     val inviteeNameInput: String = "",
     val purposeInput: String = "",
@@ -110,7 +122,23 @@ data class S02UiState(
     val careTasksAccessAllowed: Boolean? = null,
     val medicationAccessAllowed: Boolean? = null,
     val feedback: G4FeedbackMessage? = null,
-)
+) {
+    val filteredAuditEntries: List<AccessAuditEntry>
+        get() = when (auditFilter) {
+            S02AuditFilter.ALL -> auditEntries
+            S02AuditFilter.GRANTED -> auditEntries.filter {
+                it.action == AccessAuditAction.GRANT_CREATED || it.action == AccessAuditAction.GRANT_UPDATED
+            }
+            S02AuditFilter.REVOKED -> auditEntries.filter {
+                it.action == AccessAuditAction.SCOPE_REVOKED ||
+                    it.action == AccessAuditAction.CALL_POLICY_REVOKED ||
+                    it.action == AccessAuditAction.GRANT_REVOKED ||
+                    it.action == AccessAuditAction.DEVICE_REVOKED ||
+                    it.action == AccessAuditAction.ENGAGEMENT_CLOSED ||
+                    it.action == AccessAuditAction.GRANT_EXPIRED
+            }
+        }
+}
 
 @HiltViewModel
 class S02AccessSharingViewModel internal constructor(
@@ -184,6 +212,7 @@ class S02AccessSharingViewModel internal constructor(
                     )
                 }
                 refreshGrants()
+                refreshAuditLogs()
             }
         }
         viewModelScope.launch {
@@ -273,6 +302,7 @@ class S02AccessSharingViewModel internal constructor(
                 includeCareTasksHandoff = state.includeCareTasksHandoff,
                 includeInventoryScope = state.includeInventoryScope,
                 includeCallPolicy = state.includeCallPolicy,
+                engagementId = if (state.selectedRole == CareRole.EXTERNAL_HELPER) state.selectedEngagementId else null,
             )
             accessRepository.createGrant(request, clock()).fold(
                 onSuccess = { refreshed ->
@@ -285,6 +315,7 @@ class S02AccessSharingViewModel internal constructor(
                         )
                     }
                     notifyAccessChangedPush(state.profileId, granteeId)
+                    refreshAuditLogs()
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -360,6 +391,7 @@ class S02AccessSharingViewModel internal constructor(
                         )
                     }
                     notifyAccessChangedPush(target.profileId, target.granteeAccountId)
+                    refreshAuditLogs()
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -386,6 +418,40 @@ class S02AccessSharingViewModel internal constructor(
                     occurredAtEpochMillis = clock(),
                     profileId = profileId,
                 ),
+            )
+        }
+    }
+
+    fun selectAuditFilter(filter: S02AuditFilter) {
+        _uiState.update { it.copy(auditFilter = filter) }
+    }
+
+    fun selectEngagementBinding(engagementId: String?) {
+        _uiState.update { it.copy(selectedEngagementId = engagementId?.trim()?.takeIf { id -> id.isNotEmpty() }) }
+    }
+
+    fun refreshAuditLogs() {
+        val state = _uiState.value
+        _uiState.update { it.copy(auditLoading = true, auditLoadError = null) }
+        viewModelScope.launch {
+            accessRepository.listAccessAudits(state.profileId, state.householdId).fold(
+                onSuccess = { entries ->
+                    _uiState.update {
+                        it.copy(
+                            auditEntries = entries,
+                            auditLoading = false,
+                            auditLoadError = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            auditLoading = false,
+                            auditLoadError = mapG4ErrorFeedback(err, R.string.g4_s02_audit_err_load),
+                        )
+                    }
+                },
             )
         }
     }
@@ -814,6 +880,8 @@ data class S10UiState(
     val newPeriodLabelInput: String = S10ScheduleDefaults.buildDefaultPeriodLabel(),
     val newEventTitleInput: String = "",
     val newEventDetailInput: String = "",
+    val callDisconnectPending: Boolean = false,
+    val callDisconnectFailed: Boolean = false,
     val feedback: G4FeedbackMessage? = null,
 ) {
     val selectedDay: S10DayOption
@@ -879,6 +947,12 @@ class S10SupportShiftsViewModel internal constructor(
     private val accessRepository: G4AccessManagementRepository,
     savedStateHandle: SavedStateHandle,
     private val backendPushDispatcher: GlueckBackendPushDispatcher? = null,
+    private val closureCoordinator: G4ClosureSideEffectsCoordinator = G4ClosureSideEffectsCoordinator(
+        closureBackendClient = NoOpC10ClosureBackendClient,
+        pushDispatcher = backendPushDispatcher,
+        appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+        clock = { System.currentTimeMillis() },
+    ),
     private val clock: () -> Long,
 ) : ViewModel() {
 
@@ -889,12 +963,14 @@ class S10SupportShiftsViewModel internal constructor(
         accessRepository: G4AccessManagementRepository,
         savedStateHandle: SavedStateHandle,
         backendPushDispatcher: GlueckBackendPushDispatcher,
+        closureCoordinator: G4ClosureSideEffectsCoordinator,
     ) : this(
         repository = repository,
         authRepository = authRepository,
         accessRepository = accessRepository,
         savedStateHandle = savedStateHandle,
         backendPushDispatcher = backendPushDispatcher,
+        closureCoordinator = closureCoordinator,
         clock = { System.currentTimeMillis() },
     )
 
@@ -928,6 +1004,21 @@ class S10SupportShiftsViewModel internal constructor(
         ),
     )
 
+    init {
+        viewModelScope.launch {
+            combine(selectedEngagementId, closureCoordinator.stateByEngagement) { engId, map ->
+                map[engId]
+            }.collect { fx ->
+                localState.update {
+                    it.copy(
+                        callDisconnectPending = fx?.disconnectingCalls == true,
+                        callDisconnectFailed = fx?.callDisconnectFailed == true,
+                    )
+                }
+            }
+        }
+    }
+
     private val sessionKeyFlow = authRepository.currentSession
         .map { if (it.isSignedIn) it.uid else "" }
         .distinctUntilChanged()
@@ -946,6 +1037,7 @@ class S10SupportShiftsViewModel internal constructor(
             emitAll(
                 repository.observeEngagements(profileId, helperScopedEngId)
                     .onEach { list ->
+                        localState.update { it.copy(loadError = null) }
                         if (list.isNotEmpty() && list.none { it.engagementId == selectedEngagementId.value }) {
                             selectedEngagementId.value = list.first().engagementId
                         }
@@ -1267,19 +1359,88 @@ class S10SupportShiftsViewModel internal constructor(
         submitScheduledProposal()
     }
 
-    fun closeEngagement() {
+    fun closeEngagement(mode: EngagementClosureMode = EngagementClosureMode.COMPLETED) {
         val engId = uiState.value.engagement?.engagementId ?: selectedEngagementId.value
+        val currentEng = uiState.value.engagement
         viewModelScope.launch {
-            repository.closeEngagement(engId, profileId).fold(
-                onSuccess = {
-                    localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s10_msg_closed)) }
-                    notifySyncHintPush(engId)
+            // Snapshot sync recipients before closing so app-scoped coordinator survives ViewModel teardown (Item 3).
+            val session = authRepository.currentSession.value
+            val syncRecipients = runCatching {
+                resolveSyncHintRecipients(engId, currentEng, session.uid)
+            }.getOrDefault(emptyList())
+
+            repository.closeOrCancelEngagement(engId, profileId, mode).fold(
+                onSuccess = { result ->
+                    val msgRes = if (mode == EngagementClosureMode.CANCELED) {
+                        R.string.g4_s10_msg_canceled
+                    } else {
+                        R.string.g4_s10_msg_closed
+                    }
+                    localState.update { it.copy(feedback = G4FeedbackMessage(msgRes)) }
+                    val accessTargets = result.revokedHelperUids.filter { it.isNotBlank() && it != session.uid }
+                    closureCoordinator.dispatchPostClosure(
+                        profileId = profileId,
+                        engagementId = engId,
+                        revokedHelperUids = accessTargets,
+                        syncRecipients = syncRecipients,
+                    )
                 },
                 onFailure = { err ->
                     localState.update {
                         it.copy(feedback = mapG4ErrorFeedback(err, R.string.g4_common_not_found))
                     }
                 },
+            )
+        }
+    }
+
+    /** Retries C11 call disconnect on Render if the previous post-closure attempt failed. */
+    fun retryCallDisconnect() {
+        val engId = uiState.value.engagement?.engagementId ?: selectedEngagementId.value
+        closureCoordinator.retryCallDisconnect(profileId, engId)
+    }
+
+    private suspend fun resolveSyncHintRecipients(
+        engagementId: String,
+        currentEng: SupportEngagementItem?,
+        currentUid: String,
+    ): List<String> {
+        if (currentUid.isBlank()) return emptyList()
+        val grants = accessRepository.listGrants(profileId, "").getOrDefault(emptyList())
+        return buildSet {
+            val ownerUid = currentEng?.ownerAccountId?.takeIf { it.isNotBlank() }
+                ?: grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+            if (!ownerUid.isNullOrBlank()) add(ownerUid)
+            grants.forEach { grant ->
+                val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                val sameEng = grant.engagementId == null || grant.engagementId == engagementId
+                val hasScope = CareScope.SUPPORT_SHIFTS in grant.scopes ||
+                    CareScope.CARE_TASKS_HANDOFF in grant.scopes
+                if (active && sameEng && hasScope && grant.granteeAccountId.isNotBlank()) {
+                    add(grant.granteeAccountId)
+                }
+            }
+            remove(currentUid)
+        }.take(20)
+    }
+
+    private fun notifyAccessRevokedOnClosure(engagementId: String, helperUids: List<String>) {
+        val dispatcher = backendPushDispatcher ?: return
+        val session = authRepository.currentSession.value
+        val targets = helperUids.filter { it.isNotBlank() && it != session.uid }.distinct().take(20)
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = targets,
+                payload = PushEventPayload(
+                    eventId = "evt-c10-close-${UUID.randomUUID()}",
+                    type = PushEventType.ACCESS_CHANGED,
+                    targetRouteId = profileId,
+                    genericTitleKey = PushGenericTitleKey.ACCESS_CHANGED,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                    engagementId = engagementId,
+                ),
             )
         }
     }

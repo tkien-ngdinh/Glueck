@@ -247,7 +247,9 @@ class FirestoreAccessChecker @Inject constructor(
         validateSessionActor(actorId)?.let { return Result.failure(it) }
 
         val filtered = policies.filter { record ->
-            (context?.profileId == null || record.profileId == context.profileId) &&
+            record.callerAccountId == callerAccountId &&
+                    record.calleeAccountId == calleeAccountId &&
+                    (context?.profileId == null || record.profileId == context.profileId) &&
                     (context?.engagementId == null ||
                             record.policy.engagementId == null ||
                             record.policy.engagementId == context.engagementId)
@@ -421,8 +423,9 @@ class FirestoreAccessChecker @Inject constructor(
             var initialized = false
             var previousById = emptyMap<String, ProfileGrant>()
             try {
-                remoteSource.observeGrantsForActor(actorId).collect { currentList ->
+                remoteSource.observeGrantsForActor(actorId).collect { rawList ->
                     validateSessionActor(actorId)?.let { throw it }
+                    val currentList = rawList.filter { it.granteeAccountId == actorId }
                     val now = requireServerNow()
                     expiryMutex.withLock {
                         pruneStaleGrantExpiryKeys(currentList, now, localEmittedExpiryKeys)
@@ -473,8 +476,11 @@ class FirestoreAccessChecker @Inject constructor(
             var initialized = false
             var previousById = emptyMap<String, CallPolicyRecord>()
             try {
-                remoteSource.observeCallPoliciesForActor(actorId).collect { currentList ->
+                remoteSource.observeCallPoliciesForActor(actorId).collect { rawList ->
                     validateSessionActor(actorId)?.let { throw it }
+                    val currentList = rawList.filter {
+                        it.callerAccountId == actorId || it.calleeAccountId == actorId
+                    }
                     val now = requireServerNow()
                     expiryMutex.withLock {
                         pruneStalePolicyExpiryKeys(currentList, now, localEmittedExpiryKeys)
@@ -582,6 +588,9 @@ class FirestoreAccessChecker @Inject constructor(
     private fun validateSessionActor(actorId: String): ContractError? {
         if (actorId.isBlank()) {
             return ContractError.Unauthenticated("Actor must be authenticated")
+        }
+        if (actorId != actorId.trim() || '/' in actorId || actorId == ".." || actorId == ".") {
+            return ContractError.Forbidden("Malformed actor UID")
         }
         val currentUid = sessionProvider.currentUid()
         if (currentUid.isNullOrBlank()) {

@@ -28,11 +28,39 @@ import javax.inject.Singleton
  * events with `isSimulated = false`.
  */
 @Singleton
-class FirebasePushEventRouter @Inject constructor(
+class FirebasePushEventRouter private constructor(
     private val authRepository: AuthRepository,
     private val accessChecker: AccessChecker,
     private val serverTimeProvider: ServerTimeProvider,
+    private val sessionProvider: AuthenticatedSessionProvider?,
+    private val enforceFirebaseSession: Boolean,
 ) : PushEventRouter {
+
+    @Inject
+    constructor(
+        authRepository: AuthRepository,
+        accessChecker: AccessChecker,
+        serverTimeProvider: ServerTimeProvider,
+        sessionProvider: AuthenticatedSessionProvider,
+    ) : this(
+        authRepository = authRepository,
+        accessChecker = accessChecker,
+        serverTimeProvider = serverTimeProvider,
+        sessionProvider = sessionProvider,
+        enforceFirebaseSession = true,
+    )
+
+    constructor(
+        authRepository: AuthRepository,
+        accessChecker: AccessChecker,
+        serverTimeProvider: ServerTimeProvider,
+    ) : this(
+        authRepository = authRepository,
+        accessChecker = accessChecker,
+        serverTimeProvider = serverTimeProvider,
+        sessionProvider = null,
+        enforceFirebaseSession = false,
+    )
 
     private val _routedEvents = MutableSharedFlow<PushRouteResult>(extraBufferCapacity = 64)
     override val routedEvents: Flow<PushRouteResult> = _routedEvents.asSharedFlow()
@@ -61,24 +89,22 @@ class FirebasePushEventRouter @Inject constructor(
     ): Result<PushRouteResult> {
         PushPayloadSanitizer.validatePayload(payload).getOrElse { return Result.failure(it) }
 
-        val session = authRepository.currentSession.value
-        if (!session.isSignedIn || session.uid.isBlank()) {
-            return Result.failure(ContractError.Unauthenticated("Sign in required to open push event"))
-        }
+        val actorUid = resolveVerifiedSessionUid().getOrElse { return Result.failure(it) }
 
-        if (payload.recipientAccountId != null && payload.recipientAccountId != session.uid) {
+        if (payload.recipientAccountId != null && payload.recipientAccountId != actorUid) {
             return Result.failure(ContractError.Forbidden("Push event does not match signed-in account"))
         }
 
         val now = serverNowEpochMillis
-            ?: serverTimeProvider.currentServerTimeMillis(session.uid)
+            ?: serverTimeProvider.currentServerTimeMillis(actorUid)
             ?: return Result.failure(
                 ContractError.Retryable("Unable to verify server time for push authorization"),
             )
+        verifySessionUnchanged(actorUid)?.let { return Result.failure(it) }
         val routeResult = when (payload.type) {
             PushEventType.CALL_INCOMING,
             PushEventType.CALL_MISSED,
-                -> routeCallEvent(session.uid, payload, now)
+                -> routeCallEvent(actorUid, payload, now)
             PushEventType.CALL_REVOKED -> Result.success(
                 buildResult(
                     payload = payload,
@@ -89,10 +115,10 @@ class FirebasePushEventRouter @Inject constructor(
             PushEventType.HELP_REQUEST_CREATED,
             PushEventType.HELP_REQUEST_CLAIMED,
             PushEventType.HELP_REQUEST_UNCLAIMED,
-                -> routeHelpRequest(session.uid, payload, now)
-            PushEventType.CHAT_MESSAGE_NEW -> routeChatMessage(session.uid, payload, now)
+                -> routeHelpRequest(actorUid, payload, now)
+            PushEventType.CHAT_MESSAGE_NEW -> routeChatMessage(actorUid, payload, now)
             PushEventType.HEALTH_THRESHOLD_EXCEEDED -> accessChecker.checkAccess(
-                actorId = session.uid,
+                actorId = actorUid,
                 profileId = payload.targetRouteId,
                 scope = CareScope.HEALTH_TRACKING,
                 action = CareAction.READ,
@@ -120,8 +146,36 @@ class FirebasePushEventRouter @Inject constructor(
             )
         }
 
+        verifySessionUnchanged(actorUid)?.let { return Result.failure(it) }
         return routeResult.onSuccess { resolved ->
             _routedEvents.emit(resolved)
+        }
+    }
+
+    private fun resolveVerifiedSessionUid(): Result<String> {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            return Result.failure(ContractError.Unauthenticated("Sign in required to open push event"))
+        }
+        val provider = sessionProvider
+        if (enforceFirebaseSession && provider != null) {
+            val firebaseUid = provider.currentUid()
+            if (firebaseUid.isNullOrBlank()) {
+                return Result.failure(ContractError.Unauthenticated("No active Firebase session for push event"))
+            }
+            if (firebaseUid != session.uid) {
+                return Result.failure(ContractError.Forbidden("Firebase UID does not match active session"))
+            }
+        }
+        return Result.success(session.uid)
+    }
+
+    private fun verifySessionUnchanged(expectedUid: String): ContractError? {
+        val current = resolveVerifiedSessionUid().getOrElse { return it as? ContractError ?: ContractError.Unauthenticated("Session ended") }
+        return if (current != expectedUid) {
+            ContractError.Forbidden("Account changed while authorizing push event")
+        } else {
+            null
         }
     }
 

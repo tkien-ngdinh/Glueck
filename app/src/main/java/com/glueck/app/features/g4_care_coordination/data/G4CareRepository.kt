@@ -288,6 +288,14 @@ interface G4CareRepository {
         engagementId: String,
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     ): Result<SupportEngagementItem>
+
+    suspend fun closeOrCancelEngagement(
+        engagementId: String,
+        profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        mode: EngagementClosureMode = EngagementClosureMode.COMPLETED,
+    ): Result<EngagementClosureResult> = closeEngagement(engagementId, profileId).map {
+        EngagementClosureResult(engagement = it, mode = mode)
+    }
     suspend fun createShift(
         engagementId: String,
         dayLabel: String,
@@ -785,6 +793,22 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             actorName = "Chủ hồ sơ",
         )
         Result.success(updated)
+    }
+
+    override suspend fun closeOrCancelEngagement(
+        engagementId: String,
+        profileId: String,
+        mode: EngagementClosureMode,
+    ): Result<EngagementClosureResult> = closeEngagement(engagementId, profileId).map { closed ->
+        val canceledShifts = shiftsFlow.value.count {
+            it.engagementId == engagementId && it.status == ShiftStatus.CANCELED
+        }
+        EngagementClosureResult(
+            engagement = closed,
+            mode = mode,
+            canceledShiftCount = canceledShifts,
+            revokedHelperUids = listOf(FakeAccessChecker.ACTOR_EXTERNAL_HELPER),
+        )
     }
 
     override suspend fun closeEngagement(

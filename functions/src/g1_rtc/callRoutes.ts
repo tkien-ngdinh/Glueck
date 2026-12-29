@@ -56,6 +56,8 @@ export interface CallRouteDeps {
   notifyIncoming: (call: CallDoc) => Promise<void>;
   /** The name an account shows to others, or null. */
   displayName: (uid: unknown) => Promise<string | null>;
+  /** Server-side resolver enriching call context with authoritative engagementId from channel or call policy. */
+  resolveEngagementId?: (callerUid: string, calleeUid: string, context: Record<string, unknown>) => Promise<string | null>;
 }
 
 const HTTP_STATUS: Record<CallError["code"], number> = {
@@ -134,6 +136,19 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
   return [
     route("/calls/start", async (req, res) => {
       const body = bodyOf(req);
+      const rawCtx =
+        typeof body.context === "object" && body.context !== null && !Array.isArray(body.context)
+          ? { ...(body.context as Record<string, unknown>) }
+          : {};
+      if (deps.resolveEngagementId && typeof body.calleeAccountId === "string") {
+        const resolvedEng = await deps.resolveEngagementId(req.auth.uid, body.calleeAccountId, rawCtx);
+        if (resolvedEng) {
+          if (typeof rawCtx.engagementId === "string" && rawCtx.engagementId.length > 0 && rawCtx.engagementId !== resolvedEng) {
+            throw new CallError("permission-denied", "Call engagementId does not match channel or policy.", "Forbidden");
+          }
+          rawCtx.engagementId = resolvedEng;
+        }
+      }
       const [callerDisplayName, calleeDisplayName] = await Promise.all([
         deps.displayName(req.auth.uid),
         deps.displayName(body.calleeAccountId),
@@ -142,7 +157,7 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
         requestId: body.requestId,
         calleeAccountId: body.calleeAccountId,
         mediaType: body.mediaType,
-        context: body.context as never,
+        context: rawCtx as never,
         callerDisplayName,
         calleeDisplayName,
       });
@@ -322,6 +337,67 @@ export function defaultCallRouteDeps(): CallRouteDeps {
     livekit: () => readLiveKitConfig(),
     closeRoom: (cfg, room) => closeRoom(cfg, room),
     notifyIncoming: incomingCallNotifier(),
+    resolveEngagementId: createEngagementIdResolver({
+      getChannel: async (channelId) => {
+        const snap = await getFirestore().collection("care_chat_channels").doc(channelId).get();
+        return snap.exists ? (snap.data() ?? {}) : null;
+      },
+      checkCallPolicy: (callerUid, calleeUid, context, nowMs) =>
+        firestorePolicyCheck(callerUid, calleeUid, context, nowMs),
+      getCallPolicyEngagementId: async (policyId) => {
+        const snap = await getFirestore().collection("call_policies").doc(policyId).get();
+        const engId = snap.exists ? snap.get("engagementId") : null;
+        return typeof engId === "string" ? engId : null;
+      },
+      getProfileGrant: async (profileId, uid) => {
+        const snap = await getFirestore().collection("profile_grants").doc(`PROFILE__${profileId}__${uid}`).get();
+        return snap.exists ? (snap.data() ?? {}) : null;
+      },
+    }),
     displayName: authDisplayName((uid) => getAuth().getUser(uid)),
+  };
+}
+
+export interface EngagementLookupStore {
+  getChannel(channelId: string): Promise<Record<string, unknown> | null>;
+  checkCallPolicy(
+    callerUid: string,
+    calleeUid: string,
+    context: Record<string, unknown>,
+    nowMs: number,
+  ): Promise<{ ok: boolean; policyId?: string }>;
+  getCallPolicyEngagementId(policyId: string): Promise<string | null>;
+  getProfileGrant(profileId: string, uid: string): Promise<Record<string, unknown> | null>;
+}
+
+/** Resolves the active C10 engagementId from channel -> call_policy -> ACTIVE profile_grant. */
+export function createEngagementIdResolver(
+  lookup: EngagementLookupStore,
+  now: () => number = Date.now,
+): NonNullable<CallRouteDeps["resolveEngagementId"]> {
+  return async (callerUid, calleeUid, context) => {
+    const channelId = typeof context.channelId === "string" ? context.channelId.trim() : "";
+    if (channelId && validId(channelId)) {
+      const ch = await lookup.getChannel(channelId);
+      if (ch && ch.type === "CARE_ENGAGEMENT" && typeof ch.engagementId === "string" && ch.engagementId.trim().length > 0) {
+        return ch.engagementId.trim();
+      }
+    }
+    const policy = await lookup.checkCallPolicy(callerUid, calleeUid, context, now());
+    if (policy.ok && policy.policyId) {
+      const engId = await lookup.getCallPolicyEngagementId(policy.policyId);
+      if (typeof engId === "string" && engId.trim().length > 0) return engId.trim();
+    }
+    const profileId = typeof context.profileId === "string" ? context.profileId.trim() : "";
+    if (profileId && validId(profileId)) {
+      for (const uid of [callerUid, calleeUid]) {
+        if (!validId(uid)) continue;
+        const g = await lookup.getProfileGrant(profileId, uid);
+        if (g && g.status === "ACTIVE" && typeof g.engagementId === "string" && g.engagementId.trim().length > 0) {
+          return g.engagementId.trim();
+        }
+      }
+    }
+    return null;
   };
 }

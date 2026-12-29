@@ -1296,15 +1296,59 @@ service cloud.firestore {
             && hasValidGrantTargetAndScopes(grantId, request.resource.data)
           ) || (
             isValidQrPairingHouseholdGrantUpdate(grantId, resource.data, request.resource.data)
+          ) || (
+            // C10-T06 (#129): grantee may self-revoke their own engagement-scoped grant on closure
+            resource.data.targetType == 'PROFILE'
+            && resource.data.granteeAccountId == currentUid()
+            && resource.data.get('engagementId', null) is string
+            && request.resource.data.status == 'REVOKED'
+            && request.resource.data.scopes is map
+            && request.resource.data.scopes.size() == 0
+            && request.resource.data.effectiveFrom == resource.data.effectiveFrom
+            && request.resource.data.get('expiresAt', null) == resource.data.get('expiresAt', null)
+            && request.resource.data.get('engagementId', null) == resource.data.get('engagementId', null)
+          ) || (
+            // C10 step 3 (#129): EXTERNAL_HELPER may strictly narrow their own unbound grant to an activating engagement
+            resource.data.targetType == 'PROFILE'
+            && resource.data.granteeAccountId == currentUid()
+            && resource.data.role == 'EXTERNAL_HELPER'
+            && resource.data.status == 'ACTIVE'
+            && resource.data.get('engagementId', null) == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['engagementId', 'revision', 'updatedAt'])
+            && request.resource.data.engagementId is string
+            && request.resource.data.engagementId.size() > 0
+            && getAfter(engagementPath(resource.data.profileId, request.resource.data.engagementId)).data.status in ['AGREED', 'ACTIVE']
           )
         );
 
       allow delete: if false;
     }
 
+    // C10 step 3 (#129): allows checking non-existent CALL__<profileId>__<caller>__<callee> by ID inside transactions.
+    function canReadMissingCallPolicy(policyId) {
+      let parts = policyId.split('__');
+      return parts.size() == 4
+        && parts[0] == 'CALL'
+        && parts[1].size() > 0
+        && (parts[2] == currentUid() || parts[3] == currentUid())
+        && (
+          isProfileOwner(parts[1])
+          || exists(profileGrantPath(parts[1], currentUid()))
+        );
+    }
+
     // CallPolicy is strictly decoupled from health/medication/inventory data scopes.
     match /call_policies/{policyId} {
-      allow read: if isSignedIn()
+      allow get: if isSignedIn()
+        && (
+          resource == null
+            ? canReadMissingCallPolicy(policyId)
+            : (resource.data.ownerAccountId == currentUid()
+                || resource.data.callerAccountId == currentUid()
+                || resource.data.calleeAccountId == currentUid())
+        );
+
+      allow list: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
             || resource.data.callerAccountId == currentUid()
             || resource.data.calleeAccountId == currentUid());
@@ -1319,13 +1363,33 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow update: if isSignedIn()
-        && resource.data.ownerAccountId == currentUid()
-        && isProfileOwner(resource.data.profileId)
         && request.resource.data.ownerAccountId == resource.data.ownerAccountId
         && request.resource.data.profileId == resource.data.profileId
         && request.resource.data.callerAccountId == resource.data.callerAccountId
         && request.resource.data.calleeAccountId == resource.data.calleeAccountId
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.ownerAccountId == currentUid()
+            && isProfileOwner(resource.data.profileId)
+          ) || (
+            // C10-T06 (#129): participant may self-revoke an engagement-scoped call policy on closure
+            (resource.data.callerAccountId == currentUid()
+              || resource.data.calleeAccountId == currentUid())
+            && resource.data.get('engagementId', null) is string
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRevoked', 'updatedAt'])
+            && request.resource.data.isRevoked == true
+          ) || (
+            // C10 step 3 (#129): helper may strictly narrow their unbound call policy to the engagement they are accepting
+            resource.data.callerAccountId == currentUid()
+            && resource.data.get('engagementId', null) == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['engagementId', 'updatedAt'])
+            && request.resource.data.engagementId is string
+            && request.resource.data.engagementId.size() > 0
+            && getAfter(profileGrantPath(resource.data.profileId, currentUid())).data.get('engagementId', null)
+                == request.resource.data.engagementId
+          )
+        );
 
       allow delete: if false;
     }
@@ -1366,8 +1430,55 @@ service cloud.firestore {
             || resource.data.actorId == currentUid());
 
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'auditId', 'ownerAccountId', 'actorId', 'targetType', 'targetId',
+          'subjectAccountId', 'deviceId', 'engagementId', 'action', 'scopes', 'occurredAt'
+        ])
+        && request.resource.data.auditId == auditId
         && request.resource.data.actorId == currentUid()
-        && request.resource.data.occurredAt == request.time;
+        && request.resource.data.occurredAt == request.time
+        && request.resource.data.ownerAccountId is string
+        && request.resource.data.targetId is string
+        && request.resource.data.targetType in ['PROFILE', 'HOUSEHOLD']
+        && request.resource.data.action in [
+          'GRANT_CREATED', 'GRANT_UPDATED', 'SCOPE_REVOKED',
+          'CALL_POLICY_REVOKED', 'GRANT_REVOKED', 'DEVICE_REVOKED',
+          'ENGAGEMENT_CLOSED', 'GRANT_EXPIRED'
+        ]
+        && request.resource.data.scopes is list
+        && request.resource.data.scopes.size() <= 16
+        && request.resource.data.scopes.hasOnly([
+          'PROFILE_CORE', 'MEDICATION', 'VISITS_REPORTS', 'HEALTH_TRACKING',
+          'MATERNAL_CHILD', 'VACCINATION', 'CARE_TASKS_HANDOFF',
+          'SUPPORT_SHIFTS', 'EMERGENCY_CARD', 'CARE_CHAT',
+          'HOUSEHOLD_INVENTORY', 'SHARED_ASSETS'
+        ])
+        && (!('subjectAccountId' in request.resource.data)
+            || (request.resource.data.subjectAccountId is string
+                && request.resource.data.subjectAccountId.matches('^[A-Za-z0-9._@-]{1,128}$')))
+        && (!('deviceId' in request.resource.data)
+            || (request.resource.data.deviceId is string
+                && request.resource.data.deviceId.matches('^[A-Za-z0-9._-]{1,128}$')))
+        && (!('engagementId' in request.resource.data)
+            || (request.resource.data.engagementId is string
+                && request.resource.data.engagementId.matches('^[A-Za-z0-9._-]{1,128}$')))
+        && (
+          (request.resource.data.targetType == 'PROFILE'
+            && isProfileOwner(request.resource.data.targetId)
+            && request.resource.data.ownerAccountId == currentUid())
+          || (request.resource.data.targetType == 'HOUSEHOLD'
+            && isHouseholdOwner(request.resource.data.targetId)
+            && request.resource.data.ownerAccountId == currentUid())
+          || (
+            request.resource.data.targetType == 'PROFILE'
+            && request.resource.data.action == 'ENGAGEMENT_CLOSED'
+            && 'engagementId' in request.resource.data
+            && exists(profilePath(request.resource.data.targetId))
+            && request.resource.data.ownerAccountId == get(profilePath(request.resource.data.targetId)).data.ownerAccountId
+            && exists(engagementPath(request.resource.data.targetId, request.resource.data.engagementId))
+            && hasSupportAccess(request.resource.data.targetId, request.resource.data.engagementId, 'WRITE')
+          )
+        );
 
       allow update, delete: if false;
     }
@@ -1729,10 +1840,37 @@ service cloud.firestore {
       // G4 C10 (#109): Support engagements with strict OWNER_SIDE <-> HELPER_SIDE confirmation,
       // active-term preservation during re-proposals, optimistic revisioning & C02 isolation
       match /engagements/{engagementId} {
-        allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+        // C10 step 3 (#129): an EXTERNAL_HELPER granted via S02 before an engagement is bound
+        // may review a PROPOSED engagement, and may only accept it by atomically binding their grant.
+        function isUnboundExternalHelperWithSupportScope(action) {
+          let grantPath = profileGrantPath(profileId, currentUid());
+          return hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', action)
+            && get(grantPath).data.get('role', '') == 'EXTERNAL_HELPER'
+            && get(grantPath).data.get('engagementId', null) == null;
+        }
+
+        function canUnboundHelperReviewProposed(action) {
+          return isUnboundExternalHelperWithSupportScope(action)
+            && resource != null
+            && resource.data.status == 'PROPOSED';
+        }
+
+        function canUnboundHelperCreateProposed() {
+          return isUnboundExternalHelperWithSupportScope('WRITE')
+            && request.resource.data.status == 'PROPOSED'
+            && request.resource.data.createdByAccountId == currentUid()
+            && request.resource.data.lastProposedSide == 'HELPER_SIDE';
+        }
+
+        allow get: if hasSupportAccess(profileId, engagementId, 'READ')
+          || canUnboundHelperReviewProposed('READ')
+          || (resource == null && isUnboundExternalHelperWithSupportScope('READ'));
+
+        allow list: if hasSupportAccess(profileId, engagementId, 'READ')
+          || canUnboundHelperReviewProposed('READ');
 
         // Always starts as PROPOSED; counterparty side must confirm before becoming ACTIVE.
-        allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+        allow create: if (hasSupportAccess(profileId, engagementId, 'WRITE') || canUnboundHelperCreateProposed())
           && request.resource.data.engagementId == engagementId
           && request.resource.data.profileId == profileId
           && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
@@ -1753,7 +1891,28 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && (!('closedAt' in request.resource.data) || request.resource.data.closedAt == null);
 
-        allow update: if hasSupportAccess(profileId, engagementId, 'WRITE')
+        allow update: if (
+            hasSupportAccess(profileId, engagementId, 'WRITE')
+            || (
+              canUnboundHelperReviewProposed('WRITE')
+              && resource.data.get('helperUid', null) in [null, currentUid()]
+              && (
+                resource.data.lastProposedSide == 'OWNER_SIDE'
+                || resource.data.lastProposedByAccountId == currentUid()
+              )
+              && (
+                (
+                  request.resource.data.status in ['AGREED', 'ACTIVE']
+                  && getAfter(profileGrantPath(profileId, currentUid())).data.get('engagementId', null) == engagementId
+                )
+                || (
+                  request.resource.data.status == 'PROPOSED'
+                  && request.resource.data.lastProposedByAccountId == currentUid()
+                  && request.resource.data.lastProposedSide == 'HELPER_SIDE'
+                )
+              )
+            )
+          )
           && resource.data.status != 'CLOSED'
           && request.resource.data.engagementId == resource.data.engagementId
           && request.resource.data.profileId == resource.data.profileId
@@ -1840,7 +1999,14 @@ service cloud.firestore {
 
         // Atomic shift claim/lock: OPEN -> CLAIMED requires paired per-user/per-day lock write via getAfter
         match /shifts/{shiftId} {
-          allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+          allow read: if hasSupportAccess(profileId, engagementId, 'READ')
+            || (
+              isUnboundExternalHelperWithSupportScope('READ')
+              && (
+                !exists(engagementPath(profileId, engagementId))
+                || get(engagementPath(profileId, engagementId)).data.status == 'PROPOSED'
+              )
+            );
 
           allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
             && exists(engagementPath(profileId, engagementId))
@@ -1914,6 +2080,40 @@ service cloud.firestore {
       // Direct field reference `resource.data.engagementId` (not .get()) ensures unfiltered list
       // queries by engagement-scoped EXTERNAL_HELPER accounts are strictly rejected.
       match /support_events/{eventId} {
+        function canUnboundHelperCreateEngagementEvent(engId) {
+          let grantPath = profileGrantPath(profileId, currentUid());
+          let engPath = engagementPath(profileId, engId);
+          return isSafeDocId(engId)
+            && hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', 'WRITE')
+            && get(grantPath).data.get('role', '') == 'EXTERNAL_HELPER'
+            && get(grantPath).data.get('engagementId', null) == null
+            && existsAfter(engPath)
+            && (
+              (
+                request.resource.data.eventType == 'ENGAGEMENT_CREATED'
+                && !exists(engPath)
+                && getAfter(engPath).data.status == 'PROPOSED'
+                && getAfter(engPath).data.createdByAccountId == currentUid()
+              )
+              || (
+                request.resource.data.eventType == 'PROPOSAL_UPDATED'
+                && exists(engPath)
+                && get(engPath).data.status == 'PROPOSED'
+                && getAfter(engPath).data.status == 'PROPOSED'
+                && getAfter(engPath).data.lastProposedByAccountId == currentUid()
+                && getAfter(engPath).data.proposalRevision == get(engPath).data.proposalRevision + 1
+              )
+              || (
+                request.resource.data.eventType == 'PROPOSAL_ACCEPTED'
+                && exists(engPath)
+                && get(engPath).data.status in ['PROPOSED', 'AGREED']
+                && getAfter(grantPath).data.get('engagementId', null) == engId
+                && getAfter(engPath).data.status in ['AGREED', 'ACTIVE']
+                && getAfter(engPath).data.acceptedByAccountId == currentUid()
+              )
+            );
+        }
+
         allow read: if isProfileOwner(profileId)
           || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'READ', resource.data.engagementId)
           || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'READ', resource.data.engagementId);
@@ -1924,6 +2124,11 @@ service cloud.firestore {
             isProfileOwner(profileId)
             || hasDocumentAccess(profileId, 'SUPPORT_SHIFTS', 'WRITE', request.resource.data.engagementId)
             || hasDocumentAccess(profileId, 'CARE_TASKS_HANDOFF', 'WRITE', request.resource.data.engagementId)
+            || (
+              request.resource.data.engagementId is string
+              && request.resource.data.engagementId.size() > 0
+              && canUnboundHelperCreateEngagementEvent(request.resource.data.engagementId)
+            )
           )
           && request.resource.data.eventId == eventId
           && request.resource.data.profileId == profileId
