@@ -30,6 +30,8 @@ import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
 import com.glueck.app.features.g4_care_coordination.ui.S02UiState
 import com.glueck.app.features.g4_care_coordination.ui.S02AccessSharingContent
+import com.glueck.app.features.g4_care_coordination.ui.S10SupportShiftsContent
+import com.glueck.app.features.g4_care_coordination.ui.S10UiState
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupContent
 import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupUiState
@@ -159,6 +161,8 @@ class G4VisualCaptureTest {
     @Test fun s10ClosureDarkEasy() = captureS10Closure(dark = true, easy = true)
     @Test fun s02AuditEmptyLightNormal() = captureS02AuditEmpty(dark = false)
     @Test fun s02AuditEmptyDarkNormal() = captureS02AuditEmpty(dark = true)
+    @Test fun s10CallDisconnectErrorLightNormal() = captureS10CallDisconnectError(dark = false)
+    @Test fun s10CallDisconnectErrorDarkNormal() = captureS10CallDisconnectError(dark = true)
 
     private fun captureS22Scanner(dark: Boolean) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -242,6 +246,34 @@ class G4VisualCaptureTest {
         val theme = if (dark) "dark" else "light"
         val mode = if (easy) "easy" else "normal"
         saveWindowScreenshot("vi_S10-CLOSURE_${theme}_${mode}.png")
+    }
+
+    private fun captureS10CallDisconnectError(dark: Boolean) {
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.easyModeManager.setEasyMode(false)
+            activity.setContent {
+                GlueckTheme(darkTheme = dark, easyMode = false) {
+                    S10SupportShiftsContent(
+                        state = S10UiState(callDisconnectFailed = true),
+                        onNavigateBack = {},
+                        onSelectDay = {},
+                        onSelectTime = {},
+                        onToggleRepeatWeekdays = {},
+                        onCounterChanged = {},
+                        onAcceptProposal = {},
+                        onSubmitScheduledProposal = {},
+                        onSubmitCounter = {},
+                        onCloseEngagement = {},
+                        onClaimShift = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("s10_call_disconnect_error_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("s10_retry_call_disconnect_btn").assertIsDisplayed()
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S10-CALL-DISCONNECT-ERR_${theme}_normal.png")
     }
 
     private fun captureS23Detail(dark: Boolean) {
