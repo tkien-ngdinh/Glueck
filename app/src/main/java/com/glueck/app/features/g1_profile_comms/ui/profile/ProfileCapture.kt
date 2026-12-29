@@ -149,6 +149,7 @@ private fun CameraCaptureDialog(onCaptured: (() -> ByteArray) -> Unit, onDismiss
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.g1_s01_take_photo)) },
         text = {
             if (failed) {

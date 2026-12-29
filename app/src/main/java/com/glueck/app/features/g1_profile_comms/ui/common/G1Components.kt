@@ -119,6 +119,8 @@ fun SectionTitle(@StringRes textRes: Int) {
     Text(
         text = stringResource(textRes),
         style = MaterialTheme.typography.titleMedium,
+        // Outside a card nothing sets the content colour, and the default is black in dark theme too.
+        color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.semantics { heading() },
     )
 }
@@ -226,6 +228,7 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(titleRes)) },
         text = { Text(text) },
         confirmButton = {
@@ -249,6 +252,7 @@ fun ConfirmDialog(
 fun TextDialog(title: String, lines: List<String>, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title) },
         text = {
             Column(

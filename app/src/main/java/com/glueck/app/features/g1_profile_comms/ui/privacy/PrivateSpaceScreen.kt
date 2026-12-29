@@ -212,6 +212,7 @@ fun PrivateSpaceRoute(
     if (confirmClearAi && unlocked != null) {
         AlertDialog(
             onDismissRequest = { confirmClearAi = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.g1_s16_clear_ai)) },
             text = { Text(stringResource(R.string.g1_s16_clear_ai_body)) },
             confirmButton = {
@@ -231,6 +232,7 @@ fun PrivateSpaceRoute(
     if (showData && unlocked != null) {
         AlertDialog(
             onDismissRequest = { showData = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.g1_s16_data_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
@@ -473,6 +475,7 @@ private fun NoteDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.alpha(if (visible) 1f else 0f),
         title = { Text(stringResource(if (isExisting) R.string.g1_s16_edit_note else R.string.g1_s16_new_note)) },
         text = {

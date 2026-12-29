@@ -14,6 +14,7 @@ import android.os.ProxyFileDescriptorCallback
 import android.os.storage.StorageManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,7 +26,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.glueck.app.R
+import com.glueck.app.core.designsystem.GlueckTheme
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +59,8 @@ fun DocumentPreview(mimeType: String, bytes: ByteArray?, description: String) {
                 Image(
                     bitmap = it.asImageBitmap(),
                     contentDescription = description,
-                    modifier = Modifier.fillMaxWidth(),
+                    // A white page would run into the white dialog around it.
+                    modifier = Modifier.fillMaxWidth().border(1.dp, GlueckTheme.colors.cardBorder),
                     contentScale = ContentScale.FillWidth,
                 )
             }

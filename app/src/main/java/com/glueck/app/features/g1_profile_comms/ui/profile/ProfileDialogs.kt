@@ -41,6 +41,7 @@ fun EvidenceDialog(view: EvidenceView, onDismiss: () -> Unit) {
     val title = demoText(document.documentId, document.title)
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title) },
         text = {
             Column(
@@ -76,6 +77,7 @@ fun EvidenceDialog(view: EvidenceView, onDismiss: () -> Unit) {
 fun HistoryDialog(entry: HealthHistoryEntry, onOpenSource: (DocumentRevisionRef) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(R.string.g1_s01_history)) },
         text = {
             Column(
@@ -115,6 +117,7 @@ private fun FormDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title) },
         text = {
             Column(
