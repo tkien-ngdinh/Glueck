@@ -1,13 +1,13 @@
 # Bằng chứng nghiệm thu issue #128 (PR #142)
 
 - **SHA mã nguồn được kiểm:** `ca61a6d`
-- **Thiết bị:** chỉ có máy ảo Pixel 7 (AVD `Pixel_7`), API 34, `x86_64`, 1080×2400. Không có máy `arm64-v8a`.
+- **Thiết bị:** chỉ có máy ảo Pixel 7 (AVD `Pixel_7`), API 34, `x86_64`, 1080×2400. Máy `arm64-v8a` do Kiên chạy, xem mục 4.
 - **Ngày chạy:** 28/12/2026; riêng các trạng thái mới ở mục 3 chụp ngày 29/12/2026 trên bản đã sửa giao diện
-- **Giới hạn thiết bị:** mọi kết quả trong tài liệu này là của API 34 `x86_64`. Không có kết quả nào cho API 37 hoặc `arm64-v8a`.
+- **Giới hạn thiết bị:** các kết quả mình chạy đều trên API 34 `x86_64`.
 
 ## 1. S16 · Xóa dữ liệu AI và `aiConsent`
 
-Hội thoại S14 nay nằm trong `AssistantSessionStore` (G5): giữ trong RAM theo tài khoản và hồ sơ, còn lại sau khi rời màn, mất khi đăng xuất hoặc tắt app. S16 xóa qua `AiDataCleanupRegistry`. Đây là **sửa chéo sang gói G5**, dùng cho tới khi C14 có kho lịch sử ở #133; **chờ @bicdiep xác nhận trong PR**.
+Hội thoại S14 nay nằm trong `AssistantSessionStore` (G5): giữ trong RAM theo tài khoản và hồ sơ, còn lại sau khi rời màn, mất khi đăng xuất hoặc tắt app. S16 xóa qua `AiDataCleanupRegistry`. Đây là **sửa chéo sang gói G5**, dùng cho tới khi C14 có kho lịch sử ở #133; Diệp [đã xác nhận tại `8df6b52`](https://github.com/tkien-ngdinh/Glueck/pull/142#pullrequestreview-6540593952).
 
 | Hành trình trên máy ảo | S14 trước | S16 báo | S14 mở lại |
 |---|---|---|---|
@@ -68,30 +68,31 @@ Khối và kiểu dáng theo Figma, nhưng ở S18 các phần thêm đẩy th�
 
 ### Trạng thái mới: frame Glueck và đối chiếu
 
-File: [`Glueck-Android-Ban-trien-khai-issue-128.fig`](https://github.com/tkien-ngdinh/Glueck/blob/8cb5e7eb3905103d4d29922bd6b2d90417b57894/docs/reviews/issue-128/Glueck-Android-Ban-trien-khai-issue-128.fig) (nhánh `review/pr142-figma`, SHA-256 `798293cc…7ef7`), làm từ bản `.fig` đã bàn giao ở commit `6d26b3c0` (xuất 11/12/2026). Trang **Glueck Android · Bản triển khai** có thêm section **"Glueck G1 · Trạng thái mới S01, S16, S18 (issue #128)"** (`2128:1`) với 24 frame. 84.130 node gốc giữ nguyên.
+Trong file Glueck chung, trang **Glueck Android · Bản triển khai** có section [**"Glueck G1 · Trạng thái mới S01, S16, S18 (issue #128)"**](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1265) (`3184:1265`) với 24 frame.
+
+Section được chép từ [bản `.fig`](https://github.com/tkien-ngdinh/Glueck/blob/2a6eef5fb930b93a182a4762a023e7dc18377920/docs/reviews/issue-128/Glueck-Android-Ban-trien-khai-issue-128.fig) ở nhánh `review/pr142-figma` (SHA-256 `6c6b3970…3826`), làm từ bản bàn giao ở commit `6d26b3c0`. Mã node trong bảng là của file chung.
 
 Mỗi ô có cặp Sáng / Tối. Phần trăm là tỷ lệ điểm ảnh lệch quá 15/255 ở cỡ 412×915 dp, không tính thanh trạng thái, thanh điều hướng hệ thống và, ở S01 không mở hộp thoại, thanh điều hướng đáy.
 
-| Trạng thái | Node Loopra nguồn | Node Glueck nguồn | Node mới trong `.fig` | Ảnh app 1080×2400 | Figma · app · overlay · diff |
-|---|---|---|---|---|---|
-| S01 · Hồ sơ và tiền sử có nguồn | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:2` / `2128:301` | [Sáng](states/app/S01-details_light.png) · [Tối](states/app/S01-details_dark.png) | [7,37%](states/diff/S01-details_light.png) / [7,55%](states/diff/S01-details_dark.png) |
-| S01 · Sửa hồ sơ | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:604` / `2128:881` | [Sáng](states/app/S01-edit_light.png) · [Tối](states/app/S01-edit_dark.png) | [9,54%](states/diff/S01-edit_light.png) / [4,28%](states/diff/S01-edit_dark.png) |
-| S01 · Kho bằng chứng và lọc dòng thời gian | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:1162` / `2128:1473` | [Sáng](states/app/S01-filter_light.png) · [Tối](states/app/S01-filter_dark.png) | [6,15%](states/diff/S01-filter_light.png) / [6,72%](states/diff/S01-filter_dark.png) |
-| S01 · Thêm bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:1788` / `2128:2078` | [Sáng](states/app/S01-upload_light.png) · [Tối](states/app/S01-upload_dark.png) | [3,89%](states/diff/S01-upload_light.png) / [4,09%](states/diff/S01-upload_dark.png) |
-| S01 · Xem trước bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:2372` / `2128:2641` | [Sáng](states/app/S01-preview_light.png) · [Tối](states/app/S01-preview_dark.png) | [17,86%](states/diff/S01-preview_light.png) / [11,01%](states/diff/S01-preview_dark.png) |
-| S16 · Ghi chú và Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:2914` / `2128:3015` | [Sáng](states/app/S16-notes_light.png) · [Tối](states/app/S16-notes_dark.png) | [5,91%](states/diff/S16-notes_light.png) / [5,99%](states/diff/S16-notes_dark.png) |
-| S16 · Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:3120` / `2128:3232` | [Sáng](states/app/S16-data_light.png) · [Tối](states/app/S16-data_dark.png) | [4,14%](states/diff/S16-data_light.png) / [3,97%](states/diff/S16-data_dark.png) |
-| S16 · Xác nhận xóa dữ liệu AI | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:3348` / `2128:3456` | [Sáng](states/app/S16-clear_light.png) · [Tối](states/app/S16-clear_dark.png) | [4,21%](states/diff/S16-clear_light.png) / [3,99%](states/diff/S16-clear_dark.png) |
-| S18 · Đính vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:3568` / `2128:3718` | [Sáng](states/app/S18-location_light.png) · [Tối](states/app/S18-location_dark.png) | [4,74%](states/diff/S18-location_light.png) / [4,79%](states/diff/S18-location_dark.png) |
-| S18 · Không có mạng | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:3872` / `2128:4023` | [Sáng](states/app/S18-offline_light.png) · [Tối](states/app/S18-offline_dark.png) | [4,87%](states/diff/S18-offline_light.png) / [4,72%](states/diff/S18-offline_dark.png) |
-| S18 · Cần theo dõi | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:4178` / `2128:4329` | [Sáng](states/app/S18-overdue_light.png) · [Tối](states/app/S18-overdue_dark.png) | [4,77%](states/diff/S18-overdue_light.png) / [4,62%](states/diff/S18-overdue_dark.png) |
-| S18 · Yêu cầu có vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:4484` / `2128:4648` | [Sáng](states/app/S18-request_light.png) · [Tối](states/app/S18-request_dark.png) | [6,78%](states/diff/S18-request_light.png) / [6,99%](states/diff/S18-request_dark.png) |
+| Trạng thái | Node Loopra nguồn | Node Glueck nguồn | Node Glueck mới (file chung) | PNG Figma 1× | Ảnh app 1080×2400 | Figma · app · overlay · diff |
+|---|---|---|---|---|---|---|
+| S01 · Hồ sơ và tiền sử có nguồn | `51:100548` / `51:110804` | `2062:215` / `2062:428` | [`3184:1266`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1266) / [`3184:1437`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1437) | [Sáng](states/figma/S01-details_light.png) · [Tối](states/figma/S01-details_dark.png) | [Sáng](states/app/S01-details_light.png) · [Tối](states/app/S01-details_dark.png) | [7,39%](states/diff/S01-details_light.png) / [7,57%](states/diff/S01-details_dark.png) |
+| S01 · Sửa hồ sơ | `51:100548` / `51:110804` | `2062:215` / `2062:428` | [`3184:1612`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1612) / [`3184:1761`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1761) | [Sáng](states/figma/S01-edit_light.png) · [Tối](states/figma/S01-edit_dark.png) | [Sáng](states/app/S01-edit_light.png) · [Tối](states/app/S01-edit_dark.png) | [9,58%](states/diff/S01-edit_light.png) / [4,33%](states/diff/S01-edit_dark.png) |
+| S01 · Kho bằng chứng và lọc dòng thời gian | `51:100548` / `51:110804` | `2062:215` / `2062:428` | [`3184:1914`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-1914) / [`3184:2097`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2097) | [Sáng](states/figma/S01-filter_light.png) · [Tối](states/figma/S01-filter_dark.png) | [Sáng](states/app/S01-filter_light.png) · [Tối](states/app/S01-filter_dark.png) | [6,18%](states/diff/S01-filter_light.png) / [6,86%](states/diff/S01-filter_dark.png) |
+| S01 · Thêm bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | [`3184:2284`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2284) / [`3184:2446`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2446) | [Sáng](states/figma/S01-upload_light.png) · [Tối](states/figma/S01-upload_dark.png) | [Sáng](states/app/S01-upload_light.png) · [Tối](states/app/S01-upload_dark.png) | [4,01%](states/diff/S01-upload_light.png) / [3,71%](states/diff/S01-upload_dark.png) |
+| S01 · Xem trước bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | [`3184:2612`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2612) / [`3184:2753`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2753) | [Sáng](states/figma/S01-preview_light.png) · [Tối](states/figma/S01-preview_dark.png) | [Sáng](states/app/S01-preview_light.png) · [Tối](states/app/S01-preview_dark.png) | [8,69%](states/diff/S01-preview_light.png) / [3,82%](states/diff/S01-preview_dark.png) |
+| S16 · Ghi chú và Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | [`3184:2898`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2898) / [`3184:2999`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-2999) | [Sáng](states/figma/S16-notes_light.png) · [Tối](states/figma/S16-notes_dark.png) | [Sáng](states/app/S16-notes_light.png) · [Tối](states/app/S16-notes_dark.png) | [5,91%](states/diff/S16-notes_light.png) / [5,98%](states/diff/S16-notes_dark.png) |
+| S16 · Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | [`3184:3104`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3104) / [`3184:3216`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3216) | [Sáng](states/figma/S16-data_light.png) · [Tối](states/figma/S16-data_dark.png) | [Sáng](states/app/S16-data_light.png) · [Tối](states/app/S16-data_dark.png) | [4,24%](states/diff/S16-data_light.png) / [3,97%](states/diff/S16-data_dark.png) |
+| S16 · Xác nhận xóa dữ liệu AI | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | [`3184:3332`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3332) / [`3184:3440`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3440) | [Sáng](states/figma/S16-clear_light.png) · [Tối](states/figma/S16-clear_dark.png) | [Sáng](states/app/S16-clear_light.png) · [Tối](states/app/S16-clear_dark.png) | [4,20%](states/diff/S16-clear_light.png) / [3,91%](states/diff/S16-clear_dark.png) |
+| S18 · Đính vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3184:3552`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3552) / [`3184:3629`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3629) | [Sáng](states/figma/S18-location_light.png) · [Tối](states/figma/S18-location_dark.png) | [Sáng](states/app/S18-location_light.png) · [Tối](states/app/S18-location_dark.png) | [4,91%](states/diff/S18-location_light.png) / [4,92%](states/diff/S18-location_dark.png) |
+| S18 · Không có mạng | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3184:3710`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3710) / [`3184:3788`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3788) | [Sáng](states/figma/S18-offline_light.png) · [Tối](states/figma/S18-offline_dark.png) | [Sáng](states/app/S18-offline_light.png) · [Tối](states/app/S18-offline_dark.png) | [4,97%](states/diff/S18-offline_light.png) / [4,58%](states/diff/S18-offline_dark.png) |
+| S18 · Cần theo dõi | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3184:3870`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3870) / [`3184:3948`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-3948) | [Sáng](states/figma/S18-overdue_light.png) · [Tối](states/figma/S18-overdue_dark.png) | [Sáng](states/app/S18-overdue_light.png) · [Tối](states/app/S18-overdue_dark.png) | [4,89%](states/diff/S18-overdue_light.png) / [4,51%](states/diff/S18-overdue_dark.png) |
+| S18 · Yêu cầu có vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3184:4030`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-4030) / [`3184:4121`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3184-4121) | [Sáng](states/figma/S18-request_light.png) · [Tối](states/figma/S18-request_dark.png) | [Sáng](states/app/S18-request_light.png) · [Tối](states/app/S18-request_dark.png) | [6,70%](states/diff/S18-request_light.png) / [6,86%](states/diff/S18-request_dark.png) |
 
 Khác biệt còn lại:
 - Viền chữ: khoảng cách chữ của Compose hẹp hơn Figma một chút, thấy rõ ở câu dài.
-- S01 · Xem trước: app còn dòng "Đã lưu tài liệu." ở nền phía sau, đẩy nội dung nền xuống khoảng 50 dp. Hộp thoại không lệch.
-- Thanh điều hướng đáy: kiểu "kính" dùng chung, có chủ đích theo `docs/UI_VISUAL_REVIEW.md`.
-- S16 · Ghi chú: tên người, ngày sửa khác vì dữ liệu mẫu.
+- Thanh điều hướng đáy: kiểu "kính" dùng chung, có chủ đích theo `docs/UI_VISUAL_REVIEW.md`. Đây là phần lệch lớn nhất ở S01 · Sửa hồ sơ và S01 · Xem trước bản Sáng.
+- Dữ liệu mẫu: tên người và ngày sửa ở S16 · Ghi chú, giờ lưu ở S01 · Xem trước.
 
 Lỗi giao diện thấy khi đối chiếu, đã sửa trong app:
 - S01 theme Tối: tiêu đề "Kho bằng chứng", "Tiền sử đã khai báo", "Dòng thời gian" bị chữ đen trên nền đen (`SectionTitle`).
@@ -100,17 +101,19 @@ Lỗi giao diện thấy khi đối chiếu, đã sửa trong app:
 
 Cần biết khi duyệt:
 - **Frame được dựng sau khi đã có code**, theo màn đang chạy, nên không phải thiết kế duyệt trước. Diff cho thấy frame và app khớp nhau; bố cục vẫn cần Kiên duyệt.
-- Section được ghi thẳng vào `.fig` bằng script. File đã giải nén và đọc lại được, nhưng **chưa mở thử trong ứng dụng Figma**.
-- Cột Figma trong ảnh diff do script vẽ từ `.fig`, không phải PNG Figma xuất. Trên 6 frame gốc có sẵn PNG Figma, script lệch 1,3–1,7% điểm ảnh theo cùng ngưỡng.
-- File chung đã có bản mới hơn (xuất 21/12). Hãy **chép riêng section này sang**, đừng thay cả file. Node sẽ đổi mã sau khi chép; mã trong bảng chỉ đúng với `.fig` này.
+- PNG Figma được xuất 1× từ chính 24 frame trong file chung, ngày 29/12/2026.
 
-Chụp lại: `Issue128StatesCaptureTest` (`s01Light`, `s01Dark`, `s16Light`, `s16Dark`, `s18Light`, `s18Dark`). Chạy từng ca S01 trong tiến trình riêng vì dữ liệu `FAKE` giữ trong RAM. Test tự bỏ `FLAG_SECURE` để chụp S16; app không đổi.
+| Nhóm ảnh app | Code app | Test chụp | Thiết bị |
+|---|---|---|---|
+| S01 · Xem trước | `2b8ef1a` | `12eb65c` (bỏ thông báo "Đã lưu tài liệu." trước khi chụp) | Pixel 7, API 34, `x86_64` |
+| Các trạng thái còn lại | `2b8ef1a` | `2b8ef1a` | Pixel 7, API 34, `x86_64` |
 
-Sau khi sửa giao diện: `testDebugUnitTest` 608/608 đạt, `lintDebug` 0 lỗi, 6 ca chụp đạt trên API 34.
+Chụp lại: `Issue128StatesCaptureTest` (`s01Light`, `s01Dark`, `s16Light`, `s16Dark`, `s18Light`, `s18Dark`). Chạy mỗi ca trong một tiến trình riêng vì dữ liệu `FAKE` giữ trong RAM. Test tự bỏ `FLAG_SECURE` để chụp S16; app không đổi.
+
+Sau khi sửa giao diện: `testDebugUnitTest` 608/608 đạt, `lintDebug` 0 lỗi, 6 ca chụp đạt trên API 34 (chạy lại với bản test `12eb65c`). App dùng tối đa khoảng 275 MB khi chạy hai ca S01; chưa tái hiện được `LOW_MEMORY` gặp trên API 37, test nay giải phóng từng ảnh ngay sau khi lưu.
 
 **Chưa đạt:**
-- Chưa có link node trong file Figma chung để gắn vào #128.
-- Toàn bộ ảnh chụp trên API 34. Mình không có máy ảo hay máy API 37, nên cần người khác đối chiếu lại trên API 37 theo quy trình.
+- Bộ ảnh chụp trên API 34. Kiên đã kiểm tay ba màn ở theme Tối trên API 37 ([review](https://github.com/tkien-ngdinh/Glueck/pull/142#pullrequestreview-6539881443)), nhưng chưa có bộ ảnh đầy đủ. Mình không có máy ảo hay máy API 37, nên cần người khác đối chiếu lại trên API 37 theo quy trình.
 
 ## 4. Release và cấu hình build
 
@@ -118,8 +121,8 @@ Sau khi sửa giao diện: `testDebugUnitTest` 608/608 đạt, `lintDebug` 0 l�
 - APK ký bằng khóa debug, cài lên máy ảo `x86_64`, không crash ở các đường sau:
   - `FAKE`: đăng nhập thử, S01 (tải và mở PDF, [ảnh](release_r8_pdf.png)), S16, S18 (chạy trên `84ad006`).
   - Firebase Emulator (Auth, Firestore, Storage): S01 tải PDF lên → mở → buộc dừng app → [mở lại](r8_emulator_s01_pdf_reopen.png), mã SHA-256 khớp tệp gốc; hành trình S14 → S16 → S14 ở mục 1. Firebase thật và S18 chưa chạy dưới R8 với Firebase.
-- APK chứa `arm64-v8a`, `armeabi-v7a`, `x86_64`. **Chưa chạy trên máy `arm64-v8a`.**
-- R8 trong PR vẫn tắt (`app/build.gradle.kts`) vì chưa chạy trên máy thật.
+- APK chứa `arm64-v8a`, `armeabi-v7a`, `x86_64`. **Máy thật `arm64-v8a`:** Kiên đã chạy bản release của `8df6b52` (R8 tắt, dữ liệu FAKE) trên Redmi Note 13 Pro, API 36, đạt smoke test S01, S16, S18 ([kết quả](https://github.com/tkien-ngdinh/Glueck/pull/142#pullrequestreview-6540150051)).
+- R8 trong PR vẫn tắt (`app/build.gradle.kts`) vì bản bật R8 chưa chạy trên máy thật.
 - Workflow `Secret & Hygiene Scan` riêng đang tắt thủ công; kết quả dùng để đối chiếu là bước quét trong Android CI.
 
 ## 5. C18 và phạm vi thay đổi
