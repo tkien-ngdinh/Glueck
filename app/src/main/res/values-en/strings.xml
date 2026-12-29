@@ -2052,7 +2052,7 @@ before shift transfer.</string>
     <string name="g4_s02_audit_act_device_revoked">Paired device revoked</string>
     <string name="g4_s02_audit_act_engagement_closed">Engagement closed &amp; access revoked</string>
     <string name="g4_s02_audit_act_grant_expired">Access grant expired</string>
-    <string name="g4_s02_audit_time_server">%1$s - Server time</string>
+    <string name="g4_s02_audit_time_server">%1$s · Server time</string>
     <string name="g4_s10_msg_canceled">Engagement canceled, C02 grant revoked, and future shifts canceled.</string>
     <string name="g4_s10_closure_title_end">End support engagement?</string>
     <string name="g4_s10_closure_title_cancel">Cancel support engagement?</string>
@@ -2077,8 +2077,8 @@ before shift transfer.</string>
     <string name="g4_s02_audit_act_grant_revoked_scoped">Revoked %1$s</string>
     <string name="g4_s02_audit_act_device_revoked_named">Revoked device %1$s</string>
     <string name="g4_s02_audit_act_grant_expired_scoped">Expired %1$s</string>
-    <string name="g4_s02_audit_subject_device">Device %1$s - %2$s</string>
-    <string name="g4_s02_audit_subject_named">%1$s - %2$s</string>
+    <string name="g4_s02_audit_subject_device">Device %1$s · %2$s</string>
+    <string name="g4_s02_audit_subject_named">%1$s · %2$s</string>
     <string name="g4_s02_scope_short_profile">profile</string>
     <string name="g4_s02_scope_short_medication">medication</string>
     <string name="g4_s02_scope_short_visits">visits</string>
@@ -2092,7 +2092,7 @@ before shift transfer.</string>
     <string name="g4_s02_scope_short_inventory">medicine cabinet</string>
     <string name="g4_s02_scope_short_assets">shared devices</string>
     <string name="g4_s02_scope_short_generic">access</string>
-    <string name="g4_s10_closure_subtitle">%1$s - %2$s</string>
+    <string name="g4_s10_closure_subtitle">%1$s · %2$s</string>
     <string name="g4_s10_err_call_disconnect">Engagement closed, but active C11 call disconnect could not reach server.</string>
     <string name="g1_preview_first_pages">Only the first %1$d pages are shown.</string>
     <string name="g1_s01_upload_unfinished">Upload not finished. Pick the same file again to complete it.</string>
@@ -2150,4 +2150,5 @@ before shift transfer.</string>
     <string name="g1_s18_offline_body">An in-app request may not reach anyone. Call someone directly.</string>
     <string name="g1_s18_dial">Make a phone call</string>
     <string name="g1_s18_location_denied">Location permission was not granted. You can still send without it.</string>
+    <string name="g4_s02_audit_today">Today, %1$s</string>
 </resources>

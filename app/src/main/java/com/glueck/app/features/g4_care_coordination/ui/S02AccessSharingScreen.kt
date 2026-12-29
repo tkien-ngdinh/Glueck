@@ -1031,10 +1031,17 @@ private fun S02AuditRowCard(
         entry.subjectDisplayName.isNotBlank() -> stringResource(R.string.g4_s02_audit_subject_named, entry.subjectDisplayName, shortUid)
         else -> shortUid
     }
-    val timeText = remember(entry.occurredAtEpochMillis) {
-        if (entry.occurredAtEpochMillis <= 0L) "--:--"
-        else SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.getDefault()).format(Date(entry.occurredAtEpochMillis))
+    val isToday = remember(entry.occurredAtEpochMillis) {
+        entry.occurredAtEpochMillis > 0L && android.text.format.DateUtils.isToday(entry.occurredAtEpochMillis)
     }
+    val rawTime = remember(entry.occurredAtEpochMillis, isToday) {
+        when {
+            entry.occurredAtEpochMillis <= 0L -> "--:--"
+            isToday -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(entry.occurredAtEpochMillis))
+            else -> SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.getDefault()).format(Date(entry.occurredAtEpochMillis))
+        }
+    }
+    val timeText = if (isToday) stringResource(R.string.g4_s02_audit_today, rawTime) else rawTime
 
     Surface(
         shape = RoundedCornerShape(20.dp),

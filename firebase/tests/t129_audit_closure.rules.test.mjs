@@ -7,8 +7,12 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
+  where,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -385,5 +389,232 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
       }),
     );
     await assertFails(updateDoc(validRef, { action: "GRANT_REVOKED" }));
+  });
+
+  it("Item 1 missing call_policies: both owner and helper succeed in app tx order reading non-existent call_policies", async () => {
+    const ownerDb = testEnv.authenticatedContext(OWNER).firestore();
+    const helperDb = testEnv.authenticatedContext(HELPER).firestore();
+
+    // Case A: Owner accepts helper proposal when call_policies does NOT exist yet
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-nocp-owner"), {
+        engagementId: "eng-nocp-owner",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        createdByAccountId: HELPER,
+        lastProposedByAccountId: HELPER,
+        lastProposedSide: "HELPER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Hỗ trợ ca sáng",
+        periodLabel: "29/12 - 05/01",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
+      await setDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`), {
+        targetType: "PROFILE",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        granteeAccountId: HELPER,
+        role: "EXTERNAL_HELPER",
+        purpose: "S02",
+        status: "ACTIVE",
+        scopes: { PROFILE_CORE: ["READ"], SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        effectiveFrom: serverTimestamp(),
+        expiresAt: null,
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await assertSucceeds(
+      runTransaction(ownerDb, async (tx) => {
+        const engRef = doc(ownerDb, "profiles", PROFILE_ID, "engagements", "eng-nocp-owner");
+        const grantRef = doc(ownerDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        const policyRef = doc(ownerDb, "call_policies", `CALL__${PROFILE_ID}__${HELPER}__${OWNER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        const policySnap = await tx.get(policyRef); // MUST NOT fail with permission-denied
+        assert.equal(policySnap.exists(), false);
+        tx.update(engRef, {
+          status: "ACTIVE",
+          acceptedByAccountId: OWNER,
+          helperUid: HELPER,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(grantRef, {
+          engagementId: "eng-nocp-owner",
+          revision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(policyRef, {
+          ownerAccountId: OWNER,
+          profileId: PROFILE_ID,
+          callerAccountId: HELPER,
+          calleeAccountId: OWNER,
+          engagementId: "eng-nocp-owner",
+          allowedAudio: true,
+          allowedVideo: true,
+          canInitiate: true,
+          canReceive: true,
+          isRevoked: false,
+          effectiveFrom: serverTimestamp(),
+          expiresAt: null,
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // Case B: Helper accepts owner proposal when call_policies does NOT exist yet
+    const HELPER2 = "uid-helper2-129";
+    const helper2Db = testEnv.authenticatedContext(HELPER2).firestore();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-nocp-helper"), {
+        engagementId: "eng-nocp-helper",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        createdByAccountId: OWNER,
+        lastProposedByAccountId: OWNER,
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Chị Lan",
+        scopeSummary: "Hỗ trợ ca tối",
+        periodLabel: "29/12 - 05/01",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
+      await setDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`), {
+        targetType: "PROFILE",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        granteeAccountId: HELPER2,
+        role: "EXTERNAL_HELPER",
+        purpose: "S02",
+        status: "ACTIVE",
+        scopes: { PROFILE_CORE: ["READ"], SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        effectiveFrom: serverTimestamp(),
+        expiresAt: null,
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await assertSucceeds(
+      runTransaction(helper2Db, async (tx) => {
+        const engRef = doc(helper2Db, "profiles", PROFILE_ID, "engagements", "eng-nocp-helper");
+        const grantRef = doc(helper2Db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`);
+        const policyRef = doc(helper2Db, "call_policies", `CALL__${PROFILE_ID}__${HELPER2}__${OWNER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        const policySnap = await tx.get(policyRef); // MUST NOT fail with permission-denied
+        assert.equal(policySnap.exists(), false);
+        tx.update(engRef, {
+          status: "ACTIVE",
+          acceptedByAccountId: HELPER2,
+          helperUid: HELPER2,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(grantRef, {
+          engagementId: "eng-nocp-helper",
+          revision: 2,
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // Stranger STILL cannot read missing call_policy
+    const strangerDb = testEnv.authenticatedContext(STRANGER).firestore();
+    await assertFails(getDoc(doc(strangerDb, "call_policies", `CALL__${PROFILE_ID}__${HELPER2}__${OWNER}`)));
+  });
+
+  it("Item 3 S02->S10 flow: unbound EXTERNAL_HELPER queries PROPOSED engagements with status filter and creates a PROPOSED engagement + event", async () => {
+    const helperDb = testEnv.authenticatedContext(HELPER).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`), {
+        targetType: "PROFILE",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        granteeAccountId: HELPER,
+        role: "EXTERNAL_HELPER",
+        purpose: "S02 cấp quyền chưa gắn đợt",
+        status: "ACTIVE",
+        scopes: { PROFILE_CORE: ["READ"], SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        effectiveFrom: serverTimestamp(),
+        expiresAt: null,
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-prop-1"), {
+        engagementId: "eng-prop-1",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        createdByAccountId: OWNER,
+        lastProposedByAccountId: OWNER,
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Cô Mai",
+        scopeSummary: "Đề xuất từ chủ hồ sơ",
+        periodLabel: "29/12 - 05/01",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
+    });
+
+    // Exact app query: where("status", "==", "PROPOSED")
+    const q = query(
+      collection(helperDb, "profiles", PROFILE_ID, "engagements"),
+      where("status", "==", "PROPOSED"),
+    );
+    const snap = await assertSucceeds(getDocs(q));
+    assert.equal(snap.size, 1);
+    assert.equal(snap.docs[0].id, "eng-prop-1");
+
+    // Also can read shifts of the PROPOSED engagement while reviewing
+    await assertSucceeds(getDocs(collection(helperDb, "profiles", PROFILE_ID, "engagements", "eng-prop-1", "shifts")));
+
+    // Unbound helper can create a new PROPOSED engagement
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const newEngRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-helper-prop");
+        tx.set(newEngRef, {
+          engagementId: "eng-helper-prop",
+          profileId: PROFILE_ID,
+          ownerAccountId: OWNER,
+          createdByAccountId: HELPER,
+          helperUid: HELPER,
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          pendingScopeSummary: null,
+          helperName: "Cô Mai",
+          scopeSummary: "Helper tự đề xuất lịch",
+          periodLabel: "30/12 - 06/01",
+          status: "PROPOSED",
+          proposalRevision: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          closedAt: null,
+        });
+
+      }),
+    );
   });
 });

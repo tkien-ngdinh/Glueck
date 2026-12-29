@@ -1324,9 +1324,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // C10 step 3 (#129): allows checking non-existent CALL__<profileId>__<caller>__<callee> by ID inside transactions.
+    function canReadMissingCallPolicy(policyId) {
+      let parts = policyId.split('__');
+      return parts.size() == 4
+        && parts[0] == 'CALL'
+        && parts[1].size() > 0
+        && (parts[2] == currentUid() || parts[3] == currentUid())
+        && (
+          isProfileOwner(parts[1])
+          || exists(profileGrantPath(parts[1], currentUid()))
+        );
+    }
+
     // CallPolicy is strictly decoupled from health/medication/inventory data scopes.
     match /call_policies/{policyId} {
-      allow read: if isSignedIn()
+      allow get: if isSignedIn()
+        && (
+          resource == null
+            ? canReadMissingCallPolicy(policyId)
+            : (resource.data.ownerAccountId == currentUid()
+                || resource.data.callerAccountId == currentUid()
+                || resource.data.calleeAccountId == currentUid())
+        );
+
+      allow list: if isSignedIn()
         && (resource.data.ownerAccountId == currentUid()
             || resource.data.callerAccountId == currentUid()
             || resource.data.calleeAccountId == currentUid());
@@ -1820,20 +1842,31 @@ service cloud.firestore {
       match /engagements/{engagementId} {
         // C10 step 3 (#129): an EXTERNAL_HELPER granted via S02 before an engagement is bound
         // may review a PROPOSED engagement, and may only accept it by atomically binding their grant.
-        function canUnboundHelperReviewProposed(action) {
+        function isUnboundExternalHelperWithSupportScope(action) {
           let grantPath = profileGrantPath(profileId, currentUid());
           return hasProfileScopeAction(profileId, 'SUPPORT_SHIFTS', action)
             && get(grantPath).data.get('role', '') == 'EXTERNAL_HELPER'
-            && get(grantPath).data.get('engagementId', null) == null
+            && get(grantPath).data.get('engagementId', null) == null;
+        }
+
+        function canUnboundHelperReviewProposed(action) {
+          return isUnboundExternalHelperWithSupportScope(action)
             && resource != null
             && resource.data.status == 'PROPOSED';
+        }
+
+        function canUnboundHelperCreateProposed() {
+          return isUnboundExternalHelperWithSupportScope('WRITE')
+            && request.resource.data.status == 'PROPOSED'
+            && request.resource.data.createdByAccountId == currentUid()
+            && request.resource.data.lastProposedSide == 'HELPER_SIDE';
         }
 
         allow read: if hasSupportAccess(profileId, engagementId, 'READ')
           || canUnboundHelperReviewProposed('READ');
 
         // Always starts as PROPOSED; counterparty side must confirm before becoming ACTIVE.
-        allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
+        allow create: if (hasSupportAccess(profileId, engagementId, 'WRITE') || canUnboundHelperCreateProposed())
           && request.resource.data.engagementId == engagementId
           && request.resource.data.profileId == profileId
           && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
@@ -1948,7 +1981,12 @@ service cloud.firestore {
 
         // Atomic shift claim/lock: OPEN -> CLAIMED requires paired per-user/per-day lock write via getAfter
         match /shifts/{shiftId} {
-          allow read: if hasSupportAccess(profileId, engagementId, 'READ');
+          allow read: if hasSupportAccess(profileId, engagementId, 'READ')
+            || (
+              isUnboundExternalHelperWithSupportScope('READ')
+              && exists(engagementPath(profileId, engagementId))
+              && get(engagementPath(profileId, engagementId)).data.status == 'PROPOSED'
+            );
 
           allow create: if hasSupportAccess(profileId, engagementId, 'WRITE')
             && exists(engagementPath(profileId, engagementId))

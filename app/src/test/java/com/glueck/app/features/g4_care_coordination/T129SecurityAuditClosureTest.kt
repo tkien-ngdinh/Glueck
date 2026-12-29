@@ -222,4 +222,52 @@ class T129SecurityAuditClosureTest {
         assertTrue(result.canceledShiftCount >= 0)
         assertNull(null)
     }
+
+    @Test
+    fun `Item 2 - preserves engagementId when S02 re-grants an active EXTERNAL_HELPER mid-engagement`() = runTest {
+        val checker = FakeAccessChecker()
+        val repo = FakeG4AccessManagementRepository(checker)
+
+        // Initial grant bound to eng-active-2
+        repo.createGrant(
+            CreateGrantRequest(
+                profileId = "profile-self-001",
+                householdId = "hh-default-01",
+                granteeAccountId = "uid-helper-mid",
+                role = CareRole.EXTERNAL_HELPER,
+                purpose = "Đợt đang hoạt động",
+                ttlDays = 7,
+                includeHealthRead = true,
+                includeMedicationConfirm = false,
+                includeCareTasksHandoff = true,
+                includeInventoryScope = false,
+                includeCallPolicy = true,
+                engagementId = "eng-active-2",
+            ),
+            nowEpochMillis = 1_798_500_000_000L,
+        ).getOrThrow()
+
+        // Owner re-grants on S02 mid-engagement (engagementId = null) to add medication confirm
+        val updated = repo.createGrant(
+            CreateGrantRequest(
+                profileId = "profile-self-001",
+                householdId = "hh-default-01",
+                granteeAccountId = "uid-helper-mid",
+                role = CareRole.EXTERNAL_HELPER,
+                purpose = "Bổ sung quyền xem thuốc giữa đợt",
+                ttlDays = 14,
+                includeHealthRead = true,
+                includeMedicationConfirm = true,
+                includeCareTasksHandoff = true,
+                includeInventoryScope = false,
+                includeCallPolicy = true,
+                engagementId = null,
+            ),
+            nowEpochMillis = 1_798_500_100_000L,
+        ).getOrThrow()
+
+        val helperGrant = updated.first { it.granteeAccountId == "uid-helper-mid" }
+        assertEquals("eng-active-2", helperGrant.engagementId)
+        assertEquals("eng-active-2", helperGrant.callPolicy?.engagementId)
+    }
 }

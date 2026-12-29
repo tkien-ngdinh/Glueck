@@ -228,6 +228,41 @@ fun S10SupportShiftsContent(
 
             G4FeedbackBanner(state.feedback)
 
+            if (state.callDisconnectFailed) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = extended.dangerContainer,
+                    border = BorderStroke(1.dp, extended.danger.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("s10_call_disconnect_error_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_s10_err_call_disconnect),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                            color = extended.onDangerContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        )
+                        GlueckButton(
+                            text = stringResource(R.string.g4_s02_audit_retry_btn),
+                            onClick = onRetryCallDisconnect,
+                            enabled = !state.callDisconnectPending,
+                            variant = GlueckButtonVariant.Danger,
+                            modifier = Modifier.testTag("s10_retry_call_disconnect_btn"),
+                        )
+                    }
+                }
+            }
+
             // Hero Gradient Shift Proposal Card
             val heroShape = RoundedCornerShape(26.dp)
             Surface(

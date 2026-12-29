@@ -408,25 +408,58 @@ class FirestoreG4CareRepository @Inject constructor(
             return@callbackFlow
         }
 
-        val registration = firestore.collection(COLLECTION_PROFILES)
+        // Item 3 (#129): check caller's grant first so unbound EXTERNAL_HELPER queries only
+        // `status == "PROPOSED"` (avoiding PERMISSION_DENIED on unfiltered collection reads).
+        val grantDoc = runCatching {
+            firestore.collection(COLLECTION_PROFILE_GRANTS)
+                .document("PROFILE__${profileId}__${session.uid}")
+                .get(Source.SERVER)
+                .await()
+        }.getOrNull()
+
+        val grantRole = grantDoc?.takeIf { it.exists() }?.getString("role")
+        val boundEngagementId = grantDoc?.takeIf { it.exists() }?.getString("engagementId")
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (grantRole == CareRole.EXTERNAL_HELPER.name && boundEngagementId != null) {
+            val reg = engagementRef(profileId, boundEngagementId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        close(mapFirestoreError(error))
+                        return@addSnapshotListener
+                    }
+                    val item = snapshot?.takeIf { it.exists() }?.toSupportEngagementItem(profileId)
+                    trySend(listOfNotNull(item))
+                }
+            awaitClose { reg.remove() }
+            return@callbackFlow
+        }
+
+        val engagementsCol = firestore.collection(COLLECTION_PROFILES)
             .document(profileId)
             .collection(COLLECTION_ENGAGEMENTS)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    close(mapFirestoreError(error))
-                    return@addSnapshotListener
-                }
-                val list = snapshot?.documents
-                    ?.mapNotNull { doc ->
-                        val item = doc.toSupportEngagementItem(profileId) ?: return@mapNotNull null
-                        val ts = doc.readEpochMillis("updatedAt") ?: doc.readEpochMillis("createdAt") ?: 0L
-                        ts to item
-                    }
-                    ?.sortedWith(compareByDescending<Pair<Long, SupportEngagementItem>> { it.first }.thenBy { it.second.engagementId })
-                    ?.map { it.second }
-                    .orEmpty()
-                trySend(list)
+        val query = if (grantRole == CareRole.EXTERNAL_HELPER.name) {
+            engagementsCol.whereEqualTo("status", EngagementStatus.PROPOSED.name)
+        } else {
+            engagementsCol
+        }
+
+        val registration = query.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(mapFirestoreError(error))
+                return@addSnapshotListener
             }
+            val list = snapshot?.documents
+                ?.mapNotNull { doc ->
+                    val item = doc.toSupportEngagementItem(profileId) ?: return@mapNotNull null
+                    val ts = doc.readEpochMillis("updatedAt") ?: doc.readEpochMillis("createdAt") ?: 0L
+                    ts to item
+                }
+                ?.sortedWith(compareByDescending<Pair<Long, SupportEngagementItem>> { it.first }.thenBy { it.second.engagementId })
+                ?.map { it.second }
+                .orEmpty()
+            trySend(list)
+        }
         awaitClose { registration.remove() }
     }
 
