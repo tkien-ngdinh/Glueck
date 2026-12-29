@@ -4,10 +4,13 @@
  * Security invariants:
  * - Every upload, download, and delete verifies C02 permissions server-side against
  *   Firestore ownership, `profile_grants` (PROFILE / HOUSEHOLD), or `care_chat_channels`
- *   membership (`CARE_CHAT`).
- * - Never issues permanent public URLs; downloads return either short-lived signed URLs
- *   (<= 300s, default 120s) or proxied base64 bytes alongside an authoritative SHA-256 hash.
- * - Zero-PHI: never logs file bytes, filenames, medical metadata, or signed URLs.
+ *   membership (`CARE_CHAT`) mirroring Android `channelItemAllowed` and Firestore `activeChannelMember()`.
+ * - Existing `objectId`s cannot be overwritten across targets, scopes, engagements, or by a
+ *   different uploader. Overwrites write to a versioned bucket key before committing metadata.
+ * - New uploads use two-phase `PENDING` -> `ACTIVE` metadata creation with compensating cleanup
+ *   so failed metadata or upload steps never leave unreferenced orphan files.
+ * - Never issues permanent public URLs; downloads return short-lived signed URLs (<= 300s)
+ *   or proxied bytes alongside an authoritative SHA-256 hash.
  */
 
 import { createHash, randomUUID } from "crypto";
@@ -26,6 +29,7 @@ export const PROFILE_STORAGE_SCOPES = [
   "VACCINATION",
   "CARE_TASKS_HANDOFF",
   "EMERGENCY_CARD",
+  "CARE_CHAT",
 ] as const;
 
 export const HOUSEHOLD_STORAGE_SCOPES = [
@@ -67,6 +71,12 @@ export interface ChannelMetaSnapshot {
   type: string;
   profileId: string | null;
   ownerAccountId: string | null;
+  /** True when the channel has been closed (e.g. after engagement closure). */
+  closed?: boolean;
+  /** Epoch millis when a CARE_ENGAGEMENT channel expires. */
+  expiresAtEpochMillis?: number | null;
+  /** Engagement ID bound to a CARE_ENGAGEMENT channel. */
+  engagementId?: string | null;
 }
 
 export interface ChannelMemberSnapshot {
@@ -87,7 +97,7 @@ export interface StorageObjectMetadata {
   sizeBytes: number;
   sha256: string;
   uploadedByUid: string;
-  status: "ACTIVE" | "DELETED";
+  status: "PENDING" | "ACTIVE" | "DELETED";
   createdAtEpochMillis: number;
   updatedAtEpochMillis: number;
 }
@@ -103,7 +113,10 @@ export interface StorageAuthStore {
   isPairedDeviceActive(householdId: string, deviceId: string): Promise<boolean>;
   getChannelMeta(channelId: string): Promise<ChannelMetaSnapshot | null>;
   getChannelMember(channelId: string, accountId: string): Promise<ChannelMemberSnapshot | null>;
+  getEngagementStatus?(profileId: string, engagementId: string): Promise<string | null>;
   getObjectMetadata(objectId: string): Promise<StorageObjectMetadata | null>;
+  /** Atomically creates metadata only if the objectId does not already exist; returns false if taken. */
+  createObjectMetadataIfAbsent?(meta: StorageObjectMetadata): Promise<boolean>;
   saveObjectMetadata(meta: StorageObjectMetadata): Promise<void>;
   markObjectDeleted(objectId: string, deletedByUid: string, nowMs: number): Promise<void>;
 }
@@ -135,6 +148,7 @@ export class StorageRouteError extends Error {
 
 const OPAQUE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/i;
+const BASE64_REGEX = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export function isValidOpaqueId(value: unknown): value is string {
   return (
@@ -169,6 +183,16 @@ export function buildStoragePath(
         ? "households"
         : "channels";
   return `${prefix}/${targetId}/${scope}/${objectId}`;
+}
+
+function buildVersionedStoragePath(
+  targetType: StorageTargetType,
+  targetId: string,
+  scope: string,
+  objectId: string,
+  nowMs: number,
+): string {
+  return `${buildStoragePath(targetType, targetId, scope, objectId)}__v${nowMs}_${randomUUID().slice(0, 8)}`;
 }
 
 function requireGrantActive(grant: StorageGrantSnapshot, nowMs: number): void {
@@ -229,8 +253,7 @@ async function authorizeProfileStorage(
   const isHelperScoped = grant.engagementId !== null || grant.role === "EXTERNAL_HELPER";
   if (isHelperScoped) {
     const matchesEngagement = engagementId !== null && grant.engagementId === engagementId;
-    const generalRead = engagementId === null && action === "READ";
-    if (!matchesEngagement && !generalRead) {
+    if (!matchesEngagement) {
       throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Engagement scope mismatch.");
     }
   } else if (engagementId !== null && grant.engagementId !== null && grant.engagementId !== engagementId) {
@@ -288,38 +311,101 @@ async function authorizeHouseholdStorage(
   return { isOwner: false, ownerAccountId: owner };
 }
 
+/**
+ * Authorizes chat attachment access mirroring Android `channelItemAllowed` and Firestore `activeChannelMember()`.
+ */
 async function authorizeChannelStorage(
   store: StorageAuthStore,
   actorUid: string,
   channelId: string,
   action: StorageAction,
   uploadedByUid: string | null,
+  sentAtEpochMillis: number | null,
   nowMs: number,
-): Promise<{ isOwner: boolean; ownerAccountId: string }> {
+): Promise<{ isOwner: boolean; ownerAccountId: string; boundEngagementId: string | null }> {
   const channel = await store.getChannelMeta(channelId);
   if (!channel) {
     throw new StorageRouteError(404, "NOT_FOUND", "NotFound", "Chat channel not found.");
   }
+  if (channel.type !== "FAMILY" && channel.type !== "DIRECT_1ON1" && channel.type !== "CARE_ENGAGEMENT") {
+    throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Unsupported channel type.");
+  }
+  if (channel.closed === true) {
+    throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Chat channel is closed.");
+  }
+
   const member = await store.getChannelMember(channelId, actorUid);
-  if (!member || member.joinedAtEpochMillis === null || member.removedAtEpochMillis !== null) {
+  if (
+    !member ||
+    (member.role !== "READER" && member.role !== "MEMBER" && member.role !== "ADMIN" && member.role !== "OWNER") ||
+    member.joinedAtEpochMillis === null ||
+    !Number.isFinite(member.joinedAtEpochMillis) ||
+    member.joinedAtEpochMillis <= 0 ||
+    member.joinedAtEpochMillis > nowMs ||
+    member.removedAtEpochMillis !== null
+  ) {
     throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Actor is not an active member of this channel.");
   }
 
-  const isChannelOwner = member.role === "OWNER" || channel.ownerAccountId === actorUid;
+  const isChannelOwner = member.role === "OWNER" || member.role === "ADMIN" || channel.ownerAccountId === actorUid;
+  const isStrictOwner = member.role === "OWNER" || channel.ownerAccountId === actorUid;
+  let boundEngagementId: string | null = null;
 
   if (channel.type === "CARE_ENGAGEMENT") {
-    if (!channel.profileId) {
-      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Engagement channel missing profile binding.");
+    if (!channel.profileId || !channel.engagementId) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Engagement channel missing profile or engagement binding.");
     }
+    if (
+      typeof channel.expiresAtEpochMillis !== "number" ||
+      !Number.isFinite(channel.expiresAtEpochMillis) ||
+      channel.expiresAtEpochMillis <= nowMs
+    ) {
+      throw new StorageRouteError(403, "GRANT_EXPIRED", "Expired", "Engagement chat channel has expired.");
+    }
+    const engStatus = store.getEngagementStatus
+      ? await store.getEngagementStatus(channel.profileId, channel.engagementId)
+      : null;
+    if (engStatus !== "AGREED" && engStatus !== "ACTIVE") {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Linked engagement is no longer active.");
+    }
+    boundEngagementId = channel.engagementId;
     const profileAction: StorageAction = action === "DELETE" ? "WRITE" : action;
-    await authorizeProfileStorage(store, actorUid, channel.profileId, "CARE_CHAT", profileAction, null, nowMs);
+    await authorizeProfileStorage(
+      store,
+      actorUid,
+      channel.profileId,
+      "CARE_CHAT",
+      profileAction,
+      channel.engagementId,
+      nowMs,
+    );
   }
 
-  if (action === "DELETE" && !isChannelOwner && uploadedByUid !== actorUid) {
-    throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Only the channel owner or uploader can delete this attachment.");
+  if (action === "WRITE" && member.role === "READER") {
+    throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Read-only channel members cannot upload attachments.");
   }
 
-  return { isOwner: isChannelOwner, ownerAccountId: channel.ownerAccountId ?? actorUid };
+  if (action === "READ") {
+    const isUploader = uploadedByUid !== null && uploadedByUid === actorUid;
+    if (!isUploader) {
+      if (
+        sentAtEpochMillis === null ||
+        !Number.isFinite(sentAtEpochMillis) ||
+        sentAtEpochMillis < member.joinedAtEpochMillis ||
+        sentAtEpochMillis > nowMs
+      ) {
+        throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Attachment was sent before member joined this channel.");
+      }
+    }
+  }
+
+  if (action === "DELETE") {
+    if (member.role === "READER" || (!isChannelOwner && uploadedByUid !== actorUid)) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Only the channel owner, admin, or uploader can delete this attachment.");
+    }
+  }
+
+  return { isOwner: isStrictOwner, ownerAccountId: channel.ownerAccountId ?? actorUid, boundEngagementId };
 }
 
 export async function authorizeStorageAccess(
@@ -332,7 +418,8 @@ export async function authorizeStorageAccess(
   engagementId: string | null,
   uploadedByUid: string | null,
   nowMs: number,
-): Promise<{ isOwner: boolean; ownerAccountId: string }> {
+  sentAtEpochMillis: number | null = null,
+): Promise<{ isOwner: boolean; ownerAccountId: string; boundEngagementId?: string | null }> {
   if (!isValidScopeForTarget(targetType, scope)) {
     throw new StorageRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "Scope does not match targetType.");
   }
@@ -342,7 +429,7 @@ export async function authorizeStorageAccess(
   if (targetType === "HOUSEHOLD") {
     return authorizeHouseholdStorage(store, actorUid, targetId, scope, action, nowMs);
   }
-  return authorizeChannelStorage(store, actorUid, targetId, action, uploadedByUid, nowMs);
+  return authorizeChannelStorage(store, actorUid, targetId, action, uploadedByUid, sentAtEpochMillis, nowMs);
 }
 
 export interface StorageUploadResult {
@@ -372,6 +459,23 @@ export interface StorageDeleteResult {
   deleted: boolean;
 }
 
+function decodeValidatedBase64(raw: string): Buffer {
+  const compact = raw.replace(/\s+/g, "");
+  if (!compact || compact.length % 4 !== 0 || !BASE64_REGEX.test(compact)) {
+    throw new StorageRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "contentBase64 is not valid base64.");
+  }
+  const bytes = Buffer.from(compact, "base64");
+  if (bytes.length === 0 || bytes.length > MAX_STORAGE_FILE_BYTES) {
+    throw new StorageRouteError(
+      400,
+      "INVALID_PAYLOAD",
+      "InvalidInput",
+      `File size must be between 1 byte and ${MAX_STORAGE_FILE_BYTES} bytes.`,
+    );
+  }
+  return bytes;
+}
+
 export async function uploadStorageObjectCore(
   deps: StorageCoreDeps,
   actorUid: string,
@@ -392,7 +496,7 @@ export async function uploadStorageObjectCore(
   }
 
   const engagementIdRaw = rawBody.engagementId;
-  const engagementId =
+  const requestedEngagementId =
     engagementIdRaw === undefined || engagementIdRaw === null || engagementIdRaw === ""
       ? null
       : isValidOpaqueId(engagementIdRaw)
@@ -406,20 +510,8 @@ export async function uploadStorageObjectCore(
     throw new StorageRouteError(400, "UNSUPPORTED_MEDIA_TYPE", "InvalidInput", "Unsupported mimeType.");
   }
 
-  const contentBase64 = typeof rawBody.contentBase64 === "string" ? rawBody.contentBase64.trim() : "";
-  if (!contentBase64) {
-    throw new StorageRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "contentBase64 is required.");
-  }
-
-  const bytes = Buffer.from(contentBase64, "base64");
-  if (bytes.length === 0 || bytes.length > MAX_STORAGE_FILE_BYTES) {
-    throw new StorageRouteError(
-      400,
-      "INVALID_PAYLOAD",
-      "InvalidInput",
-      `File size must be between 1 byte and ${MAX_STORAGE_FILE_BYTES} bytes.`,
-    );
-  }
+  const contentBase64 = typeof rawBody.contentBase64 === "string" ? rawBody.contentBase64 : "";
+  const bytes = decodeValidatedBase64(contentBase64);
 
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const expectedSha = typeof rawBody.expectedSha256 === "string" ? rawBody.expectedSha256.trim().toLowerCase() : "";
@@ -439,46 +531,129 @@ export async function uploadStorageObjectCore(
     objectId = (deps.newObjectId ?? (() => `obj-${randomUUID()}`))();
   }
 
-  await authorizeStorageAccess(
+  const auth = await authorizeStorageAccess(
     deps.store,
     actorUid,
     targetTypeRaw,
     targetId,
     scope,
     "WRITE",
-    engagementId,
+    requestedEngagementId,
     actorUid,
     nowMs,
   );
 
-  // Prevent overwriting an object owned by a different target/scope
-  const existing = await deps.store.getObjectMetadata(objectId);
-  if (
-    existing &&
-    existing.status === "ACTIVE" &&
-    (existing.targetType !== targetTypeRaw || existing.targetId !== targetId || existing.scope !== scope)
-  ) {
-    throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "objectId belongs to a different target or scope.");
+  let effectiveEngagementId = requestedEngagementId;
+  if (targetTypeRaw === "CHANNEL" && auth.boundEngagementId) {
+    if (requestedEngagementId !== null && requestedEngagementId !== auth.boundEngagementId) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Engagement ID does not match channel binding.");
+    }
+    effectiveEngagementId = auth.boundEngagementId;
   }
 
-  const storagePath = buildStoragePath(targetTypeRaw, targetId, scope, objectId);
-  await deps.bucket.uploadObject(storagePath, bytes, mimeType);
+  const existing = await deps.store.getObjectMetadata(objectId);
+  if (existing) {
+    if (existing.status === "DELETED") {
+      throw new StorageRouteError(409, "OBJECT_ID_CONFLICT", "InvalidInput", "objectId has already been deleted and cannot be reused.");
+    }
+    if (existing.status === "PENDING") {
+      throw new StorageRouteError(409, "UPLOAD_IN_PROGRESS", "Retryable", "Upload for this objectId is already in progress.");
+    }
+    if (existing.targetType !== targetTypeRaw || existing.targetId !== targetId || existing.scope !== scope) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "objectId belongs to a different target or scope.");
+    }
 
-  await deps.store.saveObjectMetadata({
-    objectId,
-    storagePath,
-    targetType: targetTypeRaw,
-    targetId,
-    scope,
-    engagementId,
-    mimeType,
-    sizeBytes: bytes.length,
-    sha256,
-    uploadedByUid: actorUid,
-    status: "ACTIVE",
-    createdAtEpochMillis: existing?.createdAtEpochMillis ?? nowMs,
-    updatedAtEpochMillis: nowMs,
-  });
+    // Re-authorize against the authoritative stored engagementId & ownership (Item 5)
+    const existingAuth = await authorizeStorageAccess(
+      deps.store,
+      actorUid,
+      existing.targetType,
+      existing.targetId,
+      existing.scope,
+      "WRITE",
+      existing.engagementId,
+      existing.uploadedByUid,
+      nowMs,
+    );
+    if (existing.engagementId !== effectiveEngagementId) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Cannot reassign objectId to a different engagement.");
+    }
+    if (!existingAuth.isOwner && existing.uploadedByUid !== actorUid) {
+      throw new StorageRouteError(403, "FORBIDDEN", "Forbidden", "Cannot overwrite an object uploaded by another account.");
+    }
+
+    // Write to a new versioned key so existing bytes stay intact if metadata save fails.
+    const nextPath = buildVersionedStoragePath(targetTypeRaw, targetId, scope, objectId, nowMs);
+    await deps.bucket.uploadObject(nextPath, bytes, mimeType);
+    try {
+      await deps.store.saveObjectMetadata({
+        objectId,
+        storagePath: nextPath,
+        targetType: existing.targetType,
+        targetId: existing.targetId,
+        scope: existing.scope,
+        engagementId: existing.engagementId,
+        mimeType,
+        sizeBytes: bytes.length,
+        sha256,
+        uploadedByUid: existing.uploadedByUid,
+        status: "ACTIVE",
+        createdAtEpochMillis: existing.createdAtEpochMillis,
+        updatedAtEpochMillis: nowMs,
+      });
+    } catch (err) {
+      await deps.bucket.deleteObject(nextPath).catch(() => undefined);
+      throw err;
+    }
+    if (existing.storagePath && existing.storagePath !== nextPath) {
+      await deps.bucket.deleteObject(existing.storagePath).catch(() => undefined);
+    }
+  } else {
+    // Two-phase create: reserve PENDING metadata first, upload bytes, then promote to ACTIVE (Item 7).
+    const storagePath = buildStoragePath(targetTypeRaw, targetId, scope, objectId);
+    const pendingMeta: StorageObjectMetadata = {
+      objectId,
+      storagePath,
+      targetType: targetTypeRaw,
+      targetId,
+      scope,
+      engagementId: effectiveEngagementId,
+      mimeType,
+      sizeBytes: bytes.length,
+      sha256,
+      uploadedByUid: actorUid,
+      status: "PENDING",
+      createdAtEpochMillis: nowMs,
+      updatedAtEpochMillis: nowMs,
+    };
+
+    if (deps.store.createObjectMetadataIfAbsent) {
+      const reserved = await deps.store.createObjectMetadataIfAbsent(pendingMeta);
+      if (!reserved) {
+        throw new StorageRouteError(409, "OBJECT_ID_CONFLICT", "Retryable", "objectId is already reserved.");
+      }
+    } else {
+      await deps.store.saveObjectMetadata(pendingMeta);
+    }
+
+    try {
+      await deps.bucket.uploadObject(storagePath, bytes, mimeType);
+    } catch (err) {
+      await deps.store.markObjectDeleted(objectId, actorUid, nowMs).catch(() => undefined);
+      throw err;
+    }
+
+    try {
+      await deps.store.saveObjectMetadata({
+        ...pendingMeta,
+        status: "ACTIVE",
+      });
+    } catch (err) {
+      await deps.bucket.deleteObject(storagePath).catch(() => undefined);
+      await deps.store.markObjectDeleted(objectId, actorUid, nowMs).catch(() => undefined);
+      throw err;
+    }
+  }
 
   return {
     objectId,
@@ -524,6 +699,7 @@ export async function downloadStorageObjectCore(
     meta.engagementId,
     meta.uploadedByUid,
     nowMs,
+    meta.createdAtEpochMillis,
   );
 
   if (modeRaw === "proxy") {
@@ -538,7 +714,10 @@ export async function downloadStorageObjectCore(
     };
   }
 
-  const requestedTtl = typeof rawBody.expiresInSeconds === "number" ? Math.floor(rawBody.expiresInSeconds) : DEFAULT_SIGNED_URL_TTL_SECONDS;
+  const requestedTtl =
+    typeof rawBody.expiresInSeconds === "number" && Number.isFinite(rawBody.expiresInSeconds)
+      ? Math.floor(rawBody.expiresInSeconds)
+      : DEFAULT_SIGNED_URL_TTL_SECONDS;
   const ttl = Math.max(30, Math.min(MAX_SIGNED_URL_TTL_SECONDS, requestedTtl));
   const signedUrl = await deps.bucket.createSignedDownloadUrl(meta.storagePath, ttl);
 
@@ -579,6 +758,7 @@ export async function deleteStorageObjectCore(
     meta.engagementId,
     meta.uploadedByUid,
     nowMs,
+    meta.createdAtEpochMillis,
   );
 
   await deps.bucket.deleteObject(meta.storagePath);

@@ -56,6 +56,8 @@ export interface CallRouteDeps {
   notifyIncoming: (call: CallDoc) => Promise<void>;
   /** The name an account shows to others, or null. */
   displayName: (uid: unknown) => Promise<string | null>;
+  /** Server-side resolver enriching call context with authoritative engagementId from channel or call policy. */
+  resolveEngagementId?: (callerUid: string, calleeUid: string, context: Record<string, unknown>) => Promise<string | null>;
 }
 
 const HTTP_STATUS: Record<CallError["code"], number> = {
@@ -134,6 +136,19 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
   return [
     route("/calls/start", async (req, res) => {
       const body = bodyOf(req);
+      const rawCtx =
+        typeof body.context === "object" && body.context !== null && !Array.isArray(body.context)
+          ? { ...(body.context as Record<string, unknown>) }
+          : {};
+      if (deps.resolveEngagementId && typeof body.calleeAccountId === "string") {
+        const resolvedEng = await deps.resolveEngagementId(req.auth.uid, body.calleeAccountId, rawCtx);
+        if (resolvedEng) {
+          if (typeof rawCtx.engagementId === "string" && rawCtx.engagementId.length > 0 && rawCtx.engagementId !== resolvedEng) {
+            throw new CallError("permission-denied", "Call engagementId does not match channel or policy.", "Forbidden");
+          }
+          rawCtx.engagementId = resolvedEng;
+        }
+      }
       const [callerDisplayName, calleeDisplayName] = await Promise.all([
         deps.displayName(req.auth.uid),
         deps.displayName(body.calleeAccountId),
@@ -142,7 +157,7 @@ export function createCallRoutes(deps: CallRouteDeps = defaultCallRouteDeps()): 
         requestId: body.requestId,
         calleeAccountId: body.calleeAccountId,
         mediaType: body.mediaType,
-        context: body.context as never,
+        context: rawCtx as never,
         callerDisplayName,
         calleeDisplayName,
       });

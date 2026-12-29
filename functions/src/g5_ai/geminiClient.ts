@@ -90,10 +90,31 @@ export function createGeminiModelClient(
         }
 
         const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
         };
+        const candidate = data.candidates?.[0];
+        const finishReason = typeof candidate?.finishReason === "string" ? candidate.finishReason : undefined;
+
+        if (
+          finishReason === "SAFETY" ||
+          finishReason === "RECITATION" ||
+          finishReason === "BLOCKLIST" ||
+          finishReason === "PROHIBITED_CONTENT" ||
+          finishReason === "SPII"
+        ) {
+          throw new AiGatewayError(
+            422,
+            "AI_CONTENT_BLOCKED",
+            "InvalidInput",
+            `Gemini blocked output (${finishReason}).`,
+          );
+        }
+
         const text =
-          data.candidates?.[0]?.content?.parts
+          candidate?.content?.parts
             ?.map((p) => (typeof p.text === "string" ? p.text : ""))
             .join("")
             .trim() ?? "";
@@ -102,7 +123,7 @@ export function createGeminiModelClient(
           throw new AiGatewayError(502, "AI_EMPTY_RESPONSE", "Retryable", "Gemini returned no text candidate.");
         }
 
-        return { text, model: cfg.model };
+        return { text, model: cfg.model, ...(finishReason ? { finishReason } : {}) };
       } catch (err) {
         if (err instanceof AiGatewayError) throw err;
         if (err instanceof Error && err.name === "AbortError") {

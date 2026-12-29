@@ -125,7 +125,22 @@ export function firestoreStorageAuthStore(): StorageAuthStore {
         type: typeof data.type === "string" ? data.type : "FAMILY",
         profileId: typeof data.profileId === "string" && data.profileId.length > 0 ? data.profileId : null,
         ownerAccountId: typeof data.ownerAccountId === "string" && data.ownerAccountId.length > 0 ? data.ownerAccountId : null,
+        closed: data.closed === true,
+        expiresAtEpochMillis: toEpochMillis(data.expiresAtEpochMillis),
+        engagementId: typeof data.engagementId === "string" && data.engagementId.length > 0 ? data.engagementId : null,
       };
+    },
+
+    async getEngagementStatus(profileId: string, engagementId: string): Promise<string | null> {
+      const snap = await db
+        .collection("profiles")
+        .doc(profileId)
+        .collection("engagements")
+        .doc(engagementId)
+        .get();
+      if (!snap.exists) return null;
+      const status = snap.get("status");
+      return typeof status === "string" ? status : null;
     },
 
     async getChannelMember(channelId: string, accountId: string): Promise<ChannelMemberSnapshot | null> {
@@ -164,10 +179,26 @@ export function firestoreStorageAuthStore(): StorageAuthStore {
         sizeBytes: typeof d.sizeBytes === "number" ? d.sizeBytes : 0,
         sha256: typeof d.sha256 === "string" ? d.sha256 : "",
         uploadedByUid: typeof d.uploadedByUid === "string" ? d.uploadedByUid : "",
-        status: d.status === "DELETED" ? "DELETED" : "ACTIVE",
+        status: d.status === "DELETED" ? "DELETED" : d.status === "PENDING" ? "PENDING" : "ACTIVE",
         createdAtEpochMillis: toEpochMillis(d.createdAtEpochMillis) ?? 0,
         updatedAtEpochMillis: toEpochMillis(d.updatedAtEpochMillis) ?? 0,
       };
+    },
+
+    async createObjectMetadataIfAbsent(meta: StorageObjectMetadata): Promise<boolean> {
+      try {
+        await db.collection("storage_objects").doc(meta.objectId).create({
+          ...meta,
+          serverUpdatedAt: FieldValue.serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        const code = (err as { code?: unknown } | null)?.code;
+        if (code === 6 || code === "already-exists" || code === "ALREADY_EXISTS") {
+          return false;
+        }
+        throw err;
+      }
     },
 
     async saveObjectMetadata(meta: StorageObjectMetadata): Promise<void> {
@@ -216,7 +247,7 @@ export function createSupabaseBucketAdapter(
           Authorization: `Bearer ${cfg.serviceRoleKey}`,
           apikey: cfg.serviceRoleKey,
           "Content-Type": mimeType,
-          "x-upsert": "true",
+          "x-upsert": "false",
         },
         body: bytes,
       });

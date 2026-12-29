@@ -12,7 +12,6 @@ import {
   applyCorsHeaders,
   defaultVerifyFirebaseIdToken,
   sendJsonError,
-  withFirebaseAuth,
   type AuthenticatedHttpHandler,
   type CorsOptions,
   type HttpLikeResponse,
@@ -88,15 +87,23 @@ export function initAdminFromEnv(): void {
   initializeApp({ projectId });
 }
 
+const BODY_READ_TIMEOUT_MS = 30_000;
+
 function readJsonBody(req: IncomingMessage, maxBytes: number = MAX_BODY_BYTES): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     let settled = false;
 
+    const timer = setTimeout(() => {
+      req.pause();
+      fail(new Error("BODY_TIMEOUT"));
+    }, BODY_READ_TIMEOUT_MS);
+
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       reject(err);
     };
 
@@ -115,6 +122,7 @@ function readJsonBody(req: IncomingMessage, maxBytes: number = MAX_BODY_BYTES): 
     req.on("end", () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       const text = Buffer.concat(chunks).toString("utf8").trim();
       if (!text) {
         resolve({});
@@ -127,8 +135,105 @@ function readJsonBody(req: IncomingMessage, maxBytes: number = MAX_BODY_BYTES): 
       }
     });
 
+    req.on("aborted", () => fail(new Error("BODY_ABORTED")));
     req.on("error", (err) => fail(err));
   });
+}
+
+function sendErrorAndClose(
+  res: ServerResponse,
+  req: IncomingMessage,
+  statusCode: number,
+  error: string,
+  message: string,
+): void {
+  const payload = JSON.stringify({ ok: false, error, message });
+  if (!res.headersSent) {
+    res.writeHead(statusCode, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": Buffer.byteLength(payload),
+      Connection: "close",
+    });
+  }
+  res.end(payload, () => req.destroy());
+}
+
+/**
+ * Verifies the Firebase Bearer ID token before consuming any request body bytes.
+ * Returns the verified auth context or null after sending a 401 and closing the socket.
+ */
+async function authenticateBeforeBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  verifyToken: VerifyIdTokenFn,
+): Promise<Awaited<ReturnType<VerifyIdTokenFn>> | null> {
+  const rawHeader = req.headers.authorization;
+  const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const match = typeof headerValue === "string" ? /^Bearer\s+(\S+)$/i.exec(headerValue.trim()) : null;
+  if (!match) {
+    sendErrorAndClose(res, req, 401, "UNAUTHENTICATED", "Missing or malformed Authorization Bearer token.");
+    return null;
+  }
+  try {
+    const verified = await verifyToken(match[1]);
+    if (!verified || !verified.uid) {
+      sendErrorAndClose(res, req, 401, "UNAUTHENTICATED", "Invalid Firebase ID token.");
+      return null;
+    }
+    return verified;
+  } catch {
+    sendErrorAndClose(res, req, 401, "UNAUTHENTICATED", "Invalid or expired Firebase ID token.");
+    return null;
+  }
+}
+
+/**
+ * Rejects requests whose declared Content-Length exceeds [maxBytes] before buffering the body.
+ */
+function rejectIfDeclaredTooLarge(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBytes: number,
+): boolean {
+  const rawLen = req.headers["content-length"];
+  const val = Array.isArray(rawLen) ? rawLen[0] : rawLen;
+  if (val === undefined) return false;
+  const parsed = Number(val);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    sendErrorAndClose(res, req, 400, "INVALID_PAYLOAD", "Invalid Content-Length header.");
+    return true;
+  }
+  if (parsed > maxBytes) {
+    sendErrorAndClose(res, req, 413, "PAYLOAD_TOO_LARGE", `Request body exceeds ${maxBytes} byte limit.`);
+    return true;
+  }
+  return false;
+}
+
+async function readAuthedJsonBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  verifyToken: VerifyIdTokenFn,
+  limit: number,
+): Promise<{ auth: Awaited<ReturnType<VerifyIdTokenFn>>; body: unknown } | null> {
+  const auth = await authenticateBeforeBody(req, res, verifyToken);
+  if (!auth) return null;
+  if (rejectIfDeclaredTooLarge(req, res, limit)) return null;
+  try {
+    const body = await readJsonBody(req, limit);
+    return { auth, body };
+  } catch (err) {
+    if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
+      sendErrorAndClose(res, req, 413, "PAYLOAD_TOO_LARGE", `Request body exceeds ${limit} byte limit.`);
+      return null;
+    }
+    if (err instanceof Error && err.message === "BODY_TIMEOUT") {
+      sendErrorAndClose(res, req, 408, "REQUEST_TIMEOUT", "Request body read timed out.");
+      return null;
+    }
+    sendErrorAndClose(res, req, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
+    return null;
+  }
 }
 
 function wrapResponse(res: ServerResponse): HttpLikeResponse {
@@ -186,17 +291,7 @@ export function createStandalonePushServer(
   const verifyToken = resolveTokenVerifier(deps, options);
   const extraRoutes = options?.extraRoutes ?? [];
 
-  const dispatchRouteHandler = withFirebaseAuth(async (authedReq, authedRes) => {
-    await handleDispatchPushHttp(authedReq, authedRes, deps);
-  }, verifyToken);
-
-  const revokeDeviceRouteHandler = withFirebaseAuth(async (authedReq, authedRes) => {
-    await handleRevokeDeviceHttp(authedReq, authedRes, options?.deviceRevokeDeps);
-  }, verifyToken);
-
-  const pairDeviceRouteHandler = withFirebaseAuth(async (authedReq, authedRes) => {
-    await handlePairDeviceHttp(authedReq, authedRes, options?.pairDeviceDeps);
-  }, verifyToken);
+  // Handlers execute directly after authenticateBeforeBody() verifies the Bearer token.
 
   return createServer(async (req, res) => {
     const wrapped = wrapResponse(res);
@@ -227,31 +322,12 @@ export function createStandalonePushServer(
         sendJsonError(wrapped, 405, "METHOD_NOT_ALLOWED", "Only POST is allowed on /dispatchPushEvent.");
         return;
       }
-      let body: unknown = {};
-      try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
-          const payload = JSON.stringify({
-            ok: false,
-            error: "PAYLOAD_TOO_LARGE",
-            message: "Request body exceeds 64KB limit.",
-          });
-          res.writeHead(413, {
-            "Content-Type": "application/json; charset=utf-8",
-            "Content-Length": Buffer.byteLength(payload),
-            Connection: "close",
-          });
-          res.end(payload, () => req.destroy());
-          return;
-        }
-        sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
-        return;
-      }
-
-      await dispatchRouteHandler(
-        { method: req.method, url: urlPath, headers: req.headers, body },
+      const parsed = await readAuthedJsonBody(req, res, verifyToken, MAX_BODY_BYTES);
+      if (!parsed) return;
+      await handleDispatchPushHttp(
+        { method: req.method, url: urlPath, headers: req.headers, body: parsed.body, auth: parsed.auth },
         wrapped,
+        deps,
       );
       return;
     }
@@ -261,20 +337,12 @@ export function createStandalonePushServer(
         sendJsonError(wrapped, 405, "METHOD_NOT_ALLOWED", "Only POST is allowed on /devices/pair.");
         return;
       }
-      let body: unknown = {};
-      try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
-          sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds 64KB limit.");
-          return;
-        }
-        sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
-        return;
-      }
-      await pairDeviceRouteHandler(
-        { method: req.method, url: urlPath, headers: req.headers, body },
+      const parsed = await readAuthedJsonBody(req, res, verifyToken, MAX_BODY_BYTES);
+      if (!parsed) return;
+      await handlePairDeviceHttp(
+        { method: req.method, url: urlPath, headers: req.headers, body: parsed.body, auth: parsed.auth },
         wrapped,
+        options?.pairDeviceDeps,
       );
       return;
     }
@@ -284,20 +352,12 @@ export function createStandalonePushServer(
         sendJsonError(wrapped, 405, "METHOD_NOT_ALLOWED", "Only POST is allowed on /devices/revoke.");
         return;
       }
-      let body: unknown = {};
-      try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
-          sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds 64KB limit.");
-          return;
-        }
-        sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
-        return;
-      }
-      await revokeDeviceRouteHandler(
-        { method: req.method, url: urlPath, headers: req.headers, body },
+      const parsed = await readAuthedJsonBody(req, res, verifyToken, MAX_BODY_BYTES);
+      if (!parsed) return;
+      await handleRevokeDeviceHttp(
+        { method: req.method, url: urlPath, headers: req.headers, body: parsed.body, auth: parsed.auth },
         wrapped,
+        options?.deviceRevokeDeps,
       );
       return;
     }
@@ -314,31 +374,38 @@ export function createStandalonePushServer(
         return;
       }
 
+      const limit = matchedExtra.maxBodyBytes ?? MAX_BODY_BYTES;
+      let authCtx: Awaited<ReturnType<VerifyIdTokenFn>> = { uid: "" };
       let body: unknown = {};
+
+      if (matchedExtra.requireAuth) {
+        const verified = await authenticateBeforeBody(req, res, verifyToken);
+        if (!verified) return;
+        authCtx = verified;
+      }
+
       if (req.method === "POST") {
-        const limit = matchedExtra.maxBodyBytes ?? MAX_BODY_BYTES;
+        if (rejectIfDeclaredTooLarge(req, res, limit)) return;
         try {
           body = await readJsonBody(req, limit);
         } catch (err) {
           if (err instanceof Error && err.message === "BODY_TOO_LARGE") {
-            sendJsonError(wrapped, 413, "PAYLOAD_TOO_LARGE", `Request body exceeds ${limit} byte limit.`);
+            sendErrorAndClose(res, req, 413, "PAYLOAD_TOO_LARGE", `Request body exceeds ${limit} byte limit.`);
             return;
           }
-          sendJsonError(wrapped, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
+          if (err instanceof Error && err.message === "BODY_TIMEOUT") {
+            sendErrorAndClose(res, req, 408, "REQUEST_TIMEOUT", "Request body read timed out.");
+            return;
+          }
+          sendErrorAndClose(res, req, 400, "INVALID_PAYLOAD", "Malformed JSON body.");
           return;
         }
       }
 
-      const routeHandler = matchedExtra.requireAuth
-        ? withFirebaseAuth(matchedExtra.handler, verifyToken)
-        : async (r: Parameters<typeof dispatchRouteHandler>[0], w: HttpLikeResponse) => {
-            await matchedExtra.handler(
-              { ...r, auth: r.auth ?? { uid: "" } },
-              w,
-            );
-          };
-
-      await routeHandler({ method: req.method, url: urlPath, headers: req.headers, body }, wrapped);
+      await matchedExtra.handler(
+        { method: req.method, url: urlPath, headers: req.headers, body, auth: authCtx },
+        wrapped,
+      );
       return;
     }
 
