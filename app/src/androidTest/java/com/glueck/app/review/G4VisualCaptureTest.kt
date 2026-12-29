@@ -28,6 +28,8 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g4_care_coordination.ui.S02UiState
+import com.glueck.app.features.g4_care_coordination.ui.S02AccessSharingContent
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupContent
 import com.glueck.app.features.g4_care_coordination.ui.common.AppProfileSetupUiState
@@ -151,8 +153,12 @@ class G4VisualCaptureTest {
 
     @Test fun s02AuditLightNormal() = captureS02Audit(dark = false)
     @Test fun s02AuditDarkNormal() = captureS02Audit(dark = true)
-    @Test fun s10ClosureLightNormal() = captureS10Closure(dark = false)
-    @Test fun s10ClosureDarkNormal() = captureS10Closure(dark = true)
+    @Test fun s10ClosureLightNormal() = captureS10Closure(dark = false, easy = false)
+    @Test fun s10ClosureDarkNormal() = captureS10Closure(dark = true, easy = false)
+    @Test fun s10ClosureLightEasy() = captureS10Closure(dark = false, easy = true)
+    @Test fun s10ClosureDarkEasy() = captureS10Closure(dark = true, easy = true)
+    @Test fun s02AuditEmptyLightNormal() = captureS02AuditEmpty(dark = false)
+    @Test fun s02AuditEmptyDarkNormal() = captureS02AuditEmpty(dark = true)
 
     private fun captureS22Scanner(dark: Boolean) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -187,16 +193,55 @@ class G4VisualCaptureTest {
         saveWindowScreenshot("vi_S02-AUDIT_${theme}_normal.png")
     }
 
-    private fun captureS10Closure(dark: Boolean) {
-        mountAndNavigate(s10Route(), dark = dark, easy = false)
+    private fun captureS02AuditEmpty(dark: Boolean) {
+        composeRule.activityRule.scenario.onActivity { activity ->
+            WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+            activity.setContent {
+                GlueckTheme(darkTheme = dark, easyMode = false) {
+                    S02AccessSharingContent(
+                        state = S02UiState(auditEntries = emptyList()),
+                        onNavigateBack = {},
+                        onInviteeChanged = {},
+                        onPurposeChanged = {},
+                        onHouseholdIdChanged = {},
+                        onRoleSelected = {},
+                        onTtlSelected = {},
+                        onToggleHealthRead = {},
+                        onToggleMedConfirm = {},
+                        onToggleCareTasks = {},
+                        onToggleInventory = {},
+                        onToggleCallPolicy = {},
+                        onCreateGrant = {},
+                        onVerifyBackendAccess = {},
+                        onRevokeScope = { _, _ -> },
+                        onRevokeCallPolicy = {},
+                        onRevokeAll = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("s02_open_audit_btn").performClick()
+        composeRule.waitForIdle()
+        SystemClock.sleep(1200)
+        val theme = if (dark) "dark" else "light"
+        saveWindowScreenshot("vi_S02-AUDIT-EMPTY_${theme}_normal.png")
+    }
+
+    private fun captureS10Closure(dark: Boolean, easy: Boolean) {
+        mountAndNavigate(s10Route(), dark = dark, easy = easy)
         composeRule.onNodeWithText("Ca chiều", substring = true).performClick()
         composeRule.waitForIdle()
         SystemClock.sleep(600)
         composeRule.onNodeWithTag("s10_open_closure_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
-        SystemClock.sleep(1500)
+        SystemClock.sleep(1200)
+        // Verify confirm button is reachable via scroll even in Easy Mode (Item 4)
+        composeRule.onNodeWithTag("s10_confirm_closure_btn").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
         val theme = if (dark) "dark" else "light"
-        saveWindowScreenshot("vi_S10-CLOSURE_${theme}_normal.png")
+        val mode = if (easy) "easy" else "normal"
+        saveWindowScreenshot("vi_S10-CLOSURE_${theme}_${mode}.png")
     }
 
     private fun captureS23Detail(dark: Boolean) {

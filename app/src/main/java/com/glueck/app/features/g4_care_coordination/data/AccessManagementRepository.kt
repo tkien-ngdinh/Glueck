@@ -84,7 +84,11 @@ data class AccessAuditEntry(
     val targetType: String,
     val targetId: String,
     val subjectAccountId: String = "",
+    /** Client-resolved display name from user_directory; never stored inside `/access_audits`. */
+    val subjectDisplayName: String = "",
     val deviceId: String? = null,
+    /** Client-only device display label (never stored as PHI in `/access_audits`). */
+    val deviceLabel: String? = null,
     val engagementId: String? = null,
     val action: AccessAuditAction,
     val scopes: List<String> = emptyList(),
@@ -103,6 +107,8 @@ data class CreateGrantRequest(
     val includeCareTasksHandoff: Boolean,
     val includeInventoryScope: Boolean,
     val includeCallPolicy: Boolean,
+    /** Optional C10 engagement binding (set for EXTERNAL_HELPER grants tied to an active/proposed round). */
+    val engagementId: String? = null,
 )
 
 /**
@@ -149,6 +155,48 @@ interface AccessManagementTransaction {
         nextRevision: Long,
     )
 
+    /** Creates a grant optionally bound to a C10 [engagementId]. */
+    fun createGrantWithEngagement(
+        grantId: String,
+        targetType: GrantTargetType,
+        targetId: String,
+        ownerUid: String,
+        granteeUid: String,
+        role: CareRole,
+        purpose: String,
+        scopes: Map<CareScope, Set<CareAction>>,
+        expiresAtEpochMillis: Long?,
+        engagementId: String?,
+    ) = createGrant(
+        grantId = grantId,
+        targetType = targetType,
+        targetId = targetId,
+        ownerUid = ownerUid,
+        granteeUid = granteeUid,
+        role = role,
+        purpose = purpose,
+        scopes = scopes,
+        expiresAtEpochMillis = expiresAtEpochMillis,
+    )
+
+    /** Updates an existing grant optionally setting or clearing [engagementId]. */
+    fun updateGrantUpsertWithEngagement(
+        grantId: String,
+        role: CareRole,
+        purpose: String,
+        scopes: Map<CareScope, Set<CareAction>>,
+        expiresAtEpochMillis: Long?,
+        nextRevision: Long,
+        engagementId: String?,
+    ) = updateGrantUpsert(
+        grantId = grantId,
+        role = role,
+        purpose = purpose,
+        scopes = scopes,
+        expiresAtEpochMillis = expiresAtEpochMillis,
+        nextRevision = nextRevision,
+    )
+
     /** Updates scopes, status, and monotonic [nextRevision] during revocation. */
     fun updateGrantRevocation(
         grantId: String,
@@ -178,6 +226,15 @@ interface AccessManagementStore {
         granteeUid: String,
         expiresAtEpochMillis: Long?,
     )
+
+    /** Creates or re-enables a decoupled call policy optionally bound to [engagementId]. */
+    suspend fun upsertCallPolicyWithEngagement(
+        profileId: String,
+        ownerUid: String,
+        granteeUid: String,
+        expiresAtEpochMillis: Long?,
+        engagementId: String?,
+    ) = upsertCallPolicy(profileId, ownerUid, granteeUid, expiresAtEpochMillis)
 
     /** Marks the decoupled call policy between [granteeUid] and [ownerUid] as revoked if present. */
     suspend fun revokeCallPolicyIfExists(profileId: String, ownerUid: String, granteeUid: String)
@@ -265,6 +322,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
             targetType = "PROFILE",
             targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             subjectAccountId = "uid-ha9a2c",
+            subjectDisplayName = "Nguyễn Thu Hà",
             action = AccessAuditAction.GRANT_CREATED,
             scopes = listOf(CareScope.MEDICATION.name),
             occurredAtEpochMillis = 1798458120000L,
@@ -276,6 +334,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
             targetType = "PROFILE",
             targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             subjectAccountId = "uid-mai4f10",
+            subjectDisplayName = "Cô Mai",
             action = AccessAuditAction.CALL_POLICY_REVOKED,
             scopes = emptyList(),
             occurredAtEpochMillis = 1798452900000L,
@@ -287,6 +346,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
             targetType = "PROFILE",
             targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             subjectAccountId = "uid-lan7e31",
+            subjectDisplayName = "Chị Lan",
             action = AccessAuditAction.GRANT_CREATED,
             scopes = listOf(CareScope.SUPPORT_SHIFTS.name),
             occurredAtEpochMillis = 1798442400000L,
@@ -299,6 +359,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
             targetId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
             subjectAccountId = "uid-mai4f10",
             deviceId = "dev-01",
+            deviceLabel = "Pixel 8",
             action = AccessAuditAction.DEVICE_REVOKED,
             scopes = listOf(CareScope.SHARED_ASSETS.name),
             occurredAtEpochMillis = 1798251000000L,
@@ -310,6 +371,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
             targetType = "PROFILE",
             targetId = FakeAccessChecker.DEFAULT_PROFILE_ID,
             subjectAccountId = "uid-tuanc80b",
+            subjectDisplayName = "Anh Tuấn",
             action = AccessAuditAction.GRANT_EXPIRED,
             scopes = listOf(CareScope.SUPPORT_SHIFTS.name),
             occurredAtEpochMillis = 1798131540000L,
@@ -357,11 +419,13 @@ class FakeG4AccessManagementRepository @Inject constructor(
                     canReceive = true,
                     effectiveFromEpochMillis = nowEpochMillis - 1_000L,
                     expiresAtEpochMillis = expiresAt,
+                    engagementId = request.engagementId?.takeIf { it.isNotBlank() && request.role == CareRole.EXTERNAL_HELPER },
                 )
             } else {
                 null
             }
 
+            val boundEngagementId = request.engagementId?.takeIf { it.isNotBlank() && request.role == CareRole.EXTERNAL_HELPER }
             val profileGrant = ProfileGrant(
                 grantId = "grant-s02-${UUID.randomUUID()}",
                 profileId = request.profileId,
@@ -371,6 +435,7 @@ class FakeG4AccessManagementRepository @Inject constructor(
                 purpose = request.purpose,
                 scopes = profileScopes,
                 callPolicy = callPolicy,
+                engagementId = boundEngagementId,
                 status = GrantStatus.ACTIVE,
                 effectiveFromEpochMillis = nowEpochMillis - 1_000L,
                 expiresAtEpochMillis = expiresAt,
@@ -549,6 +614,10 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
             ensureTargetOwned(COLLECTION_PROFILES, request.profileId, ownerUid)
         }
 
+        val boundEngagementId = request.engagementId
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && request.role == CareRole.EXTERNAL_HELPER }
+
         if (profileScopes.isNotEmpty()) {
             upsertGrantTransactionally(
                 targetType = GrantTargetType.PROFILE,
@@ -559,15 +628,17 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 purpose = request.purpose,
                 scopes = profileScopes,
                 expiresAtEpochMillis = expiresAtMs,
+                engagementId = boundEngagementId,
             )
         }
 
         if (request.includeCallPolicy) {
-            store.upsertCallPolicy(
+            store.upsertCallPolicyWithEngagement(
                 profileId = request.profileId,
                 ownerUid = ownerUid,
                 granteeUid = request.granteeAccountId,
                 expiresAtEpochMillis = expiresAtMs,
+                engagementId = boundEngagementId,
             )
         }
 
@@ -778,12 +849,13 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         purpose: String,
         scopes: Map<CareScope, Set<CareAction>>,
         expiresAtEpochMillis: Long?,
+        engagementId: String? = null,
     ) {
         val docId = GrantTargetType.buildGrantDocId(targetType, targetId, granteeUid)
         store.runTransaction { tx ->
             val existing = tx.getGrant(docId)
             if (existing == null) {
-                tx.createGrant(
+                tx.createGrantWithEngagement(
                     grantId = docId,
                     targetType = targetType,
                     targetId = targetId,
@@ -793,18 +865,20 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                     purpose = purpose,
                     scopes = scopes,
                     expiresAtEpochMillis = expiresAtEpochMillis,
+                    engagementId = engagementId,
                 )
             } else {
                 if (existing.ownerAccountId != ownerUid) {
                     throw ContractError.Forbidden("Only owner can update grant $docId")
                 }
-                tx.updateGrantUpsert(
+                tx.updateGrantUpsertWithEngagement(
                     grantId = docId,
                     role = role,
                     purpose = purpose,
                     scopes = scopes,
                     expiresAtEpochMillis = expiresAtEpochMillis,
                     nextRevision = existing.revision + 1L,
+                    engagementId = engagementId,
                 )
             }
         }
@@ -893,25 +967,41 @@ class FirebaseAccessManagementStore @Inject constructor(
                         purpose: String,
                         scopes: Map<CareScope, Set<CareAction>>,
                         expiresAtEpochMillis: Long?,
+                    ) = createGrantWithEngagement(
+                        grantId, targetType, targetId, ownerUid, granteeUid, role, purpose, scopes, expiresAtEpochMillis, null,
+                    )
+
+                    override fun createGrantWithEngagement(
+                        grantId: String,
+                        targetType: GrantTargetType,
+                        targetId: String,
+                        ownerUid: String,
+                        granteeUid: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                        engagementId: String?,
                     ) {
                         val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
-                        tx.set(
-                            ref,
-                            linkedMapOf<String, Any?>(
-                                FIELD_TARGET_TYPE to targetType.name,
-                                FIELD_PROFILE_ID to targetId,
-                                FIELD_OWNER_ID to ownerUid,
-                                FIELD_GRANTEE_ID to granteeUid,
-                                FIELD_ROLE to role.name,
-                                FIELD_PURPOSE to purpose,
-                                FIELD_STATUS to GrantStatus.ACTIVE.name,
-                                FIELD_SCOPES to encodeScopes(scopes),
-                                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
-                                FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
-                                FIELD_REVISION to 1L,
-                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                            ),
+                        val payload = linkedMapOf<String, Any?>(
+                            FIELD_TARGET_TYPE to targetType.name,
+                            FIELD_PROFILE_ID to targetId,
+                            FIELD_OWNER_ID to ownerUid,
+                            FIELD_GRANTEE_ID to granteeUid,
+                            FIELD_ROLE to role.name,
+                            FIELD_PURPOSE to purpose,
+                            FIELD_STATUS to GrantStatus.ACTIVE.name,
+                            FIELD_SCOPES to encodeScopes(scopes),
+                            FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                            FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
+                            FIELD_REVISION to 1L,
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
                         )
+                        if (!engagementId.isNullOrBlank() && targetType == GrantTargetType.PROFILE) {
+                            payload["engagementId"] = engagementId.trim()
+                        }
+                        tx.set(ref, payload)
                     }
 
                     override fun updateGrantUpsert(
@@ -921,23 +1011,34 @@ class FirebaseAccessManagementStore @Inject constructor(
                         scopes: Map<CareScope, Set<CareAction>>,
                         expiresAtEpochMillis: Long?,
                         nextRevision: Long,
+                    ) = updateGrantUpsertWithEngagement(
+                        grantId, role, purpose, scopes, expiresAtEpochMillis, nextRevision, null,
+                    )
+
+                    override fun updateGrantUpsertWithEngagement(
+                        grantId: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                        nextRevision: Long,
+                        engagementId: String?,
                     ) {
                         val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
-                        tx.update(
-                            ref,
-                            linkedMapOf<String, Any?>(
-                                FIELD_ROLE to role.name,
-                                FIELD_PURPOSE to purpose,
-                                FIELD_STATUS to GrantStatus.ACTIVE.name,
-                                FIELD_SCOPES to encodeScopes(scopes),
-                                "pairedDeviceId" to null,
-                                "pairedPreviousSharedAssetsActions" to null,
-                                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
-                                FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
-                                FIELD_REVISION to nextRevision,
-                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                            ),
+                        val payload = linkedMapOf<String, Any?>(
+                            FIELD_ROLE to role.name,
+                            FIELD_PURPOSE to purpose,
+                            FIELD_STATUS to GrantStatus.ACTIVE.name,
+                            FIELD_SCOPES to encodeScopes(scopes),
+                            "pairedDeviceId" to null,
+                            "pairedPreviousSharedAssetsActions" to null,
+                            "engagementId" to engagementId?.trim()?.takeIf { it.isNotEmpty() },
+                            FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                            FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
+                            FIELD_REVISION to nextRevision,
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
                         )
+                        tx.update(ref, payload)
                     }
 
                     override fun updateGrantRevocation(
@@ -1024,33 +1125,43 @@ class FirebaseAccessManagementStore @Inject constructor(
         ownerUid: String,
         granteeUid: String,
         expiresAtEpochMillis: Long?,
+    ) = upsertCallPolicyWithEngagement(profileId, ownerUid, granteeUid, expiresAtEpochMillis, null)
+
+    override suspend fun upsertCallPolicyWithEngagement(
+        profileId: String,
+        ownerUid: String,
+        granteeUid: String,
+        expiresAtEpochMillis: Long?,
+        engagementId: String?,
     ) {
         val docId = buildCallPolicyDocId(profileId, granteeUid, ownerUid)
         val ref = firestore.collection(COLLECTION_CALL_POLICIES).document(docId)
         val expiresAt = expiresAtEpochMillis?.let { Timestamp(Date(it)) }
+        val cleanEng = engagementId?.trim()?.takeIf { it.isNotEmpty() }
         val existing = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
 
         if (existing == null || !existing.exists()) {
-            ref.set(
-                linkedMapOf<String, Any?>(
-                    FIELD_OWNER_ID to ownerUid,
-                    FIELD_PROFILE_ID to profileId,
-                    FIELD_CALLER_ID to granteeUid,
-                    FIELD_CALLEE_ID to ownerUid,
-                    "allowedAudio" to true,
-                    "allowedVideo" to true,
-                    "canInitiate" to true,
-                    "canReceive" to true,
-                    FIELD_IS_REVOKED to false,
-                    FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
-                    FIELD_EXPIRES_AT to expiresAt,
-                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                ),
-            ).await()
+            val payload = linkedMapOf<String, Any?>(
+                FIELD_OWNER_ID to ownerUid,
+                FIELD_PROFILE_ID to profileId,
+                FIELD_CALLER_ID to granteeUid,
+                FIELD_CALLEE_ID to ownerUid,
+                "allowedAudio" to true,
+                "allowedVideo" to true,
+                "canInitiate" to true,
+                "canReceive" to true,
+                FIELD_IS_REVOKED to false,
+                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                FIELD_EXPIRES_AT to expiresAt,
+                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+            )
+            if (cleanEng != null) payload["engagementId"] = cleanEng
+            ref.set(payload).await()
         } else {
             ref.update(
                 linkedMapOf<String, Any?>(
                     FIELD_IS_REVOKED to false,
+                    "engagementId" to cleanEng,
                     FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
                     FIELD_EXPIRES_AT to expiresAt,
                     FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
@@ -1112,7 +1223,8 @@ class FirebaseAccessManagementStore @Inject constructor(
                 .whereEqualTo("actorId", actorUid),
         )
         for (q in queries) {
-            val snap = runCatching { q.get(Source.SERVER).await() }.getOrNull() ?: continue
+            // Propagate network/permission errors so S02 shows an error state instead of fake empty state (#129).
+            val snap = q.get(Source.SERVER).await()
             for (doc in snap.documents) {
                 val parsed = doc.toAccessAuditEntry() ?: continue
                 if (targetSet.isEmpty() || parsed.targetId in targetSet) {
@@ -1120,7 +1232,20 @@ class FirebaseAccessManagementStore @Inject constructor(
                 }
             }
         }
-        return collected.values.sortedByDescending { it.occurredAtEpochMillis }
+        val entries = collected.values.sortedByDescending { it.occurredAtEpochMillis }
+        val subjectUids = entries.mapNotNull { it.subjectAccountId.takeIf { uid -> uid.isNotBlank() } }.distinct().take(20)
+        val namesByUid = linkedMapOf<String, String>()
+        for (uid in subjectUids) {
+            // Best-effort client-side display name enrichment from user_directory (never persisted to access_audits).
+            val name = runCatching {
+                firestore.collection("user_directory").document(uid).get().await().getString("displayName")
+            }.getOrNull()?.trim()
+            if (!name.isNullOrEmpty()) namesByUid[uid] = name
+        }
+        return entries.map { entry ->
+            val resolved = namesByUid[entry.subjectAccountId]
+            if (resolved != null) entry.copy(subjectDisplayName = resolved) else entry
+        }
     }
 
     private fun DocumentSnapshot.toAccessAuditEntry(): AccessAuditEntry? {

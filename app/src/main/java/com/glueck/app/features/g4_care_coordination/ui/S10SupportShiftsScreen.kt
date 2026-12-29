@@ -91,9 +91,6 @@ import com.glueck.app.features.g4_care_coordination.data.EngagementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
 import com.glueck.app.features.g4_care_coordination.data.SupportEngagementItem
 import com.glueck.app.features.g4_care_coordination.data.SupportShiftItem
-import com.glueck.app.core.designsystem.Charcoal750
-import com.glueck.app.core.designsystem.Slate200
-import com.glueck.app.core.designsystem.Slate50
 
 /**
  * S10 · Phân ca hỗ trợ (Figma 2062:5347 Light / 2062:5475 Dark).
@@ -120,6 +117,7 @@ fun S10SupportShiftsScreen(
         onSubmitCounter = viewModel::submitCounterProposal,
         onCloseEngagement = { viewModel.closeEngagement(EngagementClosureMode.COMPLETED) },
         onConfirmClosure = viewModel::closeEngagement,
+        onRetryCallDisconnect = viewModel::retryCallDisconnect,
         onClaimShift = viewModel::claimShift,
         onNewHelperNameChanged = viewModel::onNewHelperNameChanged,
         onNewScopeSummaryChanged = viewModel::onNewScopeSummaryChanged,
@@ -152,6 +150,7 @@ fun S10SupportShiftsContent(
     onClaimShift: (String) -> Unit,
     modifier: Modifier = Modifier,
     onConfirmClosure: (EngagementClosureMode) -> Unit = { onCloseEngagement() },
+    onRetryCallDisconnect: () -> Unit = {},
     onNewHelperNameChanged: (String) -> Unit = {},
     onNewScopeSummaryChanged: (String) -> Unit = {},
     onNewPeriodLabelChanged: (String) -> Unit = {},
@@ -882,19 +881,21 @@ private fun S10ClosureConfirmSheet(
 ) {
     val spacing = GlueckTheme.spacing
     val extended = GlueckTheme.colors
+    val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val trackBg = if (isDark) Charcoal800 else Slate100
-    val cardBg = if (isDark) Charcoal800 else Slate50
-    val cardBorder = if (isDark) Charcoal750 else Slate200
-    val amberDot = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
-    val amberHeader = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
-    val redAccent = if (isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
-    val dangerFill = if (isDark) Color(0xFFB91C1C) else Color(0xFFB91C1C)
+    val trackBg = scheme.surfaceVariant
+    val selectedTabBg = if (isDark) extended.borderStrong else scheme.surface
+    val cardBg = extended.raisedSurface
+    val cardBorder = extended.cardBorder
+    val warningColor = extended.warning
+    val dangerAccent = extended.danger
+    val dangerCtaContainer = if (isDark) scheme.errorContainer else extended.danger
+    val dangerCtaContent = if (isDark) scheme.onErrorContainer else extended.onDanger
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = scheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         contentWindowInsets = { WindowInsets.navigationBars.only(WindowInsetsSides.Bottom) },
         dragHandle = null,
@@ -902,8 +903,9 @@ private fun S10ClosureConfirmSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.screenPadding)
-                .padding(top = 12.dp, bottom = 36.dp),
+                .padding(top = 14.dp, bottom = 38.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Box(
@@ -911,7 +913,7 @@ private fun S10ClosureConfirmSheet(
                     .align(Alignment.CenterHorizontally)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -920,15 +922,15 @@ private fun S10ClosureConfirmSheet(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = redAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                    border = BorderStroke(1.dp, redAccent.copy(alpha = 0.28f)),
+                    color = extended.dangerContainer,
+                    border = BorderStroke(1.dp, dangerAccent.copy(alpha = 0.28f)),
                     modifier = Modifier.size(46.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.WarningAmber,
                             contentDescription = null,
-                            tint = redAccent,
+                            tint = dangerAccent,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -940,17 +942,21 @@ private fun S10ClosureConfirmSheet(
                             else R.string.g4_s10_closure_title_end,
                         ),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = scheme.onSurface,
                     )
                     Text(
-                        text = if (periodLabel.isNotBlank()) "$helperName · $periodLabel" else helperName,
+                        text = if (periodLabel.isNotBlank()) {
+                            stringResource(R.string.g4_s10_closure_subtitle, helperName, periodLabel)
+                        } else {
+                            helperName
+                        },
                         style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = extended.textMuted,
                     )
                 }
             }
 
-            // Segmented toggle ("Kết thúc đợt" | "Hủy đợt")
+            // Segmented toggle ("Kết thúc đợt" | "Hủy đợt") — white selected pill in Light mode matching Figma
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = trackBg,
@@ -970,22 +976,18 @@ private fun S10ClosureConfirmSheet(
                         val selected = mode == tabMode
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (selected) {
-                                if (isDark) Color(0xFF33363C) else Color.White
-                            } else {
-                                Color.Transparent
-                            },
+                            color = if (selected) selectedTabBg else Color.Transparent,
                             shadowElevation = if (selected && !isDark) 1.dp else 0.dp,
                             onClick = { onModeSelected(tabMode) },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp),
+                                .heightIn(min = 44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = stringResource(labelRes),
                                     style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
-                                    color = if (selected) MaterialTheme.colorScheme.onSurface else extended.textMuted,
+                                    color = if (selected) scheme.onSurface else extended.textMuted,
                                 )
                             }
                         }
@@ -1003,28 +1005,28 @@ private fun S10ClosureConfirmSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(15.dp),
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.g4_s10_closure_impact_header),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = amberHeader,
+                        color = warningColor,
                     )
                     S10ClosureImpactRow(
-                        dotColor = amberDot,
+                        dotColor = warningColor,
                         title = stringResource(R.string.g4_s10_closure_impact_c02_title),
                         subtitle = stringResource(R.string.g4_s10_closure_impact_c02_sub),
                     )
                     HorizontalDivider(color = cardBorder)
                     S10ClosureImpactRow(
-                        dotColor = amberDot,
+                        dotColor = warningColor,
                         title = stringResource(R.string.g4_s10_closure_impact_shifts_title),
                         subtitle = stringResource(R.string.g4_s10_closure_impact_shifts_sub),
                     )
                     HorizontalDivider(color = cardBorder)
                     S10ClosureImpactRow(
-                        dotColor = redAccent,
+                        dotColor = dangerAccent,
                         title = stringResource(R.string.g4_s10_closure_impact_c11_title),
                         subtitle = stringResource(R.string.g4_s10_closure_impact_c11_sub),
                     )
@@ -1045,7 +1047,7 @@ private fun S10ClosureConfirmSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (isDark) Charcoal800 else MaterialTheme.colorScheme.surface,
+                    color = if (isDark) extended.raisedSurface else scheme.surface,
                     border = BorderStroke(1.dp, cardBorder),
                     onClick = onDismiss,
                     modifier = Modifier
@@ -1056,7 +1058,7 @@ private fun S10ClosureConfirmSheet(
                         Text(
                             text = stringResource(R.string.g4_s10_closure_btn_back),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = scheme.onSurface,
                         )
                     }
                 }
@@ -1064,8 +1066,8 @@ private fun S10ClosureConfirmSheet(
                     onClick = onConfirm,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = dangerFill,
-                        contentColor = Color.White,
+                        containerColor = dangerCtaContainer,
+                        contentColor = dangerCtaContent,
                     ),
                     modifier = Modifier
                         .weight(0.55f)
@@ -1078,7 +1080,7 @@ private fun S10ClosureConfirmSheet(
                             else R.string.g4_s10_closure_btn_confirm_end,
                         ),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = dangerCtaContent,
                     )
                 }
             }
