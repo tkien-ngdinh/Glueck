@@ -2,7 +2,8 @@
 
 - **SHA mã nguồn được kiểm:** `ca61a6d`
 - **Thiết bị:** chỉ có máy ảo Pixel 7 (AVD `Pixel_7`), API 34, `x86_64`, 1080×2400. Không có máy `arm64-v8a`.
-- **Ngày chạy:** 28/12/2026
+- **Ngày chạy:** 28/12/2026; riêng các trạng thái mới ở mục 3 chụp ngày 29/12/2026 trên bản đã sửa giao diện
+- **Giới hạn thiết bị:** mọi kết quả trong tài liệu này là của API 34 `x86_64`. Không có kết quả nào cho API 37 hoặc `arm64-v8a`.
 
 ## 1. S16 · Xóa dữ liệu AI và `aiConsent`
 
@@ -63,11 +64,53 @@ Hộp thoại [Dữ liệu của tôi](s16_data.png). Ảnh S16 chụp bằng b�
 | S16 | [5,94%](S16_light_full_diff.png) | [6,16%](S16_dark_full_diff.png) | Thêm "Thêm ghi chú", "Dữ liệu của tôi"; danh sách ghi chú rỗng |
 | S18 | [10,29%](S18_light_full_diff.png) | [11,00%](S18_dark_full_diff.png) | Thêm công tắc vị trí, người nhận thứ ba, liên kết gọi, danh sách yêu cầu |
 
-Khối và kiểu dáng theo Figma, nhưng ở S18 các phần thêm đẩy thẻ gửi xuống khoảng 49 dp và chip loại yêu cầu có nội dung khác frame. Các phần thêm ở trên cần Kiên đồng ý vì chưa có trong frame. Ảnh S16 và S18 chụp trên `84ad006`; giao diện hai màn không đổi từ đó.
+Khối và kiểu dáng theo Figma, nhưng ở S18 các phần thêm đẩy thẻ gửi xuống khoảng 49 dp và chip loại yêu cầu có nội dung khác frame. Các phần thêm này nay có frame ở bảng bên dưới, cần Kiên duyệt. Ảnh S16 và S18 chụp trên `84ad006`; giao diện hai màn khi chưa mở hộp thoại không đổi từ đó.
+
+### Trạng thái mới: frame Glueck và đối chiếu
+
+File: [`Glueck-Android-Ban-trien-khai-issue-128.fig`](https://github.com/tkien-ngdinh/Glueck/blob/8cb5e7eb3905103d4d29922bd6b2d90417b57894/docs/reviews/issue-128/Glueck-Android-Ban-trien-khai-issue-128.fig) (nhánh `review/pr142-figma`, SHA-256 `798293cc…7ef7`), làm từ bản `.fig` đã bàn giao ở commit `6d26b3c0` (xuất 11/12/2026). Trang **Glueck Android · Bản triển khai** có thêm section **"Glueck G1 · Trạng thái mới S01, S16, S18 (issue #128)"** (`2128:1`) với 24 frame. 84.130 node gốc giữ nguyên.
+
+Mỗi ô có cặp Sáng / Tối. Phần trăm là tỷ lệ điểm ảnh lệch quá 15/255 ở cỡ 412×915 dp, không tính thanh trạng thái, thanh điều hướng hệ thống và, ở S01 không mở hộp thoại, thanh điều hướng đáy.
+
+| Trạng thái | Node Loopra nguồn | Node Glueck nguồn | Node mới trong `.fig` | Ảnh app 1080×2400 | Figma · app · overlay · diff |
+|---|---|---|---|---|---|
+| S01 · Hồ sơ và tiền sử có nguồn | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:2` / `2128:301` | [Sáng](states/app/S01-details_light.png) · [Tối](states/app/S01-details_dark.png) | [7,37%](states/diff/S01-details_light.png) / [7,55%](states/diff/S01-details_dark.png) |
+| S01 · Sửa hồ sơ | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:604` / `2128:881` | [Sáng](states/app/S01-edit_light.png) · [Tối](states/app/S01-edit_dark.png) | [9,54%](states/diff/S01-edit_light.png) / [4,28%](states/diff/S01-edit_dark.png) |
+| S01 · Kho bằng chứng và lọc dòng thời gian | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:1162` / `2128:1473` | [Sáng](states/app/S01-filter_light.png) · [Tối](states/app/S01-filter_dark.png) | [6,15%](states/diff/S01-filter_light.png) / [6,72%](states/diff/S01-filter_dark.png) |
+| S01 · Thêm bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:1788` / `2128:2078` | [Sáng](states/app/S01-upload_light.png) · [Tối](states/app/S01-upload_dark.png) | [3,89%](states/diff/S01-upload_light.png) / [4,09%](states/diff/S01-upload_dark.png) |
+| S01 · Xem trước bằng chứng PDF | `51:100548` / `51:110804` | `2062:215` / `2062:428` | `2128:2372` / `2128:2641` | [Sáng](states/app/S01-preview_light.png) · [Tối](states/app/S01-preview_dark.png) | [17,86%](states/diff/S01-preview_light.png) / [11,01%](states/diff/S01-preview_dark.png) |
+| S16 · Ghi chú và Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:2914` / `2128:3015` | [Sáng](states/app/S16-notes_light.png) · [Tối](states/app/S16-notes_dark.png) | [5,91%](states/diff/S16-notes_light.png) / [5,99%](states/diff/S16-notes_dark.png) |
+| S16 · Dữ liệu của tôi | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:3120` / `2128:3232` | [Sáng](states/app/S16-data_light.png) · [Tối](states/app/S16-data_dark.png) | [4,14%](states/diff/S16-data_light.png) / [3,97%](states/diff/S16-data_dark.png) |
+| S16 · Xác nhận xóa dữ liệu AI | `51:101339` / `51:111615` | `2062:6451` / `2062:6549` | `2128:3348` / `2128:3456` | [Sáng](states/app/S16-clear_light.png) · [Tối](states/app/S16-clear_dark.png) | [4,21%](states/diff/S16-clear_light.png) / [3,99%](states/diff/S16-clear_dark.png) |
+| S18 · Đính vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:3568` / `2128:3718` | [Sáng](states/app/S18-location_light.png) · [Tối](states/app/S18-location_dark.png) | [4,74%](states/diff/S18-location_light.png) / [4,79%](states/diff/S18-location_dark.png) |
+| S18 · Không có mạng | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:3872` / `2128:4023` | [Sáng](states/app/S18-offline_light.png) · [Tối](states/app/S18-offline_dark.png) | [4,87%](states/diff/S18-offline_light.png) / [4,72%](states/diff/S18-offline_dark.png) |
+| S18 · Cần theo dõi | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:4178` / `2128:4329` | [Sáng](states/app/S18-overdue_light.png) · [Tối](states/app/S18-overdue_dark.png) | [4,77%](states/diff/S18-overdue_light.png) / [4,62%](states/diff/S18-overdue_dark.png) |
+| S18 · Yêu cầu có vị trí | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | `2128:4484` / `2128:4648` | [Sáng](states/app/S18-request_light.png) · [Tối](states/app/S18-request_dark.png) | [6,78%](states/diff/S18-request_light.png) / [6,99%](states/diff/S18-request_dark.png) |
+
+Khác biệt còn lại:
+- Viền chữ: khoảng cách chữ của Compose hẹp hơn Figma một chút, thấy rõ ở câu dài.
+- S01 · Xem trước: app còn dòng "Đã lưu tài liệu." ở nền phía sau, đẩy nội dung nền xuống khoảng 50 dp. Hộp thoại không lệch.
+- Thanh điều hướng đáy: kiểu "kính" dùng chung, có chủ đích theo `docs/UI_VISUAL_REVIEW.md`.
+- S16 · Ghi chú: tên người, ngày sửa khác vì dữ liệu mẫu.
+
+Lỗi giao diện thấy khi đối chiếu, đã sửa trong app:
+- S01 theme Tối: tiêu đề "Kho bằng chứng", "Tiền sử đã khai báo", "Dòng thời gian" bị chữ đen trên nền đen (`SectionTitle`).
+- Hộp thoại của S01, S16 dùng nền tím mặc định của Material, nay dùng màu `surface` của Glueck.
+- Xem trước PDF: trang trắng lẫn vào hộp thoại trắng, nay có viền `cardBorder`.
+
+Cần biết khi duyệt:
+- **Frame được dựng sau khi đã có code**, theo màn đang chạy, nên không phải thiết kế duyệt trước. Diff cho thấy frame và app khớp nhau; bố cục vẫn cần Kiên duyệt.
+- Section được ghi thẳng vào `.fig` bằng script. File đã giải nén và đọc lại được, nhưng **chưa mở thử trong ứng dụng Figma**.
+- Cột Figma trong ảnh diff do script vẽ từ `.fig`, không phải PNG Figma xuất. Trên 6 frame gốc có sẵn PNG Figma, script lệch 1,3–1,7% điểm ảnh theo cùng ngưỡng.
+- File chung đã có bản mới hơn (xuất 21/12). Hãy **chép riêng section này sang**, đừng thay cả file. Node sẽ đổi mã sau khi chép; mã trong bảng chỉ đúng với `.fig` này.
+
+Chụp lại: `Issue128StatesCaptureTest` (`s01Light`, `s01Dark`, `s16Light`, `s16Dark`, `s18Light`, `s18Dark`). Chạy từng ca S01 trong tiến trình riêng vì dữ liệu `FAKE` giữ trong RAM. Test tự bỏ `FLAG_SECURE` để chụp S16; app không đổi.
+
+Sau khi sửa giao diện: `testDebugUnitTest` 608/608 đạt, `lintDebug` 0 lỗi, 6 ca chụp đạt trên API 34.
 
 **Chưa đạt:**
-- Chưa có frame Figma cho các trạng thái mới (sửa hồ sơ, tải lên, xem trước, lọc, thẻ cảnh báo, đính vị trí). Tài khoản của Uyên chỉ có quyền View; cần người có quyền sửa tạo frame và gắn link vào #128.
-- Máy ảo là API 34, không phải API 37 như quy trình.
+- Chưa có link node trong file Figma chung để gắn vào #128.
+- Toàn bộ ảnh chụp trên API 34. Mình không có máy ảo hay máy API 37, nên cần người khác đối chiếu lại trên API 37 theo quy trình.
 
 ## 4. Release và cấu hình build
 
