@@ -66,6 +66,7 @@ import org.junit.Test
  * Captures the states issue #128 added to S01, S16 and S18 on their real routes, with FAKE data, and
  * writes the position and style of every text next to each picture so a frame can be checked against it.
  *
+ * Run one test per process: FAKE data and pictures stay in memory for as long as the process lives.
  * Needs the location permission granted beforehand. The offline state turns airplane mode on and off.
  */
 class Issue128StatesCaptureTest {
@@ -146,6 +147,12 @@ class Issue128StatesCaptureTest {
         compose.runOnIdle { viewModel.saveUpload() }
         compose.waitUntil(10_000) { viewModel.upload.value == null }
         compose.waitForIdle()
+
+        // Picking another file and cancelling drops the "saved" message, which the frame does not have.
+        compose.runOnIdle { viewModel.pickFile { PickedFile("Phiếu khám mẫu.pdf", "application/pdf", samplePdf()) } }
+        compose.waitUntil(10_000) { viewModel.upload.value != null }
+        compose.runOnIdle { viewModel.dismissUpload() }
+        compose.waitUntil(10_000) { viewModel.upload.value == null && viewModel.message.value == null }
 
         val stored = (viewModel.state.value as UiState.Success).data.documents.first { it.mimeType == "application/pdf" }
         compose.runOnIdle { viewModel.openEvidence(stored.documentId) }
@@ -308,8 +315,14 @@ class Issue128StatesCaptureTest {
         SystemClock.sleep(600)
         val directory = File(instrumentation.targetContext.filesDir, "review128").apply { mkdirs() }
         val name = "vi_${code}_${theme}_normal"
-        File(directory, "$name.png").outputStream().use {
-            check(picture().compress(Bitmap.CompressFormat.PNG, 100, it))
+        // Released at once: a full-screen picture holds about 10 MB, enough to get the app killed on a small AVD.
+        val picture = picture()
+        try {
+            File(directory, "$name.png").outputStream().use {
+                check(picture.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            picture.recycle()
         }
         val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
         val layout = JSONArray(roots.map { root -> JSONArray().also { describe(root, it) } })
