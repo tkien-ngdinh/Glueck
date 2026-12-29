@@ -337,38 +337,67 @@ export function defaultCallRouteDeps(): CallRouteDeps {
     livekit: () => readLiveKitConfig(),
     closeRoom: (cfg, room) => closeRoom(cfg, room),
     notifyIncoming: incomingCallNotifier(),
-    resolveEngagementId: async (callerUid, calleeUid, context) => {
-      const db = getFirestore();
-      const channelId = typeof context.channelId === "string" ? context.channelId.trim() : "";
-      if (channelId && validId(channelId)) {
-        const chSnap = await db.collection("care_chat_channels").doc(channelId).get();
-        if (chSnap.exists) {
-          const ch = chSnap.data() ?? {};
-          if (ch.type === "CARE_ENGAGEMENT" && typeof ch.engagementId === "string" && ch.engagementId.trim().length > 0) {
-            return ch.engagementId.trim();
-          }
-        }
-      }
-      const policy = await firestorePolicyCheck(callerUid, calleeUid, context, Date.now());
-      if (policy.ok && policy.policyId) {
-        const polSnap = await db.collection("call_policies").doc(policy.policyId).get();
-        const engId = polSnap.exists ? polSnap.get("engagementId") : null;
-        if (typeof engId === "string" && engId.trim().length > 0) return engId.trim();
-      }
-      const profileId = typeof context.profileId === "string" ? context.profileId.trim() : "";
-      if (profileId && validId(profileId)) {
-        for (const uid of [callerUid, calleeUid]) {
-          if (!validId(uid)) continue;
-          const grantSnap = await db.collection("profile_grants").doc(`PROFILE__${profileId}__${uid}`).get();
-          if (!grantSnap.exists) continue;
-          const g = grantSnap.data() ?? {};
-          if (g.status === "ACTIVE" && typeof g.engagementId === "string" && g.engagementId.trim().length > 0) {
-            return g.engagementId.trim();
-          }
-        }
-      }
-      return null;
-    },
+    resolveEngagementId: createEngagementIdResolver({
+      getChannel: async (channelId) => {
+        const snap = await getFirestore().collection("care_chat_channels").doc(channelId).get();
+        return snap.exists ? (snap.data() ?? {}) : null;
+      },
+      checkCallPolicy: (callerUid, calleeUid, context, nowMs) =>
+        firestorePolicyCheck(callerUid, calleeUid, context, nowMs),
+      getCallPolicyEngagementId: async (policyId) => {
+        const snap = await getFirestore().collection("call_policies").doc(policyId).get();
+        const engId = snap.exists ? snap.get("engagementId") : null;
+        return typeof engId === "string" ? engId : null;
+      },
+      getProfileGrant: async (profileId, uid) => {
+        const snap = await getFirestore().collection("profile_grants").doc(`PROFILE__${profileId}__${uid}`).get();
+        return snap.exists ? (snap.data() ?? {}) : null;
+      },
+    }),
     displayName: authDisplayName((uid) => getAuth().getUser(uid)),
+  };
+}
+
+export interface EngagementLookupStore {
+  getChannel(channelId: string): Promise<Record<string, unknown> | null>;
+  checkCallPolicy(
+    callerUid: string,
+    calleeUid: string,
+    context: Record<string, unknown>,
+    nowMs: number,
+  ): Promise<{ ok: boolean; policyId?: string }>;
+  getCallPolicyEngagementId(policyId: string): Promise<string | null>;
+  getProfileGrant(profileId: string, uid: string): Promise<Record<string, unknown> | null>;
+}
+
+/** Resolves the active C10 engagementId from channel -> call_policy -> ACTIVE profile_grant. */
+export function createEngagementIdResolver(
+  lookup: EngagementLookupStore,
+  now: () => number = Date.now,
+): NonNullable<CallRouteDeps["resolveEngagementId"]> {
+  return async (callerUid, calleeUid, context) => {
+    const channelId = typeof context.channelId === "string" ? context.channelId.trim() : "";
+    if (channelId && validId(channelId)) {
+      const ch = await lookup.getChannel(channelId);
+      if (ch && ch.type === "CARE_ENGAGEMENT" && typeof ch.engagementId === "string" && ch.engagementId.trim().length > 0) {
+        return ch.engagementId.trim();
+      }
+    }
+    const policy = await lookup.checkCallPolicy(callerUid, calleeUid, context, now());
+    if (policy.ok && policy.policyId) {
+      const engId = await lookup.getCallPolicyEngagementId(policy.policyId);
+      if (typeof engId === "string" && engId.trim().length > 0) return engId.trim();
+    }
+    const profileId = typeof context.profileId === "string" ? context.profileId.trim() : "";
+    if (profileId && validId(profileId)) {
+      for (const uid of [callerUid, calleeUid]) {
+        if (!validId(uid)) continue;
+        const g = await lookup.getProfileGrant(profileId, uid);
+        if (g && g.status === "ACTIVE" && typeof g.engagementId === "string" && g.engagementId.trim().length > 0) {
+          return g.engagementId.trim();
+        }
+      }
+    }
+    return null;
   };
 }

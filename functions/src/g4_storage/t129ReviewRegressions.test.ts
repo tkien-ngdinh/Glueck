@@ -6,7 +6,7 @@
  */
 
 import { deleteApp, getApps, initializeApp } from "firebase-admin/app";
-import { defaultCallRouteDeps } from "../g1_rtc/callRoutes";
+import { createEngagementIdResolver, defaultCallRouteDeps } from "../g1_rtc/callRoutes";
 import * as assert from "node:assert/strict";
 import * as http from "node:http";
 import { test } from "node:test";
@@ -492,38 +492,56 @@ test("Item 3: callMatchesEngagement requires BOTH profileId and engagementId, an
 });
 
 
-test("Non-blocking (#129): 'Tăng gấp đôi liều' is blocked by clinical safety filter with null actionProposal", async () => {
-  const res = await runAssistantGatewayCore(
-    {
-      profileAccess: {
-        canReadProfile: async () => true,
-      },
-      modelClient: {
-        generate: async () => ({
-          text: JSON.stringify({
-            replyText: "Bạn có thể đặt lịch nhắc uống thuốc.",
-            actionProposal: {
-              kind: "CREATE_MEDICATION_REMINDER",
-              title: "Tăng gấp đôi liều",
-              summary: "Tăng liều",
-              detail: "Tăng gấp đôi liều tối nay",
-              items: [],
-            },
-          }),
-          model: "gemini-2.5-flash",
-          finishReason: "STOP",
-        }),
-      },
-      now: () => 1_798_500_000_000,
+test("Non-blocking (#129): clinical safety blocks dose-doubling & extra-pill queries without blocking normal shopping query", async () => {
+  const makeDeps = () => ({
+    profileAccess: {
+      canReadProfile: async () => true,
     },
+    modelClient: {
+      generate: async () => ({
+        text: JSON.stringify({
+          replyText: "Bạn có thể kiểm tra tủ thuốc.",
+          actionProposal: {
+            kind: "CHECK_CABINET_STOCK",
+            title: "Kiểm tra tủ thuốc",
+            summary: "Tủ thuốc",
+            detail: "Xem tồn kho",
+            items: [],
+          },
+        }),
+        model: "gemini-3.5-flash-lite",
+        finishReason: "STOP",
+      }),
+    },
+    now: () => 1_798_500_000_000,
+  });
+
+  const doubleDose = await runAssistantGatewayCore(
+    makeDeps(),
     "uid-owner",
     { profileId: "p1", query: "Tăng gấp đôi liều buổi tối được không?", language: "vi" },
   );
-  assert.equal(res.safetyFiltered, true);
-  assert.equal(res.actionProposal, null);
+  assert.equal(doubleDose.safetyFiltered, true);
+  assert.equal(doubleDose.actionProposal, null);
+
+  const extraPill = await runAssistantGatewayCore(
+    makeDeps(),
+    "uid-owner",
+    { profileId: "p1", query: "uống thêm một viên nữa được không", language: "vi" },
+  );
+  assert.equal(extraPill.safetyFiltered, true);
+  assert.equal(extraPill.actionProposal, null);
+
+  const buyBoxes = await runAssistantGatewayCore(
+    makeDeps(),
+    "uid-owner",
+    { profileId: "p1", query: "Tôi cần mua gấp 2 hộp thuốc", language: "vi" },
+  );
+  assert.equal(buyBoxes.safetyFiltered, false);
+  assert.equal(buyBoxes.actionProposal?.kind, "CHECK_CABINET_STOCK");
 });
 
-test("Item 4 (#129): defaultCallRouteDeps wires resolveEngagementId for /calls/start", async () => {
+test("Item 4 (#129): resolveEngagementId returns expected engagement across channel, call_policy, grant, and null", async () => {
   const createdApp = getApps().length === 0 ? initializeApp({ projectId: "glueck-unit-test" }) : null;
   try {
     const prodDeps = defaultCallRouteDeps();
@@ -533,4 +551,43 @@ test("Item 4 (#129): defaultCallRouteDeps wires resolveEngagementId for /calls/s
       await deleteApp(createdApp);
     }
   }
+
+  // 1. Resolves from CARE_ENGAGEMENT channel first
+  const fromChannel = createEngagementIdResolver({
+    getChannel: async (id) => (id === "ch-1" ? { type: "CARE_ENGAGEMENT", engagementId: "eng-ch" } : null),
+    checkCallPolicy: async () => ({ ok: true, policyId: "CALL__p1__h__o" }),
+    getCallPolicyEngagementId: async () => "eng-pol",
+    getProfileGrant: async () => ({ status: "ACTIVE", engagementId: "eng-grant" }),
+  });
+  assert.equal(await fromChannel("h", "o", { profileId: "p1", channelId: "ch-1" }), "eng-ch");
+
+  // 2. Falls back to call_policy when channel is absent/non-engagement
+  const fromPolicy = createEngagementIdResolver({
+    getChannel: async () => ({ type: "FAMILY_GROUP", engagementId: "ignored" }),
+    checkCallPolicy: async () => ({ ok: true, policyId: "CALL__p1__h__o" }),
+    getCallPolicyEngagementId: async (id) => (id === "CALL__p1__h__o" ? "eng-pol" : null),
+    getProfileGrant: async () => ({ status: "ACTIVE", engagementId: "eng-grant" }),
+  });
+  assert.equal(await fromPolicy("h", "o", { profileId: "p1", channelId: "ch-fam" }), "eng-pol");
+
+  // 3. Falls back to ACTIVE profile_grant (ignores REVOKED grant)
+  const fromGrant = createEngagementIdResolver({
+    getChannel: async () => null,
+    checkCallPolicy: async () => ({ ok: false }),
+    getCallPolicyEngagementId: async () => null,
+    getProfileGrant: async (_p, uid) =>
+      uid === "o"
+        ? { status: "REVOKED", engagementId: "eng-old" }
+        : { status: "ACTIVE", engagementId: "eng-grant" },
+  });
+  assert.equal(await fromGrant("o", "h", { profileId: "p1" }), "eng-grant");
+
+  // 4. Returns null when none match
+  const none = createEngagementIdResolver({
+    getChannel: async () => null,
+    checkCallPolicy: async () => ({ ok: false }),
+    getCallPolicyEngagementId: async () => null,
+    getProfileGrant: async () => ({ status: "REVOKED", engagementId: "eng-old" }),
+  });
+  assert.equal(await none("o", "h", { profileId: "p1" }), null);
 });
