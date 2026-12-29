@@ -5,31 +5,36 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g5_experience_location.data.AssistantChatKey
+import com.glueck.app.features.g5_experience_location.data.AssistantSessionStore
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val auth: AuthRepository,
     private val repository: VietnameseAssistantRepository,
+    private val chats: AssistantSessionStore,
 ) : ViewModel() {
 
     private val requestedProfileId: String? = savedState["profileId"]
-    private val msgSeq = AtomicLong(0L)
-    private val inFlightConfirmIds = mutableSetOf<String>()
 
     private val _state = MutableStateFlow<UiState<List<AssistantMessage>>>(UiState.Loading)
     val state: StateFlow<UiState<List<AssistantMessage>>> = _state.asStateFlow()
@@ -49,25 +54,28 @@ class AssistantViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             auth.currentSession
-                .map { it.isSignedIn to it.uid }
+                .map { chatKey(it) }
                 .distinctUntilChanged()
-                .collectLatest { (signedIn, uid) ->
-                    if (!signedIn || uid.isBlank()) {
+                .collectLatest { key ->
+                    if (key == null) {
                         _state.value = UiState.Error(R.string.g5_error_signed_out)
                     } else {
-                        _state.value = UiState.Success(emptyList())
+                        chats.observe(key).collect { _state.value = UiState.Success(it) }
                     }
                 }
+        }
+        viewModelScope.launch {
+            chats.erasures.drop(1).collect {
+                _inputText.value = ""
+                _lastFeedback.value = null
+                _errorRes.value = null
+            }
         }
     }
 
     fun retry() {
-        val current = auth.currentSession.value
-        if (current.isSignedIn && current.uid.isNotBlank()) {
-            if (_state.value !is UiState.Success) {
-                _state.value = UiState.Success(emptyList())
-            }
-        }
+        val key = chatKey(auth.currentSession.value) ?: return
+        if (_state.value !is UiState.Success) _state.value = UiState.Success(chats.messages(key))
     }
 
     fun updateInput(text: String) {
@@ -76,82 +84,89 @@ class AssistantViewModel @Inject constructor(
 
     fun sendQuery(customQuery: String = _inputText.value) {
         if (_sending.value) return
-        val session = auth.currentSession.value
-        if (!session.isSignedIn || session.uid.isBlank()) {
+        val key = chatKey(auth.currentSession.value)
+        if (key == null) {
             _errorRes.value = R.string.g5_error_signed_out
             return
         }
         val trimmed = customQuery.trim()
         if (trimmed.isEmpty()) return
 
-        val profileId = resolveProfileId(session.activeProfileId)
+        val since = chats.erasures.value
         val userMsg = AssistantMessage(
-            messageId = "msg-user-${msgSeq.incrementAndGet()}",
+            messageId = "msg-user-${UUID.randomUUID()}",
             isFromUser = true,
             text = trimmed,
             timestampEpochMillis = System.currentTimeMillis(),
         )
-        val currentList = (_state.value as? UiState.Success)?.data.orEmpty()
-        _state.value = UiState.Success(currentList + userMsg)
+        if (!chats.update(key, since) { it + userMsg }) return
         _inputText.value = ""
         _sending.value = true
         _errorRes.value = null
 
         viewModelScope.launch {
-            repository.ask(session.uid, profileId, trimmed)
-                .onSuccess { reply ->
-                    val updated = (_state.value as? UiState.Success)?.data.orEmpty() + reply
-                    _state.value = UiState.Success(updated)
-                }
-                .onFailure { err ->
-                    _errorRes.value = g5ErrorMessageRes(err)
-                }
+            // The chat outlives the screen, so the answer is still filed when the user has left.
+            withContext(NonCancellable) {
+                repository.ask(key.accountId, key.profileId, trimmed)
+                    .onSuccess { reply -> chats.update(key, since) { it + reply } }
+                    .onFailure { showUnlessErased(since) { _errorRes.value = g5ErrorMessageRes(it) } }
+            }
             _sending.value = false
         }
     }
 
     /** Executes the proposed action ONLY after explicit user confirmation on the confirmation card. */
     fun confirmAction(messageId: String) {
-        val session = auth.currentSession.value
-        if (!session.isSignedIn) {
+        val key = chatKey(auth.currentSession.value)
+        if (key == null) {
             _errorRes.value = R.string.g5_error_signed_out
             return
         }
-        val list = (_state.value as? UiState.Success)?.data.orEmpty()
-        val target = list.firstOrNull { it.messageId == messageId } ?: return
+        val since = chats.erasures.value
+        val target = chats.messages(key).firstOrNull { it.messageId == messageId } ?: return
         val action = target.pendingAction ?: return
-        if (target.actionConfirmed != null || !inFlightConfirmIds.add(messageId)) return
+        if (target.actionConfirmed != null || !chats.beginConfirm(messageId)) return
 
-        val profileId = resolveProfileId(session.activeProfileId)
         viewModelScope.launch {
-            try {
-                repository.confirmAction(session.uid, profileId, action)
-                    .onSuccess { resultText ->
-                        _lastFeedback.value = resultText
-                        val latestList = (_state.value as? UiState.Success)?.data.orEmpty()
-                        val updated = latestList.map { msg ->
-                            if (msg.messageId == messageId) msg.copy(actionConfirmed = true) else msg
+            // Leaving must not lose the outcome: the card would offer the same action again.
+            withContext(NonCancellable) {
+                try {
+                    repository.confirmAction(key.accountId, key.profileId, action)
+                        .onSuccess { resultText ->
+                            markAction(key, since, messageId, confirmed = true)
+                            showUnlessErased(since) { _lastFeedback.value = resultText }
                         }
-                        _state.value = UiState.Success(updated)
-                    }
-                    .onFailure { _errorRes.value = g5ErrorMessageRes(it) }
-            } finally {
-                inFlightConfirmIds.remove(messageId)
+                        .onFailure { showUnlessErased(since) { _errorRes.value = g5ErrorMessageRes(it) } }
+                } finally {
+                    chats.endConfirm(messageId)
+                }
             }
         }
     }
 
     fun cancelAction(messageId: String) {
-        val list = (_state.value as? UiState.Success)?.data.orEmpty()
-        val updated = list.map { msg ->
-            if (msg.messageId == messageId && msg.actionConfirmed == null) {
-                msg.copy(actionConfirmed = false)
-            } else {
-                msg
-            }
-        }
-        _state.value = UiState.Success(updated)
+        val key = chatKey(auth.currentSession.value) ?: return
+        val target = chats.messages(key).firstOrNull { it.messageId == messageId } ?: return
+        if (target.actionConfirmed == null) markAction(key, chats.erasures.value, messageId, confirmed = false)
     }
+
+    private fun markAction(key: AssistantChatKey, since: Int, messageId: String, confirmed: Boolean) {
+        chats.update(key, since) { list ->
+            list.map { if (it.messageId == messageId) it.copy(actionConfirmed = confirmed) else it }
+        }
+    }
+
+    /** What an erased chat still answers is not shown. */
+    private inline fun showUnlessErased(since: Int, show: () -> Unit) {
+        if (since == chats.erasures.value) show()
+    }
+
+    private fun chatKey(session: UserSession): AssistantChatKey? =
+        if (session.isSignedIn && session.uid.isNotBlank()) {
+            AssistantChatKey(session.uid, resolveProfileId(session.activeProfileId))
+        } else {
+            null
+        }
 
     private fun resolveProfileId(activeProfileId: String?): String {
         val requested = requestedProfileId?.takeIf { it.isNotBlank() && it != "profile-grandpa-01" }

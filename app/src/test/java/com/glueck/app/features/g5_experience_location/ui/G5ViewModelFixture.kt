@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.ui
 
+import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import androidx.lifecycle.SavedStateHandle
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
@@ -20,6 +21,7 @@ import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import com.glueck.app.features.g5_experience_location.data.AssistantSessionStore
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.data.FakeLocationShareContract
 import com.glueck.app.features.g5_experience_location.data.FakeTrustedReadingRepository
@@ -191,11 +193,15 @@ abstract class G5ViewModelFixture {
         }
     }
 
+    protected val aiData = AiDataCleanupRegistry()
+    protected val chats = AssistantSessionStore(cleanup, aiData)
+
     protected fun assistantViewModel(profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID) =
         AssistantViewModel(
             savedState = SavedStateHandle(mapOf("profileId" to profileId)),
             auth = auth,
             repository = assistantRepo,
+            chats = chats,
         )
 
     protected fun readingViewModel() = TrustedReadingViewModel(auth, readingRepo)

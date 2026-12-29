@@ -20,7 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -61,8 +64,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.HealthHistoryEntry
+import com.glueck.app.core.contracts.DocumentStatus
 import com.glueck.app.core.contracts.HealthHistoryKind
 import com.glueck.app.core.contracts.RecordSourceKind
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.core.contracts.TimelineItem
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.DisclaimerBanner
 import com.glueck.app.core.ui.GlueckBadgeTone
@@ -78,7 +85,6 @@ import com.glueck.app.features.g1_profile_comms.ui.common.ChoiceChip
 import com.glueck.app.features.g1_profile_comms.ui.common.G1StateHost
 import com.glueck.app.features.g1_profile_comms.ui.common.Notice
 import com.glueck.app.features.g1_profile_comms.ui.common.SectionTitle
-import com.glueck.app.features.g1_profile_comms.ui.common.TextDialog
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
 import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
@@ -93,6 +99,8 @@ fun ProfileRoute(
     val form by viewModel.form.collectAsStateWithLifecycle()
     val evidence by viewModel.evidence.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val edit by viewModel.edit.collectAsStateWithLifecycle()
+    val upload by viewModel.upload.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(TAB_OVERVIEW) }
     val openSettings = LocalOpenSettings.current
     val openHelp = { onOpen(GlueckScreen.S18HelpRequest, GlueckScreen.S18HelpRequest.defaultSampleArg) }
@@ -152,23 +160,20 @@ fun ProfileRoute(
         }
     }
 
-    evidence?.let { view ->
-        TextDialog(
-            title = demoText(view.document.documentId, view.document.title),
-            lines = listOf(
-                view.text?.let { demoText(view.document.documentId, it) }
-                    ?: stringResource(R.string.g1_no_preview, view.document.mimeType),
-                stringResource(
-                    R.string.g1_revision_by,
-                    view.document.revision,
-                    accountName(view.document.recordedByAccountId),
-                    formatTime(view.document.recordedAtEpochMillis),
-                ),
-                stringResource(R.string.g1_checksum, view.document.checksumSha256.take(16)),
-            ),
-            onDismiss = viewModel::closeEvidence,
+    evidence?.let { EvidenceDialog(it, viewModel::closeEvidence) }
+    val historyView by viewModel.historyView.collectAsStateWithLifecycle()
+    historyView?.let {
+        HistoryDialog(
+            entry = it,
+            onOpenSource = { source ->
+                viewModel.closeHistory()
+                viewModel.openEvidence(source.documentId, source.revision)
+            },
+            onDismiss = viewModel::closeHistory,
         )
     }
+    edit?.let { ProfileEditDialog(it, viewModel) }
+    upload?.let { UploadDialog(it, viewModel) }
 }
 
 private const val TAB_OVERVIEW = 0
@@ -552,6 +557,11 @@ private fun ProfileDetails(content: ProfileContent, form: HistoryForm, viewModel
                 ),
                 muted = true,
             )
+            GlueckButton(
+                text = stringResource(R.string.g1_s01_edit_profile),
+                onClick = viewModel::openProfileEdit,
+                variant = GlueckButtonVariant.Secondary,
+            )
         }
 
         SectionTitle(R.string.g1_s01_history)
@@ -574,6 +584,20 @@ private fun ProfileDetails(content: ProfileContent, form: HistoryForm, viewModel
                 singleLine = false,
                 enabled = !form.saving,
             )
+            if (content.documents.isNotEmpty()) {
+                BodyText(stringResource(R.string.g1_s01_source_label), muted = true)
+                ActionRow {
+                    ChoiceChip(stringResource(R.string.g1_s01_source_declared), form.source == null) {
+                        viewModel.editForm(source = null)
+                    }
+                    content.documents.forEach {
+                        val source = DocumentRevisionRef(it.documentId, it.revision)
+                        ChoiceChip(demoText(it.documentId, it.title), form.source == source) {
+                            viewModel.editForm(source = source)
+                        }
+                    }
+                }
+            }
             GlueckButton(
                 text = stringResource(R.string.g1_save),
                 onClick = viewModel::addHistory,
@@ -590,6 +614,7 @@ private fun ProfileDetails(content: ProfileContent, form: HistoryForm, viewModel
 private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.md)) {
         SectionTitle(R.string.g1_s01_documents)
+        AddEvidenceButtons(viewModel::pickFile)
         if (content.documents.isEmpty()) BodyText(stringResource(R.string.g1_s01_documents_empty), muted = true)
         content.documents.forEach { document ->
             CardColumn {
@@ -604,36 +629,117 @@ private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewMode
                     ),
                     muted = true,
                 )
-                GlueckButton(
-                    text = stringResource(R.string.g1_s01_open_evidence),
-                    onClick = { viewModel.openEvidence(document.documentId) },
-                    variant = GlueckButtonVariant.Secondary,
-                )
+                if (document.status == DocumentStatus.AVAILABLE) {
+                    GlueckButton(
+                        text = stringResource(R.string.g1_s01_open_evidence),
+                        onClick = { viewModel.openEvidence(document.documentId) },
+                        variant = GlueckButtonVariant.Secondary,
+                    )
+                } else {
+                    BodyText(stringResource(R.string.g1_s01_upload_unfinished), muted = true)
+                }
             }
         }
 
         SectionTitle(R.string.g1_s01_timeline)
+        val filter by viewModel.filter.collectAsStateWithLifecycle()
+        TimelineFilters(filter, viewModel::setTimelineFilter)
+        if (content.pendingTimeline > 0) {
+            BodyText(stringResource(R.string.g1_s01_timeline_waiting, content.pendingTimeline), muted = true)
+            TextButton(onClick = viewModel::retryTimeline) { Text(stringResource(R.string.action_retry)) }
+        }
         if (!content.timelineAvailable) {
             BodyText(stringResource(R.string.g1_s01_timeline_unavailable), muted = true)
         } else if (content.timeline.isEmpty()) {
-            BodyText(stringResource(R.string.g1_s01_timeline_empty), muted = true)
+            BodyText(
+                stringResource(
+                    if (filter.isActive) R.string.g1_s01_timeline_no_match else R.string.g1_s01_timeline_empty,
+                ),
+                muted = true,
+            )
         }
-        content.timeline.forEach { item ->
-            CardColumn {
-                val sourceId = item.event.source.sourceId
-                BodyText(item.event.summary?.let { demoText(sourceId, it) } ?: sourceId)
-                BodyText(
-                    stringResource(
-                        R.string.g1_by_at,
-                        accountName(item.publishedByAccountId),
-                        formatTime(item.event.timestampUtcEpochMillis),
-                    ),
-                    muted = true,
-                )
-            }
-        }
+        content.timeline.forEach { item -> TimelineCard(item, viewModel) }
         DisclaimerBanner()
     }
+}
+
+@Composable
+private fun TimelineFilters(filter: TimelineFilter, onChange: (TimelineFilter) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Column {
+        ActionRow {
+            listOf(null, SourceType.HEALTH_HISTORY, SourceType.DOCUMENT, SourceType.PRESCRIPTION, SourceType.VISIT, SourceType.VACCINATION)
+                .forEach { type ->
+                    ChoiceChip(stringResource(sourceTypeRes(type)), filter.sourceType == type) {
+                        onChange(filter.copy(sourceType = type))
+                    }
+                }
+        }
+        ActionRow {
+            ChoiceChip(stringResource(R.string.g1_s01_filter_any_date), filter.fromInclusiveEpochMillis == null) {
+                onChange(filter.copy(fromInclusiveEpochMillis = null, untilExclusiveEpochMillis = null))
+            }
+            val from = filter.fromInclusiveEpochMillis
+            val until = filter.untilExclusiveEpochMillis
+            val label = if (from != null && until != null) {
+                val format = SimpleDateFormat("dd/MM/yyyy", LocalConfiguration.current.locales[0])
+                "${format.format(Date(from))} – ${format.format(Date(until - 1))}"
+            } else {
+                stringResource(R.string.g1_s01_filter_dates)
+            }
+            ChoiceChip(label, from != null) { picking = true }
+        }
+    }
+    if (picking) {
+        DateRangeDialog(
+            onPicked = { from, until ->
+                picking = false
+                onChange(filter.copy(fromInclusiveEpochMillis = from, untilExclusiveEpochMillis = until))
+            },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
+@Composable
+private fun TimelineCard(item: TimelineItem, viewModel: ProfileViewModel) {
+    CardColumn {
+        val source = item.event.source
+        GlueckStatusBadge(stringResource(sourceTypeRes(source.sourceType)), tone = GlueckBadgeTone.Neutral)
+        BodyText(item.event.summary?.let { demoText(source.sourceId, it) } ?: source.sourceId)
+        BodyText(
+            stringResource(
+                R.string.g1_by_at,
+                accountName(item.publishedByAccountId),
+                formatTime(item.event.timestampUtcEpochMillis),
+            ),
+            muted = true,
+        )
+        if (source.sourceType == SourceType.DOCUMENT) {
+            GlueckButton(
+                text = stringResource(R.string.g1_s01_open_evidence),
+                onClick = { viewModel.openEvidence(source.sourceId, item.event.sourceRevision) },
+                variant = GlueckButtonVariant.Secondary,
+            )
+        }
+        if (source.sourceType == SourceType.HEALTH_HISTORY) {
+            GlueckButton(
+                text = stringResource(R.string.g1_s01_open_history),
+                onClick = { viewModel.openHistory(source.sourceId, item.event.sourceRevision) },
+                variant = GlueckButtonVariant.Secondary,
+            )
+        }
+    }
+}
+
+private fun sourceTypeRes(type: SourceType?) = when (type) {
+    null -> R.string.g1_s01_filter_all
+    SourceType.HEALTH_HISTORY -> R.string.g1_s01_source_history
+    SourceType.DOCUMENT -> R.string.g1_s01_source_file
+    SourceType.PRESCRIPTION -> R.string.g1_doc_prescription
+    SourceType.VISIT -> R.string.g1_s01_source_visit
+    SourceType.VACCINATION -> R.string.g1_s01_source_vaccination
+    else -> R.string.g1_doc_other
 }
 
 @Composable

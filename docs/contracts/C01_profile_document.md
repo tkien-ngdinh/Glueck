@@ -120,6 +120,7 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 - `link` / `unlink` idempotent, không đổi revision. `unlink` không bao giờ xóa tệp.
 - `publish`: mỗi (`targetId`, `SourceRef`) có một mục. `sourceRevision` lớn hơn → thay; gửi lại y hệt → giữ nguyên; còn lại → `Conflict`.
 - Nguồn bị hủy → `withdraw` kèm `sourceRevision`. Lệnh gỡ cũ hơn mục đang có → `Conflict`, không xóa. Mốc gỡ được giữ lại, nên `publish` có revision nhỏ hơn hoặc bằng mốc → `Conflict`, kể cả khi lệnh gỡ đến trước lần đẩy đầu tiên.
+- S01 ghi lại (tài khoản, hồ sơ, loại nguồn, ID, revision) trước khi lưu tài liệu hoặc tiền sử. `publish` lỗi thì lần tải S01 sau (kể cả sau khi mở lại app) chỉ đẩy lại sự kiện từ bản đã lưu, không tạo bản nguồn mới. Tài liệu chỉ được đẩy khi revision đã `AVAILABLE`; bản `UPLOADING`/`FAILED` giữ dấu chờ, chọn lại đúng tệp đó thì tải tiếp với cùng `documentId`.
 - `TimelineItem.createdByAccountId` là người đẩy lần đầu, giữ nguyên qua các revision, kể cả sau khi gỡ rồi đẩy lại; `publishedByAccountId` là người đẩy bản hiện tại.
 - Timeline sắp mới nhất trước, rồi `itemId`; phân trang bằng `nextCursor`.
 

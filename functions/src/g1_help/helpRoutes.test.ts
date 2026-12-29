@@ -131,6 +131,40 @@ describe("C18 /help/*", () => {
     });
   });
 
+  it("takes a location card from the sender's own C24 session, never from the request body", async () => {
+    const { server, docs, requests, sent } = setup();
+    const card = { shareId: "loc-1", mode: "SNAPSHOT", createdAtEpochMillis: 1000, expiresAtEpochMillis: 901000 };
+    const session = {
+      ...card, ownerAccountId: "alice", profileId: "profile-1", status: "ACTIVE",
+      viewerAccountIds: ["bob", "carol"], latestPoint: { latitude: 10.5 },
+    };
+    const share = (id: string, extra: Record<string, unknown> = {}) =>
+      docs.set(`profiles/profile-1/location_sessions/${id}`, { ...session, shareId: id, ...extra });
+    share("loc-1");
+    share("loc-other", { ownerAccountId: "bob" });
+    share("loc-elsewhere", { profileId: "profile-2" });
+    share("loc-stopped", { status: "STOPPED" });
+    share("loc-narrow", { viewerAccountIds: ["bob"] });
+    await withServer(server, async (post) => {
+      for (const id of ["loc-missing", "loc-other", "loc-elsewhere", "loc-stopped", "loc-narrow"]) {
+        const refused = await post("/help/create", "alice", draft({ locationShare: { ...card, shareId: id } }));
+        assert.equal(refused.json.contractError, "Forbidden", id);
+      }
+      assert.equal(requests().length, 0);
+
+      const forged = { ...card, expiresAtEpochMillis: 99_000_000, latitude: 1 };
+      const first = await post("/help/create", "alice", draft({ locationShare: forged }));
+      assert.equal(first.status, 200);
+      assert.deepEqual(first.json.request.locationShare, card);
+      assert.deepEqual(requests()[0].locationShare, card);
+      // A retry is answered from the saved request, even after the share is gone.
+      share("loc-1", { status: "STOPPED" });
+      assert.deepEqual((await post("/help/create", "alice", draft({ locationShare: card }))).json.request, first.json.request);
+      assert.equal((await post("/help/create", "alice", draft())).json.contractError, "Conflict");
+      assert.equal(sent.length, 2);
+    });
+  });
+
   it("ignores a CallPolicy that belongs to another profile", async () => {
     const { server, requests, policyProfile } = setup();
     await withServer(server, async (post) => {
