@@ -270,8 +270,11 @@ class G4VisualCaptureTest {
             }
         }
         composeRule.waitForIdle()
+        SystemClock.sleep(1500)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("s10_call_disconnect_error_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("s10_retry_call_disconnect_btn").assertIsDisplayed()
+        SystemClock.sleep(300)
         val theme = if (dark) "dark" else "light"
         saveWindowScreenshot("vi_S10-CALL-DISCONNECT-ERR_${theme}_normal.png")
     }
