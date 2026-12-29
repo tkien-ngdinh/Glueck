@@ -1895,6 +1895,11 @@ service cloud.firestore {
             hasSupportAccess(profileId, engagementId, 'WRITE')
             || (
               canUnboundHelperReviewProposed('WRITE')
+              && resource.data.get('helperUid', null) in [null, currentUid()]
+              && (
+                resource.data.lastProposedSide == 'OWNER_SIDE'
+                || resource.data.lastProposedByAccountId == currentUid()
+              )
               && (
                 (
                   request.resource.data.status in ['AGREED', 'ACTIVE']

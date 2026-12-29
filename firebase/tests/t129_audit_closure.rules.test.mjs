@@ -752,4 +752,407 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
       }),
     );
   });
+
+  it("Item 1 two-helper hijack guard: h2 cannot counter-propose or accept h1's proposal while valid h1 <-> owner flow succeeds", async () => {
+    const ownerDb = testEnv.authenticatedContext(OWNER).firestore();
+    const helperDb = testEnv.authenticatedContext(HELPER).firestore();
+    const HELPER2 = "uid-helper2-129";
+    const helper2Db = testEnv.authenticatedContext(HELPER2).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const [uid, purpose] of [
+        [HELPER, "S02 cấp quyền h1"],
+        [HELPER2, "S02 cấp quyền h2"],
+      ]) {
+        await setDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${uid}`), {
+          targetType: "PROFILE",
+          profileId: PROFILE_ID,
+          ownerAccountId: OWNER,
+          granteeAccountId: uid,
+          role: "EXTERNAL_HELPER",
+          purpose,
+          status: "ACTIVE",
+          scopes: { PROFILE_CORE: ["READ"], SUPPORT_SHIFTS: ["READ", "WRITE"] },
+          effectiveFrom: serverTimestamp(),
+          expiresAt: null,
+          revision: 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+
+    // 1. h1 creates proposal eng-two-helpers (+ ENGAGEMENT_CREATED event)
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const profileRef = doc(helperDb, "profiles", PROFILE_ID);
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        await tx.get(profileRef);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.set(engRef, {
+          engagementId: "eng-two-helpers",
+          profileId: PROFILE_ID,
+          ownerAccountId: OWNER,
+          createdByAccountId: HELPER,
+          helperUid: HELPER,
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          pendingScopeSummary: null,
+          helperName: "Cô Mai (h1)",
+          scopeSummary: "Đề xuất của h1",
+          periodLabel: "30/12 - 06/01",
+          status: "PROPOSED",
+          proposalRevision: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          closedAt: null,
+        });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-2h-create"), {
+          eventId: "ev-2h-create",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "ENGAGEMENT_CREATED",
+          title: "Tạo đợt hỗ trợ cho Cô Mai (h1)",
+          detail: "30/12 - 06/01 · Đề xuất của h1",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai (h1)",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 2. h2 tries to hijack by counter-proposing on h1's proposal -> DENIED
+    await assertFails(
+      runTransaction(helper2Db, async (tx) => {
+        const engRef = doc(helper2Db, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helper2Db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h2 chiếm đề xuất",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER2,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helper2Db, "profiles", PROFILE_ID, "support_events", "ev-2h-hijack-counter"), {
+          eventId: "ev-2h-hijack-counter",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #2",
+          detail: "h2 chiếm đề xuất",
+          actorAccountId: HELPER2,
+          actorName: "Người hỗ trợ 2",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 3. h1 edits own proposal -> ALLOWED
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h1 sửa lại ca sáng",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-2h-h1-edit"), {
+          eventId: "ev-2h-h1-edit",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #2",
+          detail: "h1 sửa lại ca sáng",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai (h1)",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 4. Owner counter-proposes back (helperUid stays h1) -> ALLOWED
+    await assertSucceeds(
+      runTransaction(ownerDb, async (tx) => {
+        const engRef = doc(ownerDb, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        await tx.get(engRef);
+        tx.update(engRef, {
+          scopeSummary: "Chủ hồ sơ đề nghị ca chiều",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: OWNER,
+          lastProposedSide: "OWNER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 3,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(ownerDb, "profiles", PROFILE_ID, "support_events", "ev-2h-owner-counter"), {
+          eventId: "ev-2h-owner-counter",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #3",
+          detail: "Chủ hồ sơ đề nghị ca chiều",
+          actorAccountId: OWNER,
+          actorName: "Chủ hồ sơ",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 5. h2 tries to accept h1's proposal after Owner responded -> DENIED
+    await assertFails(
+      runTransaction(helper2Db, async (tx) => {
+        const engRef = doc(helper2Db, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helper2Db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`);
+        const policyRef = doc(helper2Db, "call_policies", `CALL__${PROFILE_ID}__${HELPER2}__${OWNER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        await tx.get(policyRef);
+        tx.update(engRef, {
+          status: "ACTIVE",
+          acceptedByAccountId: HELPER2,
+          helperUid: HELPER2,
+          proposalRevision: 4,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(grantRef, {
+          engagementId: "eng-two-helpers",
+          revision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helper2Db, "profiles", PROFILE_ID, "support_events", "ev-2h-hijack-accept"), {
+          eventId: "ev-2h-hijack-accept",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_ACCEPTED",
+          title: "Đã chấp nhận đề xuất đợt hỗ trợ",
+          detail: "Kích hoạt phiên bản #4",
+          actorAccountId: HELPER2,
+          actorName: "Người hỗ trợ 2",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 6. h2 tries to counter-propose after Owner responded -> DENIED
+    await assertFails(
+      runTransaction(helper2Db, async (tx) => {
+        const engRef = doc(helper2Db, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helper2Db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h2 xen ngang sau chủ hồ sơ",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER2,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 4,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helper2Db, "profiles", PROFILE_ID, "support_events", "ev-2h-hijack-after-owner"), {
+          eventId: "ev-2h-hijack-after-owner",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #4",
+          detail: "h2 xen ngang sau chủ hồ sơ",
+          actorAccountId: HELPER2,
+          actorName: "Người hỗ trợ 2",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 7. h1 accepts Owner's counter-proposal -> ALLOWED & binds h1 only
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-two-helpers");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        const policyRef = doc(helperDb, "call_policies", `CALL__${PROFILE_ID}__${HELPER}__${OWNER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        await tx.get(policyRef);
+        tx.update(engRef, {
+          status: "ACTIVE",
+          acceptedByAccountId: HELPER,
+          helperUid: HELPER,
+          proposalRevision: 4,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(grantRef, {
+          engagementId: "eng-two-helpers",
+          revision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-2h-h1-accept"), {
+          eventId: "ev-2h-h1-accept",
+          profileId: PROFILE_ID,
+          engagementId: "eng-two-helpers",
+          eventType: "PROPOSAL_ACCEPTED",
+          title: "Đã chấp nhận đề xuất đợt hỗ trợ",
+          detail: "Kích hoạt phiên bản #4",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai (h1)",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const engSnap = await getDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-two-helpers"));
+      const h1Grant = await getDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`));
+      const h2Grant = await getDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`));
+      assert.equal(engSnap.data().helperUid, HELPER);
+      assert.equal(engSnap.data().acceptedByAccountId, HELPER);
+      assert.equal(h1Grant.data().engagementId, "eng-two-helpers");
+      assert.equal(h2Grant.data().engagementId ?? null, null);
+    });
+
+    // 8. Owner-created open proposal (helperUid == null): once h1 counter-proposes, h2 is blocked
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-owner-open"), {
+        engagementId: "eng-owner-open",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        createdByAccountId: OWNER,
+        helperUid: null,
+        lastProposedByAccountId: OWNER,
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: null,
+        pendingScopeSummary: null,
+        helperName: "Người hỗ trợ",
+        scopeSummary: "Đợt mở do chủ hồ sơ tạo",
+        periodLabel: "02/01 - 09/01",
+        status: "PROPOSED",
+        proposalRevision: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
+      await setDoc(doc(db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`), {
+        targetType: "PROFILE",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        granteeAccountId: HELPER,
+        role: "EXTERNAL_HELPER",
+        purpose: "S02 cấp quyền h1 (đợt mở)",
+        status: "ACTIVE",
+        scopes: { PROFILE_CORE: ["READ"], SUPPORT_SHIFTS: ["READ", "WRITE"] },
+        effectiveFrom: serverTimestamp(),
+        expiresAt: null,
+        revision: 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-owner-open");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h1 nhận đề xuất mở",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-open-h1-counter"), {
+          eventId: "ev-open-h1-counter",
+          profileId: PROFILE_ID,
+          engagementId: "eng-owner-open",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #2",
+          detail: "h1 nhận đề xuất mở",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai (h1)",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    await assertFails(
+      runTransaction(helper2Db, async (tx) => {
+        const engRef = doc(helper2Db, "profiles", PROFILE_ID, "engagements", "eng-owner-open");
+        const grantRef = doc(helper2Db, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER2}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h2 xen vào đợt mở của h1",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER2,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 3,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helper2Db, "profiles", PROFILE_ID, "support_events", "ev-open-h2-hijack"), {
+          eventId: "ev-open-h2-hijack",
+          profileId: PROFILE_ID,
+          engagementId: "eng-owner-open",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #3",
+          detail: "h2 xen vào đợt mở của h1",
+          actorAccountId: HELPER2,
+          actorName: "Người hỗ trợ 2",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-owner-open");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        await tx.get(engRef);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "h1 tự sửa đợt mở",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 3,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-open-h1-edit"), {
+          eventId: "ev-open-h1-edit",
+          profileId: PROFILE_ID,
+          engagementId: "eng-owner-open",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #3",
+          detail: "h1 tự sửa đợt mở",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai (h1)",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+  });
 });
