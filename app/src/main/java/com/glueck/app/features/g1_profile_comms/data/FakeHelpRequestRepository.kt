@@ -75,6 +75,8 @@ class FakeHelpRequestRepository internal constructor(
             createdAtEpochMillis = now,
             respondByEpochMillis = now + RESPONSE_WINDOW_MILLIS,
             revision = 1,
+            profileId = draft.profileId,
+            locationShare = draft.locationShare,
         ).also { save(it) }
     }
 
@@ -147,7 +149,7 @@ class FakeHelpRequestRepository internal constructor(
     private fun HelpRequest.involves(accountId: String) =
         requesterAccountId == accountId || accountId in recipientAccountIds
 
-    private fun HelpRequest.toDraft() = HelpDraft(requestId, reason, note, recipientAccountIds)
+    private fun HelpRequest.toDraft() = HelpDraft(requestId, reason, note, recipientAccountIds, profileId, locationShare)
 
     private fun seed() {
         val now = clock()

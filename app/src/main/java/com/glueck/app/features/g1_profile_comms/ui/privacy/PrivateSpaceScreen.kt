@@ -94,7 +94,9 @@ fun PrivateSpaceRoute(
     val form by viewModel.form.collectAsStateWithLifecycle()
     val authPrompt by viewModel.authPrompt.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val aiCleanup by viewModel.aiCleanup.collectAsStateWithLifecycle()
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmClearAi by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
 
@@ -207,9 +209,30 @@ fun PrivateSpaceRoute(
             visible = windowFocused,
         )
     }
+    if (confirmClearAi && unlocked != null) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAi = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.g1_s16_clear_ai)) },
+            text = { Text(stringResource(R.string.g1_s16_clear_ai_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearAi = false
+                        showData = true
+                        viewModel.clearAiData()
+                    },
+                ) { Text(stringResource(R.string.g1_delete), color = GlueckTheme.colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAi = false }) { Text(stringResource(R.string.g1_cancel)) }
+            },
+        )
+    }
     if (showData && unlocked != null) {
         AlertDialog(
             onDismissRequest = { showData = false },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.g1_s16_data_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.sm)) {
@@ -219,6 +242,32 @@ fun PrivateSpaceRoute(
                         onCheckedChange = viewModel::setAiConsent,
                     )
                     Text(stringResource(R.string.g1_s16_scope_note), style = MaterialTheme.typography.bodySmall)
+                    TextButton(
+                        onClick = {
+                            showData = false
+                            confirmClearAi = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.g1_s16_clear_ai))
+                    }
+                    aiCleanup?.let {
+                        Text(
+                            when {
+                                it.failed.isNotEmpty() -> stringResource(
+                                    R.string.g1_s16_ai_clear_failed,
+                                    it.removedItems,
+                                    it.failed.joinToString(),
+                                )
+                                it.removed.isEmpty() -> stringResource(R.string.g1_s16_ai_none)
+                                else -> stringResource(
+                                    R.string.g1_s16_ai_cleared,
+                                    it.removedItems,
+                                    it.removed.entries.joinToString { (name, count) -> "$name: $count" },
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     TextButton(
                         onClick = {
                             showData = false
@@ -426,6 +475,7 @@ private fun NoteDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.alpha(if (visible) 1f else 0f),
         title = { Text(stringResource(if (isExisting) R.string.g1_s16_edit_note else R.string.g1_s16_new_note)) },
         text = {

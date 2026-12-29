@@ -3,6 +3,8 @@ package com.glueck.app.features.g1_profile_comms.data
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.LocationShareCardRef
+import com.glueck.app.core.contracts.LocationShareMode
 import com.glueck.app.features.g1_profile_comms.model.HelpClaim
 import com.glueck.app.features.g1_profile_comms.model.HelpDraft
 import com.glueck.app.features.g1_profile_comms.model.HelpReason
@@ -65,16 +67,25 @@ class FirestoreHelpRequestRepository internal constructor(
     }
 
     override suspend fun create(draft: HelpDraft): Result<HelpRequest> = change {
+        val card = draft.locationShare?.let {
+            "locationShare" to mapOf(
+                "shareId" to it.shareId,
+                "mode" to it.mode.name,
+                "createdAtEpochMillis" to it.createdAtEpochMillis,
+                "expiresAtEpochMillis" to it.expiresAtEpochMillis,
+            )
+        }
         backend.post(
             "/help/create",
-            mapOf(
+            listOfNotNull(
                 "requestId" to draft.requestId,
                 "recipientAccountIds" to draft.recipientAccountIds.sorted(),
                 // Routes the push; the server refuses a request without one.
-                "profileId" to auth.currentSession.value.activeProfileId,
+                "profileId" to (draft.profileId ?: auth.currentSession.value.activeProfileId),
                 "reason" to draft.reason.name,
                 "note" to draft.note,
-            ),
+                card,
+            ).toMap(),
         )
     }
 
@@ -156,6 +167,18 @@ internal fun mapHelpFirestore(e: Exception): ContractError =
         else -> ContractError.Network(e.message ?: "Help request failed")
     }
 
+/** A malformed card is dropped; the request itself stays usable. */
+private fun parseLocationCard(raw: Any?, profileId: String?): LocationShareCardRef? {
+    val card = raw as? Map<*, *> ?: return null
+    return LocationShareCardRef(
+        shareId = card["shareId"] as? String ?: return null,
+        profileId = profileId ?: return null,
+        mode = LocationShareMode.entries.firstOrNull { it.name == card["mode"] } ?: return null,
+        createdAtEpochMillis = (card["createdAtEpochMillis"] as? Number)?.toLong() ?: return null,
+        expiresAtEpochMillis = (card["expiresAtEpochMillis"] as? Number)?.toLong() ?: return null,
+    )
+}
+
 /** Null when the document is not a well-formed help request. */
 internal fun parseHelpRequest(requestId: String, raw: Map<String, Any?>): HelpRequest? {
     fun str(key: String) = raw[key] as? String
@@ -175,5 +198,6 @@ internal fun parseHelpRequest(requestId: String, raw: Map<String, Any?>): HelpRe
         respondByEpochMillis = long("respondByEpochMillis") ?: return null,
         revision = long("revision") ?: return null,
         profileId = str("profileId"),
+        locationShare = parseLocationCard(raw["locationShare"], str("profileId")),
     )
 }

@@ -43,6 +43,12 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // LiveKit, MapLibre and ML Kit ship large .so files. 32-bit x86 has no target device, and
+        // packaging it is what pushes :app:packageDebug over the edge on CI.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+
         buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator.toString())
         buildConfigField("boolean", "USE_FIREBASE_CLOUD", useFirebaseCloud.toString())
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
@@ -52,9 +58,12 @@ android {
 
     buildTypes {
         release {
+            // R8 stays off until the release build has been run on a device; the keep rules are
+            // ready for when it is turned on.
             optimization {
                 enable = false
             }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 

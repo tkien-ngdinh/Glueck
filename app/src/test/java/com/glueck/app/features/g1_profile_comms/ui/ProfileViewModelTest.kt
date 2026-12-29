@@ -39,7 +39,7 @@ class ProfileViewModelTest : G1ViewModelFixture() {
             androidx.lifecycle.SavedStateHandle(mapOf("profileId" to null)),
             auth, store, store,
             com.glueck.app.features.g1_profile_comms.data.UnavailableProfileDocumentSource,
-            dispatcher,
+            dispatcher, access, pendingTimeline,
         )
         val content = viewModel.state.value.data<ProfileContent>()
         assertEquals(DEMO_PROFILE_ID, content.profile.profileId)

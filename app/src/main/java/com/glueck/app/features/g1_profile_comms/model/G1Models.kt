@@ -3,6 +3,7 @@ package com.glueck.app.features.g1_profile_comms.model
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.CallSessionSummary
+import com.glueck.app.core.contracts.LocationShareCardRef
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -92,7 +93,13 @@ data class HelpRequest(
     val revision: Long,
     /** The requester's active profile when it was sent; T02b needs it to route the push. Null when unknown. */
     val profileId: String? = null,
-)
+    /** The sender's C24 card: a reference only, never coordinates. */
+    val locationShare: LocationShareCardRef? = null,
+) {
+    /** NEED_FOLLOW_UP: the response window passed and nobody has taken responsibility. */
+    fun needsFollowUp(nowEpochMillis: Long): Boolean =
+        status == HelpStatus.WAITING && nowEpochMillis > respondByEpochMillis
+}
 
 data class HelpDraft(
     /** Caller-generated stable ID; retrying the same draft does not create a second request. */
@@ -100,6 +107,9 @@ data class HelpDraft(
     val reason: HelpReason,
     val note: String,
     val recipientAccountIds: Set<String>,
+    /** The profile the request was written for; fixed for every retry. Null means the active one. */
+    val profileId: String? = null,
+    val locationShare: LocationShareCardRef? = null,
 )
 
 interface HelpRequestRepository {

@@ -25,6 +25,7 @@ Một người trong nhóm chăm sóc nhờ người khác giúp việc (đi mua
 | `reason` | `PICK_UP_ITEMS` `TRANSPORT` `KEEP_COMPANY` `OTHER` |
 | `note` | tối đa 500 ký tự. **Không đưa vào push.** |
 | `status`, `claim {accountId, claimedAtEpochMillis}`, `revision` | trạng thái |
+| `locationShare {shareId, mode, createdAtEpochMillis, expiresAtEpochMillis}` | tùy chọn; thẻ C24 của người gửi, **không có tọa độ**; `profileId` là của yêu cầu |
 | `createdAtEpochMillis`, `respondByEpochMillis` | hạn phản hồi 15 phút; sau đó S18 nhắc người gửi liên hệ người khác |
 
 ## 4. Ghi qua server (`POST /help/*`)
@@ -33,7 +34,7 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 
 | Route | Body | Điều kiện |
 |---|---|---|
-| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` **của đúng `profileId`** cho phép người gửi → từng người nhận |
+| `/help/create` | `requestId`, `recipientAccountIds`, `profileId`, `reason`, `note`, `locationShare?` | `profileId` bắt buộc; người gửi là chủ hồ sơ hoặc có `WRITE` trên `PROFILE_CORE`, `CARE_TASKS_HANDOFF` hoặc `SUPPORT_SHIFTS`; C02 `call_policies` **của đúng `profileId`** cho phép người gửi → từng người nhận |
 | `/help/claim` | `requestId`, `baseRevision` | là người nhận, C02 người gửi → người nhận còn hiệu lực trên hồ sơ đó, người nhận có `WRITE` (như `/help/create`), còn `WAITING` đúng `revision` |
 | `/help/cancel` | `requestId` | chỉ người gửi |
 | `/help/complete` | `requestId` | người gửi, hoặc người nhận việc khi còn đủ hai điều kiện của `/help/claim` |
@@ -58,3 +59,13 @@ App chỉ **đọc** `help_requests` (listener Firestore); rules chặn mọi l�
 - Server: `functions/src/g1_help/` (`helpCore.ts`, `helpRoutes.ts`, test `helpRoutes.test.ts`).
 - App: `features/g1_profile_comms/data/FirestoreHelpRequestRepository.kt` (đọc Firestore, ghi qua `CallBackendApi`).
 - Test: `FirestoreHelpRequestRepositoryTest`, `firebase/tests/help.rules.test.mjs` (rules, cần Firestore Emulator).
+
+## Dự phòng trên S18 (#128)
+
+- `NEED_FOLLOW_UP` là trạng thái **suy ra trên máy**, không lưu server: `status == WAITING` và đã quá `respondByEpochMillis` (`HelpRequest.needsFollowUp`). Người gửi thấy thẻ cảnh báo kèm nút quay số.
+- Nút **Gọi điện thoại** (`Intent.ACTION_DIAL`, không điền sẵn số vì danh bạ chưa có số điện thoại) hiện khi mất mạng, gửi lỗi mạng hoặc cần theo dõi.
+- Đính vị trí: chỉ khi người gửi tự bật cho từng yêu cầu. S18 tạo một phiên C24 `SNAPSHOT` 15 phút với người nhận (tối đa 3) làm người xem và gửi `locationShare` cùng yêu cầu. Không lấy được vị trí thì yêu cầu vẫn được gửi.
+- Server chỉ nhận `shareId` từ app: phiên `profiles/{profileId}/location_sessions/{shareId}` phải do người gửi tạo, đúng hồ sơ, chưa bị dừng/thu hồi và có đủ người nhận trong danh sách người xem; `mode` và thời hạn lấy từ phiên.
+- Người nhận bấm **Xem vị trí** trên thẻ: app đọc đúng `shareId` qua `getVisibleSessions` của C24 rồi mở bản đồ. Phiên hết hạn, bị dừng hoặc thiếu quyền `LOCATION_SHARING` thì không có tọa độ.
+- Một lần gửi giữ cố định `requestId`, hồ sơ, nội dung và thẻ; thử lại gửi đúng bản đó. Bị từ chối thì dừng phiên vị trí ngay. Không nhận được trả lời thì giữ để thử lại; nếu bỏ (sửa bản nháp, đổi hồ sơ, rời màn) thì chờ 60 giây xem yêu cầu có xuất hiện không rồi mới dừng phiên; nếu đọc lỗi tạm thời trong lúc chờ thì đăng ký lại listener (mỗi 5 giây), hết 60 giây vẫn chưa thấy mới dừng. Đổi tài khoản thì dừng phiên chưa xác nhận.
+- Đọc vị trí máy qua `core/contracts/CurrentLocationProvider` (không phụ thuộc gói G5).
