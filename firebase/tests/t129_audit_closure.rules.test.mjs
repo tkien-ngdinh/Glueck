@@ -278,6 +278,17 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
           revision: 2,
           updatedAt: serverTimestamp(),
         });
+        tx.set(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-helper-accept-1"), {
+          eventId: "ev-helper-accept-1",
+          profileId: PROFILE_ID,
+          engagementId: ENG_ID,
+          eventType: "PROPOSAL_ACCEPTED",
+          title: "Đã chấp nhận đề xuất đợt hỗ trợ",
+          detail: "Kích hoạt phiên bản #2",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai",
+          createdAt: serverTimestamp(),
+        });
       }),
     );
 
@@ -468,6 +479,17 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
           expiresAt: null,
           updatedAt: serverTimestamp(),
         });
+        tx.set(doc(ownerDb, "profiles", PROFILE_ID, "support_events", "ev-nocp-owner-accept"), {
+          eventId: "ev-nocp-owner-accept",
+          profileId: PROFILE_ID,
+          engagementId: "eng-nocp-owner",
+          eventType: "PROPOSAL_ACCEPTED",
+          title: "Đã chấp nhận đề xuất đợt hỗ trợ",
+          detail: "Kích hoạt phiên bản #2",
+          actorAccountId: OWNER,
+          actorName: "Chủ hồ sơ",
+          createdAt: serverTimestamp(),
+        });
       }),
     );
 
@@ -531,6 +553,17 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
           revision: 2,
           updatedAt: serverTimestamp(),
         });
+        tx.set(doc(helper2Db, "profiles", PROFILE_ID, "support_events", "ev-nocp-helper-accept"), {
+          eventId: "ev-nocp-helper-accept",
+          profileId: PROFILE_ID,
+          engagementId: "eng-nocp-helper",
+          eventType: "PROPOSAL_ACCEPTED",
+          title: "Đã chấp nhận đề xuất đợt hỗ trợ",
+          detail: "Kích hoạt phiên bản #2",
+          actorAccountId: HELPER2,
+          actorName: "Chị Lan",
+          createdAt: serverTimestamp(),
+        });
       }),
     );
 
@@ -539,7 +572,7 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
     await assertFails(getDoc(doc(strangerDb, "call_policies", `CALL__${PROFILE_ID}__${HELPER2}__${OWNER}`)));
   });
 
-  it("Item 3 S02->S10 flow: unbound EXTERNAL_HELPER queries PROPOSED engagements with status filter and creates a PROPOSED engagement + event", async () => {
+  it("Item 3 S02->S10 flow: unbound EXTERNAL_HELPER follows exact app tx order for create, counter-propose, accept + support_events", async () => {
     const helperDb = testEnv.authenticatedContext(HELPER).firestore();
 
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -576,9 +609,27 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
         updatedAt: serverTimestamp(),
         closedAt: null,
       });
+      await setDoc(doc(db, "profiles", PROFILE_ID, "engagements", "eng-other-active"), {
+        engagementId: "eng-other-active",
+        profileId: PROFILE_ID,
+        ownerAccountId: OWNER,
+        createdByAccountId: OWNER,
+        lastProposedByAccountId: OWNER,
+        lastProposedSide: "OWNER_SIDE",
+        acceptedByAccountId: "uid-other-helper",
+        pendingScopeSummary: null,
+        helperName: "Người khác",
+        scopeSummary: "Đợt active của người khác",
+        periodLabel: "20/12 - 28/12",
+        status: "ACTIVE",
+        proposalRevision: 2,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
     });
 
-    // Exact app query: where("status", "==", "PROPOSED")
+    // 1. Exact app list query: where("status", "==", "PROPOSED")
     const q = query(
       collection(helperDb, "profiles", PROFILE_ID, "engagements"),
       where("status", "==", "PROPOSED"),
@@ -587,13 +638,26 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
     assert.equal(snap.size, 1);
     assert.equal(snap.docs[0].id, "eng-prop-1");
 
-    // Also can read shifts of the PROPOSED engagement while reviewing
+    // 2. Default S10 load on non-existent engagement-01 & shifts succeeds; other ACTIVE engagement stays denied
+    const missingSnap = await assertSucceeds(getDoc(doc(helperDb, "profiles", PROFILE_ID, "engagements", "engagement-01")));
+    assert.equal(missingSnap.exists(), false);
+    await assertSucceeds(getDocs(collection(helperDb, "profiles", PROFILE_ID, "engagements", "engagement-01", "shifts")));
     await assertSucceeds(getDocs(collection(helperDb, "profiles", PROFILE_ID, "engagements", "eng-prop-1", "shifts")));
+    await assertFails(getDoc(doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-other-active")));
+    await assertFails(getDocs(collection(helperDb, "profiles", PROFILE_ID, "engagements", "eng-other-active", "shifts")));
 
-    // Unbound helper can create a new PROPOSED engagement
+    // 3. Exact app createEngagement tx: tx.get(profile) -> tx.get(newEng) -> tx.get(grant) -> tx.set(newEng) -> tx.set(event)
     await assertSucceeds(
       runTransaction(helperDb, async (tx) => {
+        const profileRef = doc(helperDb, "profiles", PROFILE_ID);
         const newEngRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-helper-prop");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        const eventRef = doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-create-1");
+        const profileSnap = await tx.get(profileRef);
+        assert.equal(profileSnap.exists(), true);
+        const existingSnap = await tx.get(newEngRef);
+        assert.equal(existingSnap.exists(), false);
+        await tx.get(grantRef);
         tx.set(newEngRef, {
           engagementId: "eng-helper-prop",
           profileId: PROFILE_ID,
@@ -613,7 +677,78 @@ describe("T129 Security Rules: C10-T06 closure grant/call revocation & Zero-PHI 
           updatedAt: serverTimestamp(),
           closedAt: null,
         });
+        tx.set(eventRef, {
+          eventId: "ev-create-1",
+          profileId: PROFILE_ID,
+          engagementId: "eng-helper-prop",
+          eventType: "ENGAGEMENT_CREATED",
+          title: "Tạo đợt hỗ trợ cho Cô Mai",
+          detail: "30/12 - 06/01 · Helper tự đề xuất lịch",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
 
+    // 4. Exact app counterProposeEngagement tx on PROPOSED engagement + PROPOSAL_UPDATED event
+    await assertSucceeds(
+      runTransaction(helperDb, async (tx) => {
+        const engRef = doc(helperDb, "profiles", PROFILE_ID, "engagements", "eng-prop-1");
+        const grantRef = doc(helperDb, "profile_grants", `PROFILE__${PROFILE_ID}__${HELPER}`);
+        const eventRef = doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-counter-1");
+        const engSnap = await tx.get(engRef);
+        assert.equal(engSnap.exists(), true);
+        await tx.get(grantRef);
+        tx.update(engRef, {
+          scopeSummary: "Đổi sang hỗ trợ ca chiều 14:00 - 18:00",
+          pendingScopeSummary: null,
+          status: "PROPOSED",
+          lastProposedByAccountId: HELPER,
+          lastProposedSide: "HELPER_SIDE",
+          acceptedByAccountId: null,
+          proposalRevision: 2,
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(eventRef, {
+          eventId: "ev-counter-1",
+          profileId: PROFILE_ID,
+          engagementId: "eng-prop-1",
+          eventType: "PROPOSAL_UPDATED",
+          title: "Cập nhật đề xuất phiên bản #2",
+          detail: "Đổi sang hỗ trợ ca chiều 14:00 - 18:00",
+          actorAccountId: HELPER,
+          actorName: "Cô Mai",
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    // 5. Unbound helper STILL cannot forge standalone support_events outside a matching engagement tx
+    await assertFails(
+      setDoc(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-forged-note"), {
+        eventId: "ev-forged-note",
+        profileId: PROFILE_ID,
+        engagementId: "eng-prop-1",
+        eventType: "COMMUNITY_NOTE",
+        title: "Spam",
+        detail: "Standalone event",
+        actorAccountId: HELPER,
+        actorName: "Cô Mai",
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(helperDb, "profiles", PROFILE_ID, "support_events", "ev-forged-update"), {
+        eventId: "ev-forged-update",
+        profileId: PROFILE_ID,
+        engagementId: "eng-prop-1",
+        eventType: "PROPOSAL_UPDATED",
+        title: "Fake update",
+        detail: "No revision increment",
+        actorAccountId: HELPER,
+        actorName: "Cô Mai",
+        createdAt: serverTimestamp(),
       }),
     );
   });

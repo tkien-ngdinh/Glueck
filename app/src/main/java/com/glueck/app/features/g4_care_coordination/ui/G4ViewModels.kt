@@ -1037,6 +1037,7 @@ class S10SupportShiftsViewModel internal constructor(
             emitAll(
                 repository.observeEngagements(profileId, helperScopedEngId)
                     .onEach { list ->
+                        localState.update { it.copy(loadError = null) }
                         if (list.isNotEmpty() && list.none { it.engagementId == selectedEngagementId.value }) {
                             selectedEngagementId.value = list.first().engagementId
                         }
