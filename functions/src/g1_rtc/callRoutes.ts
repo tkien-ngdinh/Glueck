@@ -337,6 +337,38 @@ export function defaultCallRouteDeps(): CallRouteDeps {
     livekit: () => readLiveKitConfig(),
     closeRoom: (cfg, room) => closeRoom(cfg, room),
     notifyIncoming: incomingCallNotifier(),
+    resolveEngagementId: async (callerUid, calleeUid, context) => {
+      const db = getFirestore();
+      const channelId = typeof context.channelId === "string" ? context.channelId.trim() : "";
+      if (channelId && validId(channelId)) {
+        const chSnap = await db.collection("care_chat_channels").doc(channelId).get();
+        if (chSnap.exists) {
+          const ch = chSnap.data() ?? {};
+          if (ch.type === "CARE_ENGAGEMENT" && typeof ch.engagementId === "string" && ch.engagementId.trim().length > 0) {
+            return ch.engagementId.trim();
+          }
+        }
+      }
+      const policy = await firestorePolicyCheck(callerUid, calleeUid, context, Date.now());
+      if (policy.ok && policy.policyId) {
+        const polSnap = await db.collection("call_policies").doc(policy.policyId).get();
+        const engId = polSnap.exists ? polSnap.get("engagementId") : null;
+        if (typeof engId === "string" && engId.trim().length > 0) return engId.trim();
+      }
+      const profileId = typeof context.profileId === "string" ? context.profileId.trim() : "";
+      if (profileId && validId(profileId)) {
+        for (const uid of [callerUid, calleeUid]) {
+          if (!validId(uid)) continue;
+          const grantSnap = await db.collection("profile_grants").doc(`PROFILE__${profileId}__${uid}`).get();
+          if (!grantSnap.exists) continue;
+          const g = grantSnap.data() ?? {};
+          if (g.status === "ACTIVE" && typeof g.engagementId === "string" && g.engagementId.trim().length > 0) {
+            return g.engagementId.trim();
+          }
+        }
+      }
+      return null;
+    },
     displayName: authDisplayName((uid) => getAuth().getUser(uid)),
   };
 }

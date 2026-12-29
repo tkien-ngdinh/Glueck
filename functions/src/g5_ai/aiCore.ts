@@ -156,6 +156,9 @@ const OPAQUE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 // Unicode-aware boundaries (`\p{L}`) handle Vietnamese letters such as `đ`, `ì`, `ề`, `ẩ` properly.
 const CLINICAL_RISK_PATTERNS = [
+  /(?<!\p{L})(?:tăng|tang|uống|uong)?\s*(?:gấp|gap)\s+(?:đôi|doi|ba|hai|2|3)\s*(?:liều|lieu|thuốc|thuoc)?(?!\p{L})/iu,
+  /(?<!\p{L})(?:tăng|tang|giảm|giam|tự|tu)\s+(?:thêm|them|lên|len|nửa|nua|bớt|bot|tăng|tang|giảm|giam|bỏ|bo|ngưng|ngung|ngừng)\s+(?:liều|lieu|thuốc|thuoc)(?!\p{L})/iu,
+  /(?<!\p{L})(?:double|halve|triple|increase|decrease)\s+(?:the\s+|my\s+)?dos(?:e|age)(?!\p{L})/iu,
   /(?<!\p{L})(?:tăng liều|giảm liều|đổi liều|thay đổi liều|tự ý ngưng|ngừng thuốc|ngưng thuốc|dừng thuốc|bỏ thuốc|kê đơn|chẩn đoán|bệnh gì|mắc bệnh gì|uống mấy viên|liều bao nhiêu|dùng thuốc gì)(?!\p{L})/iu,
   /(?<!\p{L})(?:tang lieu|giam lieu|doi lieu|thay doi lieu|ngung thuoc|chan doan|ke don|benh gi|uong may vien)(?!\p{L})/iu,
   /(?<!\p{L})(?:increase dose|decrease dose|change dosage|change dose|adjust dose|stop medication|skip dose|prescribe|prescription|diagnose|diagnosis|what disease|what illness|how many pills|how many tablets)(?!\p{L})/iu,

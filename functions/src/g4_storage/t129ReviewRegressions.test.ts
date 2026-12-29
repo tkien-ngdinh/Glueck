@@ -5,6 +5,8 @@
  * Unicode Vietnamese AI safety filter, truncation handling, and summary cache isolation.
  */
 
+import { deleteApp, getApps, initializeApp } from "firebase-admin/app";
+import { defaultCallRouteDeps } from "../g1_rtc/callRoutes";
 import * as assert from "node:assert/strict";
 import * as http from "node:http";
 import { test } from "node:test";
@@ -487,4 +489,48 @@ test("Item 3: callMatchesEngagement requires BOTH profileId and engagementId, an
   assert.equal(statusCode, 200);
   assert.deepEqual(jsonOut.revokedCallIds, ["c-match"]);
   assert.equal(jsonOut.roomCleanupPending, true);
+});
+
+
+test("Non-blocking (#129): 'Tăng gấp đôi liều' is blocked by clinical safety filter with null actionProposal", async () => {
+  const res = await runAssistantGatewayCore(
+    {
+      profileAccess: {
+        canReadProfile: async () => true,
+      },
+      modelClient: {
+        generate: async () => ({
+          text: JSON.stringify({
+            replyText: "Bạn có thể đặt lịch nhắc uống thuốc.",
+            actionProposal: {
+              kind: "CREATE_MEDICATION_REMINDER",
+              title: "Tăng gấp đôi liều",
+              summary: "Tăng liều",
+              detail: "Tăng gấp đôi liều tối nay",
+              items: [],
+            },
+          }),
+          model: "gemini-2.5-flash",
+          finishReason: "STOP",
+        }),
+      },
+      now: () => 1_798_500_000_000,
+    },
+    "uid-owner",
+    { profileId: "p1", query: "Tăng gấp đôi liều buổi tối được không?", language: "vi" },
+  );
+  assert.equal(res.safetyFiltered, true);
+  assert.equal(res.actionProposal, null);
+});
+
+test("Item 4 (#129): defaultCallRouteDeps wires resolveEngagementId for /calls/start", async () => {
+  const createdApp = getApps().length === 0 ? initializeApp({ projectId: "glueck-unit-test" }) : null;
+  try {
+    const prodDeps = defaultCallRouteDeps();
+    assert.equal(typeof prodDeps.resolveEngagementId, "function");
+  } finally {
+    if (createdApp) {
+      await deleteApp(createdApp);
+    }
+  }
 });
