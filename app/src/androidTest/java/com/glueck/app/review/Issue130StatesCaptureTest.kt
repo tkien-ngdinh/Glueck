@@ -4,7 +4,10 @@ import android.os.SystemClock
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.glueck.app.R
 import com.glueck.app.core.contracts.CallMediaType
 import com.glueck.app.core.contracts.DocumentStatus
@@ -58,6 +61,12 @@ class Issue130StatesCaptureTest : StatesCapture("review130") {
         compose.runOnIdle { flow<String?>(viewModel, "_evidenceLoading").value = first.documentId }
         compose.onAllNodes(hasText(string(R.string.g1_s01_downloading))).onFirst().performScrollTo()
         shot("S01-downloading")
+        // The floating bar covers the button above only until the page is scrolled on.
+        repeat(4) {
+            compose.onNodeWithTag("s01_profile").performTouchInput { swipeUp() }
+            compose.waitForIdle()
+        }
+        shot("S01-documents-end")
     }
 
     private fun offline() {

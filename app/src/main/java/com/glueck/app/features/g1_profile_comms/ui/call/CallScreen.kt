@@ -66,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +96,9 @@ import com.glueck.app.features.g1_profile_comms.ui.common.PillStyle
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
 import com.glueck.app.features.g1_profile_comms.ui.common.figmaText
 import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
+import com.glueck.app.core.designsystem.Emerald700
 import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.Red750
 import kotlinx.coroutines.delay
 
 @Composable
@@ -166,7 +169,7 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                             { viewModel.call(contact, CallMediaType.AUDIO) },
                             enabled = contact.allowsAudio,
                             style = PillStyle.Outline,
-                            height = 44.dp,
+                            height = 48.dp,
                             textSize = 14,
                             modifier = Modifier.weight(1f),
                         )
@@ -175,7 +178,7 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                             { viewModel.call(contact, CallMediaType.VIDEO) },
                             enabled = contact.allowsVideo,
                             style = PillStyle.Inverse,
-                            height = 44.dp,
+                            height = 48.dp,
                             textSize = 14,
                             modifier = Modifier.weight(1f),
                         )
@@ -245,7 +248,7 @@ private fun CallHistory(content: CallContent.Picker, onCallBack: (CallHistoryIte
                     { onCallBack(item) },
                     enabled = item.canCallBack,
                     style = PillStyle.Outline,
-                    height = 44.dp,
+                    height = 48.dp,
                     textSize = 14,
                 )
             }
@@ -424,8 +427,8 @@ private fun CallSessionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (ringingIn) {
-                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::reject)
-                        MainCallButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), viewModel::accept)
+                        AnswerButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), Red750, viewModel::reject)
+                        AnswerButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), Emerald700, viewModel::accept)
                     } else {
                         SideButton(
                             icon = if (controls.micOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
@@ -614,18 +617,28 @@ private fun StopButton(label: String, onClick: () -> Unit) {
     }
 }
 
+/** Decline or accept: told apart by colour and by the word under it, not by the icon alone. */
 @Composable
-private fun MainCallButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color.White,
-        modifier = Modifier.size(76.dp).semantics { contentDescription = label },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            CallRing()
-            Icon(icon, null, tint = Color(0xFF07090F), modifier = Modifier.size(28.dp))
+private fun AnswerButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = color,
+            modifier = Modifier.size(76.dp).semantics { contentDescription = label },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
         }
+        Gap(8)
+        Text(
+            label,
+            style = figmaText(14, FontWeight.SemiBold, -0.35f),
+            color = Color.White,
+            // The button already says it.
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
 

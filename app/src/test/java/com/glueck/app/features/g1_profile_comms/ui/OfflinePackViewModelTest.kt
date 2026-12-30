@@ -18,6 +18,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Co
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_VISIT_NOTE_ID
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
+import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
 import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackContent
 import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackViewModel
@@ -211,6 +212,28 @@ class OfflinePackViewModelTest : G1ViewModelFixture() {
         assertEquals(2, asked.size)
         assertEquals(1, asked.toSet().size)
         assertEquals(1, summaries().size)
+        assertEquals(1, rendered.size)
+    }
+
+    @Test
+    fun aFullSelectionPlusTheSummaryIsRefusedBeforeAnythingIsStored() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = offlineViewModel()
+        repeat(OfflinePackRepository.MAX_FILES) { viewModel.toggle("doc-$it") }
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        advance()
+
+        assertEquals(R.string.g1_s19_too_many, viewModel.message.value)
+        assertEquals(0, rendered.size)
+        assertEquals(0, summaries().size)
+        assertNull(viewModel.content().pack)
+
+        // One file fewer leaves room for the summary.
+        viewModel.toggle("doc-0")
+        viewModel.createPack()
+        // The made-up IDs are refused by the pack itself, which ends the work this test started.
+        viewModel.message.first { it != null && it != R.string.g1_s19_too_many }
         assertEquals(1, rendered.size)
     }
 

@@ -40,6 +40,7 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
+import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
 import com.glueck.app.features.g1_profile_comms.ui.common.ownerName
@@ -84,6 +85,7 @@ fun OfflinePackRoute(
     val content = (state as? UiState.Success)?.data
     val pack = content?.pack
     val ready = pack?.status == PackStatus.READY
+    val canPrepare = packFileCount(selected, includeSummary) in 1..OfflinePackRepository.MAX_FILES
 
     FigmaPage(
         footer = {
@@ -112,7 +114,7 @@ fun OfflinePackRoute(
                         viewModel::createPack,
                         modifier = Modifier.fillMaxWidth(),
                         height = 54.dp,
-                        enabled = selected.isNotEmpty() || includeSummary,
+                        enabled = canPrepare,
                         loading = preparing,
                     )
                 }
@@ -229,7 +231,7 @@ fun OfflinePackRoute(
                     viewModel::createPack,
                     style = PillStyle.Inverse,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = (selected.isNotEmpty() || includeSummary) && pack.status != PackStatus.DOWNLOADING,
+                    enabled = canPrepare && pack.status != PackStatus.DOWNLOADING,
                     loading = preparing,
                 )
             }
@@ -370,7 +372,20 @@ private fun SourceList(
         }
         Gap(8)
         val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
-        BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
+        BodyText(
+            stringResource(
+                if (includeSummary) R.string.g1_s19_selection_with_summary else R.string.g1_s19_selection,
+                selected.size,
+                selectedBytes,
+            ),
+        )
+        if (packFileCount(selected, includeSummary) > OfflinePackRepository.MAX_FILES) {
+            Text(
+                stringResource(R.string.g1_s19_too_many),
+                style = figmaText(13, FontWeight.Medium, -0.3f),
+                color = GlueckTheme.colors.danger,
+            )
+        }
         BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
     }
 }

@@ -123,6 +123,8 @@ class RenderSupabaseDocumentRemoteTest {
         remote.putContent(document, content)
 
         assertEquals(listOf("DELETED", "ACTIVE"), server.objects.values.map { it.status })
+        // The spent ID is not sent again: the body can be 13 MB.
+        assertEquals(listOf("c01._doc@1", "c01._doc@1.r1"), server.requests.map { it.second.getString("objectId") })
         assertArrayEquals(content, remote.readContent(document))
         assertTrue(server.objects.keys.all { Regex("[A-Za-z0-9][A-Za-z0-9._@-]{0,127}").matches(it) })
     }

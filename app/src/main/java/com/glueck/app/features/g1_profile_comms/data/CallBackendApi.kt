@@ -47,14 +47,18 @@ class CallBackendApi internal constructor(
         return reply.data ?: throw failure(reply)
     }
 
-    /** Like [post], but a refusal is returned with its server error code instead of thrown. */
-    internal suspend fun exchange(path: String, body: Map<String, Any?>): Reply {
+    /**
+     * Like [post], but a refusal is returned with its server error code instead of thrown. A 502/503/504
+     * that carries one of [finalErrors] comes from the route itself, not from a sleeping server, and is
+     * not sent again.
+     */
+    internal suspend fun exchange(path: String, body: Map<String, Any?>, finalErrors: Set<String> = emptySet()): Reply {
         val baseUrl = GlueckBackendConfig.resolveBaseUrl(mode, configuredBaseUrl(), emulatorHost())
             ?: throw ContractError.NotFound("No backend in FAKE mode")
         val idToken = tokens.getIdToken() ?: throw ContractError.Unauthenticated("Sign in before calling the server")
         val payload = toJson(body).toString()
         val response = try {
-            withColdStartRetry {
+            withColdStartRetry(finalErrors) {
                 transport.postJson("$baseUrl$path", payload, mapOf("Authorization" to "Bearer $idToken"))
             }
         } catch (e: CancellationException) {
@@ -80,7 +84,10 @@ class CallBackendApi internal constructor(
     }
 
     /** Render Free Tier sleeps; its first answers after a wake-up are 502/503/504. */
-    private suspend fun withColdStartRetry(request: suspend () -> BackendHttpResponse): BackendHttpResponse {
+    private suspend fun withColdStartRetry(
+        finalErrors: Set<String>,
+        request: suspend () -> BackendHttpResponse,
+    ): BackendHttpResponse {
         var attempt = 0
         while (true) {
             val response = try {
@@ -92,6 +99,7 @@ class CallBackendApi internal constructor(
                 continue
             }
             if (response.statusCode !in TRANSIENT_CODES || attempt >= MAX_RETRIES) return response
+            if (finalErrors.isNotEmpty() && parse(response.body)?.optString("error") in finalErrors) return response
             attempt++
             if (retryDelayMs > 0) delay(retryDelayMs)
         }

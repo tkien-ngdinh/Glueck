@@ -447,6 +447,8 @@
     <string name="g1_s19_choose_new">Tạo bộ mới (thay bộ cũ)</string>
     <string name="g1_s19_document_info">%1$s · bản %2$d · %3$d byte</string>
     <string name="g1_s19_selection">Đã chọn %1$d tệp · %2$d byte (tối đa 20 tệp, 50 MB)</string>
+    <string name="g1_s19_selection_with_summary">Đã chọn %1$d tệp (%2$d byte) + bản tóm tắt PDF\nTối đa 20 tệp, 50 MB</string>
+    <string name="g1_s19_too_many">Mỗi bộ tối đa 20 tệp, tính cả bản tóm tắt PDF. Hãy bỏ bớt tệp.</string>
     <string name="g1_s19_excluded">Không đưa vào bộ: ghi chú riêng, trò chuyện, cuộc gọi, vị trí.</string>
     <string name="g1_s19_prepare">Chuẩn bị bộ</string>
     <string name="g1_s19_need_selection">Chọn ít nhất một tài liệu.</string>

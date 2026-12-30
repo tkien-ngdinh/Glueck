@@ -43,6 +43,9 @@ data class OfflinePackContent(
     @param:StringRes val sourcesError: Int? = null,
 )
 
+/** Files the next pack would hold; the summary takes one of [OfflinePackRepository.MAX_FILES]. */
+internal fun packFileCount(selected: Set<String>, withSummary: Boolean): Int = selected.size + if (withSummary) 1 else 0
+
 /** [bytes] are the verified content read from the pack; the screen renders images and PDFs from them. */
 class OfflineItemView(val item: PackItem, val text: String?, val bytes: ByteArray? = null)
 
@@ -131,6 +134,11 @@ class OfflinePackViewModel @Inject constructor(
         val withSummary = _includeSummary.value
         if (ids.isEmpty() && !withSummary) {
             _message.value = R.string.g1_s19_need_selection
+            return
+        }
+        // Checked before the summary is made: it is stored in the profile first and packed after.
+        if (packFileCount(ids, withSummary) > OfflinePackRepository.MAX_FILES) {
+            _message.value = R.string.g1_s19_too_many
             return
         }
         run {

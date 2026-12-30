@@ -755,8 +755,25 @@ service cloud.firestore {
     }
 
     function isActiveChannelMember(channelId) {
-      let channel = get(careChatChannelPath(channelId)).data;
+      return channelOpenTo(
+        get(careChatChannelPath(channelId)).data, get(careChatMemberPath(channelId)).data, 'READ');
+    }
+
+    function canWriteInChannel(channelId) {
       let member = get(careChatMemberPath(channelId)).data;
+      return member.role in ['MEMBER', 'ADMIN']
+        && channelOpenTo(get(careChatChannelPath(channelId)).data, member, 'WRITE');
+    }
+
+    // The creator or a channel admin. The role comes first, so anyone else is refused before the
+    // costly checks: one request may evaluate 1000 expressions at most.
+    function canChangeChannelDocument(channelId, createdByAccountId) {
+      return (createdByAccountId == currentUid()
+          || get(careChatMemberPath(channelId)).data.role == 'ADMIN')
+        && canWriteInChannel(channelId);
+    }
+
+    function channelOpenTo(channel, member, action) {
       return isSignedIn()
         && channel.type in ['FAMILY', 'DIRECT_1ON1', 'CARE_ENGAGEMENT']
         && channel.get('closed', false) == false
@@ -764,20 +781,17 @@ service cloud.firestore {
         && member.joinedAtEpochMillis is int
         && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
         && member.get('removedAtEpochMillis', null) == null
-        && (channel.type != 'CARE_ENGAGEMENT'
-          || (channel.expiresAtEpochMillis is int && channel.expiresAtEpochMillis > request.time.toMillis()
-            && get(engagementPath(channel.profileId, channel.engagementId)).data.status in ['AGREED', 'ACTIVE']
-            && (isProfileOwner(channel.profileId)
-              || hasDocumentAccess(channel.profileId, 'CARE_CHAT', 'READ', channel.engagementId))));
+        && (channel.type != 'CARE_ENGAGEMENT' || channelEngagementAllows(channel, action));
     }
 
-    function canWriteInChannel(channelId) {
-      let channel = get(careChatChannelPath(channelId)).data;
-      return isActiveChannelMember(channelId)
-        && get(careChatMemberPath(channelId)).data.role in ['MEMBER', 'ADMIN']
-        && (channel.type != 'CARE_ENGAGEMENT'
-          || isProfileOwner(channel.profileId)
-          || hasDocumentAccess(channel.profileId, 'CARE_CHAT', 'WRITE', channel.engagementId));
+    // The grant is validated once per request; writing needs READ as well as WRITE in it.
+    function channelEngagementAllows(channel, action) {
+      return channel.expiresAtEpochMillis is int && channel.expiresAtEpochMillis > request.time.toMillis()
+        && get(engagementPath(channel.profileId, channel.engagementId)).data.status in ['AGREED', 'ACTIVE']
+        && (isProfileOwner(channel.profileId)
+          || (hasDocumentAccess(channel.profileId, 'CARE_CHAT', action, channel.engagementId)
+            && (action == 'READ'
+              || 'READ' in get(profileGrantPath(channel.profileId, currentUid())).data.scopes.CARE_CHAT)));
     }
 
     // An attachment is private to its creator until the server records that its message was sent;
@@ -1631,7 +1645,8 @@ service cloud.firestore {
             : hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null)));
         allow list: if isProfileOwner(profileId)
           || hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
-        allow create: if c01NewDocument(
+        allow create: if isC01ProfileTarget(request.resource.data.scope)
+          && c01NewDocument(
             request.resource.data, docId, profileId, get(profilePath(profileId)).data.ownerAccountId)
           && (isProfileOwner(profileId)
               || hasDocumentAccess(
@@ -2591,10 +2606,9 @@ service cloud.firestore {
         allow create: if isSignedIn() && request.resource.data.scope == 'CARE_CHAT'
           && c01NewDocument(request.resource.data, docId, channelId, currentUid())
           && canWriteInChannel(channelId);
-        allow update: if isSignedIn() && c01DocumentKept(resource.data, request.resource.data)
-          && canWriteInChannel(channelId)
-          && (resource.data.createdByAccountId == currentUid()
-              || get(careChatMemberPath(channelId)).data.role == 'ADMIN');
+        allow update: if isSignedIn()
+          && canChangeChannelDocument(channelId, resource.data.createdByAccountId)
+          && c01DocumentKept(resource.data, request.resource.data);
         allow delete: if false;
       }
 

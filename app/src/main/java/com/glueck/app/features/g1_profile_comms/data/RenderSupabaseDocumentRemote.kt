@@ -42,7 +42,7 @@ class RenderSupabaseDocumentRemote internal constructor(
             "expectedSha256" to checksum,
         )
         for (objectId in objectIds(document)) {
-            val reply = api.exchange("/storage/upload", body + ("objectId" to objectId))
+            val reply = api.exchange("/storage/upload", body + ("objectId" to objectId), finalErrors = SPENT_ID_CODES)
             val stored = reply.data
             if (stored != null) {
                 if (stored["sha256"] != checksum) throw ContractError.Retryable("The server stored different bytes")
@@ -96,8 +96,8 @@ class RenderSupabaseDocumentRemote internal constructor(
     private companion object {
         const val MAX_SLOTS = 3
 
-        /** The ID was used by an upload that failed, or that never finished. */
-        val SPENT_ID_CODES = setOf("OBJECT_ID_CONFLICT", "UPLOAD_IN_PROGRESS")
+        /** The ID was used by an upload that failed, just now or earlier, or that never finished. */
+        val SPENT_ID_CODES = setOf("STORAGE_UPSTREAM_ERROR", "OBJECT_ID_CONFLICT", "UPLOAD_IN_PROGRESS")
 
         /** `ALLOWED_STORAGE_MIME_TYPES` of the server. */
         val SUPPORTED_MIME =

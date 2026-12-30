@@ -483,6 +483,12 @@ function createInTransaction(db, collectionPath, uid, id, scope, extra = {}) {
   });
 }
 
+// A refusal has to come from a rule, not from running out of the 1000 expressions a request may evaluate.
+async function assertRefused(pending) {
+  const error = await assertFails(pending);
+  if (/maximum of 1000 expressions/.test(error.message)) throw new Error(`expression limit: ${error.message}`);
+}
+
 const dbOf = (uid) => testEnv.authenticatedContext(uid).firestore();
 
 describe("G1 C01 rules (#130): profile documents of a caregiver", () => {
@@ -492,6 +498,16 @@ describe("G1 C01 rules (#130): profile documents of a caregiver", () => {
     await assertSucceeds(createInTransaction(dbOf("uid-family"), at, "uid-family", "rx-tx", "MEDICATION"));
     await assertFails(createInTransaction(dbOf("uid-view"), at, "uid-view", "rx-tx2", "MEDICATION"));
     await assertFails(createInTransaction(dbOf("uid-out"), at, "uid-out", "rx-tx3", "MEDICATION"));
+  });
+
+  it("refuses a household or chat scope under a profile, even from the owner", async () => {
+    await seedProfileAndGrants();
+    const put = (id, scope) =>
+      setDoc(doc(dbOf("uid-owner"), "profiles", PROFILE, "documents", id), documentData(id, scope));
+    await assertSucceeds(put("ok-core", "PROFILE_CORE"));
+    for (const scope of ["HOUSEHOLD_INVENTORY", "SHARED_ASSETS", "CARE_CHAT"]) {
+      await assertFails(put(`bad-${scope}`, scope));
+    }
   });
 });
 
@@ -611,7 +627,7 @@ describe("G1 C01 rules (#130): chat attachments", () => {
     await assertFails(createInTransaction(dbOf("uid-b"), at, "uid-b", "img-4", "CARE_CHAT", mine));
     const finish = (uid) =>
       updateDoc(doc(dbOf(uid), ...at, "documents", "img-3"), { revisions: [revision(1)] });
-    await assertFails(finish("uid-b"));
+    await assertRefused(finish("uid-b"));
     await assertSucceeds(finish("uid-a"));
     await assertSucceeds(updateDoc(doc(dbOf("uid-admin"), ...at, "documents", "img-3"), { links: ["DOCUMENT|z"] }));
 
@@ -638,6 +654,22 @@ describe("G1 C01 rules (#130): chat attachments", () => {
     await grant("uid-mute", ["READ"]);
     await assertSucceeds(create("uid-helper", "img-5"));
     await assertFails(create("uid-mute", "img-6"));
+    // Writing takes READ and WRITE in the grant.
+    await member("uid-writeonly", "MEMBER");
+    await grant("uid-writeonly", ["WRITE"]);
+    await assertFails(create("uid-writeonly", "img-7"));
+
+    // The heaviest updates: a creator, a caregiver who is the channel's admin, and the profile owner.
+    await member("uid-caregiver", "ADMIN");
+    await grant("uid-caregiver", ["READ", "WRITE"]);
+    await member("uid-owner", "ADMIN");
+    await member("uid-other", "MEMBER");
+    await grant("uid-other", ["READ", "WRITE"]);
+    const change = (uid, data) => updateDoc(doc(dbOf(uid), ...at, "documents", "img-5"), data);
+    await assertRefused(change("uid-other", { revisions: [revision(1)] }));
+    await assertSucceeds(change("uid-helper", { revisions: [revision(1)] }));
+    await assertSucceeds(change("uid-caregiver", { revisions: [revision(1), revision(2, { status: "UPLOADING" })] }));
+    await assertSucceeds(change("uid-owner", { revisions: [revision(1), revision(2)] }));
     await seed(["profiles", PROFILE, "engagements", "eng-A"], { status: "ENDED" });
     await assertFails(open("uid-helper", "img-5"));
   });

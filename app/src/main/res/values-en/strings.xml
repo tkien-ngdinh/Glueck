@@ -447,6 +447,8 @@
     <string name="g1_s19_choose_new">Make a new pack (replaces the old one)</string>
     <string name="g1_s19_document_info">%1$s · revision %2$d · %3$d bytes</string>
     <string name="g1_s19_selection">%1$d files selected · %2$d bytes (up to 20 files, 50 MB)</string>
+    <string name="g1_s19_selection_with_summary">%1$d files selected (%2$d bytes) + PDF summary\nUp to 20 files, 50 MB</string>
+    <string name="g1_s19_too_many">A pack holds up to 20 files, the PDF summary included. Remove some files.</string>
     <string name="g1_s19_excluded">Never included: private notes, chats, calls, location.</string>
     <string name="g1_s19_prepare">Prepare pack</string>
     <string name="g1_s19_need_selection">Choose at least one document.</string>
