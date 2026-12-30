@@ -21,6 +21,10 @@ import com.glueck.app.core.notification.openPushEvent
 import com.glueck.app.core.notification.openReminder
 import com.glueck.app.features.g2_medication.data.G2ReminderSessions
 import com.glueck.app.features.g2_medication.data.G2ReminderTarget
+import com.glueck.app.features.g5_experience_location.widget.PendingWidgetOpen
+import com.glueck.app.features.g5_experience_location.widget.WidgetDeepLinkVerifier
+import com.glueck.app.features.g5_experience_location.widget.WidgetVerifiedRoute
+import com.glueck.app.features.g5_experience_location.widget.openWidgetTarget
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,14 +63,18 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var reminderReconcile: ReminderReconcileDispatcher
 
     @Inject internal lateinit var reminderNotifications: ReminderNotifications
+    @Inject lateinit var widgetDeepLinkVerifier: WidgetDeepLinkVerifier
 
     private val openedAlarm = MutableStateFlow<OpenedReminder?>(null)
     private val reminderTarget = MutableStateFlow<G2ReminderTarget?>(null)
     private val openedPush = MutableStateFlow<PendingPushOpen?>(null)
     private val pushTarget = MutableStateFlow<PushRouteResult?>(null)
+    private val openedWidget = MutableStateFlow<PendingWidgetOpen?>(null)
+    private val widgetTarget = MutableStateFlow<WidgetVerifiedRoute?>(null)
     private var restoreJob: Job? = null
     private var handledReminder: String? = null
     private var handledPushEvent: String? = null
+    private var handledWidgetKey: String? = null
 
     override fun onResume() {
         super.onResume()
@@ -87,9 +95,15 @@ class MainActivity : AppCompatActivity() {
             openedAlarm.value = opened
             return
         }
-        val push = intent.openPushEvent(packageName) ?: return
+        val push = intent.openPushEvent(packageName)
+        if (push != null) {
+            setIntent(intent)
+            openedPush.value = push
+            return
+        }
+        val widget = intent.openWidgetTarget(packageName) ?: return
         setIntent(intent)
-        openedPush.value = push
+        openedWidget.value = widget
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,9 +114,11 @@ class MainActivity : AppCompatActivity() {
         themeModeManager.syncOnLaunch()
         handledReminder = savedInstanceState?.getString(HANDLED_REMINDER)
         handledPushEvent = savedInstanceState?.getString(HANDLED_PUSH_EVENT)
+        handledWidgetKey = savedInstanceState?.getString(HANDLED_WIDGET_KEY)
         openedAlarm.value = intent.openReminder(packageName)?.takeUnless { it.key() == handledReminder }
             ?.also { reminderNotifications.dismiss(it.alarm) }
         openedPush.value = intent.openPushEvent(packageName)?.takeUnless { it.eventId == handledPushEvent }
+        openedWidget.value = intent.openWidgetTarget(packageName)?.takeUnless { it.key() == handledWidgetKey }
 
         lifecycleScope.launch {
             combine(openedAlarm, reminderSessions.session) { opened, session -> opened to session }
@@ -139,6 +155,20 @@ class MainActivity : AppCompatActivity() {
                 }
         }
 
+        // Re-verify session identity and C02 access at tap time before navigating from a Glance widget.
+        lifecycleScope.launch {
+            combine(openedWidget, authRepository.currentSession) { widget, session -> widget to session }
+                .collectLatest { (widget, session) ->
+                    if (widget == null || !session.isSignedIn) return@collectLatest
+                    val verified = withTimeoutOrNull(8_000L) { widgetDeepLinkVerifier.verify(widget) }
+                    if (openedWidget.value == widget) {
+                        handledWidgetKey = widget.key()
+                        openedWidget.value = null
+                        if (verified != null) widgetTarget.value = verified
+                    }
+                }
+        }
+
         setContent {
             GlueckApp(
                 languageManager = languageManager,
@@ -150,6 +180,8 @@ class MainActivity : AppCompatActivity() {
                 onReminderOpened = { reminderTarget.compareAndSet(it, null) },
                 pushTarget = pushTarget,
                 onPushOpened = { pushTarget.compareAndSet(it, null) },
+                widgetTarget = widgetTarget,
+                onWidgetOpened = { widgetTarget.compareAndSet(it, null) },
             )
         }
     }
@@ -157,13 +189,16 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(HANDLED_REMINDER, handledReminder)
         outState.putString(HANDLED_PUSH_EVENT, handledPushEvent)
+        outState.putString(HANDLED_WIDGET_KEY, handledWidgetKey)
         super.onSaveInstanceState(outState)
     }
 
     private fun OpenedReminder.key() = with(alarm) { "$scheduleId\u0000$occurrenceId\u0000$scheduleVersion\u0000$triggerAtEpochMillis" }
+    private fun PendingWidgetOpen.key() = "$appWidgetId\u0000$accountId\u0000$profileId\u0000$screenId"
 
     private companion object {
         const val HANDLED_REMINDER = "handledReminder"
         const val HANDLED_PUSH_EVENT = "handledPushEvent"
+        const val HANDLED_WIDGET_KEY = "handledWidgetKey"
     }
 }

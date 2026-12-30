@@ -3,6 +3,7 @@ package com.glueck.app.features.g5_experience_location.di
 import android.content.Context
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.SyncEngine
 import com.glueck.app.core.data.DataSourceMode
@@ -10,6 +11,7 @@ import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.IceCardDao
 import com.glueck.app.features.g5_experience_location.location.LocationForegroundService
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.glueck.app.features.g5_experience_location.data.AiGatewayClient
 import com.glueck.app.features.g5_experience_location.data.CareArticleRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.DemoConflictSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FakeEmergencyCardRepository
@@ -30,11 +32,12 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallb
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.IceCardRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.LocationShareRemoteGateway
+import com.glueck.app.features.g5_experience_location.data.RenderAiGatewayClient
+import com.glueck.app.features.g5_experience_location.data.RenderGeminiAssistantRepository
 import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
 import com.glueck.app.features.g5_experience_location.data.SyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.SyncRemoteGateway
-import com.glueck.app.features.g5_experience_location.data.UnavailableVietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.model.EmergencyCardRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
@@ -43,6 +46,12 @@ import com.glueck.app.features.g5_experience_location.ui.emergency.AndroidEmerge
 import com.glueck.app.features.g5_experience_location.ui.emergency.EmergencyCardPdfStrings
 import com.glueck.app.features.g5_experience_location.sync.OutboxSyncScheduler
 import com.glueck.app.features.g5_experience_location.sync.WorkManagerOutboxSyncScheduler
+import com.glueck.app.features.g5_experience_location.widget.GlanceWidgetSurfaceRefresher
+import com.glueck.app.features.g5_experience_location.widget.SharedPreferencesWidgetConfigStore
+import com.glueck.app.features.g5_experience_location.widget.WidgetConfigStore
+import com.glueck.app.features.g5_experience_location.widget.WidgetRefreshScheduler
+import com.glueck.app.features.g5_experience_location.widget.WidgetSurfaceRefresher
+import com.glueck.app.features.g5_experience_location.widget.WorkManagerWidgetRefreshScheduler
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -87,7 +96,26 @@ abstract class G5DiModule {
     @Singleton
     abstract fun bindEmergencyCardPdfStrings(impl: AndroidEmergencyCardPdfStrings): EmergencyCardPdfStrings
 
+    @Binds
+    @Singleton
+    abstract fun bindAiGatewayClient(impl: RenderAiGatewayClient): AiGatewayClient
+
+    @Binds
+    @Singleton
+    abstract fun bindWidgetConfigStore(impl: SharedPreferencesWidgetConfigStore): WidgetConfigStore
+
+    @Binds
+    @Singleton
+    abstract fun bindWidgetRefreshScheduler(
+        impl: WorkManagerWidgetRefreshScheduler,
+    ): WidgetRefreshScheduler
+
     companion object {
+        @Provides
+        @Singleton
+        fun provideWidgetSurfaceRefresher(
+            impl: GlanceWidgetSurfaceRefresher,
+        ): WidgetSurfaceRefresher = impl
         @Provides
         @Singleton
         fun provideSyncEngine(
@@ -174,9 +202,10 @@ abstract class G5DiModule {
         fun provideVietnameseAssistantRepository(
             mode: DataSourceMode,
             fake: Provider<FakeVietnameseAssistantRepository>,
+            live: Provider<RenderGeminiAssistantRepository>,
         ): VietnameseAssistantRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
-            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> UnavailableVietnameseAssistantRepository
+            DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> live.get()
         }
 
         @Provides
@@ -187,14 +216,19 @@ abstract class G5DiModule {
             live: Provider<FirestoreCareArticleRepository>,
             careArticleDao: Provider<CareArticleDao>,
             cleanupRegistry: Provider<SessionCleanupRegistry>,
+            aiDataCleanupRegistry: Provider<AiDataCleanupRegistry>,
         ): TrustedReadingRepository = when (mode) {
             DataSourceMode.FAKE -> fake.get()
             DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> {
+                aiDataCleanupRegistry.get().register("c15-ai-summaries") {
+                    careArticleDao.get().clearAiSummaries()
+                }
                 cleanupRegistry.get().register("g5_care_article_history") {
                     val dao = careArticleDao.get()
                     dao.clearReadHistory()
                     dao.clearReadingStates()
                     dao.clearTopicPreferences()
+                    dao.clearAiSummaries()
                 }
                 live.get()
             }

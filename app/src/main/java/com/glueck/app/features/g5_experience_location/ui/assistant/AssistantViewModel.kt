@@ -6,18 +6,26 @@ import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.UserSession
+import com.glueck.app.core.contracts.PrivacyConsentProvider
+import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g5_experience_location.data.AssistantChatKey
 import com.glueck.app.features.g5_experience_location.data.AssistantSessionStore
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -32,9 +40,29 @@ class AssistantViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val repository: VietnameseAssistantRepository,
     private val chats: AssistantSessionStore,
+    private val privacyConsent: PrivacyConsentProvider,
 ) : ViewModel() {
 
+    /** Convenience overload for existing unit tests that omit [PrivacyConsentProvider]. */
+    constructor(
+        savedState: SavedStateHandle,
+        auth: AuthRepository,
+        repository: VietnameseAssistantRepository,
+        chats: AssistantSessionStore,
+    ) : this(
+        savedState = savedState,
+        auth = auth,
+        repository = repository,
+        chats = chats,
+        privacyConsent = AlwaysAllowPrivacyConsentProvider,
+    )
+
+    private object AlwaysAllowPrivacyConsentProvider : PrivacyConsentProvider {
+        override suspend fun aiConsent(): Result<Boolean> = Result.success(true)
+    }
+
     private val requestedProfileId: String? = savedState["profileId"]
+    private var activeQueryJob: Job? = null
 
     private val _state = MutableStateFlow<UiState<List<AssistantMessage>>>(UiState.Loading)
     val state: StateFlow<UiState<List<AssistantMessage>>> = _state.asStateFlow()
@@ -51,15 +79,33 @@ class AssistantViewModel @Inject constructor(
     private val _errorRes = MutableStateFlow<Int?>(null)
     val errorRes: StateFlow<Int?> = _errorRes.asStateFlow()
 
+    private val _aiConsentEnabled = MutableStateFlow(privacyConsent === AlwaysAllowPrivacyConsentProvider)
+    val aiConsentEnabled: StateFlow<Boolean> = _aiConsentEnabled.asStateFlow()
+
+    private val _speakingMessageId = MutableStateFlow<String?>(null)
+    val speakingMessageId: StateFlow<String?> = _speakingMessageId.asStateFlow()
+
+    private val _activeProfileId = MutableStateFlow(resolveProfileId(auth.currentSession.value.activeProfileId))
+    val activeProfileId: StateFlow<String> = _activeProfileId.asStateFlow()
+
+    private val _navigationEvents = MutableSharedFlow<Pair<ScreenId, String?>>(extraBufferCapacity = 4)
+    val navigationEvents: SharedFlow<Pair<ScreenId, String?>> = _navigationEvents.asSharedFlow()
+
     init {
         viewModelScope.launch {
             auth.currentSession
                 .map { chatKey(it) }
                 .distinctUntilChanged()
                 .collectLatest { key ->
+                    stopSpeaking()
+                    activeQueryJob?.cancel()
+                    activeQueryJob = null
+                    _sending.value = false
                     if (key == null) {
                         _state.value = UiState.Error(R.string.g5_error_signed_out)
                     } else {
+                        _activeProfileId.value = key.profileId
+                        refreshConsent()
                         chats.observe(key).collect { _state.value = UiState.Success(it) }
                     }
                 }
@@ -69,11 +115,19 @@ class AssistantViewModel @Inject constructor(
                 _inputText.value = ""
                 _lastFeedback.value = null
                 _errorRes.value = null
+                stopSpeaking()
             }
         }
     }
 
+    fun refreshConsent() {
+        viewModelScope.launch {
+            _aiConsentEnabled.value = privacyConsent.aiConsent().getOrDefault(false)
+        }
+    }
+
     fun retry() {
+        refreshConsent()
         val key = chatKey(auth.currentSession.value) ?: return
         if (_state.value !is UiState.Success) _state.value = UiState.Success(chats.messages(key))
     }
@@ -103,15 +157,58 @@ class AssistantViewModel @Inject constructor(
         _inputText.value = ""
         _sending.value = true
         _errorRes.value = null
+        stopSpeaking()
 
-        viewModelScope.launch {
-            // The chat outlives the screen, so the answer is still filed when the user has left.
-            withContext(NonCancellable) {
+        activeQueryJob = viewModelScope.launch {
+            try {
+                val allowed = privacyConsent.aiConsent().getOrDefault(false)
+                _aiConsentEnabled.value = allowed
+                if (!allowed) {
+                    return@launch
+                }
                 repository.ask(key.accountId, key.profileId, trimmed)
-                    .onSuccess { reply -> chats.update(key, since) { it + reply } }
-                    .onFailure { showUnlessErased(since) { _errorRes.value = g5ErrorMessageRes(it) } }
+                    .onSuccess { reply ->
+                        chats.update(key, since) { it + reply }
+                    }
+                    .onFailure { err ->
+                        if (err is AiConsentRequiredException) {
+                            _aiConsentEnabled.value = false
+                        } else {
+                            showUnlessErased(since) { _errorRes.value = g5ErrorMessageRes(err) }
+                        }
+                    }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                _sending.value = false
+                activeQueryJob = null
             }
-            _sending.value = false
+        }
+    }
+
+    fun cancelPendingQuery() {
+        activeQueryJob?.cancel()
+        activeQueryJob = null
+        _sending.value = false
+    }
+
+    fun clearHistory() {
+        val key = chatKey(auth.currentSession.value) ?: return
+        cancelPendingQuery()
+        stopSpeaking()
+        chats.clear(key)
+        _inputText.value = ""
+        _lastFeedback.value = null
+        _errorRes.value = null
+    }
+
+    fun toggleSpeak(messageId: String) {
+        _speakingMessageId.value = if (_speakingMessageId.value == messageId) null else messageId
+    }
+
+    fun stopSpeaking(utteranceId: String? = null) {
+        if (utteranceId == null || _speakingMessageId.value == utteranceId) {
+            _speakingMessageId.value = null
         }
     }
 
@@ -134,7 +231,12 @@ class AssistantViewModel @Inject constructor(
                     repository.confirmAction(key.accountId, key.profileId, action)
                         .onSuccess { resultText ->
                             markAction(key, since, messageId, confirmed = true)
-                            showUnlessErased(since) { _lastFeedback.value = resultText }
+                            showUnlessErased(since) {
+                                _lastFeedback.value = resultText
+                                action.targetScreen?.let { dest ->
+                                    _navigationEvents.tryEmit(dest to key.profileId)
+                                }
+                            }
                         }
                         .onFailure { showUnlessErased(since) { _errorRes.value = g5ErrorMessageRes(it) } }
                 } finally {

@@ -5,17 +5,26 @@ import androidx.lifecycle.ViewModelStore
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.PrivacyConsentProvider
+import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
+import com.glueck.app.features.g1_profile_comms.data.FakePrivateSpaceRepository
+import com.glueck.app.features.g1_profile_comms.di.G1DiModule
 import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
 import com.glueck.app.features.g5_experience_location.model.AssistantPendingAction
 import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantRepository
 import com.glueck.app.features.g5_experience_location.ui.assistant.AssistantViewModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AssistantViewModelTest : G5ViewModelFixture() {
@@ -244,5 +253,87 @@ class AssistantViewModelTest : G5ViewModelFixture() {
         val finalMessages = vm.state.value.data<List<AssistantMessage>>()
         assertEquals(4, finalMessages.size)
         assertEquals(true, finalMessages.first { it.messageId == firstBotId }.actionConfirmed)
+    }
+
+    @Test
+    fun aiConsentDisabledBlocksSendingAndUpdatesWhenEnabled() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        var allowed = false
+        val consent = object : PrivacyConsentProvider {
+            override suspend fun aiConsent(): Result<Boolean> = Result.success(allowed)
+        }
+        var askCalls = 0
+        val countingRepo = object : VietnameseAssistantRepository by assistantRepo {
+            override suspend fun ask(actorId: String, profileId: String, query: String): Result<AssistantMessage> {
+                askCalls++
+                return assistantRepo.ask(actorId, profileId, query)
+            }
+        }
+        val vm = AssistantViewModel(SavedStateHandle(), auth, countingRepo, chats, consent)
+        assertFalse(vm.aiConsentEnabled.value)
+
+        vm.sendQuery("Hôm nay uống thuốc gì?")
+        assertEquals(0, askCalls)
+        assertFalse(vm.sending.value)
+
+        allowed = true
+        vm.refreshConsent()
+        assertTrue(vm.aiConsentEnabled.value)
+
+        vm.sendQuery("Hôm nay uống thuốc gì?")
+        assertEquals(1, askCalls)
+    }
+
+    @Test
+    fun cancelPendingQueryClearHistorySpeakAndNavigationEventWork() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slowRepo = object : VietnameseAssistantRepository by assistantRepo {
+            override suspend fun ask(actorId: String, profileId: String, query: String): Result<AssistantMessage> {
+                gate.await()
+                return assistantRepo.ask(actorId, profileId, query)
+            }
+        }
+        val vm = AssistantViewModel(SavedStateHandle(), auth, slowRepo, chats)
+
+        vm.sendQuery("Kiểm tra tủ thuốc")
+        assertTrue(vm.sending.value)
+        vm.cancelPendingQuery()
+        assertFalse(vm.sending.value)
+        gate.complete(Unit)
+        // Only the user message was added before cancellation
+        assertEquals(1, vm.messages().size)
+
+        vm.toggleSpeak("m1")
+        assertEquals("m1", vm.speakingMessageId.value)
+        vm.stopSpeaking("other")
+        assertEquals("m1", vm.speakingMessageId.value)
+        vm.clearHistory()
+        assertEquals(emptyList<AssistantMessage>(), vm.messages())
+        assertNull(vm.speakingMessageId.value)
+
+        val navVm = AssistantViewModel(SavedStateHandle(), auth, assistantRepo, chats)
+        val navDeferred = async { navVm.navigationEvents.first() }
+        navVm.sendQuery("Open emergency card info")
+        val reply = navVm.messages().last()
+        navVm.confirmAction(reply.messageId)
+        val (dest, _) = navDeferred.await()
+        assertEquals(ScreenId.S12, dest)
+    }
+
+    @Test
+    fun g1DiProviderReturnsUnboxedBooleanToAssistantViewModel() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val privateSpace = FakePrivateSpaceRepository(auth, AesGcmCipher())
+        val provider = G1DiModule.providePrivacyConsentProvider(privateSpace)
+        val vm = AssistantViewModel(SavedStateHandle(), auth, assistantRepo, chats, provider)
+
+        val initial: Any? = vm.aiConsentEnabled.value
+        assertEquals(false, initial)
+
+        privateSpace.setAiConsent(true).getOrThrow()
+        vm.refreshConsent()
+        val updated: Any? = vm.aiConsentEnabled.value
+        assertEquals(true, updated)
     }
 }

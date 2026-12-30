@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -239,6 +240,29 @@ class G5RouteCaptureTest {
         compose.onAllNodesWithText(askLabel).onFirst().performClick()
         compose.waitForIdle()
 
+        val openPrivacyLabel = compose.activity.getString(R.string.g5_s14_open_privacy)
+        val quickPromptsDesc = compose.activity.getString(R.string.g5_s14_quick_prompts)
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.onAllNodesWithText(openPrivacyLabel).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription(quickPromptsDesc).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        if (compose.onAllNodesWithText(openPrivacyLabel).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText(openPrivacyLabel).performClick()
+            enableAiConsentFromS16()
+            compose.waitUntil(timeoutMillis = 5_000L) {
+                compose.onAllNodesWithContentDescription(quickPromptsDesc).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+
+        val clearDesc = compose.activity.getString(R.string.g5_s14_clear_history)
+        if (compose.onAllNodesWithContentDescription(clearDesc).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodesWithContentDescription(clearDesc).onFirst().performClick()
+            compose.waitForIdle()
+        }
+
+        compose.onNodeWithContentDescription(quickPromptsDesc).performClick()
+
         val sendDesc = compose.activity.getString(R.string.g5_s14_send)
         compose.waitUntil(timeoutMillis = 5_000L) {
             compose.onAllNodesWithContentDescription(sendDesc).fetchSemanticsNodes().isNotEmpty()
@@ -251,6 +275,53 @@ class G5RouteCaptureTest {
         }
         compose.waitForIdle()
         saveDecorBitmap(screen = "S14", dark = dark, easy = easy)
+    }
+
+    private fun enableAiConsentFromS16() {
+        val unlockLabel = compose.activity.getString(R.string.g1_s16_unlock)
+        val authConfirmLabel = compose.activity.getString(R.string.g1_s16_auth_confirm)
+        val dataTitle = compose.activity.getString(R.string.g1_s16_data_title)
+        val consentLabel = compose.activity.getString(R.string.g1_s16_ai_consent)
+        val closeLabel = compose.activity.getString(R.string.action_close)
+        val backDesc = compose.activity.getString(R.string.nav_back)
+
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.onAllNodesWithText(unlockLabel).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText(dataTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText(unlockLabel).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText(unlockLabel).performClick()
+            compose.waitUntil(timeoutMillis = 5_000L) {
+                compose.onAllNodesWithText(authConfirmLabel).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText(dataTitle).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (compose.onAllNodesWithText(authConfirmLabel).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText(authConfirmLabel).performClick()
+            }
+        }
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.onAllNodesWithText(dataTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(dataTitle).performClick()
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.onAllNodesWithText(consentLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        val consentOffMatcher = hasText(consentLabel) and
+            SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off)
+        val consentOnMatcher = hasText(consentLabel) and
+            SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On)
+        if (compose.onAllNodes(consentOffMatcher).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodes(consentOffMatcher).onFirst().performClick()
+            compose.waitUntil(timeoutMillis = 5_000L) {
+                compose.onAllNodes(consentOnMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        compose.onNodeWithText(closeLabel).performClick()
+        compose.waitUntil(timeoutMillis = 5_000L) {
+            compose.onAllNodesWithContentDescription(backDesc).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithContentDescription(backDesc).onFirst().performClick()
+        compose.waitForIdle()
     }
 
     private fun captureS24(dark: Boolean, easy: Boolean) {

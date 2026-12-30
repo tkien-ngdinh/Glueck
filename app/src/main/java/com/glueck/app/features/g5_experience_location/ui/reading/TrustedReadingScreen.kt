@@ -3,8 +3,6 @@ package com.glueck.app.features.g5_experience_location.ui.reading
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,6 +28,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.LocalCafe
@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,28 +75,36 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glueck.app.R
 import com.glueck.app.core.designsystem.GlueckTextStyles
 import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.designsystem.scaledForEasyMode
+import com.glueck.app.core.navigation.GlueckScreen
+import com.glueck.app.core.navigation.ScreenId
 import com.glueck.app.core.ui.GlueckBadgeTone
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.GlueckTealIconBox
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.glueckProfileHeroMesh
+import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.ui.common.G5BodyText
 import com.glueck.app.features.g5_experience_location.ui.common.G5ChoiceChip
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
+import com.glueck.app.features.g5_experience_location.ui.common.G5TtsSpeaker
 import java.util.Locale
 
 @Composable
 fun TrustedReadingRoute(
     onBack: () -> Unit,
+    onOpenScreen: (GlueckScreen, String?) -> Unit = { _, _ -> },
     viewModel: TrustedReadingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -109,59 +118,47 @@ fun TrustedReadingRoute(
     val speakingId by viewModel.speakingArticleId.collectAsStateWithLifecycle()
     val topicPreferences by viewModel.topicPreferences.collectAsStateWithLifecycle()
     val scrollPositions by viewModel.scrollPositions.collectAsStateWithLifecycle()
+    val aiSummaries by viewModel.aiSummaries.collectAsStateWithLifecycle()
+    val summarizingIds by viewModel.summarizingIds.collectAsStateWithLifecycle()
+    val summaryErrorRes by viewModel.summaryErrorRes.collectAsStateWithLifecycle()
+    val summaryConsentMissingIds by viewModel.summaryConsentMissingIds.collectAsStateWithLifecycle()
     val savedScrollOffsetPx = scrollPositions[TrustedReadingViewModel.FEED_SCROLL_KEY]?.scrollOffsetPx ?: 0
 
     val context = LocalContext.current
-    var ttsReady by remember { mutableStateOf(false) }
-    var ttsInstance by remember { mutableStateOf<TextToSpeech?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val ttsSpeaker = remember(context) {
+        G5TtsSpeaker(context) { utteranceId -> viewModel.stopSpeaking(utteranceId) }
+    }
 
-    DisposableEffect(context) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val res = engine?.setLanguage(Locale.forLanguageTag("vi-VN"))
-                ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-                if (!ttsReady) {
-                    engine?.setLanguage(Locale.getDefault())
-                    ttsReady = true
-                }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.stopSpeaking()
+                ttsSpeaker.stop()
             }
         }
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                viewModel.stopSpeaking(utteranceId)
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                viewModel.stopSpeaking(utteranceId)
-            }
-
-            override fun onError(utteranceId: String?, errorCode: Int) {
-                viewModel.stopSpeaking(utteranceId)
-            }
-        })
-        ttsInstance = engine
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.stopSpeaking()
-            engine.stop()
-            engine.shutdown()
-            ttsInstance = null
+            ttsSpeaker.shutdown()
         }
     }
 
-    LaunchedEffect(speakingId, state, ttsReady) {
-        val engine = ttsInstance ?: return@LaunchedEffect
+    LaunchedEffect(speakingId, state, aiSummaries) {
         val targetId = speakingId
         if (targetId == null) {
-            engine.stop()
-        } else if (ttsReady) {
+            ttsSpeaker.stop()
+        } else {
             val articles = (state as? UiState.Success)?.data.orEmpty()
             val article = articles.firstOrNull { it.articleId == targetId }
             if (article != null) {
-                val speechText = "${article.title}. ${article.summary}. ${article.body}"
-                engine.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, article.articleId)
+                val aiNote = aiSummaries[article.articleId]?.summaryText.orEmpty()
+                val speechText = listOf(article.title, aiNote.ifBlank { article.summary }, article.body)
+                    .filter { it.isNotBlank() }
+                    .joinToString(". ")
+                val started = ttsSpeaker.speak(speechText, article.articleId)
+                if (!started) viewModel.stopSpeaking(article.articleId)
             } else {
                 viewModel.stopSpeaking()
             }
@@ -180,6 +177,10 @@ fun TrustedReadingRoute(
         speakingArticleId = speakingId,
         topicPreferences = topicPreferences,
         savedScrollOffsetPx = savedScrollOffsetPx,
+        aiSummaries = aiSummaries,
+        summarizingIds = summarizingIds,
+        summaryErrorRes = summaryErrorRes,
+        summaryConsentMissingIds = summaryConsentMissingIds,
         onBack = onBack,
         onRetry = viewModel::retry,
         onSelectTopic = viewModel::selectTopic,
@@ -193,6 +194,12 @@ fun TrustedReadingRoute(
         onToggleSpeak = viewModel::toggleSpeakArticle,
         onHideTopic = viewModel::hideTopic,
         onRestoreTopic = viewModel::restoreTopic,
+        onSummarizeArticle = { article, forceRefresh ->
+            viewModel.requestAiSummary(article, forceRefresh = forceRefresh)
+        },
+        onOpenPrivacy = {
+            onOpenScreen(GlueckScreen.byScreenId(ScreenId.S16), null)
+        },
         onSaveScrollOffset = { offsetPx ->
             viewModel.saveScrollPosition(
                 articleId = TrustedReadingViewModel.FEED_SCROLL_KEY,
@@ -216,6 +223,10 @@ fun TrustedReadingScreen(
     speakingArticleId: String? = null,
     topicPreferences: Map<ReadingTopic, TopicPreference> = emptyMap(),
     savedScrollOffsetPx: Int = 0,
+    aiSummaries: Map<String, ArticleAiSummary> = emptyMap(),
+    summarizingIds: Set<String> = emptySet(),
+    summaryErrorRes: Map<String, Int> = emptyMap(),
+    summaryConsentMissingIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onSelectTopic: (ReadingTopic) -> Unit,
@@ -229,6 +240,8 @@ fun TrustedReadingScreen(
     onToggleSpeak: (String) -> Unit = {},
     onHideTopic: (ReadingTopic, String) -> Unit = { _, _ -> },
     onRestoreTopic: (ReadingTopic) -> Unit = {},
+    onSummarizeArticle: (TrustedArticle, Boolean) -> Unit = { _, _ -> },
+    onOpenPrivacy: () -> Unit = {},
     onSaveScrollOffset: (Int) -> Unit = {},
 ) {
     val extended = GlueckTheme.colors
@@ -564,7 +577,7 @@ fun TrustedReadingScreen(
                                         featured.publishedDateLabel,
                                     )
                                     Text(
-                                        text = "${featured.sourceOrganization} · $updatedLabel",
+                                        text = "${featured.sourceOrganization} - $updatedLabel",
                                         style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                                         color = extended.textMuted,
                                         maxLines = 1,
@@ -582,9 +595,19 @@ fun TrustedReadingScreen(
                             AnimatedVisibility(visible = featuredExpanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
-                                        text = "${stringResource(readingTopicLabelRes(featured.topic))} · $recommendReasonText",
+                                        text = "${stringResource(readingTopicLabelRes(featured.topic))} - $recommendReasonText",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = extended.textMuted,
+                                    )
+                                    ArticleAiSummaryCard(
+                                        article = featured,
+                                        summary = aiSummaries[featured.articleId],
+                                        isLoading = featured.articleId in summarizingIds,
+                                        errorRes = summaryErrorRes[featured.articleId],
+                                        consentMissing = featured.articleId in summaryConsentMissingIds,
+                                        onSummarize = { onSummarizeArticle(featured, false) },
+                                        onRefresh = { onSummarizeArticle(featured, true) },
+                                        onOpenPrivacy = onOpenPrivacy,
                                     )
                                     G5BodyText(text = featured.summary)
                                     G5BodyText(text = featured.body, muted = true)
@@ -662,44 +685,46 @@ fun TrustedReadingScreen(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ReadingActionPill(
-                                    label = stringResource(R.string.g5_s15_action_read),
-                                    active = featuredExpanded,
-                                    cardBg = cardBg,
-                                    onSurface = onScreenBg,
-                                    borderColor = pillBorderColor,
-                                    onClick = { onToggleArticle(featured.articleId) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ReadingActionPill(
-                                    label = stringResource(
-                                        if (featuredSpeaking) {
-                                            R.string.g5_s15_action_stop_listen
-                                        } else {
-                                            R.string.g5_s15_action_listen
-                                        },
+                            ReadingActionPillGroup(
+                                isEasy = isEasy,
+                                pills = listOf(
+                                    ReadingActionPillSpec(
+                                        label = stringResource(R.string.g5_s15_action_read),
+                                        active = featuredExpanded,
+                                        onClick = { onToggleArticle(featured.articleId) },
                                     ),
-                                    active = featuredSpeaking,
-                                    cardBg = cardBg,
-                                    onSurface = onScreenBg,
-                                    borderColor = pillBorderColor,
-                                    onClick = { onToggleSpeak(featured.articleId) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ReadingActionPill(
-                                    label = stringResource(R.string.g5_s15_action_open_source),
-                                    active = false,
-                                    cardBg = cardBg,
-                                    onSurface = onScreenBg,
-                                    borderColor = pillBorderColor,
-                                    onClick = { onOpenSource(featured) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                                    ReadingActionPillSpec(
+                                        label = stringResource(
+                                            if (featuredSpeaking) {
+                                                R.string.g5_s15_action_stop_listen
+                                            } else {
+                                                R.string.g5_s15_action_listen
+                                            },
+                                        ),
+                                        active = featuredSpeaking,
+                                        onClick = { onToggleSpeak(featured.articleId) },
+                                    ),
+                                    ReadingActionPillSpec(
+                                        label = stringResource(R.string.g5_s15_action_open_source),
+                                        active = false,
+                                        onClick = { onOpenSource(featured) },
+                                    ),
+                                    ReadingActionPillSpec(
+                                        label = stringResource(
+                                            if (featured.articleId in summarizingIds) {
+                                                R.string.g5_s15_ai_summarizing
+                                            } else {
+                                                R.string.g5_s15_ai_summarize
+                                            },
+                                        ),
+                                        active = aiSummaries.containsKey(featured.articleId),
+                                        onClick = { onSummarizeArticle(featured, false) },
+                                    ),
+                                ),
+                                cardBg = cardBg,
+                                onSurface = onScreenBg,
+                                borderColor = pillBorderColor,
+                            )
                         }
                     }
 
@@ -807,9 +832,19 @@ fun TrustedReadingScreen(
                                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
                                                 Text(
-                                                    text = "${stringResource(readingTopicLabelRes(article.topic))} · $recommendReasonText",
+                                                    text = "${stringResource(readingTopicLabelRes(article.topic))} - $recommendReasonText",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = extended.textMuted,
+                                                )
+                                                ArticleAiSummaryCard(
+                                                    article = article,
+                                                    summary = aiSummaries[article.articleId],
+                                                    isLoading = article.articleId in summarizingIds,
+                                                    errorRes = summaryErrorRes[article.articleId],
+                                                    consentMissing = article.articleId in summaryConsentMissingIds,
+                                                    onSummarize = { onSummarizeArticle(article, false) },
+                                                    onRefresh = { onSummarizeArticle(article, true) },
+                                                    onOpenPrivacy = onOpenPrivacy,
                                                 )
                                                 G5BodyText(text = article.summary)
                                                 G5BodyText(text = article.body, muted = true)
@@ -830,42 +865,44 @@ fun TrustedReadingScreen(
                                                         ),
                                                     )
                                                 }
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    ReadingActionPill(
-                                                        label = stringResource(
-                                                            if (isSaved) R.string.g5_s15_action_saved else R.string.g5_s15_action_save,
+                                                ReadingActionPillGroup(
+                                                    isEasy = isEasy,
+                                                    pills = listOf(
+                                                        ReadingActionPillSpec(
+                                                            label = stringResource(
+                                                                if (isSaved) R.string.g5_s15_action_saved else R.string.g5_s15_action_save,
+                                                            ),
+                                                            active = isSaved,
+                                                            onClick = { onToggleSaveArticle(article.articleId) },
                                                         ),
-                                                        active = isSaved,
-                                                        cardBg = cardBg,
-                                                        onSurface = onScreenBg,
-                                                        borderColor = pillBorderColor,
-                                                        onClick = { onToggleSaveArticle(article.articleId) },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    ReadingActionPill(
-                                                        label = stringResource(
-                                                            if (isSpeaking) R.string.g5_s15_action_stop_listen else R.string.g5_s15_action_listen,
+                                                        ReadingActionPillSpec(
+                                                            label = stringResource(
+                                                                if (isSpeaking) R.string.g5_s15_action_stop_listen else R.string.g5_s15_action_listen,
+                                                            ),
+                                                            active = isSpeaking,
+                                                            onClick = { onToggleSpeak(article.articleId) },
                                                         ),
-                                                        active = isSpeaking,
-                                                        cardBg = cardBg,
-                                                        onSurface = onScreenBg,
-                                                        borderColor = pillBorderColor,
-                                                        onClick = { onToggleSpeak(article.articleId) },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    ReadingActionPill(
-                                                        label = stringResource(R.string.g5_s15_action_open_source),
-                                                        active = false,
-                                                        cardBg = cardBg,
-                                                        onSurface = onScreenBg,
-                                                        borderColor = pillBorderColor,
-                                                        onClick = { onOpenSource(article) },
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
+                                                        ReadingActionPillSpec(
+                                                            label = stringResource(R.string.g5_s15_action_open_source),
+                                                            active = false,
+                                                            onClick = { onOpenSource(article) },
+                                                        ),
+                                                        ReadingActionPillSpec(
+                                                            label = stringResource(
+                                                                if (article.articleId in summarizingIds) {
+                                                                    R.string.g5_s15_ai_summarizing
+                                                                } else {
+                                                                    R.string.g5_s15_ai_summarize
+                                                                },
+                                                            ),
+                                                            active = aiSummaries.containsKey(article.articleId),
+                                                            onClick = { onSummarizeArticle(article, false) },
+                                                        ),
+                                                    ),
+                                                    cardBg = cardBg,
+                                                    onSurface = onScreenBg,
+                                                    borderColor = pillBorderColor,
+                                                )
                                             }
                                         }
                                     }
@@ -1019,12 +1056,234 @@ fun TrustedReadingScreen(
     }
 }
 
+@Composable
+private fun ArticleAiSummaryCard(
+    article: TrustedArticle,
+    summary: ArticleAiSummary?,
+    isLoading: Boolean,
+    errorRes: Int?,
+    consentMissing: Boolean,
+    onSummarize: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+) {
+    val extended = GlueckTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.2f
+    val borderColor = if (isDark) Color(0xFF254A4E) else Color(0xFFBCEAE3)
+
+    when {
+        isLoading -> Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = extended.brandSoft,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(
+                    color = extended.onBrandSoft,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.g5_s15_ai_summarizing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extended.onBrandSoft,
+                )
+            }
+        }
+
+        summary != null -> Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = if (isDark) Color(0xFF162325) else Color.White,
+            border = BorderStroke(1.2.dp, borderColor),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = extended.brandSoft,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = extended.onBrandSoft,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.g5_s15_ai_badge),
+                                style = GlueckTextStyles.badge11SemiBold.scaledForEasyMode(),
+                                color = extended.onBrandSoft,
+                            )
+                        }
+                    }
+                    if (summary.fromCache) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = extended.successContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudDone,
+                                    contentDescription = null,
+                                    tint = extended.onSuccessContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.g5_s15_ai_offline_badge),
+                                    style = GlueckTextStyles.badge11SemiBold.scaledForEasyMode(),
+                                    color = extended.onSuccessContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.g5_s15_ai_card_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = summary.summaryText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extended.textSecondary,
+                )
+                HorizontalDivider(color = borderColor)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.g5_s15_ai_disclaimer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extended.onBrandSoft,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRefresh) {
+                        Text(
+                            text = stringResource(R.string.g5_s15_ai_refresh),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
+
+        errorRes != null -> Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = extended.warningContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(errorRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extended.onWarningContainer,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (consentMissing) {
+                        TextButton(onClick = onOpenPrivacy) {
+                            Text(text = stringResource(R.string.g5_s15_ai_open_privacy))
+                        }
+                    } else if (article.body.length >= 80) {
+                        TextButton(onClick = onSummarize) {
+                            Text(text = stringResource(R.string.g5_s15_ai_summarize))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun readingTopicLabelRes(topic: ReadingTopic): Int = when (topic) {
     ReadingTopic.ALL -> R.string.g5_s15_topic_all
     ReadingTopic.ELDERLY_CARE -> R.string.g5_s15_topic_elderly
     ReadingTopic.MEDICATION_SAFETY -> R.string.g5_s15_topic_meds
     ReadingTopic.CHRONIC_CARE -> R.string.g5_s15_topic_chronic
     ReadingTopic.FALL_PREVENTION -> R.string.g5_s15_topic_fall
+}
+
+private data class ReadingActionPillSpec(
+    val label: String,
+    val active: Boolean,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun ReadingActionPillGroup(
+    isEasy: Boolean,
+    pills: List<ReadingActionPillSpec>,
+    cardBg: Color,
+    onSurface: Color,
+    borderColor: Color,
+) {
+    if (isEasy) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pills.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    pair.forEach { spec ->
+                        ReadingActionPill(
+                            label = spec.label,
+                            active = spec.active,
+                            cardBg = cardBg,
+                            onSurface = onSurface,
+                            borderColor = borderColor,
+                            onClick = spec.onClick,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pills.forEach { spec ->
+                ReadingActionPill(
+                    label = spec.label,
+                    active = spec.active,
+                    cardBg = cardBg,
+                    onSurface = onSurface,
+                    borderColor = borderColor,
+                    onClick = spec.onClick,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
 
 @Composable

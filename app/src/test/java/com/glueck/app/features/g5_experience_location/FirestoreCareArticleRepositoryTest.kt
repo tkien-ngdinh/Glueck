@@ -1,6 +1,7 @@
 package com.glueck.app.features.g5_experience_location
 
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.database.ArticleAiSummaryEntity
 import com.glueck.app.core.database.ArticleReadHistoryEntity
 import com.glueck.app.core.database.ArticleReadingStateEntity
 import com.glueck.app.core.database.CareArticleDao
@@ -208,6 +209,7 @@ class FirestoreCareArticleRepositoryTest {
         private val readIds = linkedSetOf<String>()
         private val readingStates = linkedMapOf<String, ArticleReadingStateEntity>()
         private val topicPrefs = linkedMapOf<String, TopicPreferenceEntity>()
+        private val aiSummaries = linkedMapOf<String, ArticleAiSummaryEntity>()
 
         override suspend fun getAll(): List<CareArticleEntity> = articles.values.toList()
 
@@ -259,6 +261,29 @@ class FirestoreCareArticleRepositoryTest {
 
         override suspend fun clearTopicPreferences() {
             topicPrefs.clear()
+        }
+
+        override suspend fun getAiSummary(
+            articleId: String,
+            version: String,
+            language: String,
+        ): ArticleAiSummaryEntity? = aiSummaries["$articleId::$version::$language"]
+
+        override suspend fun getAllAiSummaries(): List<ArticleAiSummaryEntity> =
+            aiSummaries.values.toList()
+
+        override suspend fun upsertAiSummary(entity: ArticleAiSummaryEntity) {
+            aiSummaries[entity.cacheKey] = entity
+        }
+
+        override suspend fun deleteAiSummariesForArticle(articleId: String) {
+            aiSummaries.entries.removeAll { it.value.articleId == articleId }
+        }
+
+        override suspend fun clearAiSummaries(): Int {
+            val count = aiSummaries.size
+            aiSummaries.clear()
+            return count
         }
     }
 }

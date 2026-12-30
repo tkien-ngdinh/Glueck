@@ -1,9 +1,17 @@
 package com.glueck.app.features.g5_experience_location.ui
 
+import com.glueck.app.R
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.features.g5_experience_location.data.InsufficientArticleContentException
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
+import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
+import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
+import com.glueck.app.features.g5_experience_location.ui.reading.TrustedReadingViewModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,5 +139,71 @@ class TrustedReadingViewModelTest : G5ViewModelFixture() {
 
         vm.saveScrollPosition(key, 0, 480)
         assertEquals(2, saveCalls)
+    }
+
+    @Test
+    fun expandingArticleLoadsCachedAiSummaryOffline() = runTest(dispatcher) {
+        val sampleSummary = ArticleAiSummary(
+            articleId = "art-01",
+            version = "v1",
+            language = "vi",
+            contentHash = "abc",
+            summaryText = "Tóm tắt đã lưu ngoại tuyến.",
+            fromCache = true,
+            model = "gemini",
+            generatedAtEpochMs = 1_760_000_000_000L,
+        )
+        val cachedRepo = object : TrustedReadingRepository by readingRepo {
+            override suspend fun getCachedSummary(article: TrustedArticle, language: String): ArticleAiSummary? =
+                if (article.articleId == "art-01") sampleSummary else null
+        }
+        val vm = TrustedReadingViewModel(auth, cachedRepo)
+        vm.toggleArticle("art-01")
+        assertEquals("Tóm tắt đã lưu ngoại tuyến.", vm.aiSummaries.value["art-01"]?.summaryText)
+        assertTrue(vm.aiSummaries.value["art-01"]?.fromCache == true)
+    }
+
+    @Test
+    fun requestAiSummaryHandlesSuccessAndTypedFallbacks() = runTest(dispatcher) {
+        val articles = readingRepo.listArticles().getOrThrow()
+        val art = articles.first()
+        var nextResult: Result<ArticleAiSummary> = Result.success(
+            ArticleAiSummary(
+                articleId = art.articleId,
+                version = "v1",
+                language = "vi",
+                contentHash = "hash1",
+                summaryText = "Điểm chính bài đọc.",
+                fromCache = false,
+                model = "gemini",
+                generatedAtEpochMs = 1_760_000_000_000L,
+            ),
+        )
+        val repo = object : TrustedReadingRepository by readingRepo {
+            override suspend fun summarizeArticle(
+                article: TrustedArticle,
+                language: String,
+                forceRefresh: Boolean,
+            ): Result<ArticleAiSummary> = nextResult
+        }
+        val vm = TrustedReadingViewModel(auth, repo)
+
+        vm.requestAiSummary(art, language = "vi")
+        assertEquals("Điểm chính bài đọc.", vm.aiSummaries.value[art.articleId]?.summaryText)
+        assertFalse(art.articleId in vm.summarizingIds.value)
+
+        nextResult = Result.failure(AiConsentRequiredException())
+        vm.requestAiSummary(art, language = "vi", forceRefresh = true)
+        assertEquals(R.string.g5_s15_ai_consent_required, vm.summaryErrorRes.value[art.articleId])
+        assertTrue(art.articleId in vm.summaryConsentMissingIds.value)
+
+        nextResult = Result.failure(InsufficientArticleContentException("too short"))
+        vm.requestAiSummary(art, language = "vi", forceRefresh = true)
+        assertEquals(R.string.g5_s15_ai_insufficient_content, vm.summaryErrorRes.value[art.articleId])
+        assertFalse(art.articleId in vm.summaryConsentMissingIds.value)
+
+        nextResult = Result.failure(ContractError.Network("offline"))
+        vm.requestAiSummary(art, language = "vi", forceRefresh = true)
+        assertEquals(R.string.g5_s15_ai_fallback_notice, vm.summaryErrorRes.value[art.articleId])
     }
 }

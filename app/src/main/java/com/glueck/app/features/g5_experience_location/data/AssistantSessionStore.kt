@@ -43,6 +43,9 @@ class AssistantSessionStore @Inject constructor(
 
     fun messages(key: AssistantChatKey): List<AssistantMessage> = chats.value[key].orEmpty()
 
+    /** Clears only the conversation identified by [key] and invalidates in-flight responses. */
+    fun clear(key: AssistantChatKey): Int = erase { it == key }
+
     /** False, and nothing written, when the chat was erased after [since] or the session is closing. */
     fun update(
         key: AssistantChatKey,

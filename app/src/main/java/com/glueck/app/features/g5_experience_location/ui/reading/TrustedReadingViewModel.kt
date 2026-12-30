@@ -1,9 +1,14 @@
 package com.glueck.app.features.g5_experience_location.ui.reading
 
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glueck.app.R
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g5_experience_location.data.InsufficientArticleContentException
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
+import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ArticleReadingState
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TopicPreference
@@ -11,6 +16,7 @@ import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +67,18 @@ class TrustedReadingViewModel @Inject constructor(
     private val _topicPreferences = MutableStateFlow<Map<ReadingTopic, TopicPreference>>(emptyMap())
     val topicPreferences: StateFlow<Map<ReadingTopic, TopicPreference>> = _topicPreferences.asStateFlow()
 
+    private val _aiSummaries = MutableStateFlow<Map<String, ArticleAiSummary>>(emptyMap())
+    val aiSummaries: StateFlow<Map<String, ArticleAiSummary>> = _aiSummaries.asStateFlow()
+
+    private val _summarizingIds = MutableStateFlow<Set<String>>(emptySet())
+    val summarizingIds: StateFlow<Set<String>> = _summarizingIds.asStateFlow()
+
+    private val _summaryErrorRes = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val summaryErrorRes: StateFlow<Map<String, Int>> = _summaryErrorRes.asStateFlow()
+
+    private val _summaryConsentMissingIds = MutableStateFlow<Set<String>>(emptySet())
+    val summaryConsentMissingIds: StateFlow<Set<String>> = _summaryConsentMissingIds.asStateFlow()
+
     private val _allArticles = MutableStateFlow<List<TrustedArticle>?>(null)
     private val _loadError = MutableStateFlow<Int?>(null)
 
@@ -82,6 +100,10 @@ class TrustedReadingViewModel @Inject constructor(
                     _selectedSourceArticle.value = null
                     _speakingArticleId.value = null
                     _showSavedOnly.value = false
+                    _aiSummaries.value = emptyMap()
+                    _summarizingIds.value = emptySet()
+                    _summaryErrorRes.value = emptyMap()
+                    _summaryConsentMissingIds.value = emptySet()
                 }
                 lastAccountUid = uid
                 fetchArticles()
@@ -158,6 +180,7 @@ class TrustedReadingViewModel @Inject constructor(
         val expanding = _expandedArticleId.value != articleId
         _expandedArticleId.value = if (expanding) articleId else null
         if (expanding) {
+            val article = _allArticles.value?.firstOrNull { it.articleId == articleId }
             viewModelScope.launch {
                 repository.markArticleRead(articleId)
                 _allArticles.update { list ->
@@ -165,8 +188,51 @@ class TrustedReadingViewModel @Inject constructor(
                         if (art.articleId == articleId) art.copy(isRead = true) else art
                     }
                 }
+                if (article != null && _aiSummaries.value[articleId] == null) {
+                    val cached = repository.getCachedSummary(article, currentLanguage())
+                    if (cached != null) {
+                        _aiSummaries.update { it + (articleId to cached) }
+                    }
+                }
             }
         }
+    }
+
+    fun requestAiSummary(
+        article: TrustedArticle,
+        language: String = currentLanguage(),
+        forceRefresh: Boolean = false,
+    ) {
+        val id = article.articleId
+        if (id in _summarizingIds.value) return
+        _expandedArticleId.value = id
+        _summarizingIds.update { it + id }
+        _summaryErrorRes.update { it - id }
+        _summaryConsentMissingIds.update { it - id }
+
+        viewModelScope.launch {
+            repository.summarizeArticle(article, language, forceRefresh)
+                .onSuccess { summary ->
+                    _aiSummaries.update { it + (id to summary) }
+                }
+                .onFailure { err ->
+                    val errRes = when (err) {
+                        is AiConsentRequiredException -> {
+                            _summaryConsentMissingIds.update { it + id }
+                            R.string.g5_s15_ai_consent_required
+                        }
+                        is InsufficientArticleContentException -> R.string.g5_s15_ai_insufficient_content
+                        else -> R.string.g5_s15_ai_fallback_notice
+                    }
+                    _summaryErrorRes.update { it + (id to errRes) }
+                }
+            _summarizingIds.update { it - id }
+        }
+    }
+
+    private fun currentLanguage(): String {
+        val appLocale = AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault()
+        return if (appLocale.language.equals("en", ignoreCase = true)) "en" else "vi"
     }
 
     fun toggleSaveArticle(articleId: String) {

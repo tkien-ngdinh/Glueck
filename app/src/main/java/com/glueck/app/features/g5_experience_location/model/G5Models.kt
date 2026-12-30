@@ -87,6 +87,8 @@ enum class AssistantActionKind {
     LOG_VITAL_NOTE,
     OPEN_EMERGENCY_CARD,
     CHECK_CABINET_STOCK,
+    VIEW_TODAY_SCHEDULE,
+    OPEN_TRUSTED_READING,
 }
 
 data class AssistantActionItem(
@@ -103,6 +105,11 @@ data class AssistantPendingAction(
     val detail: String,
     val targetScreen: ScreenId? = null,
     val items: List<AssistantActionItem> = emptyList(),
+    val requestId: String = "",
+    val profileId: String = "",
+    val targetId: String = "",
+    val expiresAtEpochMillis: Long? = null,
+    val requiresConfirmation: Boolean = true,
 )
 
 data class AssistantMessage(
@@ -113,6 +120,24 @@ data class AssistantMessage(
     val pendingAction: AssistantPendingAction? = null,
     /** Null while awaiting user decision; true when confirmed, false when cancelled. */
     val actionConfirmed: Boolean? = null,
+    val isAiGenerated: Boolean = false,
+    val isSimulated: Boolean = false,
+    val safetyFiltered: Boolean = false,
+)
+
+class AiConsentRequiredException(
+    message: String = "AI consent is disabled in C16",
+) : Exception(message)
+
+data class ArticleAiSummary(
+    val articleId: String,
+    val version: String,
+    val language: String,
+    val contentHash: String,
+    val summaryText: String,
+    val fromCache: Boolean,
+    val model: String,
+    val generatedAtEpochMs: Long,
 )
 
 enum class ReadingTopic {
@@ -214,4 +239,16 @@ interface TrustedReadingRepository {
     suspend fun setTopicPreference(preference: TopicPreference): Result<Unit> = Result.success(Unit)
 
     suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> = Result.success(Unit)
+
+    suspend fun getCachedSummary(
+        article: TrustedArticle,
+        language: String = "vi",
+    ): ArticleAiSummary? = null
+
+    suspend fun summarizeArticle(
+        article: TrustedArticle,
+        language: String = "vi",
+        forceRefresh: Boolean = false,
+    ): Result<ArticleAiSummary> =
+        Result.failure(com.glueck.app.core.contracts.ContractError.NotFound("AI summary not configured"))
 }

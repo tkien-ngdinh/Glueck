@@ -71,6 +71,7 @@ import com.glueck.app.features.g2_medication.ui.isG2RouteWithBottomBar
 import com.glueck.app.features.g4_care_coordination.ui.common.AppCommonRoutes
 import com.glueck.app.features.g3_tracking_chat.data.FAMILY_CHANNEL
 import com.glueck.app.features.g3_tracking_chat.ui.TrackingHubHeader
+import com.glueck.app.features.g5_experience_location.widget.WidgetVerifiedRoute
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
@@ -89,6 +90,8 @@ fun GlueckApp(
     onReminderOpened: (G2ReminderTarget) -> Unit = {},
     pushTarget: StateFlow<PushRouteResult?>? = null,
     onPushOpened: (PushRouteResult) -> Unit = {},
+    widgetTarget: StateFlow<WidgetVerifiedRoute?>? = null,
+    onWidgetOpened: (WidgetVerifiedRoute) -> Unit = {},
 ) {
     val languagePreference by languageManager.preference.collectAsStateWithLifecycle()
     val easyMode by easyModeManager.easyMode.collectAsStateWithLifecycle()
@@ -123,6 +126,18 @@ fun GlueckApp(
         navController.currentBackStackEntryFlow.first()
         navController.navigateSafe(push.deepLinkRoute)
         onPushOpened(push)
+    }
+
+    val activeWidget = widgetTarget?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(activeWidget) {
+        val widget = activeWidget ?: return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        if (widget.screenId == ScreenId.S13) {
+            navController.navigateToTopLevelRoute(AppRoute.FamilyHome)
+        } else {
+            navController.navigateToScreen(GlueckScreen.byScreenId(widget.screenId), widget.routeArg)
+        }
+        onWidgetOpened(widget)
     }
 
     GlueckTheme(darkTheme = darkTheme, easyMode = easyMode) {
