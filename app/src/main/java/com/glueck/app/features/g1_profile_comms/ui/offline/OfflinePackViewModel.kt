@@ -72,6 +72,11 @@ class OfflinePackViewModel @Inject constructor(
     /** Whether the next pack also takes a PDF summary of the profile as it is now. */
     val includeSummary: StateFlow<Boolean> = _includeSummary.asStateFlow()
 
+    private val _preparingSummary = MutableStateFlow(false)
+
+    /** True while the summary is made and stored, before the pack itself reports progress. */
+    val preparingSummary: StateFlow<Boolean> = _preparingSummary.asStateFlow()
+
     /** Kept until its pack exists, so a retry stores and packs the same summary instead of another one. */
     private var pendingSummary: ProfileSnapshot? = null
 
@@ -135,9 +140,14 @@ class OfflinePackViewModel @Inject constructor(
     }
 
     private suspend fun createWithSummary(profileId: String, ids: Set<String>): Result<Unit> {
-        val summary = pendingSummary?.takeIf { it.profileId == profileId }
-            ?: snapshots.render(profileId).getOrElse { return Result.failure(it) }.also { pendingSummary = it }
-        val stored = snapshots.save(summary).getOrElse { return Result.failure(it) }
+        _preparingSummary.value = true
+        val stored = try {
+            val summary = pendingSummary?.takeIf { it.profileId == profileId }
+                ?: snapshots.render(profileId).getOrElse { return Result.failure(it) }.also { pendingSummary = it }
+            snapshots.save(summary).getOrElse { return Result.failure(it) }
+        } finally {
+            _preparingSummary.value = false
+        }
         return packs.create(profileId, ids + stored.documentId).onSuccess {
             setIncludeSummary(false)
             // The summary is a document of the profile now, so the list has one more.
@@ -216,7 +226,6 @@ class OfflinePackViewModel @Inject constructor(
             .collect { (pack, replacement) ->
                 _state.value = when {
                     pack == null && sourcesError != null -> UiState.Error(sourcesError)
-                    pack == null && sources.isEmpty() -> UiState.Empty
                     else -> UiState.Success(OfflinePackContent(profileId, sources, pack, replacement, sourcesError))
                 }
             }

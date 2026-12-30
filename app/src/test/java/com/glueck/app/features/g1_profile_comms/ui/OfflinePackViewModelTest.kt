@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui
 
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import com.glueck.app.core.contracts.CareScope
@@ -211,5 +212,33 @@ class OfflinePackViewModelTest : G1ViewModelFixture() {
         assertEquals(1, asked.toSet().size)
         assertEquals(1, summaries().size)
         assertEquals(1, rendered.size)
+    }
+
+    @Test
+    fun aProfileWithoutDocumentsCanStillPrepareASummary() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val bare = object : DocumentRepository by store {
+            override suspend fun documents(query: DocumentQuery) = Result.success(emptyList<MedicalDocument>())
+        }
+        assertTrue(offlineViewModel(sources = bare).content().documents.isEmpty())
+    }
+
+    @Test
+    fun preparingIsShownOnlyWhileTheSummaryIsStored() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : DocumentRepository by store {
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> {
+                gate.await()
+                return Result.failure(ContractError.Network("offline"))
+            }
+        }
+        val viewModel = offlineViewModel(sources = slow)
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        assertTrue(viewModel.preparingSummary.value)
+        gate.complete(Unit)
+        assertFalse(viewModel.preparingSummary.value)
+        assertEquals(R.string.g1_error_network, viewModel.message.value)
     }
 }

@@ -181,6 +181,10 @@ class ProfileViewModel @Inject constructor(
     private val _edit = MutableStateFlow<ProfileEdit?>(null)
     val edit: StateFlow<ProfileEdit?> = _edit.asStateFlow()
 
+    /** The document whose bytes are being fetched and checked, so its button can show it. */
+    private val _evidenceLoading = MutableStateFlow<String?>(null)
+    val evidenceLoading: StateFlow<String?> = _evidenceLoading.asStateFlow()
+
     private val _upload = MutableStateFlow<UploadForm?>(null)
     val upload: StateFlow<UploadForm?> = _upload.asStateFlow()
 
@@ -526,9 +530,10 @@ class ProfileViewModel @Inject constructor(
      */
     fun openEvidence(documentId: String, revision: Long? = null) {
         evidenceTarget = documentId to revision
-        evidenceOpening++
+        val opening = ++evidenceOpening
         val openedFor = auth.currentSession.value.run { uid to activeProfileId }
         evidenceRead?.cancel()
+        _evidenceLoading.value = documentId
         evidenceRead = viewModelScope.launch {
             val result = documents.revisions(documentId).mapCatching { all ->
                 val document = (if (revision == null) all.lastOrNull() else all.firstOrNull { it.revision == revision })
@@ -549,6 +554,8 @@ class ProfileViewModel @Inject constructor(
                     evidenceTarget = null
                     _message.value = errorMessageRes(it)
                 }
+        }.also { read ->
+            read.invokeOnCompletion { if (opening == evidenceOpening) _evidenceLoading.value = null }
         }
     }
 
@@ -556,6 +563,7 @@ class ProfileViewModel @Inject constructor(
         evidenceRead?.cancel()
         evidenceOpening++
         evidenceTarget = null
+        _evidenceLoading.value = null
         _evidence.value = null
     }
 

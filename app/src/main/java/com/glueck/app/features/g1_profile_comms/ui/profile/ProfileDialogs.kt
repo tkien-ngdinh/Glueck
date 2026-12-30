@@ -179,6 +179,7 @@ fun UploadDialog(form: UploadForm, viewModel: ProfileViewModel) {
         onDismiss = viewModel::dismissUpload,
     ) {
         DocumentPreview(form.file.mimeType, form.file.bytes, form.title)
+        if (form.saving) Text(stringResource(R.string.g1_s01_uploading), style = MaterialTheme.typography.bodySmall)
         if (form.resuming) Text(stringResource(R.string.g1_s01_upload_resuming), style = MaterialTheme.typography.bodySmall)
         GlueckTextField(
             value = form.title,

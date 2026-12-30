@@ -615,6 +615,7 @@ private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewMode
     Column(verticalArrangement = Arrangement.spacedBy(GlueckTheme.spacing.md)) {
         SectionTitle(R.string.g1_s01_documents)
         AddEvidenceButtons(viewModel::pickFile)
+        val loading by viewModel.evidenceLoading.collectAsStateWithLifecycle()
         if (content.documents.isEmpty()) BodyText(stringResource(R.string.g1_s01_documents_empty), muted = true)
         content.documents.forEach { document ->
             CardColumn {
@@ -630,9 +631,16 @@ private fun ProfileDocuments(content: ProfileContent, viewModel: ProfileViewMode
                     muted = true,
                 )
                 if (document.status == DocumentStatus.AVAILABLE) {
+                    BodyText(
+                        stringResource(
+                            if (loading == document.documentId) R.string.g1_s01_downloading else R.string.g1_s01_uploaded,
+                        ),
+                        muted = true,
+                    )
                     GlueckButton(
                         text = stringResource(R.string.g1_s01_open_evidence),
                         onClick = { viewModel.openEvidence(document.documentId) },
+                        loading = loading == document.documentId,
                         variant = GlueckButtonVariant.Secondary,
                     )
                 } else {

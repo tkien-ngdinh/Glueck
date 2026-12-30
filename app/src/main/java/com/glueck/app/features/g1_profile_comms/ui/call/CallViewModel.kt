@@ -42,6 +42,7 @@ sealed interface CallContent {
     data class Picker(
         val contacts: List<Contact>,
         val history: List<CallHistoryItem> = emptyList(),
+        val historyLoading: Boolean = false,
         /** Set when the history cannot be read; the contacts still work. */
         @param:StringRes val historyError: Int? = null,
     ) : CallContent
@@ -349,7 +350,7 @@ class CallViewModel @Inject constructor(
             return
         }
         // Calling must not wait for the history.
-        _state.value = UiState.Success(CallContent.Picker(people))
+        _state.value = UiState.Success(CallContent.Picker(people, historyLoading = true))
         val uid = auth.currentSession.value.uid
         val picker = callHistory.recentCalls().fold(
             onSuccess = { calls -> CallContent.Picker(people, historyItems(uid, calls, people)) },

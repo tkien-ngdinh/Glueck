@@ -94,6 +94,8 @@ import com.glueck.app.features.g1_profile_comms.ui.common.PillButton
 import com.glueck.app.features.g1_profile_comms.ui.common.PillStyle
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
 import com.glueck.app.features.g1_profile_comms.ui.common.figmaText
+import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
+import com.glueck.app.core.designsystem.GlueckTheme
 import kotlinx.coroutines.delay
 
 @Composable
@@ -180,6 +182,72 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                     }
                 }
             }
+            CallHistory(content, viewModel::callBack)
+            }
+        }
+    }
+}
+
+/** Finished calls under the contacts, each with how it ended and a call-back button. */
+@Composable
+private fun CallHistory(content: CallContent.Picker, onCallBack: (CallHistoryItem) -> Unit) {
+    Gap(5)
+    Text(
+        stringResource(R.string.g1_s11_history),
+        style = figmaText(18, FontWeight.Bold, -0.45f),
+        modifier = Modifier.semantics { heading() },
+    )
+    val note = when {
+        content.historyLoading -> R.string.g1_s11_history_loading
+        content.historyError != null -> content.historyError
+        content.history.isEmpty() -> R.string.g1_s11_history_empty
+        else -> null
+    }
+    if (note != null) BodyText(stringResource(note), muted = true)
+    content.history.forEach { item ->
+        FigmaCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Text(
+                        accountName(item.peerAccountId, item.peerName),
+                        style = figmaText(15, FontWeight.SemiBold, -0.35f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Gap(3)
+                    BodyText(
+                        stringResource(
+                            R.string.g1_s11_history_info,
+                            stringResource(if (item.incoming) R.string.g1_s11_history_in else R.string.g1_s11_history_out),
+                            stringResource(
+                                if (item.call.mediaType == CallMediaType.VIDEO) R.string.g1_s11_video else R.string.g1_s11_audio,
+                            ),
+                            formatTime(item.call.createdAtEpochMillis),
+                        ),
+                        muted = true,
+                    )
+                    val missed = item.incoming && item.call.endReason == CallEndReason.MISSED
+                    Text(
+                        when {
+                            missed -> stringResource(R.string.g1_s11_history_missed)
+                            item.call.durationMillis > 0 -> formatDuration(item.call.durationMillis)
+                            else -> item.call.endReason?.let { stringResource(reasonRes(it)) }.orEmpty()
+                        },
+                        style = figmaText(13, FontWeight.Medium, -0.3f),
+                        color = if (missed) GlueckTheme.colors.danger else GlueckTheme.colors.textSecondary,
+                    )
+                }
+                PillButton(
+                    stringResource(R.string.g1_s11_call_back),
+                    { onCallBack(item) },
+                    enabled = item.canCallBack,
+                    style = PillStyle.Outline,
+                    height = 44.dp,
+                    textSize = 14,
+                )
             }
         }
     }
