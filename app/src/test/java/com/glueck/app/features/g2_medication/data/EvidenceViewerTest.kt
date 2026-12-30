@@ -1,0 +1,186 @@
+package com.glueck.app.features.g2_medication.data
+
+import android.graphics.Bitmap
+import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.FakeAuthRepository
+import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.CareAction
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.DocumentRevisionRef
+import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.GrantStatus
+import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.MedicationProduct
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.ProfileGrant
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.core.data.DataSourceMode
+import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** #131: the source photo behind S03, S05, S17 and S21, always read through C01 with C02 asked on every page. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EvidenceViewerTest {
+    private val photo = byteArrayOf(7, 7, 7)
+
+    @Test
+    fun opensThePinnedRevisionOfTheLinkedPaperOnly() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        val saved = fixture.prescription("rx")
+        fixture.documents.replaceContent(saved.ref.documentId, 1L, "image/png", DocumentContentSource { byteArrayOf(9).inputStream() }).getOrThrow()
+
+        fixture.viewer.open(saved, 0)
+        assertArrayEquals(photo, fixture.rendered.single())
+
+        val refused = listOf(
+            saved.copy(source = SourceRef(SourceType.PRESCRIPTION, "other")),
+            saved.copy(type = DocumentType.PURCHASE_RECEIPT),
+        )
+        refused.forEach { assertTrue(g2Result { fixture.viewer.open(it, 0) }.exceptionOrNull() is ContractError.Forbidden) }
+        assertTrue(g2Result { fixture.viewer.open(saved.copy(ref = saved.ref.copy(revision = 99L)), 0) }
+            .exceptionOrNull() is ContractError.NotFound)
+        assertEquals(1, fixture.rendered.size)
+    }
+
+    @Test
+    fun revokingAccessClosesTheOpenPaperAndBlocksTheNextPage() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        val saved = fixture.prescription("rx")
+        val errors = mutableListOf<Throwable>()
+        val session = fixture.viewer.session(backgroundScope) { errors += it }
+        runCurrent()
+        session.open(saved)
+        runCurrent()
+        assertEquals(1, fixture.rendered.size)
+        assertEquals(0, session.preview.value?.page)
+
+        fixture.revokeAll()
+        runCurrent()
+        assertNull(session.preview.value)
+        session.open(saved)
+        runCurrent()
+        assertNull(session.preview.value)
+        assertTrue(errors.single().toString(), errors.single() is ContractError.Forbidden)
+        assertEquals("C01 was never asked for the bytes again", 1, fixture.rendered.size)
+    }
+
+    @Test
+    fun aConfirmedBillIsSharedWithTheHouseholdAndS05PrefersThatCopy() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.saveBill("bill")
+
+        val household = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).getValue("bill")
+        assertEquals(DEMO_HOUSEHOLD_ID to CareScope.HOUSEHOLD_INVENTORY, household.targetId to household.scope)
+        assertEquals(household, fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, DEMO_PROFILE_ID).getValue("bill"))
+        fixture.viewer.open(household, 0)
+        assertArrayEquals(photo, fixture.rendered.single())
+    }
+
+    @Test
+    fun aFailedHouseholdCopyKeepsTheBillSavedAndS05FallsBackToTheOriginal() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        fixture.saveBill("bill")
+        assertFalse(fixture.writes.pending(DEMO_PROFILE_ID, setOf(G2WriteKind.IMPORT)))
+
+        assertTrue(fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).isEmpty())
+        val original = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, DEMO_PROFILE_ID).getValue("bill")
+        assertEquals(DEMO_PROFILE_ID to CareScope.MEDICATION, original.targetId to original.scope)
+        fixture.viewer.open(original, 0)
+        assertArrayEquals(photo, fixture.rendered.single())
+    }
+
+    private inner class Fixture(scope: TestScope) {
+        private val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        private val cleanup = SessionCleanupRegistry()
+        private val auth = FakeAuthRepository(cleanup)
+        private val checker = FakeAccessChecker()
+        private val access = G2Access(DataSourceMode.FAKE, auth, checker, cleanup)
+        var refuseHousehold = false
+        val documents = FakeProfileDocumentStore(auth, checker, FakeChannelAccessChecker(), cleanup, System::currentTimeMillis, false)
+        private val c01 = object : DocumentRepository by documents {
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> =
+                if (refuseHousehold && request.targetId == DEMO_HOUSEHOLD_ID) Result.failure(ContractError.Network())
+                else documents.addDocument(request, content)
+        }
+        val evidence = G2Evidence(c01)
+        val rendered = mutableListOf<ByteArray>()
+        val viewer = EvidenceViewer(access, evidence) { input, page ->
+            rendered += input.content.open().use { it.readBytes() }
+            CertificatePreview(emptyBitmap(), page, 1)
+        }
+        private val saved = object : G2Repository by FakeG2Repository(FakeG2DataSource(), FakeG2MedicationReadApi(auth), evidence,
+            FakeLocalReminderScheduler(), access, G2Clock()) {}
+        val writes = G2PendingWrites(access, saved, evidence, Memory(), cleanup, dispatcher)
+
+        suspend fun owner() {
+            auth.signInDemo(CareRole.OWNER).getOrThrow()
+            grant(GrantStatus.ACTIVE)
+        }
+
+        suspend fun revokeAll() {
+            val uid = auth.currentSession.value.uid
+            checker.listVisibleProfiles(uid).getOrThrow().forEach {
+                checker.upsertGrant(it.copy(status = GrantStatus.REVOKED, revision = it.revision + 1))
+            }
+        }
+
+        private suspend fun grant(status: GrantStatus) {
+            val uid = auth.currentSession.value.uid
+            checker.upsertGrant(ProfileGrant(
+                grantId = "issue131-household", profileId = DEMO_HOUSEHOLD_ID, ownerAccountId = uid, granteeAccountId = uid,
+                role = CareRole.OWNER, purpose = "Household bills", status = status, callPolicy = null, revision = 1L,
+                scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ, CareAction.WRITE)),
+                effectiveFromEpochMillis = 0L, expiresAtEpochMillis = null, updatedAtEpochMillis = 0L,
+            ))
+        }
+
+        suspend fun prescription(id: String): EvidenceSource {
+            val source = SourceRef(SourceType.PRESCRIPTION, id)
+            val document = evidence.attach(DEMO_PROFILE_ID, "paper-$id", source, CareScope.MEDICATION, DocumentType.PRESCRIPTION,
+                EvidenceInput("Paper", "image/png", DocumentContentSource { photo.inputStream() }))
+            return SavedPrescription(id, MedicationProduct("Mẫu", null, null, null), 1L,
+                DocumentRevisionRef(document.documentId, document.revision)).evidenceSource(DEMO_PROFILE_ID)!!
+        }
+
+        suspend fun saveBill(id: String) {
+            writes.submit(DEMO_PROFILE_ID, G2WriteCommand.Import(ImportKind.RECEIPT, MedicationProduct("Mẫu", null, null, null),
+                DEMO_HOUSEHOLD_ID, PendingEvidence("Bill", "image/png", photo), false), id)
+        }
+    }
+
+    private class Memory : G2PendingStore {
+        private val entries = mutableMapOf<Pair<G2WriteScope, String>, G2PendingWrite>()
+        override fun list(scope: G2WriteScope, kinds: Set<G2WriteKind>) =
+            entries.filter { (key, write) -> key.first == scope && write.kind in kinds }.values.toList()
+        override fun put(scope: G2WriteScope, write: G2PendingWrite) { entries[scope to write.id] = write }
+        override fun remove(scope: G2WriteScope, write: G2PendingWrite) { entries.remove(scope to write.id) }
+        override fun clear() = entries.clear()
+    }
+
+    /** The JVM android.jar has no working Bitmap factory; the viewer only passes the object on. */
+    private fun emptyBitmap(): Bitmap {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        return unsafe.javaClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, Bitmap::class.java) as Bitmap
+    }
+}

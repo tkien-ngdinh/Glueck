@@ -17,6 +17,7 @@ import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.DavScope
 import com.glueck.app.features.g2_medication.data.DavCatalogRepository
 import com.glueck.app.features.g2_medication.data.EvidenceInput
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
 import com.glueck.app.features.g2_medication.data.G2Access
 import com.glueck.app.features.g2_medication.data.G2PendingWrites
 import com.glueck.app.features.g2_medication.data.G2WriteCommand
@@ -92,6 +93,7 @@ internal class MedicationImportViewModel(
     private val scanImage: (suspend (C03Image) -> List<String>)? = null,
     private val cameraFiles: C03CameraFiles? = null,
     private val searchScoped: (suspend (String, DavScope) -> List<DavCatalogDrug>)? = null,
+    viewer: EvidenceViewer,
 ) : G2ScreenViewModel(access) {
     @Inject
     constructor(
@@ -101,8 +103,9 @@ internal class MedicationImportViewModel(
         catalog: DavCatalogRepository,
         ocr: MedicationOcr,
         cameraFiles: C03CameraFiles,
+        viewer: EvidenceViewer,
     ) : this(savedState, access, writes, catalog::prepare, { catalog.searchTopFive(it) },
-        ocr::prepare, ocr::read, cameraFiles, { query, scope -> catalog.searchTopFive(query, scope) })
+        ocr::prepare, ocr::read, cameraFiles, { query, scope -> catalog.searchTopFive(query, scope) }, viewer)
 
     private val profileId = savedState.get<String>("profileId").orEmpty()
     val screen = load {
@@ -115,6 +118,8 @@ internal class MedicationImportViewModel(
     }
     private val draft = MutableStateFlow(ImportForm(demo = access.demo))
     val form = draft.asStateFlow()
+    /** The stored photo of the line that was just saved, read back through C01. */
+    val paper = viewer.session(viewModelScope) { error -> draft.update { it.copy(errorRes = error.g2ErrorRes()) } }
     private val kinds = setOf(G2WriteKind.IMPORT)
     val pending = load(writes.updates) { writes.pending(profileId, kinds) }
 
@@ -334,6 +339,7 @@ internal class MedicationImportViewModel(
     }
 
     fun reset() {
+        paper.close()
         discardCamera()
         ocrJob?.cancel()
         searchJob?.cancel()

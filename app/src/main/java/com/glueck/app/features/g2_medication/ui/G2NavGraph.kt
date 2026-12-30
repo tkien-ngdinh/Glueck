@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
-import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.ui.UiState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -273,7 +272,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        val preview by viewModel.preview.collectAsStateWithLifecycle()
+        val preview by viewModel.paper.preview.collectAsStateWithLifecycle()
         var vaxTab by rememberSaveable { mutableStateOf(0) }
         var vaxSearching by rememberSaveable { mutableStateOf(false) }
         var vaxQuery by rememberSaveable { mutableStateOf("") }
@@ -287,25 +286,18 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
             remindersDegraded = vaxData?.demo == true && vaxData.log.planned.isNotEmpty(), onBell = { vaxBell = !vaxBell },
         ) {
             G2Content(screen, R.string.g2_empty_vax, viewModel::reload) { data ->
-                var open by remember { mutableStateOf<Pair<String, DocumentRevisionRef>?>(null) }
-                val openCertificate: (String, DocumentRevisionRef) -> Unit = { id, ref ->
-                    open = id to ref
-                    viewModel.openCertificate(id, ref)
-                }
                 if (data.demo) {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
-                    VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
+                    VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, viewModel::openCertificate)
                 } else {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
-                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change,
+                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, viewModel::openCertificate, viewModel::change,
                         viewModel::review)
                 }
                 preview?.let { image ->
-                    CertificateDialog(image, viewModel::closeCertificate) { page ->
-                        open?.let { (id, ref) -> viewModel.openCertificate(id, ref, page) }
-                    }
+                    CertificateDialog(image, viewModel.paper::close, viewModel.paper::page)
                 }
             }
         }

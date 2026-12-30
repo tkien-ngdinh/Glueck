@@ -21,7 +21,7 @@ internal const val COMPLETED = "COMPLETED"
 /** A suspected pair: [duplicate] is the entry DuplicateReview proposes to merge into [primary]. */
 internal data class VaccinationDuplicate(val primary: SavedVaccination, val duplicate: SavedVaccination)
 
-private val SavedVaccination.given get() = status == COMPLETED || !draft.planned
+internal val SavedVaccination.given get() = status == COMPLETED || !draft.planned
 
 private val SavedVaccination.reviewable get() = status != CANCELED && status != MERGED
 

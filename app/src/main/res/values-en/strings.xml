@@ -2178,4 +2178,12 @@ before shift transfer.</string>
     <string name="g1_s18_dial">Make a phone call</string>
     <string name="g1_s18_location_denied">Location permission was not granted. You can still send without it.</string>
     <string name="g4_s02_audit_today">Today, %1$s</string>
+    <string name="g2_timeline_prescription">Prescription saved: %1$s</string>
+    <string name="g2_timeline_receipt">Receipt saved: %1$s</string>
+    <string name="g2_timeline_intake">Recorded as taken: %1$s</string>
+    <string name="g2_timeline_vaccination">Vaccination recorded: %1$s</string>
+    <plurals name="g2_timeline_transition">
+        <item quantity="one">New prescription applied: %1$d medicine</item>
+        <item quantity="other">New prescription applied: %1$d medicines</item>
+    </plurals>
 </resources>

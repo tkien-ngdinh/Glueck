@@ -18,6 +18,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
 import com.glueck.app.features.g2_medication.data.DEMO_LOT_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
 import com.glueck.app.features.g2_medication.data.FakeG2DataSource
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 import com.glueck.app.features.g2_medication.data.FakeG2Repository
@@ -189,6 +190,7 @@ class C05InventoryFlowTest {
 
     private fun inventory() = HouseholdInventoryViewModel(
         SavedStateHandle(mapOf("householdId" to DEMO_HOUSEHOLD_ID)), access, repository, writes(), G2Clock { now },
+        evidence, EvidenceViewer(access, evidence) { _, _ -> error("No page is opened in this test") },
     ).also { viewModels += it }
 
     private fun lot(viewModel: HouseholdInventoryViewModel) = viewModel.screen.value.data().single { it.lotId == DEMO_LOT_ID }

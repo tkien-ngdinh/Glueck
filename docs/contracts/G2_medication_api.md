@@ -141,6 +141,42 @@ Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{vers
 
 Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang chọn, và nhãn trên S05 ghi rõ phạm vi này. Lô dùng chung cho nhiều hồ sơ sẽ hết sớm hơn. App không cộng lịch của hồ sơ khác vì quyền kho không cho đọc lịch uống. Cách tính bắt đầu từ đầu ngày hôm nay, theo đúng thứ tự giờ. Không suy ra lịch lặp và không quy đổi đơn vị. Lượt sau hạn dùng của lô không được tính là đủ thuốc. Thiếu liên kết lô, khác đơn vị, không có lượt nào hoặc không có quyền đọc lịch đều trả "Chưa đủ dữ liệu quy đổi". Kết quả đánh dấu riêng trường hợp lịch kết thúc trước khi hết lô.
 
+### Chứng từ nguồn và timeline C01 (#131)
+
+**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi quyền hoặc phiên đổi, ảnh đang mở đóng lại. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
+
+| Màn | Chứng từ | Nơi lưu |
+| --- | --- | --- |
+| S03 | Ảnh của dòng vừa lưu | Hồ sơ, `MEDICATION` |
+| S05 | Ảnh hóa đơn của lô hoặc nháp mua, tìm theo `STOCK_RECEIPT\|{purchaseId}` | Gia đình, `HOUSEHOLD_INVENTORY` |
+| S17 | Ảnh đơn của từng dòng trong `TransitionReview.sources` | Hồ sơ, `MEDICATION` |
+| S21 | Chứng nhận tiêm | Hồ sơ, `VACCINATION` |
+
+Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Chép lỗi không làm hỏng lệnh. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
+
+**Timeline.** `FirestoreG2Repository` gọi `TimelineAdapter` sau khi giao dịch đã commit:
+
+| Luồng | Nguồn, đích | Revision | Gỡ khỏi timeline |
+| --- | --- | --- | --- |
+| C03 xác nhận đơn | `PRESCRIPTION`, hồ sơ | 1 | Không |
+| C03 xác nhận hóa đơn | `STOCK_RECEIPT`, gia đình | 1 | Không |
+| C04 ghi nhận uống | `MEDICATION_INTAKE`, hồ sơ | Version của lượt | Khi sửa ghi nhầm |
+| C17 áp dụng đơn mới | `PRESCRIPTION` với ID `cs-…`, hồ sơ | 1 | Không |
+| C21 mũi đã tiêm | `VACCINATION`, hồ sơ | Version của bản ghi | Khi gộp trùng hoặc hủy |
+
+- Lịch hẹn tiêm chưa hoàn thành và lượt uống chưa ghi nhận không lên timeline.
+- Tóm tắt hóa đơn không nêu hồ sơ, vì mọi người có quyền kho đều đọc được.
+- C01 không có `SourceType` cho ChangeSet, nên C17 dùng `PRESCRIPTION`.
+- Lỗi timeline không làm lệnh thất bại. Lời gọi quá 5 giây bị bỏ dở. Mục chưa gửi được ghi nợ trên máy (chỉ có ID) và gửi lại khi S04, S05 hoặc S21 tải lại. Khi gửi lại, G2 đọc bản ghi hiện tại nên không gửi trạng thái cũ. `Conflict` nghĩa là timeline đã có bản bằng hoặc mới hơn nên không gửi lại.
+- Bản ghi có từ trước #131 không được đưa lên timeline, vì đơn và mũi tiêm cũ không lưu người ghi.
+
+Giới hạn đã biết:
+
+- Người chỉ có `CONFIRM_INTAKE` (không có `WRITE`) chưa gỡ hoặc ghi lại được mục timeline của lượt đã sửa: Rules vượt trần 1.000 biểu thức khi cập nhật `profiles/{id}/timeline`. S01 vẫn hiện "Đã ghi nhận uống" cho lượt đó. Lệnh sửa và tồn kho vẫn đúng. Mục này được ghi nợ và tự gửi lại khi Rules được sửa.
+- S03, S05 và S17 chưa có nút mở ảnh, chờ frame Figma. S21 đã mở được.
+- S01 chỉ đọc timeline của hồ sơ. Sự kiện hóa đơn nằm ở timeline gia đình nên chưa hiện trên S01.
+- `storage.rules` chưa mở đường dẫn tài liệu của gia đình, nên ở `EMULATOR` bản chép hóa đơn không lưu được và S05 dùng bản gốc.
+
 ### Vòng đời C21 từ #74
 
 C21 lưu ở `profiles/{profileId}/vaccinations/{id}`. `planned` và `date` giữ loại nguồn và ngày ban đầu. Kế hoạch bổ sung `appointmentAt`, `performedAt` và `status` với ACTIVE, COMPLETED hoặc CANCELED. Dữ liệu cũ dùng ngày nguồn làm ngày hẹn và mặc định ACTIVE. Hoàn thành là xác nhận tự khai của người dùng, giữ ngày hẹn riêng. Bản ghi chưa có chứng từ hiện nhãn thiếu chứng từ.

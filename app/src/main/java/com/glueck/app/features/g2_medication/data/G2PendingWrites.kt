@@ -275,7 +275,21 @@ internal class G2PendingWrites internal constructor(
             doc?.let { DocumentRevisionRef(it.documentId, it.revision) }, null, command.simulatedOcr,
             command.householdId, command.lineId)
         repository.saveImport(entry)
+        if (receipt) shareReceipt(id, command)
         return entry
+    }
+
+    /**
+     * C05: the original bill stays in the profile, which other members of the household cannot open. Their S05 reads
+     * this copy. The bill is already saved, so a failed copy never fails the command: S05 then uses the original.
+     */
+    private suspend fun shareReceipt(id: String, command: G2WriteCommand.Import) {
+        val householdId = command.householdId ?: return
+        val photo = command.evidence ?: return
+        g2Result {
+            evidence.attach(householdId, "g2-receipt-${command.evidenceRequestId ?: id}", SourceRef(SourceType.STOCK_RECEIPT, id),
+                CareScope.HOUSEHOLD_INVENTORY, DocumentType.PURCHASE_RECEIPT, photo.content())
+        }
     }
 
     private suspend fun authorizeDependencies(session: UserSession, command: G2WriteCommand) {

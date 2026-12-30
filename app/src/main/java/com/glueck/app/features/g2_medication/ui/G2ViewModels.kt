@@ -39,8 +39,9 @@ import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.VaccinationDraft
 import com.glueck.app.features.g2_medication.data.SavedVaccination
-import com.glueck.app.features.g2_medication.data.CertificatePreview
-import com.glueck.app.features.g2_medication.data.CertificateRenderer
+import com.glueck.app.features.g2_medication.data.EvidenceSource
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
+import com.glueck.app.features.g2_medication.data.vaccinationEvidence
 import com.glueck.app.features.g2_medication.data.demoChangeSet
 import com.glueck.app.features.g2_medication.data.G2Clock
 import com.glueck.app.features.g2_medication.data.LineDraft
@@ -241,6 +242,8 @@ internal class HouseholdInventoryViewModel @Inject constructor(
     private val repository: G2Repository,
     private val writes: G2PendingWrites,
     private val clock: G2Clock,
+    private val evidence: G2Evidence,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("householdId").orEmpty(),
     setOf(G2WriteKind.PURCHASE, G2WriteKind.STOCK_CHANGE)) {
     private val householdId = savedState.get<String>("householdId").orEmpty()
@@ -275,6 +278,14 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         val now = clock.now()
         lots.associate { it.lotId to estimateSupply(it, planned, now) }
     }
+    /** Bill photos by purchase ID, for the lots and the drafts of this cabinet. */
+    val receipts: StateFlow<UiState<Map<String, EvidenceSource>>> = load(repository.changes) {
+        val session = access.session.value
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        evidence.receipts(householdId, session.activeProfileId).also { access.requireCurrentSession(session) }
+    }
+    val paper = viewer.session(viewModelScope, ::actionError)
+
     private val historyState = MutableStateFlow<StockHistory?>(null)
     val history = historyState.asStateFlow()
     private var historyJob: Job? = null
@@ -352,10 +363,14 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
     repository: G2Repository,
     private val writes: G2PendingWrites,
     private val clock: G2Clock,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, { access.session.value.activeProfileId.orEmpty() }, setOf(G2WriteKind.TRANSITION)) {
     val demo = access.demo
     private val changeSetId = savedState.get<String>("changeSetId").orEmpty()
     private val decisions = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
+
+    /** The photo of the follow-up prescription, opened beside the comparison (C17-T02). */
+    val paper = viewer.session(viewModelScope, ::actionError)
 
     /** Decisions of the user by [draftKey]; lines without one show the suggestion of the diff. */
     val drafts = decisions.asStateFlow()
@@ -417,18 +432,15 @@ internal data class VaccinationScreenData(
 internal class VaccinationLogViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val access: G2Access,
-    private val evidence: G2Evidence,
     private val repository: G2Repository,
     private val writes: G2PendingWrites,
-    private val renderer: CertificateRenderer? = null,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
     setOf(G2WriteKind.VACCINATION, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_CHANGE,
         G2WriteKind.VACCINATION_REVIEW)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
     private var pendingCertificate: PendingCertificate? = null
-    private val image = MutableStateFlow<CertificatePreview?>(null)
-    val preview = image.asStateFlow()
-    private var previewJob: Job? = null
+    val paper = viewer.session(viewModelScope, ::actionError)
 
     val screen = load(repository.changes) {
         val session = access.session.value
@@ -446,7 +458,6 @@ internal class VaccinationLogViewModel @Inject constructor(
         viewModelScope.launch {
             var owningSession = access.session.value
             access.updates.collectLatest {
-                closeCertificate()
                 val current = access.session.value
                 if (current !== owningSession ||
                     g2Result { access.require(profileId, CareScope.VACCINATION, CareAction.WRITE) }.isFailure
@@ -473,28 +484,7 @@ internal class VaccinationLogViewModel @Inject constructor(
     fun review(pair: VaccinationDuplicate, merge: Boolean) =
         submit(G2WriteCommand.VaccinationReview(pair.duplicate.draft.id, pair.duplicate.version, pair.primary.draft.id, merge))
 
-    fun openCertificate(id: String, ref: DocumentRevisionRef, page: Int = 0) {
-        val decoder = renderer ?: return
-        closeCertificate()
-        previewJob = viewModelScope.launch {
-            val session = access.session.value
-            val result = g2Result {
-                access.require(profileId, CareScope.VACCINATION, CareAction.READ)
-                val input = evidence.certificate(profileId, vaccinationSource(id), ref)
-                val rendered = decoder.render(input, page)
-                access.require(profileId, CareScope.VACCINATION, CareAction.READ)
-                access.requireCurrentSession(session)
-                rendered
-            }
-            image.value = result.getOrNull()
-            result.exceptionOrNull()?.let(::actionError)
-        }
-    }
-
-    fun closeCertificate() {
-        previewJob?.cancel()
-        image.value = null
-    }
+    fun openCertificate(id: String, ref: DocumentRevisionRef) = paper.open(vaccinationEvidence(profileId, id, ref))
 
     fun attach(recordId: String, input: EvidenceInput) {
         if (!access.demo || action.value.busyId != null) return

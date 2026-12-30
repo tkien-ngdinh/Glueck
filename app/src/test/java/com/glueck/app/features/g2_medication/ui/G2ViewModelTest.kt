@@ -51,6 +51,7 @@ import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
 import com.glueck.app.features.g2_medication.data.DavCatalogDrug
 import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.EvidenceInput
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
 import com.glueck.app.features.g2_medication.data.FakeG2Repository
 import com.glueck.app.features.g2_medication.data.G2Clock
 import com.glueck.app.features.g2_medication.data.G2PendingStore
@@ -123,7 +124,7 @@ class G2ViewModelTest {
         owner()
         val noGrants = FakeAccessChecker(clock = { now }, seedDefaults = false)
         val deniedAccess = G2Access(DataSourceMode.FAKE, auth, noGrants)
-        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, repository(deniedAccess), writes(deniedAccess), G2Clock { now }).track()
+        val viewModel = HouseholdInventoryViewModel(stockState, deniedAccess, repository(deniedAccess), writes(deniedAccess), G2Clock { now }, evidence, viewer(deniedAccess)).track()
         runCurrent()
 
         assertTrue(source.lots(DEMO_HOUSEHOLD_ID).isSuccess)
@@ -170,7 +171,7 @@ class G2ViewModelTest {
         // Use the same default C02 seed as a signed-in owner in the FAKE app.
         val today = today().track()
         val anotherToday = today().track()
-        val cabinet = HouseholdInventoryViewModel(stockState, access, repository(), writes(), G2Clock { now }).track()
+        val cabinet = HouseholdInventoryViewModel(stockState, access, repository(), writes(), G2Clock { now }, evidence, viewer()).track()
         runCurrent()
 
         val occurrence = today.screen.value.data().rows.single().occurrence
@@ -451,6 +452,7 @@ class G2ViewModelTest {
         val viewModel = MedicationImportViewModel(
             profileState, limitedAccess, writes(limitedAccess), {}, { emptyList() },
             prepareImage = { error("A denied image must never be opened") }, scanImage = { emptyList() },
+            viewer = viewer(limitedAccess),
         ).track()
         runCurrent()
         assertEquals(UiState.Success(false), viewModel.screen.value)
@@ -581,7 +583,7 @@ class G2ViewModelTest {
     fun changeSetDisplaysOldAndNewRevisionsAndAllReviewStates() = runVmTest {
         owner()
         val viewModel = PrescriptionTransitionViewModel(
-            SavedStateHandle(mapOf("changeSetId" to DEMO_CHANGE_SET_ID)), access, repository(), writes(), G2Clock { now },
+            SavedStateHandle(mapOf("changeSetId" to DEMO_CHANGE_SET_ID)), access, repository(), writes(), G2Clock { now }, viewer(),
         ).track()
         runCurrent()
 
@@ -612,7 +614,7 @@ class G2ViewModelTest {
             }
         }
         val viewModel = PrescriptionTransitionViewModel(
-            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now },
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now }, viewer(realMode),
         ).track()
         runCurrent()
         val review = requireNotNull(viewModel.screen.value.data().review)
@@ -654,7 +656,7 @@ class G2ViewModelTest {
             }
         }
         val viewModel = PrescriptionTransitionViewModel(
-            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { time },
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { time }, viewer(realMode),
         ).track()
         runCurrent()
         val draft = LineDraft(ChangeKind.ADD, "1 tablet", dueAt = now + 3_600_000L)
@@ -696,7 +698,7 @@ class G2ViewModelTest {
             override suspend fun applyTransition(profileId: String, command: G2WriteCommand.Transition) { sends++ }
         }
         val viewModel = PrescriptionTransitionViewModel(
-            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now },
+            SavedStateHandle(mapOf("changeSetId" to LATEST_TRANSITION)), realMode, saved, writes(realMode, saved), G2Clock { now }, viewer(realMode),
         ).track()
         runCurrent()
 
@@ -715,7 +717,7 @@ class G2ViewModelTest {
     @Test
     fun vaccinationCertificateLinksToRecordedDoseAndNotTheAppointment() = runVmTest {
         owner()
-        val viewModel = VaccinationLogViewModel(profileState, access, evidence, repository(), writes()).track()
+        val viewModel = VaccinationLogViewModel(profileState, access, repository(), writes(), viewer()).track()
         runCurrent()
         val before = viewModel.screen.value.data()
         assertEquals(demoVaccinations(now), before.log)
@@ -743,8 +745,7 @@ class G2ViewModelTest {
     fun nonFakeModeDoesNotExposeDemoVaccination() = runVmTest {
         owner()
         val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
-        val viewModel = VaccinationLogViewModel(profileState, realMode, evidence,
-            repository(realMode), writes(realMode)).track()
+        val viewModel = VaccinationLogViewModel(profileState, realMode, repository(realMode), writes(realMode), viewer(realMode)).track()
         runCurrent()
 
         assertEquals(UiState.Error(R.string.g2_unavailable), viewModel.screen.value)
@@ -810,7 +811,9 @@ class G2ViewModelTest {
         scan: (suspend (C03Image) -> List<String>)? = null,
         pendingWrites: G2PendingWrites = writes(),
     ) = MedicationImportViewModel(profileState, access, pendingWrites, prepare, search,
-        prepareImage = scan?.let { { bytes -> C03Image(bytes, null, "synthetic-image") } }, scanImage = scan)
+        prepareImage = scan?.let { { bytes -> C03Image(bytes, null, "synthetic-image") } }, scanImage = scan, viewer = viewer())
+    private fun viewer(access: G2Access = this.access) =
+        EvidenceViewer(access, evidence) { _, _ -> error("No page is opened in this test") }
     private fun sampleEvidence() = EvidenceInput("demo.jpg", "image/jpeg", DocumentContentSource {
         byteArrayOf(1, 2, 3).inputStream()
     })

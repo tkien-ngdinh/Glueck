@@ -100,6 +100,27 @@ internal object G2ReminderDiModule {
     ): com.glueck.app.core.contracts.VaccinationScheduleQuery = query
 
     @Provides
+    fun provideCertificateRenderer(
+        renderer: com.glueck.app.features.g2_medication.data.AndroidCertificateRenderer,
+    ): com.glueck.app.features.g2_medication.data.CertificateRenderer = renderer
+
+    @Provides
+    fun provideG2TimelineText(
+        text: com.glueck.app.features.g2_medication.data.AndroidG2TimelineText,
+    ): com.glueck.app.features.g2_medication.data.G2TimelineText = text
+
+    @Provides
+    fun provideTimelineRecords(
+        records: com.glueck.app.features.g2_medication.data.SavedTimelineRecords,
+    ): com.glueck.app.features.g2_medication.data.TimelineRecords = records
+
+    @Provides
+    @Singleton
+    fun provideOwedTimelineStore(
+        store: com.glueck.app.features.g2_medication.data.PrefsOwedTimelineStore,
+    ): com.glueck.app.features.g2_medication.data.OwedTimelineStore = store
+
+    @Provides
     fun provideG2PendingStore(store: EncryptedG2PendingStore): G2PendingStore = store
     @Provides
     @Singleton
