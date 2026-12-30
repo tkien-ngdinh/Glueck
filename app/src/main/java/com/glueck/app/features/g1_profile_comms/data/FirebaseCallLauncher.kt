@@ -29,7 +29,7 @@ class FirebaseCallLauncher @Inject constructor(
     private val remote: CallRemote,
     private val media: CallMedia,
     private val cleanup: SessionCleanupRegistry,
-) : CallLauncher, IncomingCallSource {
+) : CallLauncher, IncomingCallSource, CallHistorySource {
 
     /** Unfinished calls this process has seen, so sign-out can hang them up. */
     private val running = ConcurrentHashMap.newKeySet<String>()
@@ -61,6 +61,9 @@ class FirebaseCallLauncher @Inject constructor(
         emitAll(remote.observeIncoming(signedInUid()))
     }
 
+    override suspend fun recentCalls(): Result<List<CallSessionSummary>> =
+        attempt { remote.recent(signedInUid(), CallHistorySource.LIMIT).filter { it.status == CallStatus.ENDED } }
+
     private fun signedInUid(): String {
         val session = auth.currentSession.value
         if (!session.isSignedIn || cleanup.isTransitioning) throw ContractError.Unauthenticated()
@@ -85,6 +88,15 @@ class FirebaseCallLauncher @Inject constructor(
 /** Calls that ring for the signed-in account. The server also sends T02b CALL_INCOMING; S11 listens to Firestore itself so it works with the app open. */
 fun interface IncomingCallSource {
     fun observeIncoming(): Flow<CallSessionSummary?>
+}
+
+/** Finished calls of the signed-in account, newest first, with how each one ended. */
+fun interface CallHistorySource {
+    suspend fun recentCalls(): Result<List<CallSessionSummary>>
+
+    companion object {
+        const val LIMIT = 30
+    }
 }
 
 internal object FakeIncomingCalls : IncomingCallSource {

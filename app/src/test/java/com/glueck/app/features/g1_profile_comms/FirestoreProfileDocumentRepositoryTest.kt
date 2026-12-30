@@ -21,6 +21,7 @@ import com.glueck.app.core.contracts.ProfileUpdate
 import com.glueck.app.core.contracts.RecordSourceKind
 import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g1_profile_comms.data.DocumentListFilter
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
@@ -46,8 +47,9 @@ class FirestoreProfileDocumentRepositoryTest {
     private val cleanup = SessionCleanupRegistry()
     private val auth = FakeAuthRepository(cleanup)
     private val access = FakeAccessChecker(clock = { now })
+    private val channels = FakeChannelAccessChecker()
     private val remote = InMemoryProfileDocumentRemote()
-    private val repo = FirestoreProfileDocumentRepository(auth, access, remote, { serverTimeCalls++; now }, cleanup, Dispatchers.Unconfined)
+    private val repo = FirestoreProfileDocumentRepository(auth, access, channels, remote, { serverTimeCalls++; now }, cleanup, Dispatchers.Unconfined)
     private val profileId = FakeProfileDocumentStore.DEMO_PROFILE_ID
 
     init {
@@ -130,7 +132,7 @@ class FirestoreProfileDocumentRepositoryTest {
         assertFailure<ContractError.Conflict>(
             repo.addDocument(newDocument("w", CareScope.VACCINATION, DocumentType.PRESCRIPTION), bytes("x")),
         )
-        assertFailure<ContractError.NotFound>(
+        assertFailure<ContractError.Forbidden>(
             repo.addDocument(newDocument("c", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA), bytes("x")),
         )
     }
@@ -469,6 +471,91 @@ class FirestoreProfileDocumentRepositoryTest {
 
         assertEquals("fake-owner-001", remote.documents.getValue("doc-1").ownerAccountId)
     }
+
+    // region Household and channel scopes (#130)
+
+    private val householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID
+
+    private suspend fun grantHousehold(scope: CareScope, vararg actions: CareAction) {
+        access.upsertGrant(
+            ProfileGrant(
+                grantId = "grant-house-$scope",
+                profileId = householdId,
+                ownerAccountId = "fake-household-owner",
+                granteeAccountId = FakeAccessChecker.ACTOR_FAMILY_CAREGIVER,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "test",
+                scopes = mapOf(scope to actions.toSet()),
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = 0,
+                revision = 1,
+                updatedAtEpochMillis = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun householdDocumentsAreSavedReadAndListedUnderTheirOwnScopeOnly() = runTest {
+        signIn(CareRole.FAMILY_CAREGIVER)
+        val photo = newDocument("photo", CareScope.SHARED_ASSETS, DocumentType.ASSET_CONDITION_PHOTO).copy(targetId = householdId)
+        val receipt = newDocument("bill", CareScope.HOUSEHOLD_INVENTORY, DocumentType.PURCHASE_RECEIPT).copy(targetId = householdId)
+        assertFailure<ContractError.Forbidden>(repo.addDocument(photo, bytes("p")))
+
+        grantHousehold(CareScope.SHARED_ASSETS, CareAction.READ, CareAction.WRITE)
+        assertEquals(DocumentStatus.AVAILABLE, repo.addDocument(photo, bytes("p")).getOrThrow().status)
+        assertEquals("fake-household-owner", remote.documents.getValue("photo").ownerAccountId)
+        assertEquals("p", String(repo.openContent("photo").getOrThrow().readBytes()))
+        assertFailure<ContractError.Forbidden>(repo.addDocument(receipt, bytes("b")))
+        assertEquals(listOf("photo"), repo.documents(DocumentQuery(householdId)).getOrThrow().map { it.documentId })
+
+        access.revokeGrant("grant-house-SHARED_ASSETS")
+        assertFailure<ContractError.Forbidden>(repo.openContent("photo"))
+    }
+
+    @Test
+    fun aReadOnlyHouseholdGrantCannotAddAReceipt() = runTest {
+        signIn(CareRole.FAMILY_CAREGIVER)
+        grantHousehold(CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        val receipt = newDocument("bill", CareScope.HOUSEHOLD_INVENTORY, DocumentType.PURCHASE_RECEIPT).copy(targetId = householdId)
+        assertFailure<ContractError.Forbidden>(repo.addDocument(receipt, bytes("b")))
+        assertTrue(remote.documents.isEmpty())
+    }
+
+    @Test
+    fun chatAttachmentsFollowTheChannelPolicyPerItem() = runTest {
+        val channel = "channel-1"
+        val media = newDocument("img", CareScope.CARE_CHAT, DocumentType.CHAT_MEDIA).copy(targetId = channel)
+        channels.join(channel, FakeAccessChecker.ACTOR_OWNER)
+        channels.join(channel, FakeAccessChecker.ACTOR_FAMILY_CAREGIVER)
+
+        signIn(CareRole.OWNER)
+        repo.addDocument(media, bytes("chat")).getOrThrow()
+        assertEquals(FakeAccessChecker.ACTOR_OWNER, remote.documents.getValue("img").ownerAccountId)
+        assertEquals(listOf("img"), repo.documents(DocumentQuery(channel)).getOrThrow().map { it.documentId })
+
+        // Not sent yet: private to its creator, and never writable by another plain member.
+        signIn(CareRole.FAMILY_CAREGIVER)
+        assertFailure<ContractError.Forbidden>(repo.openContent("img"))
+        channels.markSent(channel, SourceRef(SourceType.DOCUMENT, "img"))
+        assertEquals("chat", String(repo.openContent("img").getOrThrow().readBytes()))
+        assertFailure<ContractError.Forbidden>(repo.replaceContent("img", 1, "image/jpeg", bytes("mine")))
+        // Someone else's attachment is opened from its message, not listed.
+        assertTrue(repo.documents(DocumentQuery(channel)).getOrThrow().isEmpty())
+
+        channels.leave(channel, FakeAccessChecker.ACTOR_FAMILY_CAREGIVER)
+        assertFailure<ContractError.Forbidden>(repo.openContent("img"))
+        assertFailure<ContractError.Forbidden>(repo.documents(DocumentQuery(channel)))
+    }
+
+    @Test
+    fun aTypeTheByteStoreRefusesIsNotRecorded() = runTest {
+        signIn(CareRole.OWNER)
+        remote.refusedMime = "image/gif"
+        assertFailure<ContractError.Conflict>(repo.addDocument(newDocument(mime = "image/gif"), bytes("x")))
+        assertTrue(remote.documents.isEmpty())
+    }
+
+    // endregion
 
     private suspend fun signIn(role: CareRole) {
         auth.signInDemo(role).getOrThrow()

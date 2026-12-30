@@ -48,7 +48,7 @@ class FakeCallLauncher internal constructor(
     cleanupRegistry: SessionCleanupRegistry,
     private val clock: () -> Long,
     watchDispatcher: CoroutineDispatcher,
-) : CallLauncher {
+) : CallLauncher, CallHistorySource {
 
     @Inject
     constructor(
@@ -140,6 +140,13 @@ class FakeCallLauncher internal constructor(
             val call = participantCall(callId, actor)
             if (call.status == CallStatus.ENDED) call else finish(call, hangUpReason(call, actor))
         }
+    }
+
+    override suspend fun recentCalls(): Result<List<CallSessionSummary>> = guarded {
+        val actor = actorId()
+        calls.value.values.filter { it.status == CallStatus.ENDED && it.involves(actor) }
+            .sortedByDescending { it.createdAtEpochMillis }
+            .take(CallHistorySource.LIMIT)
     }
 
     override fun observeCallState(callId: String): Flow<CallSessionSummary> =

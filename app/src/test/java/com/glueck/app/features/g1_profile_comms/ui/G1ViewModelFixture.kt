@@ -10,7 +10,19 @@ import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
+import com.glueck.app.core.contracts.ActiveMedication
 import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.HealthHistoryKind
+import com.glueck.app.core.contracts.MedicationSnapshot
+import com.glueck.app.core.contracts.MedicationSummaryProvider
+import com.glueck.app.core.contracts.RenderedPdfReport
+import com.glueck.app.core.contracts.ShortReportRenderer
+import com.glueck.app.core.contracts.ShortReportRequest
+import com.glueck.app.features.g1_profile_comms.data.CallHistorySource
+import com.glueck.app.features.g1_profile_comms.data.CallMedia
+import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
+import com.glueck.app.features.g1_profile_comms.data.ProfileSnapshotLabels
+import com.glueck.app.features.g1_profile_comms.data.ProfileSnapshotReporter
 import com.glueck.app.core.contracts.GrantStatus
 import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.contracts.LocationPoint
@@ -174,12 +186,19 @@ abstract class G1ViewModelFixture {
     protected fun callViewModel(
         callId: String = "call-01",
         incoming: IncomingCallSource = FakeIncomingCalls,
+        media: CallMedia = NoopCallMedia,
+        history: CallHistorySource = calls,
     ) = CallViewModel(
         SavedStateHandle(mapOf("callId" to callId)), auth, calls, contacts, simulator, activeCall,
-        com.glueck.app.features.g1_profile_comms.data.NoopCallMedia,
+        media,
         incoming,
         directory,
+        history,
+        { clearedNotices += it },
     )
+
+    /** Calls whose ringing notification was taken down. */
+    protected val clearedNotices = mutableListOf<String>()
 
     protected fun privateSpaceViewModel() = PrivateSpaceViewModel(auth, privateSpace, aiData)
 
@@ -192,7 +211,42 @@ abstract class G1ViewModelFixture {
     )
 
     protected fun offlineViewModel(profileId: String? = null, sources: DocumentRepository = store) =
-        OfflinePackViewModel(SavedStateHandle(mapOf("profileId" to profileId)), auth, sources, packs, simulator)
+        OfflinePackViewModel(
+            SavedStateHandle(mapOf("profileId" to profileId)), auth, sources, packs, simulator, snapshotReporter(sources),
+        )
+
+    /** What the summary PDF was asked to contain. */
+    protected val rendered = mutableListOf<ShortReportRequest>()
+    protected var medicines: Result<MedicationSnapshot<ActiveMedication>> =
+        Result.success(MedicationSnapshot("profile-self-001", emptyList(), 1, 0))
+
+    protected fun snapshotReporter(sources: DocumentRepository = store) = ProfileSnapshotReporter(
+        store,
+        object : MedicationSummaryProvider {
+            override suspend fun currentMedications(profileId: String) = medicines
+            override suspend fun upcomingIntakes(profileId: String, untilExclusiveEpochMillis: Long) = error("unused")
+            override suspend fun openIntakes(
+                profileId: String, fromInclusiveEpochMillis: Long, untilExclusiveEpochMillis: Long,
+            ) = error("unused")
+        },
+        object : ShortReportRenderer {
+            override suspend fun renderCompactPdf(request: ShortReportRequest): Result<RenderedPdfReport> {
+                rendered += request
+                val bytes = "%PDF ${rendered.size}".toByteArray()
+                return Result.success(
+                    RenderedPdfReport("s.pdf", "application/pdf", bytes, 1, "", request.generatedAtEpochMillis, emptySet()),
+                )
+            }
+        },
+        sources,
+        {
+            ProfileSnapshotLabels(
+                "Summary", "Profile", "Name", "Born", "Not declared", "Declared", "Document", "Medicines",
+                "None recorded", "Unavailable", "No dose", HealthHistoryKind.entries.associateWith { it.name },
+            )
+        },
+        clock,
+    )
 
     protected inline fun <reified T> UiState<Any>.data(): T {
         assertTrue("Expected Success but was $this", this is UiState.Success)

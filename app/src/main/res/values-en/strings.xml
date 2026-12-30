@@ -374,6 +374,14 @@
     <string name="g1_s11_sim_incoming">Simulate incoming</string>
     <string name="g1_s11_waiting_video">Waiting for the other video…</string>
     <string name="g1_s11_mic_denied">The microphone is needed to call. The call was ended.</string>
+    <string name="g1_s11_camera_denied">The camera is not available, so the call continues with voice only. You can allow it in Settings.</string>
+    <string name="g1_s11_history">Recent calls</string>
+    <string name="g1_s11_history_loading">Reading call history…</string>
+    <string name="g1_s11_history_empty">No calls yet.</string>
+    <string name="g1_s11_history_info">%1$s · %2$s · %3$s</string>
+    <string name="g1_s11_history_in">Incoming</string>
+    <string name="g1_s11_history_out">Outgoing</string>
+    <string name="g1_s11_history_missed">Missed call</string>
     <string name="g1_s11_answered_elsewhere">This call was already answered in another session.</string>
     <string name="g1_care_member">Care member · #%1$s</string>
     <string name="g1_s11_sim_accept">They accept</string>
@@ -439,6 +447,8 @@
     <string name="g1_s19_choose_new">Make a new pack (replaces the old one)</string>
     <string name="g1_s19_document_info">%1$s · revision %2$d · %3$d bytes</string>
     <string name="g1_s19_selection">%1$d files selected · %2$d bytes (up to 20 files, 50 MB)</string>
+    <string name="g1_s19_selection_with_summary">%1$d files selected (%2$d bytes) + PDF summary\nUp to 20 files, 50 MB</string>
+    <string name="g1_s19_too_many">A pack holds up to 20 files, the PDF summary included. Remove some files.</string>
     <string name="g1_s19_excluded">Never included: private notes, chats, calls, location.</string>
     <string name="g1_s19_prepare">Prepare pack</string>
     <string name="g1_s19_need_selection">Choose at least one document.</string>
@@ -457,6 +467,20 @@
     <string name="g1_s19_sources_unavailable">The document list cannot be read, so a new pack cannot be made yet. The downloaded pack still opens.</string>
     <string name="g1_s19_sim_fail">Fail the next file</string>
     <string name="g1_s19_will_fail">The next download will fail.</string>
+    <string name="g1_s19_include_summary">Also make a PDF summary of the current profile</string>
+    <string name="g1_s19_include_summary_body">Holds the profile, health history and current medicines. The PDF is also saved to the profile documents.</string>
+    <string name="g1_s19_summary_preparing">Making and saving the PDF summary…</string>
+    <string name="g1_s19_summary_title">Profile summary · %1$s</string>
+    <string name="g1_s19_summary_profile">Profile and history</string>
+    <string name="g1_s19_summary_name">Name</string>
+    <string name="g1_s19_summary_birth_year">Birth year</string>
+    <string name="g1_s19_summary_history_empty">Not declared (this does not mean none).</string>
+    <string name="g1_s19_summary_declared">Self-declared</string>
+    <string name="g1_s19_summary_from_document">From a document</string>
+    <string name="g1_s19_summary_meds">Current medicines</string>
+    <string name="g1_s19_summary_meds_empty">No current medicines recorded (this does not mean none).</string>
+    <string name="g1_s19_summary_meds_unavailable">The medicine list could not be read when this copy was made.</string>
+    <string name="g1_s19_summary_no_dose">No dose directions recorded</string>
 
     <!-- T03 Sync conflict dialog -->
     <string name="sync_conflict_title">Sync conflict detected</string>
@@ -2097,6 +2121,9 @@ before shift transfer.</string>
     <string name="g1_preview_first_pages">Only the first %1$d pages are shown.</string>
     <string name="g1_s01_upload_unfinished">Upload not finished. Pick the same file again to complete it.</string>
     <string name="g1_s01_upload_resuming">Finishing an unfinished upload.</string>
+    <string name="g1_s01_uploading">Uploading and checking the file…</string>
+    <string name="g1_s01_downloading">Downloading and checking the file…</string>
+    <string name="g1_s01_uploaded">Uploaded</string>
     <string name="g1_s01_open_history">Open history entry</string>
     <string name="g1_s01_timeline_waiting">%1$d saved records are not on the timeline yet.</string>
     <string name="g1_preview_pdf_android7">Android 7 cannot preview PDF files. The file is still saved as it is.</string>

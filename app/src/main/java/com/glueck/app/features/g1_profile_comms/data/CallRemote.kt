@@ -10,12 +10,14 @@ import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
 
 /** LiveKit connection data for one participant of one call. Never logged or persisted. */
 class CallToken(
@@ -39,6 +41,9 @@ interface CallRemote {
 
     /** The newest call that is ringing for [accountId], or null. */
     fun observeIncoming(accountId: String): Flow<CallSessionSummary?>
+
+    /** Up to [limit] calls of [accountId], newest first. */
+    suspend fun recent(accountId: String, limit: Int): List<CallSessionSummary>
 }
 
 enum class MediaReport { CONNECTED, RECONNECTING, FAILED }
@@ -123,6 +128,18 @@ class FirebaseCallRemote @Inject constructor(
                 }
             }
         awaitClose { registration.remove() }
+    }
+
+    override suspend fun recent(accountId: String, limit: Int): List<CallSessionSummary> = try {
+        clients.firestore.collection("calls")
+            .whereArrayContains("participants", accountId)
+            .orderBy("createdAtEpochMillis", Query.Direction.DESCENDING)
+            .limit(limit.toLong())
+            .get().await().documents.mapNotNull { it.toSummary() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw mapFirestore(e)
     }
 
     /** The reply object of [path]. Failures arrive as the [ContractError] the server meant. */

@@ -14,7 +14,7 @@
 - Chỉ gọi 1–1. Nhóm chat chọn một người để gọi.
 - Kết quả cuộc gọi chỉ là metadata, **không chứng minh việc chăm sóc đã hoàn thành**.
 - **Không hứa nhận được cuộc gọi đến khi app bị force-stop** (hệ thống không giao FCM cho app đã bị buộc dừng).
-- Ngoài phạm vi v1: UI `S11` (#49), lịch sử/gọi lại. Báo cuộc gọi đến qua `T02b` do server Render gửi từ #112 (mục 6.1).
+- Ngoài phạm vi v1: UI `S11` (#49). Lịch sử và gọi lại do G1 đọc nội bộ từ #130 (`CallHistorySource`), không thuộc `CallLauncher`: tối đa 30 cuộc mới nhất, chỉ hiện cuộc đã kết thúc, cần composite index `calls(participants, createdAtEpochMillis desc)`; gọi lại tạo `requestId` mới và vẫn qua `CallPolicy`. Báo cuộc gọi đến qua `T02b` do server Render gửi từ #112 (mục 6.1).
 
 ## 2. Kotlin Interface & DTO
 

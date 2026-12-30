@@ -1,5 +1,6 @@
 package com.glueck.app.features.g1_profile_comms.ui.call
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,8 +14,10 @@ import com.glueck.app.core.contracts.CallStatus
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.CallHistorySource
 import com.glueck.app.features.g1_profile_comms.data.CallMedia
 import com.glueck.app.features.g1_profile_comms.data.CallVideo
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallNotice
 import com.glueck.app.features.g1_profile_comms.data.IncomingCallSource
 import com.glueck.app.features.g1_profile_comms.data.NoopCallMedia
 import com.glueck.app.features.g1_profile_comms.model.Contact
@@ -36,7 +39,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface CallContent {
-    data class Picker(val contacts: List<Contact>) : CallContent
+    data class Picker(
+        val contacts: List<Contact>,
+        val history: List<CallHistoryItem> = emptyList(),
+        val historyLoading: Boolean = false,
+        /** Set when the history cannot be read; the contacts still work. */
+        @param:StringRes val historyError: Int? = null,
+    ) : CallContent
 
     data class Session(
         val call: CallSessionSummary,
@@ -45,6 +54,16 @@ sealed interface CallContent {
         val peerName: String? = null,
     ) : CallContent
 }
+
+/** One finished call as the signed-in account saw it. */
+data class CallHistoryItem(
+    val call: CallSessionSummary,
+    val peerAccountId: String,
+    val incoming: Boolean,
+    val peerName: String?,
+    /** False once C02 no longer lists the other person for this kind of call. */
+    val canCallBack: Boolean,
+)
 
 /** Local media switches. No media exists in FAKE mode. */
 data class CallControls(
@@ -66,6 +85,8 @@ class CallViewModel @Inject constructor(
     private val media: CallMedia,
     private val incomingCalls: IncomingCallSource,
     private val directory: UserDirectory,
+    private val callHistory: CallHistorySource,
+    private val incomingNotice: IncomingCallNotice,
 ) : ViewModel() {
 
     private val callId = MutableStateFlow<String?>(savedState["callId"])
@@ -132,6 +153,10 @@ class CallViewModel @Inject constructor(
         start(session.peerAccountId, session.call.mediaType)
     }
 
+    fun callBack(item: CallHistoryItem) {
+        if (item.canCallBack) start(item.peerAccountId, item.call.mediaType)
+    }
+
     fun accept() = onCurrentCall { calls.acceptCall(it) }
 
     /** S11 "reject": if another device already accepted, the call stays up. */
@@ -147,6 +172,11 @@ class CallViewModel @Inject constructor(
             _message.value = R.string.g1_s11_mic_denied
             end()
         } else {
+            if (!camera && lastCall?.mediaType == CallMediaType.VIDEO && _controls.value.cameraOn) {
+                // Without a camera the call goes on as voice; the switch must not claim otherwise.
+                changeControls { it.copy(cameraOn = false) }
+                _message.value = R.string.g1_s11_camera_denied
+            }
             joinMedia()
         }
     }
@@ -178,8 +208,13 @@ class CallViewModel @Inject constructor(
 
     fun toggleMic() = changeControls { it.copy(micOn = !it.micOn) }.let { media.setMic(it.micOn) }
 
-    fun toggleCamera() = changeControls { it.copy(cameraOn = !it.cameraOn) }
-        .let { media.setCamera(it.cameraOn && cameraGranted) }
+    fun toggleCamera() {
+        if (hasMedia && !cameraGranted && !_controls.value.cameraOn) {
+            _message.value = R.string.g1_s11_camera_denied
+            return
+        }
+        changeControls { it.copy(cameraOn = !it.cameraOn) }.let { media.setCamera(it.cameraOn && cameraGranted) }
+    }
 
     fun toggleSpeaker() = changeControls { it.copy(speakerOn = !it.speakerOn) }.let { media.setSpeaker(it.speakerOn) }
 
@@ -285,6 +320,7 @@ class CallViewModel @Inject constructor(
                 lastCall = call
                 joinMedia()
                 val incoming = call.calleeAccountId == uid
+                if (incoming && call.status != CallStatus.RINGING) incomingNotice.clear(call.callId)
                 val peer = if (incoming) call.callerAccountId else call.calleeAccountId
                 val saved = if (incoming) call.callerDisplayName else call.calleeDisplayName
                 val known = saved ?: (session()?.takeIf { it.peerAccountId == peer }?.peerName)
@@ -305,9 +341,45 @@ class CallViewModel @Inject constructor(
     }
 
     private suspend fun showPicker() {
-        _state.value = contacts.callableContacts().fold(
-            onSuccess = { if (it.isEmpty()) UiState.Empty else UiState.Success(CallContent.Picker(it)) },
-            onFailure = { UiState.Error(errorMessageRes(it)) },
+        val people = contacts.callableContacts().getOrElse {
+            _state.value = UiState.Error(errorMessageRes(it))
+            return
+        }
+        if (people.isEmpty()) {
+            _state.value = UiState.Empty
+            return
+        }
+        // Calling must not wait for the history.
+        _state.value = UiState.Success(CallContent.Picker(people, historyLoading = true))
+        val uid = auth.currentSession.value.uid
+        val picker = callHistory.recentCalls().fold(
+            onSuccess = { calls -> CallContent.Picker(people, historyItems(uid, calls, people)) },
+            onFailure = { CallContent.Picker(people, historyError = errorMessageRes(it)) },
         )
+        _state.value = UiState.Success(picker)
+    }
+
+    private suspend fun historyItems(
+        uid: String,
+        calls: List<CallSessionSummary>,
+        people: List<Contact>,
+    ): List<CallHistoryItem> {
+        val names = HashMap<String, String?>()
+        return calls.map { call ->
+            val incoming = call.calleeAccountId == uid
+            val peer = if (incoming) call.callerAccountId else call.calleeAccountId
+            val contact = people.firstOrNull { it.accountId == peer }
+            val saved = if (incoming) call.callerDisplayName else call.calleeDisplayName
+            CallHistoryItem(
+                call = call,
+                peerAccountId = peer,
+                incoming = incoming,
+                peerName = saved ?: contact?.displayName ?: names.getOrPut(peer) { directory.displayName(peer) },
+                canCallBack = when (call.mediaType) {
+                    CallMediaType.AUDIO -> contact?.allowsAudio
+                    CallMediaType.VIDEO -> contact?.allowsVideo
+                } == true,
+            )
+        }
     }
 }

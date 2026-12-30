@@ -1,5 +1,11 @@
 package com.glueck.app.features.g1_profile_comms.ui
 
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.ContractError
@@ -12,6 +18,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Co
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_PROFILE_ID
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore.Companion.DEMO_VISIT_NOTE_ID
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
+import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
 import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackContent
 import com.glueck.app.features.g1_profile_comms.ui.offline.OfflinePackViewModel
@@ -144,5 +151,117 @@ class OfflinePackViewModelTest : G1ViewModelFixture() {
 
         signIn(CareRole.OWNER)
         assertNull(viewModel.content().pack)
+    }
+
+    private suspend fun summaries() =
+        store.documents(DocumentQuery(DEMO_PROFILE_ID)).getOrThrow().filter { it.type == DocumentType.VISIT_REPORT_PDF }
+
+    @Test
+    fun aSummaryPdfIsStoredPackedAndOpensOffline() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = offlineViewModel()
+        viewModel.setIncludeSummary(true)
+        viewModel.toggle(DEMO_DOCUMENT_ID)
+        viewModel.createPack()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack != null }
+        advance()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack?.status == PackStatus.READY }
+
+        val summary = summaries().single()
+        assertEquals("application/pdf", summary.mimeType)
+        val pack = viewModel.content().pack!!
+        assertEquals(setOf(DEMO_DOCUMENT_ID, summary.documentId), pack.items.map { it.documentId }.toSet())
+        assertFalse(viewModel.includeSummary.value)
+        viewModel.open(pack.items.first { it.documentId == summary.documentId })
+        assertEquals("%PDF 1", String(viewModel.opened.first { it != null }!!.bytes!!))
+    }
+
+    @Test
+    fun theSummaryHoldsOnlyProfileAndMedicines() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        medicines = Result.failure(ContractError.Network("offline"))
+        snapshotReporter().render(DEMO_PROFILE_ID).getOrThrow()
+
+        val sections = rendered.single().sections
+        assertEquals(listOf(CareScope.PROFILE_CORE, CareScope.MEDICATION), sections.map { it.scope })
+        assertTrue(sections.all { s -> s.lines.all { it.sourceScope == s.scope } })
+        // Missing medicines are said to be missing, never shown as "none".
+        assertEquals("Unavailable", sections.last().emptyPlaceholder)
+    }
+
+    @Test
+    fun aRetryAfterAFailedSaveKeepsOneSummary() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val asked = mutableListOf<String>()
+        val flaky = object : DocumentRepository by store {
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> {
+                asked += request.documentId
+                val saved = store.addDocument(request, content)
+                // The first answer is lost after the server has saved.
+                return if (asked.size == 1) Result.failure(ContractError.Network("lost")) else saved
+            }
+        }
+        val viewModel = offlineViewModel(sources = flaky)
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        viewModel.message.first { it == R.string.g1_error_network }
+        assertTrue(viewModel.includeSummary.value)
+        viewModel.createPack()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack != null }
+
+        assertEquals(2, asked.size)
+        assertEquals(1, asked.toSet().size)
+        assertEquals(1, summaries().size)
+        assertEquals(1, rendered.size)
+    }
+
+    @Test
+    fun aFullSelectionPlusTheSummaryIsRefusedBeforeAnythingIsStored() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = offlineViewModel()
+        repeat(OfflinePackRepository.MAX_FILES) { viewModel.toggle("doc-$it") }
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        advance()
+
+        assertEquals(R.string.g1_s19_too_many, viewModel.message.value)
+        assertEquals(0, rendered.size)
+        assertEquals(0, summaries().size)
+        assertNull(viewModel.content().pack)
+
+        // One file fewer leaves room for the summary.
+        viewModel.toggle("doc-0")
+        viewModel.createPack()
+        // The made-up IDs are refused by the pack itself, which ends the work this test started.
+        viewModel.message.first { it != null && it != R.string.g1_s19_too_many }
+        assertEquals(1, rendered.size)
+    }
+
+    @Test
+    fun aProfileWithoutDocumentsCanStillPrepareASummary() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val bare = object : DocumentRepository by store {
+            override suspend fun documents(query: DocumentQuery) = Result.success(emptyList<MedicalDocument>())
+        }
+        assertTrue(offlineViewModel(sources = bare).content().documents.isEmpty())
+    }
+
+    @Test
+    fun preparingIsShownOnlyWhileTheSummaryIsStored() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : DocumentRepository by store {
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> {
+                gate.await()
+                return Result.failure(ContractError.Network("offline"))
+            }
+        }
+        val viewModel = offlineViewModel(sources = slow)
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        assertTrue(viewModel.preparingSummary.value)
+        gate.complete(Unit)
+        assertFalse(viewModel.preparingSummary.value)
+        assertEquals(R.string.g1_error_network, viewModel.message.value)
     }
 }

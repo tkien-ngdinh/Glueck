@@ -374,6 +374,14 @@
     <string name="g1_s11_sim_incoming">Giả lập gọi đến</string>
     <string name="g1_s11_waiting_video">Đang chờ hình từ bên kia…</string>
     <string name="g1_s11_mic_denied">Cần quyền micro để gọi. Cuộc gọi đã kết thúc.</string>
+    <string name="g1_s11_camera_denied">Không dùng được camera nên cuộc gọi tiếp tục bằng thoại. Bạn có thể cấp quyền trong Cài đặt.</string>
+    <string name="g1_s11_history">Cuộc gọi gần đây</string>
+    <string name="g1_s11_history_loading">Đang đọc lịch sử gọi…</string>
+    <string name="g1_s11_history_empty">Chưa có cuộc gọi nào.</string>
+    <string name="g1_s11_history_info">%1$s · %2$s · %3$s</string>
+    <string name="g1_s11_history_in">Gọi đến</string>
+    <string name="g1_s11_history_out">Gọi đi</string>
+    <string name="g1_s11_history_missed">Cuộc gọi nhỡ</string>
     <string name="g1_s11_answered_elsewhere">Cuộc gọi đã được nhận ở phiên khác.</string>
     <string name="g1_care_member">Thành viên chăm sóc · #%1$s</string>
     <string name="g1_s11_sim_accept">Bên kia nhận</string>
@@ -439,6 +447,8 @@
     <string name="g1_s19_choose_new">Tạo bộ mới (thay bộ cũ)</string>
     <string name="g1_s19_document_info">%1$s · bản %2$d · %3$d byte</string>
     <string name="g1_s19_selection">Đã chọn %1$d tệp · %2$d byte (tối đa 20 tệp, 50 MB)</string>
+    <string name="g1_s19_selection_with_summary">Đã chọn %1$d tệp (%2$d byte) + bản tóm tắt PDF\nTối đa 20 tệp, 50 MB</string>
+    <string name="g1_s19_too_many">Mỗi bộ tối đa 20 tệp, tính cả bản tóm tắt PDF. Hãy bỏ bớt tệp.</string>
     <string name="g1_s19_excluded">Không đưa vào bộ: ghi chú riêng, trò chuyện, cuộc gọi, vị trí.</string>
     <string name="g1_s19_prepare">Chuẩn bị bộ</string>
     <string name="g1_s19_need_selection">Chọn ít nhất một tài liệu.</string>
@@ -457,6 +467,20 @@
     <string name="g1_s19_sources_unavailable">Chưa đọc được danh sách tài liệu nên chưa thể tạo bộ mới. Bộ đã tải vẫn mở được.</string>
     <string name="g1_s19_sim_fail">Giả lập lỗi tải tệp kế tiếp</string>
     <string name="g1_s19_will_fail">Tệp tải kế tiếp sẽ lỗi.</string>
+    <string name="g1_s19_include_summary">Tạo kèm bản tóm tắt hồ sơ PDF hiện tại</string>
+    <string name="g1_s19_include_summary_body">Gồm hồ sơ, tiền sử và thuốc đang dùng. Bản PDF cũng được lưu vào tài liệu của hồ sơ.</string>
+    <string name="g1_s19_summary_preparing">Đang tạo và lưu bản tóm tắt PDF…</string>
+    <string name="g1_s19_summary_title">Tóm tắt hồ sơ · %1$s</string>
+    <string name="g1_s19_summary_profile">Hồ sơ và tiền sử</string>
+    <string name="g1_s19_summary_name">Họ tên</string>
+    <string name="g1_s19_summary_birth_year">Năm sinh</string>
+    <string name="g1_s19_summary_history_empty">Chưa khai báo (không có nghĩa là không có).</string>
+    <string name="g1_s19_summary_declared">Tự khai</string>
+    <string name="g1_s19_summary_from_document">Từ tài liệu</string>
+    <string name="g1_s19_summary_meds">Thuốc đang dùng</string>
+    <string name="g1_s19_summary_meds_empty">Chưa ghi thuốc đang dùng (không có nghĩa là không có).</string>
+    <string name="g1_s19_summary_meds_unavailable">Không đọc được danh sách thuốc khi tạo bản này.</string>
+    <string name="g1_s19_summary_no_dose">Chưa ghi hướng dẫn liều</string>
 
     <!-- T03 Sync conflict dialog -->
     <string name="sync_conflict_title">Xung đột đồng bộ dữ liệu</string>
@@ -2095,6 +2119,9 @@ trước khi chuyển ca.</string>
     <string name="g1_preview_first_pages">Chỉ hiện %1$d trang đầu.</string>
     <string name="g1_s01_upload_unfinished">Chưa tải xong. Chọn lại đúng tệp này để tải tiếp.</string>
     <string name="g1_s01_upload_resuming">Tải tiếp bản còn dang dở.</string>
+    <string name="g1_s01_uploading">Đang tải lên và kiểm tra tệp…</string>
+    <string name="g1_s01_downloading">Đang tải về và kiểm tra tệp…</string>
+    <string name="g1_s01_uploaded">Đã tải lên</string>
     <string name="g1_s01_open_history">Xem mục tiền sử</string>
     <string name="g1_s01_timeline_waiting">%1$d mục đã lưu chưa lên dòng thời gian.</string>
     <string name="g1_preview_pdf_android7">Android 7 chưa xem trước được PDF. Tệp vẫn được lưu nguyên.</string>

@@ -40,6 +40,7 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.navigation.GlueckScreen
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
+import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
 import com.glueck.app.features.g1_profile_comms.model.PackItemStatus
 import com.glueck.app.features.g1_profile_comms.model.PackStatus
 import com.glueck.app.features.g1_profile_comms.ui.common.ownerName
@@ -72,6 +73,8 @@ fun OfflinePackRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selected by viewModel.selected.collectAsStateWithLifecycle()
+    val includeSummary by viewModel.includeSummary.collectAsStateWithLifecycle()
+    val preparing by viewModel.preparingSummary.collectAsStateWithLifecycle()
     val opened by viewModel.opened.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val simulateLabel = stringResource(R.string.g1_s19_sim_fail)
@@ -82,6 +85,7 @@ fun OfflinePackRoute(
     val content = (state as? UiState.Success)?.data
     val pack = content?.pack
     val ready = pack?.status == PackStatus.READY
+    val canPrepare = packFileCount(selected, includeSummary) in 1..OfflinePackRepository.MAX_FILES
 
     FigmaPage(
         footer = {
@@ -110,7 +114,8 @@ fun OfflinePackRoute(
                         viewModel::createPack,
                         modifier = Modifier.fillMaxWidth(),
                         height = 54.dp,
-                        enabled = selected.isNotEmpty(),
+                        enabled = canPrepare,
+                        loading = preparing,
                     )
                 }
             }
@@ -168,7 +173,7 @@ fun OfflinePackRoute(
         G1StateHost(state, viewModel::retry, R.string.g1_s19_empty) { data ->
             val current = data.pack
             if (current == null) {
-                SourceList(data, selected, viewModel)
+                SourceList(data, selected, includeSummary, preparing, viewModel)
             } else {
                 // One child, so the host's own 12dp spacing does not add to the frame's 18dp.
                 Column {
@@ -218,7 +223,7 @@ fun OfflinePackRoute(
             Gap(12)
             BodyText(stringResource(R.string.g1_s19_choose_new), muted = true)
             Gap(8)
-            SourceList(content, selected, viewModel)
+            SourceList(content, selected, includeSummary, preparing, viewModel)
             if (content.sourcesError == null) {
                 Gap(8)
                 PillButton(
@@ -226,7 +231,8 @@ fun OfflinePackRoute(
                     viewModel::createPack,
                     style = PillStyle.Inverse,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = selected.isNotEmpty() && pack.status != PackStatus.DOWNLOADING,
+                    enabled = canPrepare && pack.status != PackStatus.DOWNLOADING,
+                    loading = preparing,
                 )
             }
             TextButton(onClick = { confirmDelete = true }) {
@@ -318,7 +324,13 @@ private fun SummaryRow(label: String, value: String, valueColor: Color = Materia
 }
 
 @Composable
-private fun SourceList(content: OfflinePackContent, selected: Set<String>, viewModel: OfflinePackViewModel) {
+private fun SourceList(
+    content: OfflinePackContent,
+    selected: Set<String>,
+    includeSummary: Boolean,
+    preparing: Boolean,
+    viewModel: OfflinePackViewModel,
+) {
     val sourcesError = content.sourcesError
     FigmaCard {
         if (sourcesError != null) {
@@ -327,7 +339,21 @@ private fun SourceList(content: OfflinePackContent, selected: Set<String>, viewM
             TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_retry)) }
             return@FigmaCard
         }
-        BodyText(stringResource(R.string.g1_s19_choose), muted = true)
+        ToggleRow(
+            label = stringResource(R.string.g1_s19_include_summary),
+            checked = includeSummary,
+            // The switch must not drop a summary that is on its way to the pack.
+            onCheckedChange = { if (!preparing) viewModel.setIncludeSummary(it) },
+        )
+        BodyText(
+            stringResource(if (preparing) R.string.g1_s19_summary_preparing else R.string.g1_s19_include_summary_body),
+            muted = true,
+        )
+        Gap(12)
+        BodyText(
+            stringResource(if (content.documents.isEmpty()) R.string.g1_s19_empty else R.string.g1_s19_choose),
+            muted = true,
+        )
         content.documents.forEach { document ->
             ToggleRow(
                 label = demoText(document.documentId, document.title),
@@ -346,7 +372,20 @@ private fun SourceList(content: OfflinePackContent, selected: Set<String>, viewM
         }
         Gap(8)
         val selectedBytes = content.documents.filter { it.documentId in selected }.sumOf { it.sizeBytes }
-        BodyText(stringResource(R.string.g1_s19_selection, selected.size, selectedBytes))
+        BodyText(
+            stringResource(
+                if (includeSummary) R.string.g1_s19_selection_with_summary else R.string.g1_s19_selection,
+                selected.size,
+                selectedBytes,
+            ),
+        )
+        if (packFileCount(selected, includeSummary) > OfflinePackRepository.MAX_FILES) {
+            Text(
+                stringResource(R.string.g1_s19_too_many),
+                style = figmaText(13, FontWeight.Medium, -0.3f),
+                color = GlueckTheme.colors.danger,
+            )
+        }
         BodyText(stringResource(R.string.g1_s19_excluded), muted = true)
     }
 }

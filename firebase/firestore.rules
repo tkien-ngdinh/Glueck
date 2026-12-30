@@ -717,6 +717,137 @@ service cloud.firestore {
 
     // Revisions are append-only: older ones keep content, author and checksum. Only the latest
     // may change its upload status (UPLOADING -> AVAILABLE | FAILED, FAILED -> AVAILABLE | UPLOADING).
+    // C01 (#130): identity of a new or changed document, whatever its target.
+    function c01NewDocument(data, docId, targetId, ownerAccountId) {
+      return data.documentId == docId
+        && data.targetId == targetId
+        && data.ownerAccountId == ownerAccountId
+        && data.createdByAccountId == currentUid()
+        && data.revisions.size() == 1
+        && data.revisions[0].revision == 1;
+    }
+
+    function c01DocumentKept(old, next) {
+      return next.documentId == old.documentId
+        && next.targetId == old.targetId
+        && next.scope == old.scope
+        && next.type == old.type
+        && next.createdByAccountId == old.createdByAccountId
+        && next.ownerAccountId == old.ownerAccountId
+        && next.get('engagementId', null) == old.get('engagementId', null)
+        && documentRevisionsKept(old.revisions, next.revisions);
+    }
+
+    function householdDocumentAccess(householdId, scope, action, docEngagementId) {
+      return isValidHouseholdScope(scope)
+        && (isHouseholdOwner(householdId)
+            || (hasHouseholdScopeAction(householdId, scope, action)
+                && grantEngagementAllows(get(householdGrantPath(householdId, currentUid())).data, docEngagementId, action)));
+    }
+
+    // C25 membership. It is read from the server's own records, never from the client.
+    function careChatChannelPath(channelId) {
+      return /databases/$(database)/documents/care_chat_channels/$(channelId);
+    }
+
+    function careChatMemberPath(channelId) {
+      return /databases/$(database)/documents/care_chat_channels/$(channelId)/members/$(currentUid());
+    }
+
+    function isActiveChannelMember(channelId) {
+      return channelOpenTo(
+        get(careChatChannelPath(channelId)).data, get(careChatMemberPath(channelId)).data, 'READ');
+    }
+
+    function canWriteInChannel(channelId) {
+      let member = get(careChatMemberPath(channelId)).data;
+      return member.role in ['MEMBER', 'ADMIN']
+        && channelOpenTo(get(careChatChannelPath(channelId)).data, member, 'WRITE');
+    }
+
+    // The creator or a channel admin. The role comes first, so anyone else is refused before the
+    // costly checks: one request may evaluate 1000 expressions at most.
+    function canChangeChannelDocument(channelId, createdByAccountId) {
+      return (createdByAccountId == currentUid()
+          || get(careChatMemberPath(channelId)).data.role == 'ADMIN')
+        && canWriteInChannel(channelId);
+    }
+
+    function channelOpenTo(channel, member, action) {
+      return isSignedIn()
+        && channel.type in ['FAMILY', 'DIRECT_1ON1', 'CARE_ENGAGEMENT']
+        && channel.get('closed', false) == false
+        && member.role in ['READER', 'MEMBER', 'ADMIN']
+        && member.joinedAtEpochMillis is int
+        && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
+        && member.get('removedAtEpochMillis', null) == null
+        && (channel.type != 'CARE_ENGAGEMENT' || channelEngagementAllows(channel, action));
+    }
+
+    // The grant is validated once per request; writing needs READ as well as WRITE in it.
+    function channelEngagementAllows(channel, action) {
+      return channel.expiresAtEpochMillis is int && channel.expiresAtEpochMillis > request.time.toMillis()
+        && get(engagementPath(channel.profileId, channel.engagementId)).data.status in ['AGREED', 'ACTIVE']
+        && (isProfileOwner(channel.profileId)
+          || (hasDocumentAccess(channel.profileId, 'CARE_CHAT', action, channel.engagementId)
+            && (action == 'READ'
+              || 'READ' in get(profileGrantPath(channel.profileId, currentUid())).data.scopes.CARE_CHAT)));
+    }
+
+    // An attachment is private to its creator until the server records that its message was sent;
+    // after that, a member sees it if they had joined by then.
+    function canReadChannelDocument(channelId, documentId, createdByAccountId) {
+      return isActiveChannelMember(channelId)
+        && (createdByAccountId == currentUid()
+            || channelDocumentSent(channelId, documentId, createdByAccountId));
+    }
+
+    function channelDocumentSent(channelId, documentId, createdByAccountId) {
+      let sent = get(/databases/$(database)/documents/care_chat_channels/$(channelId)/published_sources/$('DOCUMENT:' + documentId)).data;
+      return sent.createdByAccountId == createdByAccountId
+        && sent.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis
+        && sent.sentAtEpochMillis <= request.time.toMillis();
+    }
+
+    // The document an index entry points to, by the scope's own namespace.
+    function c01DocumentPath(data, documentId) {
+      return data.scope == 'CARE_CHAT'
+        ? /databases/$(database)/documents/care_chat_channels/$(data.targetId)/documents/$(documentId)
+        : (isValidHouseholdScope(data.scope)
+          ? /databases/$(database)/documents/households/$(data.targetId)/documents/$(documentId)
+          : /databases/$(database)/documents/profiles/$(data.targetId)/documents/$(documentId));
+    }
+
+    function c01IndexMatchesDocument(data, documentId) {
+      let stored = getAfter(c01DocumentPath(data, documentId)).data;
+      return stored.targetId == data.targetId
+        && stored.scope == data.scope
+        && stored.get('engagementId', null) == data.get('engagementId', null)
+        && stored.createdByAccountId == data.createdByAccountId;
+    }
+
+    // Reading and writing stay apart: the write path must not look up a publication that cannot exist yet.
+    function c01IndexReadable(data, documentId) {
+      return (data.scope == 'CARE_CHAT'
+          && canReadChannelDocument(data.targetId, documentId, data.createdByAccountId))
+        || householdDocumentAccess(data.targetId, data.scope, 'READ', data.get('engagementId', null))
+        || (isC01ProfileTarget(data.scope)
+          && (isProfileOwner(data.targetId)
+              || hasDocumentAccess(data.targetId, data.scope, 'READ', data.get('engagementId', null))));
+    }
+
+    function c01IndexWritable(data) {
+      return (data.scope == 'CARE_CHAT' && canWriteInChannel(data.targetId))
+        || householdDocumentAccess(data.targetId, data.scope, 'WRITE', data.get('engagementId', null))
+        || (isC01ProfileTarget(data.scope)
+          && (isProfileOwner(data.targetId)
+              || hasProfileScopeAction(data.targetId, data.scope, 'WRITE')));
+    }
+
+    function isC01ProfileTarget(scope) {
+      return scope != 'CARE_CHAT' && !isValidHouseholdScope(scope);
+    }
+
     function documentRevisionsKept(oldR, newR) {
       return newR == oldR
         || (newR.size() == oldR.size() + 1
@@ -1506,26 +1637,22 @@ service cloud.firestore {
       // MEDICATION grant reads prescriptions without gaining PROFILE_CORE. Engagement rules and
       // the finer C25 channel policy stay in the client (AccessChecker) on top of these rules.
       match /documents/{docId} {
-        allow read: if isProfileOwner(profileId)
+        // A create transaction reads the free slot first.
+        allow get: if isProfileOwner(profileId)
+          || (resource == null
+            ? isSignedIn() && canReadMissingTimelineEvent(
+                profileGrantPath(profileId, currentUid()), profilePath(profileId), 'PROFILE', profileId)
+            : hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null)));
+        allow list: if isProfileOwner(profileId)
           || hasDocumentAccess(profileId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
-        allow create: if request.resource.data.documentId == docId
-          && request.resource.data.targetId == profileId
-          && request.resource.data.ownerAccountId == get(profilePath(profileId)).data.ownerAccountId
-          && request.resource.data.createdByAccountId == currentUid()
-          && request.resource.data.revisions.size() == 1
-          && request.resource.data.revisions[0].revision == 1
+        allow create: if isC01ProfileTarget(request.resource.data.scope)
+          && c01NewDocument(
+            request.resource.data, docId, profileId, get(profilePath(profileId)).data.ownerAccountId)
           && (isProfileOwner(profileId)
               || hasDocumentAccess(
                    profileId, request.resource.data.scope, 'WRITE',
                    request.resource.data.get('engagementId', null)));
-        allow update: if request.resource.data.documentId == resource.data.documentId
-          && request.resource.data.targetId == resource.data.targetId
-          && request.resource.data.scope == resource.data.scope
-          && request.resource.data.type == resource.data.type
-          && request.resource.data.createdByAccountId == resource.data.createdByAccountId
-          && request.resource.data.ownerAccountId == resource.data.ownerAccountId
-          && request.resource.data.get('engagementId', null) == resource.data.get('engagementId', null)
-          && documentRevisionsKept(resource.data.revisions, request.resource.data.revisions)
+        allow update: if c01DocumentKept(resource.data, request.resource.data)
           && (isProfileOwner(profileId)
               || hasDocumentAccess(profileId, resource.data.scope, 'WRITE', resource.data.get('engagementId', null)));
         allow delete: if isProfileOwner(profileId);
@@ -2256,22 +2383,12 @@ service cloud.firestore {
     // G1 (#55): documentId -> (target, scope) so `document(documentId)` can find a document and
     // authorize it by `get` alone. An unknown ID and a forbidden one fail the same way.
     match /document_index/{documentId} {
-      allow get: if isProfileOwner(resource.data.targetId)
-        || hasDocumentAccess(
-             resource.data.targetId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
+      allow get: if isSignedIn() && c01IndexReadable(resource.data, documentId);
       allow list: if false;
       allow create: if request.resource.data.createdByAccountId == currentUid()
         && request.resource.data.targetId is string
-        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.targetId
-             == request.resource.data.targetId
-        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.scope
-             == request.resource.data.scope
-        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.get('engagementId', null)
-             == request.resource.data.get('engagementId', null)
-        && getAfter(/databases/$(database)/documents/profiles/$(request.resource.data.targetId)/documents/$(documentId)).data.createdByAccountId
-             == request.resource.data.createdByAccountId
-        && (isProfileOwner(request.resource.data.targetId)
-            || hasProfileScopeAction(request.resource.data.targetId, request.resource.data.scope, 'WRITE'));
+        && c01IndexMatchesDocument(request.resource.data, documentId)
+        && c01IndexWritable(request.resource.data);
       allow update, delete: if false;
     }
 
@@ -2333,6 +2450,25 @@ service cloud.firestore {
         // verifies this actor's household WRITE grant and the exact before/after balances.
         allow update: if isSignedIn() && resource.data.get('g2Kind', '') == 'lot'
           && g2LotUpdate(householdId, itemId, resource.data, request.resource.data);
+        allow delete: if false;
+      }
+
+      // C01 (#130): household papers (receipts, asset photos). A household grant never opens a
+      // profile document, and a profile grant never opens these.
+      match /documents/{docId} {
+        // A create transaction reads the free slot first.
+        allow get: if isSignedIn() && (resource == null
+          ? (isHouseholdOwner(householdId) || canReadMissingTimelineEvent(
+              householdGrantPath(householdId, currentUid()), householdPath(householdId), 'HOUSEHOLD', householdId))
+          : householdDocumentAccess(householdId, resource.data.scope, 'READ', resource.data.get('engagementId', null)));
+        allow list: if householdDocumentAccess(
+          householdId, resource.data.scope, 'READ', resource.data.get('engagementId', null));
+        allow create: if isSignedIn()
+          && c01NewDocument(request.resource.data, docId, householdId, get(householdPath(householdId)).data.ownerAccountId)
+          && householdDocumentAccess(
+               householdId, request.resource.data.scope, 'WRITE', request.resource.data.get('engagementId', null));
+        allow update: if c01DocumentKept(resource.data, request.resource.data)
+          && householdDocumentAccess(householdId, resource.data.scope, 'WRITE', resource.data.get('engagementId', null));
         allow delete: if false;
       }
 
@@ -2456,43 +2592,35 @@ service cloud.firestore {
     // C25 membership and publication are provisioned by a trusted service.
     // Client-side membership checks must always go to the server.
     match /care_chat_channels/{channelId} {
-      function channelPath() {
-        return /databases/$(database)/documents/care_chat_channels/$(channelId);
-      }
-
-      function memberPath() {
-        return /databases/$(database)/documents/care_chat_channels/$(channelId)/members/$(currentUid());
-      }
-
-      function activeChannelMember() {
-        let channel = get(channelPath()).data;
-        let member = get(memberPath()).data;
-        return isSignedIn()
-          && channel.type in ['FAMILY', 'DIRECT_1ON1', 'CARE_ENGAGEMENT']
-          && channel.get('closed', false) == false
-          && member.role in ['READER', 'MEMBER', 'ADMIN']
-          && member.joinedAtEpochMillis is int
-          && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
-          && member.get('removedAtEpochMillis', null) == null
-          && (channel.type != 'CARE_ENGAGEMENT'
-            || (channel.expiresAtEpochMillis is int && channel.expiresAtEpochMillis > request.time.toMillis()
-              && get(engagementPath(channel.profileId, channel.engagementId)).data.status in ['AGREED', 'ACTIVE']
-              && (isProfileOwner(channel.profileId)
-                || hasDocumentAccess(channel.profileId, 'CARE_CHAT', 'READ', channel.engagementId))));
-      }
-
-      allow get: if isSignedIn() && activeChannelMember();
+      allow get: if isSignedIn() && isActiveChannelMember(channelId);
       allow list, write: if false;
 
+      // C01 (#130): attachment metadata. Members open someone else's sent attachment by ID; only
+      // their own can be listed, because a query cannot prove when each message was sent.
+      match /documents/{docId} {
+        allow get: if isSignedIn() && (resource == null
+          ? isActiveChannelMember(channelId)
+          : canReadChannelDocument(channelId, docId, resource.data.createdByAccountId));
+        allow list: if isSignedIn() && resource.data.createdByAccountId == currentUid()
+          && isActiveChannelMember(channelId);
+        allow create: if isSignedIn() && request.resource.data.scope == 'CARE_CHAT'
+          && c01NewDocument(request.resource.data, docId, channelId, currentUid())
+          && canWriteInChannel(channelId);
+        allow update: if isSignedIn()
+          && canChangeChannelDocument(channelId, resource.data.createdByAccountId)
+          && c01DocumentKept(resource.data, request.resource.data);
+        allow delete: if false;
+      }
+
       match /members/{accountId} {
-        allow get: if isSignedIn() && currentUid() == accountId && activeChannelMember();
+        allow get: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId);
         allow list, write: if false;
       }
 
       match /published_sources/{sourceId} {
-        allow get: if isSignedIn() && activeChannelMember()
+        allow get: if isSignedIn() && isActiveChannelMember(channelId)
           && (resource == null || resource.data.createdByAccountId == currentUid()
-            || resource.data.sentAtEpochMillis >= get(memberPath()).data.joinedAtEpochMillis);
+            || resource.data.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis);
         allow list, write: if false;
       }
     }

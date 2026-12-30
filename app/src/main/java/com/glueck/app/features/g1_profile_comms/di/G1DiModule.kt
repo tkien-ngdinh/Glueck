@@ -18,6 +18,11 @@ import com.glueck.app.core.contracts.ProfileRepository
 import com.glueck.app.core.contracts.TimelineAdapter
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.AesGcmCipher
+import com.glueck.app.features.g1_profile_comms.data.AndroidIncomingCallNotice
+import com.glueck.app.features.g1_profile_comms.data.AndroidProfileSnapshotLabelSource
+import com.glueck.app.features.g1_profile_comms.data.CallHistorySource
+import com.glueck.app.features.g1_profile_comms.data.IncomingCallNotice
+import com.glueck.app.features.g1_profile_comms.data.ProfileSnapshotLabelSource
 import com.glueck.app.features.g1_profile_comms.data.C24HelpLocationSharer
 import com.glueck.app.features.g1_profile_comms.data.HelpLocationSharer
 import com.glueck.app.features.g1_profile_comms.data.EncryptedPrivateSpaceRepository
@@ -29,6 +34,7 @@ import com.glueck.app.features.g1_profile_comms.data.FirebaseProfileDocumentRemo
 import com.glueck.app.features.g1_profile_comms.data.FirestoreProfileDocumentRepository
 import com.glueck.app.features.g1_profile_comms.data.FirestoreTimelineAdapter
 import com.glueck.app.features.g1_profile_comms.data.ProfileDocumentRemote
+import com.glueck.app.features.g1_profile_comms.data.RenderSupabaseDocumentRemote
 import com.glueck.app.features.g1_profile_comms.data.CallMedia
 import com.glueck.app.features.g1_profile_comms.data.CallRemote
 import com.glueck.app.features.g1_profile_comms.data.FakeIncomingCalls
@@ -90,11 +96,13 @@ annotation class G1PersistentCipher
 abstract class G1RemoteBindingsModule {
     @Binds
     @Singleton
-    abstract fun bindProfileDocumentRemote(impl: FirebaseProfileDocumentRemote): ProfileDocumentRemote
+    abstract fun bindCallRemote(impl: FirebaseCallRemote): CallRemote
 
     @Binds
-    @Singleton
-    abstract fun bindCallRemote(impl: FirebaseCallRemote): CallRemote
+    abstract fun bindIncomingCallNotice(impl: AndroidIncomingCallNotice): IncomingCallNotice
+
+    @Binds
+    abstract fun bindProfileSnapshotLabels(impl: AndroidProfileSnapshotLabelSource): ProfileSnapshotLabelSource
 
     @Binds
     abstract fun bindHelpLocationSharer(impl: C24HelpLocationSharer): HelpLocationSharer
@@ -113,6 +121,18 @@ abstract class G1RemoteBindingsModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object G1DiModule {
+    /** Bytes go to the Storage Emulator in EMULATOR and through Render to Supabase in FIREBASE (#130). */
+    @Provides
+    @Singleton
+    fun provideProfileDocumentRemote(
+        mode: DataSourceMode,
+        emulator: Provider<FirebaseProfileDocumentRemote>,
+        cloud: Provider<RenderSupabaseDocumentRemote>,
+    ): ProfileDocumentRemote = when (mode) {
+        DataSourceMode.FIREBASE -> cloud.get()
+        DataSourceMode.FAKE, DataSourceMode.EMULATOR -> emulator.get()
+    }
+
     @Provides
     @Singleton
     fun provideProfileRepository(
@@ -165,6 +185,17 @@ object G1DiModule {
         real: Provider<FirebaseCallLauncher>,
     ): IncomingCallSource = when (mode) {
         DataSourceMode.FAKE -> FakeIncomingCalls
+        DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
+    }
+
+    @Provides
+    @Singleton
+    fun provideCallHistorySource(
+        mode: DataSourceMode,
+        fake: Provider<FakeCallLauncher>,
+        real: Provider<FirebaseCallLauncher>,
+    ): CallHistorySource = when (mode) {
+        DataSourceMode.FAKE -> fake.get()
         DataSourceMode.EMULATOR, DataSourceMode.FIREBASE -> real.get()
     }
 

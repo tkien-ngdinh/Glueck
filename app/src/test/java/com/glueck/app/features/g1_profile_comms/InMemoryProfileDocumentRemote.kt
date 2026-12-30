@@ -27,6 +27,10 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
     var duringPut: (suspend () -> Unit)? = null
     val statusWrites = mutableListOf<com.glueck.app.core.contracts.DocumentStatus>()
 
+    var refusedMime: String? = null
+
+    override fun acceptsMime(mimeType: String) = mimeType != refusedMime
+
     var profileReads = 0
 
     override suspend fun readProfile(profileId: String): Profile? {
@@ -59,7 +63,8 @@ internal class InMemoryProfileDocumentRemote : ProfileDocumentRemote {
         listFilters += filters
         return documents.values.filter { doc ->
             doc.first.targetId == targetId && filters.any {
-                it.scope == doc.first.scope && (it.anyEngagement || it.engagementId == doc.first.engagementId)
+                it.scope == doc.first.scope && (it.anyEngagement || it.engagementId == doc.first.engagementId) &&
+                    (it.createdByAccountId == null || it.createdByAccountId == doc.first.recordedByAccountId)
             }
         }
     }

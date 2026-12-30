@@ -1,5 +1,9 @@
 package com.glueck.app.features.g1_profile_comms.ui
 
+import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.ContractError
+import kotlinx.coroutines.CompletableDeferred
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.ui.UiState
@@ -154,5 +158,24 @@ class ProfileViewModelTest : G1ViewModelFixture() {
 
         assertNull(viewModel.evidence.value)
         assertNull(viewModel.message.value)
+    }
+
+    @Test
+    fun theDocumentBeingDownloadedIsMarkedUntilItOpensOrFails() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : DocumentRepository by store {
+            override suspend fun openContent(documentId: String, revision: Long?): Result<java.io.InputStream> {
+                gate.await()
+                return Result.failure(ContractError.Network("offline"))
+            }
+        }
+        val viewModel = profileViewModel(documents = slow)
+        val id = FakeProfileDocumentStore.DEMO_DOCUMENT_ID
+        viewModel.openEvidence(id)
+        assertEquals(id, viewModel.evidenceLoading.value)
+        gate.complete(Unit)
+        assertNull(viewModel.evidenceLoading.value)
+        assertNull(viewModel.evidence.value)
     }
 }

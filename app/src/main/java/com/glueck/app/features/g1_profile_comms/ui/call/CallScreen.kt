@@ -66,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +95,10 @@ import com.glueck.app.features.g1_profile_comms.ui.common.PillButton
 import com.glueck.app.features.g1_profile_comms.ui.common.PillStyle
 import com.glueck.app.features.g1_profile_comms.ui.common.accountName
 import com.glueck.app.features.g1_profile_comms.ui.common.figmaText
+import com.glueck.app.features.g1_profile_comms.ui.common.formatTime
+import com.glueck.app.core.designsystem.Emerald700
+import com.glueck.app.core.designsystem.GlueckTheme
+import com.glueck.app.core.designsystem.Red750
 import kotlinx.coroutines.delay
 
 @Composable
@@ -164,7 +169,7 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                             { viewModel.call(contact, CallMediaType.AUDIO) },
                             enabled = contact.allowsAudio,
                             style = PillStyle.Outline,
-                            height = 44.dp,
+                            height = 48.dp,
                             textSize = 14,
                             modifier = Modifier.weight(1f),
                         )
@@ -173,13 +178,79 @@ private fun ContactsScreen(message: Int?, onBack: () -> Unit, viewModel: CallVie
                             { viewModel.call(contact, CallMediaType.VIDEO) },
                             enabled = contact.allowsVideo,
                             style = PillStyle.Inverse,
-                            height = 44.dp,
+                            height = 48.dp,
                             textSize = 14,
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
+            CallHistory(content, viewModel::callBack)
+            }
+        }
+    }
+}
+
+/** Finished calls under the contacts, each with how it ended and a call-back button. */
+@Composable
+private fun CallHistory(content: CallContent.Picker, onCallBack: (CallHistoryItem) -> Unit) {
+    Gap(5)
+    Text(
+        stringResource(R.string.g1_s11_history),
+        style = figmaText(18, FontWeight.Bold, -0.45f),
+        modifier = Modifier.semantics { heading() },
+    )
+    val note = when {
+        content.historyLoading -> R.string.g1_s11_history_loading
+        content.historyError != null -> content.historyError
+        content.history.isEmpty() -> R.string.g1_s11_history_empty
+        else -> null
+    }
+    if (note != null) BodyText(stringResource(note), muted = true)
+    content.history.forEach { item ->
+        FigmaCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Text(
+                        accountName(item.peerAccountId, item.peerName),
+                        style = figmaText(15, FontWeight.SemiBold, -0.35f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Gap(3)
+                    BodyText(
+                        stringResource(
+                            R.string.g1_s11_history_info,
+                            stringResource(if (item.incoming) R.string.g1_s11_history_in else R.string.g1_s11_history_out),
+                            stringResource(
+                                if (item.call.mediaType == CallMediaType.VIDEO) R.string.g1_s11_video else R.string.g1_s11_audio,
+                            ),
+                            formatTime(item.call.createdAtEpochMillis),
+                        ),
+                        muted = true,
+                    )
+                    val missed = item.incoming && item.call.endReason == CallEndReason.MISSED
+                    Text(
+                        when {
+                            missed -> stringResource(R.string.g1_s11_history_missed)
+                            item.call.durationMillis > 0 -> formatDuration(item.call.durationMillis)
+                            else -> item.call.endReason?.let { stringResource(reasonRes(it)) }.orEmpty()
+                        },
+                        style = figmaText(13, FontWeight.Medium, -0.3f),
+                        color = if (missed) GlueckTheme.colors.danger else GlueckTheme.colors.textSecondary,
+                    )
+                }
+                PillButton(
+                    stringResource(R.string.g1_s11_call_back),
+                    { onCallBack(item) },
+                    enabled = item.canCallBack,
+                    style = PillStyle.Outline,
+                    height = 48.dp,
+                    textSize = 14,
+                )
             }
         }
     }
@@ -356,8 +427,8 @@ private fun CallSessionScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (ringingIn) {
-                        MainCallButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), viewModel::reject)
-                        MainCallButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), viewModel::accept)
+                        AnswerButton(Icons.Rounded.CallEnd, stringResource(R.string.g1_s11_reject), Red750, viewModel::reject)
+                        AnswerButton(Icons.Rounded.Call, stringResource(R.string.g1_s11_accept), Emerald700, viewModel::accept)
                     } else {
                         SideButton(
                             icon = if (controls.micOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
@@ -546,18 +617,28 @@ private fun StopButton(label: String, onClick: () -> Unit) {
     }
 }
 
+/** Decline or accept: told apart by colour and by the word under it, not by the icon alone. */
 @Composable
-private fun MainCallButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color.White,
-        modifier = Modifier.size(76.dp).semantics { contentDescription = label },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            CallRing()
-            Icon(icon, null, tint = Color(0xFF07090F), modifier = Modifier.size(28.dp))
+private fun AnswerButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = color,
+            modifier = Modifier.size(76.dp).semantics { contentDescription = label },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
         }
+        Gap(8)
+        Text(
+            label,
+            style = figmaText(14, FontWeight.SemiBold, -0.35f),
+            color = Color.White,
+            // The button already says it.
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
 

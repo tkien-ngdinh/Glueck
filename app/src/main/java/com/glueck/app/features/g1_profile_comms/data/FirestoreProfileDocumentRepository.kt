@@ -6,6 +6,8 @@ import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.contracts.AccessChecker
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ChannelAccessChecker
+import com.glueck.app.core.contracts.ChannelItemRef
 import com.glueck.app.features.g4_care_coordination.data.GrantTargetType
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentContentSource
@@ -28,6 +30,7 @@ import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.features.g1_profile_comms.di.G1IoDispatcher
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
 import com.glueck.app.features.g4_care_coordination.data.ServerTimeProvider
+import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -67,14 +70,15 @@ import kotlinx.coroutines.withContext
  * Firestore and Storage Rules check the same grant again on the server with the caller's token, so a
  * revoked or signed-out caller is refused even if a client check raced.
  *
- * Not stored by the real backend yet (the rules have no collection for them): documents under
- * household or channel targets (`HOUSEHOLD_INVENTORY`, `SHARED_ASSETS`, `CARE_CHAT`) answer
- * [ContractError.NotFound]. The timeline stays on the unavailable source.
+ * All seven C01 scopes are stored (#130). `HOUSEHOLD_INVENTORY` and `SHARED_ASSETS` belong to a
+ * household and are checked against its C02 grant; `CARE_CHAT` belongs to a channel and is checked
+ * per item by [ChannelAccessChecker], never by a profile grant.
  */
 @Singleton
 class FirestoreProfileDocumentRepository @Inject constructor(
     private val auth: AuthRepository,
     private val access: AccessChecker,
+    private val channels: ChannelAccessChecker,
     private val remote: ProfileDocumentRemote,
     private val serverTime: ServerTimeProvider,
     private val cleanupRegistry: SessionCleanupRegistry,
@@ -220,7 +224,6 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         if (request.scope !in request.type.allowedScopes) {
             throw ContractError.Conflict(message = "${request.type} cannot be stored under ${request.scope}")
         }
-        requireSupported(request.scope)
         requireAllowedMime(request.mimeType)
         require(actor, request.targetId, request.scope, CareAction.WRITE, request.engagementId)
 
@@ -232,7 +235,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         val existing = existingDocument(request.documentId)
         if (existing != null) {
             val first = existing.first
-            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId)
+            require(actor, first.targetId, first.scope, CareAction.WRITE, first.engagementId, existing.channelItem())
             return@guarded resumeOrReturn(actor, generation, existing, first.toRequest() == request, checksum, bytes)
         }
 
@@ -321,7 +324,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     override suspend fun documents(query: DocumentQuery): Result<List<MedicalDocument>> = guarded { actor, _ ->
         requireInput(query.targetId)
         val grants = access.listVisibleProfiles(actor).getOrThrow().filter { it.profileId == query.targetId }
-        if (grants.isEmpty()) require(actor, query.targetId, CareScope.PROFILE_CORE, CareAction.READ)
+        if (grants.isEmpty()) {
+            if (channels.canAccess(query.targetId, actor, CareAction.READ, null)) return@guarded channelDocuments(actor, query)
+            require(actor, query.targetId, CareScope.PROFILE_CORE, CareAction.READ)
+        }
         // The rules prove a list only when the query pins scope and engagement (see DocumentListFilter).
         val filters = grants.flatMap { grant ->
             grant.scopes.filterValues { CareAction.READ in it }.keys.filter { it in DOCUMENT_SCOPES }.flatMap { scope ->
@@ -339,10 +345,24 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         remote.listDocuments(query.targetId, filters)
             .map { it.latest }
             .filter { can(actor, it.targetId, it.scope, CareAction.READ, it.engagementId) }
-            .filter { query.types.isEmpty() || it.type in query.types }
+            .matching(query)
+    }
+
+    /**
+     * Attachments of a channel that [actor] added. Whether someone else's attachment may be seen
+     * depends on when its message was sent, which the rules can only prove one document at a time:
+     * those are opened by the ID in the message ([document]), not listed.
+     */
+    private suspend fun channelDocuments(actor: String, query: DocumentQuery): List<MedicalDocument> =
+        remote.listDocuments(query.targetId, setOf(DocumentListFilter(CareScope.CARE_CHAT, true, createdByAccountId = actor)))
+            .filter { can(actor, it.first.targetId, it.first.scope, CareAction.READ, item = it.channelItem()) }
+            .map { it.latest }
+            .matching(query)
+
+    private fun List<MedicalDocument>.matching(query: DocumentQuery): List<MedicalDocument> =
+        filter { query.types.isEmpty() || it.type in query.types }
             .filter { query.linkedTo == null || query.linkedTo in it.links }
             .sortedWith(compareByDescending<MedicalDocument> { it.recordedAtEpochMillis }.thenBy { it.documentId })
-    }
 
     override suspend fun revisions(documentId: String): Result<List<MedicalDocument>> = guarded { actor, _ ->
         val stored = authorizedDocument(actor, documentId, CareAction.READ)
@@ -533,8 +553,14 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         scope: CareScope,
         action: CareAction,
         engagementId: String? = null,
+        item: ChannelItemRef? = null,
     ) {
-        requireSupported(scope)
+        if (scope == CareScope.CARE_CHAT) {
+            if (!channels.canAccess(targetId, actor, action, item)) {
+                throw ContractError.Forbidden("Channel policy denies $action")
+            }
+            return
+        }
         if (engagementId == null) {
             access.checkAccess(actor, targetId, scope, action).getOrThrow()
             if (action != CareAction.READ && !hasUnscopedGrant(actor, targetId, scope, action)) {
@@ -548,10 +574,13 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         if (!hasUnscopedGrant(actor, targetId, scope, action)) scoped.getOrThrow()
     }
 
-    /** Owner of the profile, taken from the caller's own grant (the owner holds one on their profile). */
-    /** The owner of the profile [targetId], read from a profile grant (never a household grant of the same ID). */
+    /**
+     * The owner of the profile or household [targetId], read from the caller's grant on [scope] (the
+     * scope fixes the grant's namespace, so a household grant never answers for a profile of the same
+     * ID). A channel has no owner in C01: its attachment belongs to whoever adds it.
+     */
     private suspend fun ownerOf(actor: String, targetId: String, scope: CareScope): String =
-        access.listVisibleProfiles(actor, scope).getOrThrow().firstOrNull { it.profileId == targetId }?.ownerAccountId
+        if (scope == CareScope.CARE_CHAT) actor else access.listVisibleProfiles(actor, scope).getOrThrow().firstOrNull { it.profileId == targetId }?.ownerAccountId
             ?: throw ContractError.Forbidden()
 
     private suspend fun hasUnscopedGrant(
@@ -570,8 +599,9 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         scope: CareScope,
         action: CareAction,
         engagementId: String? = null,
+        item: ChannelItemRef? = null,
     ): Boolean = try {
-        require(actor, targetId, scope, action, engagementId)
+        require(actor, targetId, scope, action, engagementId, item)
         true
     } catch (_: ContractError.Forbidden) {
         false
@@ -589,7 +619,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         // Same error for unknown IDs so callers cannot probe which documents exist.
         val stored = existingDocument(documentId) ?: throw ContractError.Forbidden()
         val first = stored.first
-        require(actor, first.targetId, first.scope, action, first.engagementId)
+        require(actor, first.targetId, first.scope, action, first.engagementId, stored.channelItem())
         return stored
     }
 
@@ -601,14 +631,8 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             null
         }
 
-    private fun requireSupported(scope: CareScope) {
-        if (scope !in DOCUMENT_SCOPES) {
-            throw ContractError.NotFound("$scope documents are not stored by the real C01 yet")
-        }
-    }
-
     private fun requireAllowedMime(mimeType: String) {
-        if (!ALLOWED_MIME.matches(mimeType)) throw ContractError.Conflict(message = "MIME type $mimeType is not accepted")
+        if (!ALLOWED_MIME.matches(mimeType) || !remote.acceptsMime(mimeType)) throw ContractError.Conflict(message = "MIME type $mimeType is not accepted")
     }
 
     private fun requireInput(vararg values: String) {
@@ -647,13 +671,9 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         private val DOCUMENT_ID = Regex("[A-Za-z0-9_-]{1,100}")
         private val ALLOWED_MIME = Regex("image/.+|application/pdf|text/plain")
 
-        /** Scopes whose documents live under `profiles/{id}` in the real backend. */
-        private val DOCUMENT_SCOPES = setOf(
-            CareScope.PROFILE_CORE,
-            CareScope.MEDICATION,
-            CareScope.VACCINATION,
-            CareScope.VISITS_REPORTS,
-        )
+        /** Every scope a [DocumentType] may use, except CARE_CHAT, which no C02 grant opens. */
+        private val DOCUMENT_SCOPES =
+            DocumentType.entries.flatMap { it.allowedScopes }.toSet() - CareScope.CARE_CHAT
     }
 }
 
@@ -661,7 +681,7 @@ class FirestoreProfileDocumentRepository @Inject constructor(
 data class StoredDocument(
     val revisions: List<MedicalDocument>,
     val links: Set<SourceRef> = emptySet(),
-    /** Owner of the profile, fixed at creation; Storage Rules decide from it with a single read. */
+    /** Owner of the profile or household (the uploader for a channel), fixed at creation; Storage Rules decide from it with a single read. */
     val ownerAccountId: String = "",
 ) {
     val first: MedicalDocument get() = revisions.first()
@@ -670,6 +690,9 @@ data class StoredDocument(
     val latest: MedicalDocument get() = revisions.last().copy(links = links)
 
     fun revision(number: Long): MedicalDocument? = revisions.firstOrNull { it.revision == number }
+
+    /** How C25 knows this document. */
+    fun channelItem() = ChannelItemRef(SourceRef(SourceType.DOCUMENT, first.documentId), first.recordedByAccountId)
 }
 
 /**
@@ -681,6 +704,8 @@ data class DocumentListFilter(
     val scope: CareScope,
     val anyEngagement: Boolean,
     val engagementId: String? = null,
+    /** Only documents this account added; the one list a channel member may ask for. */
+    val createdByAccountId: String? = null,
 )
 
 /**
@@ -723,6 +748,9 @@ interface ProfileDocumentRemote {
     /** Fails with Forbidden when the document is unknown or not writable. */
     suspend fun updateDocument(documentId: String, change: (StoredDocument) -> StoredDocument): StoredDocument
 
+    /** False when the byte store refuses [mimeType], so nothing is recorded for a file it cannot take. */
+    fun acceptsMime(mimeType: String): Boolean = true
+
     /** Cancelling the caller cancels the upload itself. */
     suspend fun putContent(document: MedicalDocument, bytes: ByteArray)
 
@@ -736,6 +764,8 @@ interface ProfileDocumentRemote {
  * - `profiles/{id}`: declared profile (owned by C02's `ownerAccountId`).
  * - `profiles/{id}/health_history/{entryId}`: all revisions of one entry in `revisions`.
  * - `profiles/{id}/documents/{documentId}`: metadata and every content revision in `revisions`.
+ * - `households/{id}/documents/{documentId}` and `care_chat_channels/{id}/documents/{documentId}`:
+ *   the same for household and channel documents (#130).
  * - `document_index/{documentId}`: target and scope, so a document is found by ID alone.
  * - Storage `profiles/{id}/document_files/{documentId}@{revision}`: the bytes, read through the
  *   SDK with the signed-in user's token. No download URL is ever requested.
@@ -860,15 +890,14 @@ class FirebaseProfileDocumentRemote @Inject constructor(
 
     override suspend fun readDocument(documentId: String): StoredDocument? = call {
         val index = firestore.collection(INDEX).document(documentId).get(Source.SERVER).await()
-        val targetId = index.getString("targetId") ?: return@call null
-        val snapshot = documentRef(targetId, documentId).get(Source.SERVER).await()
+        val snapshot = (index.indexedDocument() ?: return@call null).get(Source.SERVER).await()
         if (snapshot.exists()) snapshot.toStoredDocument() else null
     }
 
     override suspend fun listDocuments(targetId: String, filters: Set<DocumentListFilter>): List<StoredDocument> = call {
         filters.flatMap { filter ->
-            val base = firestore.collection("profiles").document(targetId).collection(DOCUMENTS)
-                .whereEqualTo("scope", filter.scope.name)
+            val base = documentsOf(filter.scope, targetId).whereEqualTo("scope", filter.scope.name)
+                .let { if (filter.createdByAccountId == null) it else it.whereEqualTo("createdByAccountId", filter.createdByAccountId) }
             val query = if (filter.anyEngagement) base else base.whereEqualTo("engagementId", filter.engagementId)
             query.get(Source.SERVER).await().documents.mapNotNull { it.toStoredDocument() }
         }.distinctBy { it.first.documentId }
@@ -876,7 +905,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
 
     override suspend fun createDocument(document: StoredDocument, guard: () -> Unit) = call {
         val first = document.first
-        val ref = documentRef(first.targetId, first.documentId)
+        val ref = documentsOf(first.scope, first.targetId).document(first.documentId)
         val index = firestore.collection(INDEX).document(first.documentId)
         firestore.runTransaction { tx ->
             if (tx.get(ref).exists()) {
@@ -903,8 +932,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
         change: (StoredDocument) -> StoredDocument,
     ): StoredDocument = call {
         val index = firestore.collection(INDEX).document(documentId).get(Source.SERVER).await()
-        val targetId = index.getString("targetId") ?: throw ContractError.Forbidden()
-        val ref = documentRef(targetId, documentId)
+        val ref = index.indexedDocument() ?: throw ContractError.Forbidden()
         firestore.runTransaction { tx ->
             val snapshot = tx.get(ref)
             val current = snapshot.toStoredDocument() ?: throw ContractError.Forbidden()
@@ -938,11 +966,24 @@ class FirebaseProfileDocumentRemote @Inject constructor(
 
     private fun healthRef(profileId: String, entryId: String) = profileRef(profileId).collection(HEALTH).document(entryId)
 
-    private fun documentRef(targetId: String, documentId: String): DocumentReference =
-        profileRef(targetId).collection(DOCUMENTS).document(documentId)
+    private fun documentsOf(scope: CareScope, targetId: String): CollectionReference =
+        firestore.collection(targetCollection(scope)).document(targetId).collection(DOCUMENTS)
+
+    /** Where the document of this index entry lives; null when the entry is missing or malformed. */
+    private fun DocumentSnapshot.indexedDocument(): DocumentReference? {
+        val targetId = getString("targetId") ?: return null
+        val scope = CareScope.entries.firstOrNull { it.name == getString("scope") } ?: return null
+        return documentsOf(scope, targetId).document(id)
+    }
+
+    private fun targetCollection(scope: CareScope): String = when {
+        scope == CareScope.CARE_CHAT -> "care_chat_channels"
+        GrantTargetType.forScope(scope) == GrantTargetType.HOUSEHOLD -> "households"
+        else -> "profiles"
+    }
 
     private fun blobRef(document: MedicalDocument): StorageReference =
-        storage.reference.child("profiles/${document.targetId}/$FILES/${document.documentId}@${document.revision}")
+        storage.reference.child("${targetCollection(document.scope)}/${document.targetId}/$FILES/${document.documentId}@${document.revision}")
 
     private fun DocumentSnapshot.toProfile() = Profile(
         profileId = id,
