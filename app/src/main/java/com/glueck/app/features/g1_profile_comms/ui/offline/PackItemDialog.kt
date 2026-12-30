@@ -21,6 +21,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.demoText
 fun PackItemDialog(view: OfflineItemView, lines: List<String>, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(demoText(view.item.documentId, view.item.title)) },
         text = {
             Column(
