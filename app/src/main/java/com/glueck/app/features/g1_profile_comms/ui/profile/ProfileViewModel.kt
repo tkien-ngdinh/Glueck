@@ -133,6 +133,9 @@ data class EvidenceView(
 
 private const val PDF = "application/pdf"
 
+/** What the byte store keeps (#130); other image formats are refused before anything is recorded. */
+private val UPLOAD_TYPES = setOf(PDF, "image/jpeg", "image/png", "image/webp", "image/heic")
+
 private fun sha256(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
@@ -430,7 +433,7 @@ class ProfileViewModel @Inject constructor(
             _message.value = when {
                 file == null || file.bytes.isEmpty() -> R.string.g1_s01_file_unreadable
                 file.bytes.size > MAX_UPLOAD_BYTES -> R.string.g1_s01_file_too_large
-                file.mimeType != PDF && !file.mimeType.startsWith("image/") -> R.string.g1_s01_file_unsupported
+                file.mimeType !in UPLOAD_TYPES -> R.string.g1_s01_file_unsupported
                 else -> null
             }
             if (_message.value != null || file == null) return@launch

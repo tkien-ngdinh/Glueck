@@ -17,7 +17,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * C11 and C18 over HTTP (#112, Phương án 2): `POST /calls/...` and `/help/...` on the Render server, authenticated with the
+ * C11, C18 and C01 bytes over HTTP (#112, #130): `POST /calls/...`, `/help/...` and `/storage/...` on the Render server, authenticated with the
  * signed-in user's Firebase ID token. In EMULATOR mode [GlueckBackendConfig] points at the local
  * standalone server instead of Render, so an emulator token never reaches production.
  *
@@ -43,9 +43,15 @@ class CallBackendApi internal constructor(
 
     /** Sends [body] to [path] (e.g. `/calls/start`) and returns the reply object of a successful call. */
     suspend fun post(path: String, body: Map<String, Any?>): Map<String, Any?> {
+        val reply = exchange(path, body)
+        return reply.data ?: throw failure(reply)
+    }
+
+    /** Like [post], but a refusal is returned with its server error code instead of thrown. */
+    internal suspend fun exchange(path: String, body: Map<String, Any?>): Reply {
         val baseUrl = GlueckBackendConfig.resolveBaseUrl(mode, configuredBaseUrl(), emulatorHost())
             ?: throw ContractError.NotFound("No backend in FAKE mode")
-        val idToken = tokens.getIdToken() ?: throw ContractError.Unauthenticated("Sign in before using calls")
+        val idToken = tokens.getIdToken() ?: throw ContractError.Unauthenticated("Sign in before calling the server")
         val payload = toJson(body).toString()
         val response = try {
             withColdStartRetry {
@@ -56,11 +62,21 @@ class CallBackendApi internal constructor(
         } catch (e: ContractError) {
             throw e
         } catch (e: IOException) {
-            throw ContractError.Network(e.message ?: "Call request failed")
+            throw ContractError.Network(e.message ?: "Server request failed")
         }
-        val reply = parse(response.body)
-        if (response.statusCode in 200..299 && reply?.optBoolean("ok", false) == true) return toMap(reply)
-        throw failure(response.statusCode, reply)
+        val json = parse(response.body)
+        val ok = response.statusCode in 200..299 && json?.optBoolean("ok", false) == true
+        return Reply(response.statusCode, json?.let(::toMap).orEmpty(), ok)
+    }
+
+    /** One answer of the server. [data] is the reply object of a successful call, null for a refusal. */
+    internal class Reply(val status: Int, private val fields: Map<String, Any?>, ok: Boolean) {
+        val data: Map<String, Any?>? = fields.takeIf { ok }
+
+        /** The route's own code, e.g. `OBJECT_ID_CONFLICT`. */
+        val errorCode: String? get() = fields["error"] as? String
+        val contractError: String? get() = fields["contractError"] as? String
+        val message: String? get() = fields["message"] as? String
     }
 
     /** Render Free Tier sleeps; its first answers after a wake-up are 502/503/504. */
@@ -81,9 +97,10 @@ class CallBackendApi internal constructor(
         }
     }
 
-    private fun failure(status: Int, reply: JSONObject?): ContractError {
-        val message = reply?.optString("message").orEmpty().ifBlank { "Call request failed (HTTP $status)" }
-        return when (reply?.optString("contractError")) {
+    internal fun failure(reply: Reply): ContractError {
+        val status = reply.status
+        val message = reply.message.orEmpty().ifBlank { "Server request failed (HTTP $status)" }
+        return when (reply.contractError) {
             "Unauthenticated" -> ContractError.Unauthenticated(message)
             "Forbidden" -> ContractError.Forbidden(message)
             "Expired" -> ContractError.Expired(message)

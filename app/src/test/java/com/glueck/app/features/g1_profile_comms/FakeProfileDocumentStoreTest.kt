@@ -267,7 +267,7 @@ class FakeProfileDocumentStoreTest {
         val fake = Provider { store }
         val real = Provider {
             FirestoreProfileDocumentRepository(
-                auth, access, InMemoryProfileDocumentRemote(), { now }, cleanup, kotlinx.coroutines.Dispatchers.Unconfined,
+                auth, access, FakeChannelAccessChecker(), InMemoryProfileDocumentRemote(), { now }, cleanup, kotlinx.coroutines.Dispatchers.Unconfined,
             )
         }
         assertSame(store, G1DiModule.provideProfileRepository(DataSourceMode.FAKE, fake, unusedReal))

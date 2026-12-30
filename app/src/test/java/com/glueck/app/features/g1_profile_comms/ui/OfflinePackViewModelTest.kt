@@ -1,5 +1,10 @@
 package com.glueck.app.features.g1_profile_comms.ui
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.R
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.ContractError
@@ -144,5 +149,67 @@ class OfflinePackViewModelTest : G1ViewModelFixture() {
 
         signIn(CareRole.OWNER)
         assertNull(viewModel.content().pack)
+    }
+
+    private suspend fun summaries() =
+        store.documents(DocumentQuery(DEMO_PROFILE_ID)).getOrThrow().filter { it.type == DocumentType.VISIT_REPORT_PDF }
+
+    @Test
+    fun aSummaryPdfIsStoredPackedAndOpensOffline() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val viewModel = offlineViewModel()
+        viewModel.setIncludeSummary(true)
+        viewModel.toggle(DEMO_DOCUMENT_ID)
+        viewModel.createPack()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack != null }
+        advance()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack?.status == PackStatus.READY }
+
+        val summary = summaries().single()
+        assertEquals("application/pdf", summary.mimeType)
+        val pack = viewModel.content().pack!!
+        assertEquals(setOf(DEMO_DOCUMENT_ID, summary.documentId), pack.items.map { it.documentId }.toSet())
+        assertFalse(viewModel.includeSummary.value)
+        viewModel.open(pack.items.first { it.documentId == summary.documentId })
+        assertEquals("%PDF 1", String(viewModel.opened.first { it != null }!!.bytes!!))
+    }
+
+    @Test
+    fun theSummaryHoldsOnlyProfileAndMedicines() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        medicines = Result.failure(ContractError.Network("offline"))
+        snapshotReporter().render(DEMO_PROFILE_ID).getOrThrow()
+
+        val sections = rendered.single().sections
+        assertEquals(listOf(CareScope.PROFILE_CORE, CareScope.MEDICATION), sections.map { it.scope })
+        assertTrue(sections.all { s -> s.lines.all { it.sourceScope == s.scope } })
+        // Missing medicines are said to be missing, never shown as "none".
+        assertEquals("Unavailable", sections.last().emptyPlaceholder)
+    }
+
+    @Test
+    fun aRetryAfterAFailedSaveKeepsOneSummary() = runTest(dispatcher) {
+        signIn(CareRole.OWNER)
+        val asked = mutableListOf<String>()
+        val flaky = object : DocumentRepository by store {
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> {
+                asked += request.documentId
+                val saved = store.addDocument(request, content)
+                // The first answer is lost after the server has saved.
+                return if (asked.size == 1) Result.failure(ContractError.Network("lost")) else saved
+            }
+        }
+        val viewModel = offlineViewModel(sources = flaky)
+        viewModel.setIncludeSummary(true)
+        viewModel.createPack()
+        viewModel.message.first { it == R.string.g1_error_network }
+        assertTrue(viewModel.includeSummary.value)
+        viewModel.createPack()
+        viewModel.state.first { (it as? UiState.Success)?.data?.pack != null }
+
+        assertEquals(2, asked.size)
+        assertEquals(1, asked.toSet().size)
+        assertEquals(1, summaries().size)
+        assertEquals(1, rendered.size)
     }
 }

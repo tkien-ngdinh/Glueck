@@ -9,6 +9,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -61,6 +63,27 @@ describe("C11 calls rules", () => {
     const mallory = testEnv.authenticatedContext("mallory").firestore();
     await assertFails(getDocs(incoming(mallory, "bob")));
     await assertFails(getDocs(query(collection(bob, "calls"), where("status", "==", "RINGING"))));
+  });
+
+  it("allows the call-history query only for the account's own calls", async () => {
+    const history = (db, account) =>
+      query(
+        collection(db, "calls"),
+        where("participants", "array-contains", account),
+        orderBy("createdAtEpochMillis", "desc"),
+        limit(30),
+      );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      for (const [id, at] of [["h1", 1], ["h2", 2]]) {
+        await setDoc(doc(ctx.firestore(), "calls", id), {
+          callId: id, participants: ["alice", "bob"], calleeAccountId: "bob", status: "ENDED", createdAtEpochMillis: at,
+        });
+      }
+    });
+    const alice = testEnv.authenticatedContext("alice").firestore();
+    const found = await assertSucceeds(getDocs(history(alice, "alice")));
+    if (found.docs.map((d) => d.id).join() !== "h2,h1") throw new Error("expected newest first");
+    await assertFails(getDocs(history(testEnv.authenticatedContext("mallory").firestore(), "alice")));
   });
 
   it("never lets a client write a call, even a participant", async () => {

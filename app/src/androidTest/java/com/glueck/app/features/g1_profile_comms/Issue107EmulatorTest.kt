@@ -56,7 +56,7 @@ class Issue107EmulatorTest {
             FirebaseAccessGrantRemoteSource(clients), serverTime, FirebaseAuthenticatedSessionProvider(clients),
         )
         val profiles = FirestoreProfileDocumentRepository(
-            auth, access, FirebaseProfileDocumentRemote(clients), serverTime, SessionCleanupRegistry(), Dispatchers.IO,
+            auth, access, { _, _, _, _ -> false }, FirebaseProfileDocumentRemote(clients), serverTime, SessionCleanupRegistry(), Dispatchers.IO,
         )
         val timeline = FirestoreTimelineAdapter(auth, access, profiles, clients)
         val email = "issue107-${UUID.randomUUID()}@example.test"

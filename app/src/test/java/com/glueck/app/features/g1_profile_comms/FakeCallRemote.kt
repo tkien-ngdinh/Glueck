@@ -37,6 +37,14 @@ class FakeCallRemote(
     override fun observe(callId: String): Flow<CallSessionSummary> =
         reply?.let { flowOf(it) } ?: emptyFlow()
 
+    var recentCalls = emptyList<CallSessionSummary>()
+
+    override suspend fun recent(accountId: String, limit: Int): List<CallSessionSummary> {
+        asked += "recent:$accountId"
+        failure?.let { throw it }
+        return recentCalls.take(limit)
+    }
+
     override fun observeIncoming(accountId: String): Flow<CallSessionSummary?> =
         flowOf(reply?.takeIf { it.status == CallStatus.RINGING })
 }

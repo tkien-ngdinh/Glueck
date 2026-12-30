@@ -114,6 +114,9 @@ class Issue128ViewModelTest : G1ViewModelFixture() {
         assertEquals(R.string.g1_s01_file_too_large, viewModel.message.value)
         viewModel.pickFile { PickedFile("a.zip", "application/zip", byteArrayOf(1)) }
         assertEquals(R.string.g1_s01_file_unsupported, viewModel.message.value)
+        // The byte store would refuse a GIF after the document is recorded.
+        viewModel.pickFile { PickedFile("a.gif", "image/gif", byteArrayOf(1)) }
+        assertEquals(R.string.g1_s01_file_unsupported, viewModel.message.value)
         assertNull(viewModel.upload.value)
     }
 

@@ -12,6 +12,8 @@ import com.glueck.app.core.contracts.DocumentQuery
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.MedicalDocument
 import com.glueck.app.core.ui.UiState
+import com.glueck.app.features.g1_profile_comms.data.ProfileSnapshot
+import com.glueck.app.features.g1_profile_comms.data.ProfileSnapshotReporter
 import com.glueck.app.features.g1_profile_comms.model.G1Simulator
 import com.glueck.app.features.g1_profile_comms.model.OfflinePack
 import com.glueck.app.features.g1_profile_comms.model.OfflinePackRepository
@@ -52,6 +54,7 @@ class OfflinePackViewModel @Inject constructor(
     private val documents: DocumentRepository,
     private val packs: OfflinePackRepository,
     private val simulator: G1Simulator,
+    private val snapshots: ProfileSnapshotReporter,
 ) : ViewModel() {
 
     /** Profile named by the route; becomes the active one once, if the account owns it. */
@@ -63,6 +66,14 @@ class OfflinePackViewModel @Inject constructor(
 
     private val _selected = MutableStateFlow<Set<String>>(emptySet())
     val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+
+    private val _includeSummary = MutableStateFlow(false)
+
+    /** Whether the next pack also takes a PDF summary of the profile as it is now. */
+    val includeSummary: StateFlow<Boolean> = _includeSummary.asStateFlow()
+
+    /** Kept until its pack exists, so a retry stores and packs the same summary instead of another one. */
+    private var pendingSummary: ProfileSnapshot? = null
 
     private val _opened = MutableStateFlow<OfflineItemView?>(null)
     val opened: StateFlow<OfflineItemView?> = _opened.asStateFlow()
@@ -88,6 +99,7 @@ class OfflinePackViewModel @Inject constructor(
                     shownFor = session
                     download?.cancel()
                     _selected.value = emptySet()
+                    setIncludeSummary(false)
                     _opened.value = null
                     _message.value = null
                     _state.value = UiState.Loading
@@ -103,14 +115,34 @@ class OfflinePackViewModel @Inject constructor(
         if (documentId in it) it - documentId else it + documentId
     }
 
+    fun setIncludeSummary(include: Boolean) {
+        _includeSummary.value = include
+        if (!include) pendingSummary = null
+    }
+
     fun createPack() {
         val content = content() ?: return
         val ids = _selected.value
-        if (ids.isEmpty()) {
+        val withSummary = _includeSummary.value
+        if (ids.isEmpty() && !withSummary) {
             _message.value = R.string.g1_s19_need_selection
             return
         }
-        run { packs.create(content.profileId, ids) }
+        run {
+            if (!withSummary) return@run packs.create(content.profileId, ids)
+            createWithSummary(content.profileId, ids)
+        }
+    }
+
+    private suspend fun createWithSummary(profileId: String, ids: Set<String>): Result<Unit> {
+        val summary = pendingSummary?.takeIf { it.profileId == profileId }
+            ?: snapshots.render(profileId).getOrElse { return Result.failure(it) }.also { pendingSummary = it }
+        val stored = snapshots.save(summary).getOrElse { return Result.failure(it) }
+        return packs.create(profileId, ids + stored.documentId).onSuccess {
+            setIncludeSummary(false)
+            // The summary is a document of the profile now, so the list has one more.
+            retry()
+        }
     }
 
     fun resume() {

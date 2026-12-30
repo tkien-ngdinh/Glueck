@@ -13,6 +13,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   setDoc,
   Timestamp,
   updateDoc,
@@ -462,5 +463,182 @@ describe("G1 C01 rules (#55): document bytes in Storage", () => {
     await assertFails(put(family, file("rx-1", 4), "application/zip"));
     // No metadata yet means no upload.
     await assertFails(put(family, file("unknown-doc"), "image/jpeg"));
+  });
+});
+
+// #130: the app creates a document in a transaction that first reads the free slot.
+function createInTransaction(db, collectionPath, uid, id, scope, extra = {}) {
+  const [, targetId] = collectionPath;
+  const at = doc(db, ...collectionPath, "documents", id);
+  return runTransaction(db, async (tx) => {
+    await tx.get(at);
+    tx.set(at, documentData(id, scope, {
+      targetId,
+      createdByAccountId: uid,
+      engagementId: null,
+      revisions: [revision(1, { status: "UPLOADING" })],
+      ...extra,
+    }));
+    tx.set(doc(db, "document_index", id), { targetId, scope, engagementId: null, createdByAccountId: uid });
+  });
+}
+
+const dbOf = (uid) => testEnv.authenticatedContext(uid).firestore();
+
+describe("G1 C01 rules (#130): profile documents of a caregiver", () => {
+  it("lets a caregiver with WRITE create through the app's transaction, and nobody else", async () => {
+    await seedProfileAndGrants();
+    const at = ["profiles", PROFILE];
+    await assertSucceeds(createInTransaction(dbOf("uid-family"), at, "uid-family", "rx-tx", "MEDICATION"));
+    await assertFails(createInTransaction(dbOf("uid-view"), at, "uid-view", "rx-tx2", "MEDICATION"));
+    await assertFails(createInTransaction(dbOf("uid-out"), at, "uid-out", "rx-tx3", "MEDICATION"));
+  });
+});
+
+describe("G1 C01 rules (#130): household documents", () => {
+  const HOUSE = "household-001";
+  const at = ["households", HOUSE];
+
+  async function seedHouseholdGrant(uid, scopes, extra = {}) {
+    await seed(["profile_grants", `HOUSEHOLD__${HOUSE}__${uid}`], {
+      targetType: "HOUSEHOLD",
+      profileId: HOUSE,
+      ownerAccountId: "uid-owner",
+      granteeAccountId: uid,
+      status: "ACTIVE",
+      effectiveFrom: Timestamp.fromMillis(Date.now() - 60_000),
+      scopes,
+      revision: 1,
+      updatedAt: Timestamp.now(),
+      ...extra,
+    });
+  }
+
+  async function seedHousehold() {
+    await seed(at, { ownerAccountId: "uid-owner", updatedAt: Timestamp.now() });
+    await seedHouseholdGrant("uid-stock", { HOUSEHOLD_INVENTORY: ["READ", "WRITE"] });
+    await seedHouseholdGrant("uid-look", { HOUSEHOLD_INVENTORY: ["READ"], SHARED_ASSETS: ["READ"] });
+  }
+
+  it("saves, lists and reopens a receipt within its own scope", async () => {
+    await seedHousehold();
+    const stock = dbOf("uid-stock");
+    await assertSucceeds(createInTransaction(stock, at, "uid-stock", "bill-1", "HOUSEHOLD_INVENTORY"));
+    const ref1 = doc(stock, ...at, "documents", "bill-1");
+    await assertSucceeds(updateDoc(ref1, { revisions: [revision(1)] }));
+    await assertFails(updateDoc(ref1, { scope: "SHARED_ASSETS" }));
+
+    const look = dbOf("uid-look");
+    await assertSucceeds(getDoc(doc(look, "document_index", "bill-1")));
+    await assertSucceeds(getDoc(doc(look, ...at, "documents", "bill-1")));
+    const list = (db, scope) => getDocs(query(collection(db, ...at, "documents"), where("scope", "==", scope)));
+    const found = await assertSucceeds(list(look, "HOUSEHOLD_INVENTORY"));
+    if (found.size !== 1) throw new Error(`expected 1 receipt, got ${found.size}`);
+    await assertFails(list(stock, "SHARED_ASSETS"));
+    await assertFails(updateDoc(doc(look, ...at, "documents", "bill-1"), { links: ["STOCK_RECEIPT|x"] }));
+  });
+
+  it("refuses other scopes, outsiders, a profile grant and a revoked grant", async () => {
+    await seedHousehold();
+    await seedProfileAndGrants();
+    await assertSucceeds(createInTransaction(dbOf("uid-owner"), at, "uid-owner", "photo-1", "SHARED_ASSETS"));
+
+    await assertFails(createInTransaction(dbOf("uid-stock"), at, "uid-stock", "photo-2", "SHARED_ASSETS"));
+    await assertFails(createInTransaction(dbOf("uid-look"), at, "uid-look", "photo-3", "SHARED_ASSETS"));
+    // Even the owner cannot file a medical document under the household.
+    await assertFails(createInTransaction(dbOf("uid-owner"), at, "uid-owner", "rx-h", "MEDICATION"));
+    for (const uid of ["uid-stock", "uid-family", "uid-out"]) {
+      await assertFails(getDoc(doc(dbOf(uid), ...at, "documents", "photo-1")));
+      await assertFails(getDoc(doc(dbOf(uid), "document_index", "photo-1")));
+    }
+    await assertSucceeds(getDoc(doc(dbOf("uid-look"), "document_index", "photo-1")));
+    await seedHouseholdGrant("uid-look", { SHARED_ASSETS: ["READ"] }, { status: "REVOKED" });
+    await assertFails(getDoc(doc(dbOf("uid-look"), ...at, "documents", "photo-1")));
+  });
+});
+
+describe("G1 C01 rules (#130): chat attachments", () => {
+  const CHANNEL = "channel-001";
+  const at = ["care_chat_channels", CHANNEL];
+  const T0 = Date.now() - 100_000;
+
+  const member = (uid, role, joinedAtEpochMillis = T0, extra = {}) =>
+    seed([...at, "members", uid], { role, joinedAtEpochMillis, ...extra });
+  const send = (id, by, sentAtEpochMillis) =>
+    seed([...at, "published_sources", `DOCUMENT:${id}`], { createdByAccountId: by, sentAtEpochMillis });
+
+  async function seedChannel() {
+    await seed(at, { type: "FAMILY" });
+    await member("uid-a", "MEMBER");
+    await member("uid-b", "MEMBER");
+    await member("uid-admin", "ADMIN");
+    await member("uid-reader", "READER");
+    await member("uid-late", "MEMBER", T0 + 50_000);
+    await member("uid-left", "MEMBER", T0, { removedAtEpochMillis: T0 + 1 });
+  }
+  const mine = { ownerAccountId: "uid-a", type: "CHAT_MEDIA" };
+  const create = (uid, id) =>
+    createInTransaction(dbOf(uid), at, uid, id, "CARE_CHAT", { ownerAccountId: uid, type: "CHAT_MEDIA" });
+  const open = (uid, id) => getDoc(doc(dbOf(uid), ...at, "documents", id));
+  const index = (uid, id) => getDoc(doc(dbOf(uid), "document_index", id));
+
+  it("keeps an unsent attachment to its creator, then opens it to members who had joined", async () => {
+    await seedChannel();
+    await assertSucceeds(create("uid-a", "img-1"));
+    for (const read of [open, index]) {
+      await assertSucceeds(read("uid-a", "img-1"));
+      await assertFails(read("uid-b", "img-1"));
+    }
+    await send("img-1", "uid-a", T0 + 10_000);
+    for (const read of [open, index]) {
+      await assertSucceeds(read("uid-b", "img-1"));
+      for (const uid of ["uid-late", "uid-left", "uid-out"]) await assertFails(read(uid, "img-1"));
+    }
+  });
+
+  it("does not trust a publication that names another creator", async () => {
+    await seedChannel();
+    await assertSucceeds(create("uid-a", "img-2"));
+    await send("img-2", "uid-b", T0 + 10_000);
+    await assertFails(open("uid-b", "img-2"));
+  });
+
+  it("lets writers add, only the creator or an admin change, and a member list only their own", async () => {
+    await seedChannel();
+    await assertSucceeds(create("uid-a", "img-3"));
+    for (const uid of ["uid-reader", "uid-left", "uid-out"]) await assertFails(create(uid, `x-${uid}`));
+    // Somebody else's name cannot be put on an attachment.
+    await assertFails(createInTransaction(dbOf("uid-b"), at, "uid-b", "img-4", "CARE_CHAT", mine));
+    const finish = (uid) =>
+      updateDoc(doc(dbOf(uid), ...at, "documents", "img-3"), { revisions: [revision(1)] });
+    await assertFails(finish("uid-b"));
+    await assertSucceeds(finish("uid-a"));
+    await assertSucceeds(updateDoc(doc(dbOf("uid-admin"), ...at, "documents", "img-3"), { links: ["DOCUMENT|z"] }));
+
+    const list = (uid, by) =>
+      getDocs(query(collection(dbOf(uid), ...at, "documents"),
+        where("scope", "==", "CARE_CHAT"), where("createdByAccountId", "==", by)));
+    const own = await assertSucceeds(list("uid-a", "uid-a"));
+    if (own.size !== 1) throw new Error(`expected 1 own attachment, got ${own.size}`);
+    await assertFails(list("uid-b", "uid-a"));
+    await assertFails(getDocs(collection(dbOf("uid-b"), ...at, "documents")));
+  });
+
+  it("follows the engagement behind a CARE_ENGAGEMENT channel", async () => {
+    await seed(["profiles", PROFILE], { ownerAccountId: "uid-owner", updatedAt: Timestamp.now() });
+    await seed(["profiles", PROFILE, "engagements", "eng-A"], { status: "ACTIVE" });
+    await seed(at, {
+      type: "CARE_ENGAGEMENT", profileId: PROFILE, engagementId: "eng-A", expiresAtEpochMillis: Date.now() + 600_000,
+    });
+    await member("uid-helper", "MEMBER");
+    await member("uid-mute", "MEMBER");
+    const grant = (uid, actions) =>
+      seedGrant(uid, { CARE_CHAT: actions }, { engagementId: "eng-A", role: "EXTERNAL_HELPER" });
+    await grant("uid-helper", ["READ", "WRITE"]);
+    await grant("uid-mute", ["READ"]);
+    await assertSucceeds(create("uid-helper", "img-5"));
+    await assertFails(create("uid-mute", "img-6"));
+    await seed(["profiles", PROFILE, "engagements", "eng-A"], { status: "ENDED" });
+    await assertFails(open("uid-helper", "img-5"));
   });
 });

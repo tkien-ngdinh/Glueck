@@ -109,7 +109,7 @@ Grant còn hiệu lực ở đợt B không mở được bản ghi của đợt
 
 ### Không phát URL công khai
 
-DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openContent`, kiểm quyền mỗi lần mở. Bản thật (#55) phải tải qua SDK có Auth + Storage Rules, **không** dùng `getDownloadUrl()` (token bearer dài hạn). Phần đã tải về máy không thể thu hồi từ xa; consumer lưu tạm phải tự dọn khi nhận `AccessChangedEvent` hoặc khi đăng xuất (`SessionCleanupRegistry`).
+DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openContent`, kiểm quyền mỗi lần mở. Bản `EMULATOR` (#55) tải qua SDK có Auth + Storage Rules; bản `FIREBASE` (#130) tải qua proxy của Render có Firebase ID token, **không** dùng `getDownloadUrl()` (token bearer dài hạn). Phần đã tải về máy không thể thu hồi từ xa; consumer lưu tạm phải tự dọn khi nhận `AccessChangedEvent` hoặc khi đăng xuất (`SessionCleanupRegistry`).
 
 ## 4. Revision, idempotency và lỗi
 
@@ -132,7 +132,9 @@ DTO không có URL hay đường dẫn Storage. Tệp chỉ đọc qua `openCont
 | Input trắng, tệp rỗng, scope không hợp với loại, lệch revision | `Conflict` |
 | Được phép nhưng không có hồ sơ / entry / revision đó | `NotFound` |
 | Không đọc được stream đầu vào | `Retryable` |
-| `EMULATOR` / `FIREBASE`: timeline kênh `CARE_CHAT`, và tài liệu theo `HOUSEHOLD_INVENTORY` / `SHARED_ASSETS` / `CARE_CHAT` | `NotFound` |
+| `EMULATOR` / `FIREBASE`: timeline kênh `CARE_CHAT` | `NotFound` |
+| `FIREBASE`: định dạng ngoài JPEG, PNG, WebP, HEIC, PDF, text; hoặc tệp quá 10 MB | `Conflict` |
+| `FIREBASE`: bytes tải về hoặc biên nhận tải lên không khớp SHA-256 | `Retryable` |
 
 ## 5. Fake
 
@@ -180,6 +182,9 @@ timelineAdapter.publish(
 - Gửi lại sau khi byte đã lưu mà metadata chưa xong: nếu object hiện có khớp SHA-256 thì chỉ hoàn tất metadata, không ghi đè; không khớp → `Retryable`.
 - Đổi phiên giữa chừng: T01 đánh dấu "đang đổi phiên" (`SessionCleanupRegistry.duringTransition`) **trước** khi chạy dọn dẹp; từ lúc đó C01 từ chối mọi thao tác mới (`Forbidden`) ngay từ đầu `guarded`, trước cả khi gọi AccessChecker hay lấy giờ máy chủ. Handler của C01 hủy việc đang chạy (kể cả `UploadTask`, đợi task dừng hẳn), rồi **đợi các lệnh ghi đã gửi đi được xác nhận** (tối đa 15 giây) trước khi T01 đóng phiên Firebase; mỗi giao dịch Firestore còn kiểm lại phiên ngay trong bước ghi. Không ghi bù `FAILED` sau khi phiên đã đóng. Khe hở còn lại: nếu hết 15 giây (ví dụ mất mạng) mà lệnh ghi chưa được xác nhận thì handler `c01-pending-writes` **báo lỗi trong `CleanupReport`** (hiện ở `lastCleanup`, không báo "sạch"); T01 vẫn đóng phiên vì đăng xuất không được treo, và lệnh đó có thể đến server sau đó (SDK không thu hồi được); server từ chối mọi lệnh sau đó vì token đã mất.
 - Thay tệp khi revision trước còn `UPLOADING`: trả `Busy`; quá 10 phút coi là bỏ dở, đánh dấu `FAILED` rồi mới thêm revision mới. Rules cũng không cho thêm revision khi revision trước còn `UPLOADING`.
+- **Bytes ở `FIREBASE` (#130):** `RenderSupabaseDocumentRemote` gửi qua `POST /storage/upload` và đọc qua `POST /storage/download` (`mode: "proxy"`) của Render; bucket Supabase để riêng tư, app không giữ khóa Supabase. Metadata vẫn ở Firestore. ID tệp là `c01.{documentId}@{revision}`; khi một lần tải dở giữ chỗ ID đó, app dùng `.r1`, `.r2`. SHA-256 được so ở cả lúc gửi và lúc mở.
+- **Đủ 7 phạm vi (#130):** tài liệu nằm ở `profiles|households|care_chat_channels/{targetId}/documents/{documentId}`, và `document_index` ghi `scope` cùng `targetId`. `CARE_CHAT` xét qua `ChannelAccessChecker` và Rules theo thành viên kênh. `documents()` của một kênh chỉ trả tệp do chính actor tạo; người khác mở tệp bằng `documentId` sau khi tin nhắn được công bố.
+- **Giới hạn của #130:** ở `EMULATOR`, `storage.rules` chưa mở đường dẫn hộ gia đình và kênh chat nên bytes của ba phạm vi mới chỉ chạy với `FIREBASE`. Chưa có mã nào ghi `published_sources`, nên thành viên khác chưa mở được tệp chat cho tới khi C25 công bố nguồn. Server không trả bytes của tài liệu dùng chung cho grant gắn đợt hoặc `EXTERNAL_HELPER`.
 - Giới hạn đã biết: bộ nhớ đệm đĩa của Firestore không bị xóa khi đăng xuất (mọi lần đọc dùng `Source.SERVER`); Rules Storage không chặn tuyệt đối việc ghi đè một revision (chặn bằng checksum khi đọc).
 
 ## 6. Điểm cần consumer xác nhận
