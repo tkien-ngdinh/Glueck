@@ -40,6 +40,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.glueck.app.MainActivity
 import com.glueck.app.R
+import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.navigation.ScreenId
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -55,8 +56,39 @@ import javax.inject.Singleton
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface WidgetGlanceEntryPoint {
+    fun authRepository(): AuthRepository
     fun configStore(): WidgetConfigStore
     fun snapshotBuilder(): WidgetSnapshotBuilder
+}
+
+internal fun resolveRenderedWidgetSnapshot(
+    appWidgetId: Int,
+    config: WidgetConfiguration?,
+    storedSnapshot: WidgetSnapshot?,
+    sessionSignedIn: Boolean,
+    snapshotBuilder: WidgetSnapshotBuilder,
+): WidgetSnapshot {
+    val layoutStyle = config?.layoutStyle ?: storedSnapshot?.layoutStyle ?: WidgetLayoutStyle.WIDE
+    if (!sessionSignedIn) {
+        return snapshotBuilder.lockedSnapshot(
+            appWidgetId = appWidgetId,
+            layoutStyle = layoutStyle,
+            state = WidgetSnapshotState.LOCKED_SIGNED_OUT,
+        )
+    }
+    if (
+        config == null ||
+        storedSnapshot == null ||
+        storedSnapshot.state == WidgetSnapshotState.LOCKED_SIGNED_OUT ||
+        storedSnapshot.state == WidgetSnapshotState.LOCKED_NO_ACCESS
+    ) {
+        return snapshotBuilder.lockedSnapshot(
+            appWidgetId = appWidgetId,
+            layoutStyle = layoutStyle,
+            state = WidgetSnapshotState.NEEDS_CONFIG,
+        )
+    }
+    return snapshotBuilder.markStaleIfExpired(storedSnapshot)
 }
 
 /**
@@ -80,12 +112,14 @@ class GlueckHomeAppWidget : GlanceAppWidget() {
 
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val config = configStore.getConfiguration(appWidgetId)
-        val rawSnapshot = configStore.getSnapshot(appWidgetId) ?: snapshotBuilder.lockedSnapshot(
+        val storedSnapshot = configStore.getSnapshot(appWidgetId)
+        val snapshot = resolveRenderedWidgetSnapshot(
             appWidgetId = appWidgetId,
-            layoutStyle = config?.layoutStyle ?: WidgetLayoutStyle.WIDE,
-            state = WidgetSnapshotState.NEEDS_CONFIG,
+            config = config,
+            storedSnapshot = storedSnapshot,
+            sessionSignedIn = entry.authRepository().currentSession.value.isSignedIn,
+            snapshotBuilder = snapshotBuilder,
         )
-        val snapshot = snapshotBuilder.markStaleIfExpired(rawSnapshot)
         val hideSensitive = config?.hideSensitiveDetails ?: true
 
         provideContent {
@@ -162,7 +196,9 @@ private fun LockedWidgetSurface(
     context: Context,
     snapshot: WidgetSnapshot,
 ) {
-    val openIntent = if (snapshot.state == WidgetSnapshotState.NEEDS_CONFIG) {
+    val needsReconfig = snapshot.state == WidgetSnapshotState.NEEDS_CONFIG ||
+        snapshot.state == WidgetSnapshotState.LOCKED_NO_ACCESS
+    val openIntent = if (needsReconfig) {
         Intent(context, GlueckWidgetConfigActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, snapshot.appWidgetId)
@@ -173,12 +209,12 @@ private fun LockedWidgetSurface(
         }
     }
 
-    val title = if (snapshot.state == WidgetSnapshotState.NEEDS_CONFIG) {
+    val title = if (needsReconfig) {
         context.getString(R.string.g5_widget_config_title)
     } else {
         context.getString(R.string.g5_widget_locked_title)
     }
-    val subtitle = if (snapshot.state == WidgetSnapshotState.NEEDS_CONFIG) {
+    val subtitle = if (needsReconfig) {
         context.getString(R.string.g5_widget_reconfig_desc)
     } else {
         context.getString(R.string.g5_widget_locked_desc)
@@ -189,7 +225,7 @@ private fun LockedWidgetSurface(
             .fillMaxSize()
             .cornerRadius(24.dp)
             .background(WidgetColors.surface)
-            .padding(14.dp),
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -199,8 +235,9 @@ private fun LockedWidgetSurface(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             ),
+            maxLines = 1,
         )
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.height(4.dp))
         Text(
             text = title,
             style = TextStyle(
@@ -219,9 +256,9 @@ private fun LockedWidgetSurface(
             ),
             maxLines = 2,
         )
-        Spacer(modifier = GlanceModifier.height(10.dp))
+        Spacer(modifier = GlanceModifier.defaultWeight())
         WidgetPillButton(
-            label = if (snapshot.state == WidgetSnapshotState.NEEDS_CONFIG) {
+            label = if (needsReconfig) {
                 context.getString(R.string.g5_widget_home_card_action)
             } else {
                 context.getString(R.string.g5_widget_open_app)
@@ -247,7 +284,7 @@ private fun CompactWidgetSurface(
             .fillMaxSize()
             .cornerRadius(24.dp)
             .background(WidgetColors.surface)
-            .padding(12.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Row(
@@ -261,27 +298,36 @@ private fun CompactWidgetSurface(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 ),
+                maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
             )
-            if (timeUpdated.isNotEmpty()) {
+            if (timeUpdated.isNotEmpty() || snapshot.isStale) {
+                val badgeLabel = when {
+                    snapshot.isStale && timeUpdated.isNotEmpty() ->
+                        context.getString(R.string.g5_widget_stale_short, timeUpdated)
+                    snapshot.isStale ->
+                        context.getString(R.string.g5_widget_stale_banner)
+                    else -> timeUpdated
+                }
                 Box(
                     modifier = GlanceModifier
                         .cornerRadius(999.dp)
-                        .background(WidgetColors.brandBg)
+                        .background(if (snapshot.isStale) WidgetColors.warnBg else WidgetColors.brandBg)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
-                        text = timeUpdated,
+                        text = badgeLabel,
                         style = TextStyle(
-                            color = WidgetColors.brandFg,
+                            color = if (snapshot.isStale) WidgetColors.warnFg else WidgetColors.brandFg,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                         ),
+                        maxLines = 1,
                     )
                 }
             }
         }
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.height(2.dp))
         Text(
             text = snapshot.profileLabel,
             style = TextStyle(
@@ -295,7 +341,7 @@ private fun CompactWidgetSurface(
             text = snapshot.nextTimeLabel ?: snapshot.primaryHeadline,
             style = TextStyle(
                 color = WidgetColors.textPrimary,
-                fontSize = if (snapshot.nextTimeLabel != null) 20.sp else 14.sp,
+                fontSize = if (snapshot.nextTimeLabel != null) 18.sp else 14.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
@@ -334,7 +380,7 @@ private fun WideWidgetSurface(
             .fillMaxSize()
             .cornerRadius(24.dp)
             .background(WidgetColors.surface)
-            .padding(10.dp),
+            .padding(8.dp),
     ) {
         // Inset teal header banner matching Figma V2 C13-WIDGET
         Row(
@@ -342,7 +388,7 @@ private fun WideWidgetSurface(
                 .fillMaxWidth()
                 .cornerRadius(16.dp)
                 .background(WidgetColors.bannerBg)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = GlanceModifier.defaultWeight()) {
@@ -386,7 +432,7 @@ private fun WideWidgetSurface(
             }
         }
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(4.dp))
 
         Row(
             modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -420,7 +466,7 @@ private fun WideWidgetSurface(
         }
 
         if (snapshot.isStale) {
-            Spacer(modifier = GlanceModifier.height(6.dp))
+            Spacer(modifier = GlanceModifier.height(4.dp))
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
@@ -477,7 +523,7 @@ private fun WidgetPillButton(
 ) {
     Box(
         modifier = modifier
-            .height(36.dp)
+            .height(44.dp)
             .cornerRadius(999.dp)
             .background(bg)
             .clickable(actionStartActivity(intent))

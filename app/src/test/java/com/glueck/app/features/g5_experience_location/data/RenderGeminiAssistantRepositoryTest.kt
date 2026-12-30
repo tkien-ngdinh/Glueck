@@ -188,8 +188,24 @@ class RenderGeminiAssistantRepositoryTest {
         assertNotNull(okMsg.pendingAction)
 
         val riskyMsg = repo().ask("u1", "p1", "Hôm nay uống gấp đôi liều được không?").getOrThrow()
+        assertEquals(1, gatewayCalls)
+        assertFalse(riskyMsg.isAiGenerated)
         assertNull(riskyMsg.pendingAction)
         assertTrue(riskyMsg.safetyFiltered)
+    }
+
+    @Test
+    fun dropsExpiredProposalWithoutMarkingSafetyFiltered() = runTest {
+        val validResponse = nextGatewayResponse.getOrThrow()
+        nextGatewayResponse = Result.success(
+            validResponse.copy(
+                actionProposal = validResponse.actionProposal?.copy(expiresAtEpochMillis = now - 5_000L),
+            ),
+        )
+        val msg = repo().ask("u1", "p1", "Kiểm tra nhắc thuốc tối nay giúp tôi").getOrThrow()
+        assertNull(msg.pendingAction)
+        assertFalse(msg.safetyFiltered)
+        assertEquals(1, gatewayCalls)
     }
 
     @Test

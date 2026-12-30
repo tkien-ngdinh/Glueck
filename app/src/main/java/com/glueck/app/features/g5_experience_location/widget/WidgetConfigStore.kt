@@ -2,6 +2,7 @@ package com.glueck.app.features.g5_experience_location.widget
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.glueck.app.core.navigation.ScreenId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -76,7 +77,7 @@ class SharedPreferencesWidgetConfigStore @Inject constructor(
             put("showEmergencyContactButton", config.showEmergencyContactButton)
             put("updatedAtEpochMillis", config.updatedAtEpochMillis)
         }
-        prefs.edit().putString(configKey(config.appWidgetId), json.toString()).apply()
+        prefs.edit { putString(configKey(config.appWidgetId), json.toString()) }
     }
 
     override fun getConfiguration(appWidgetId: Int): WidgetConfiguration? =
@@ -104,37 +105,37 @@ class SharedPreferencesWidgetConfigStore @Inject constructor(
             put("lastUpdatedEpochMillis", snapshot.lastUpdatedEpochMillis)
             put("isStale", snapshot.isStale)
         }
-        prefs.edit().putString(snapshotKey(snapshot.appWidgetId), json.toString()).apply()
+        prefs.edit { putString(snapshotKey(snapshot.appWidgetId), json.toString()) }
     }
 
     override fun getSnapshot(appWidgetId: Int): WidgetSnapshot? =
         prefs.getString(snapshotKey(appWidgetId), null)?.let(::parseSnapshot)
 
     override fun deleteWidget(appWidgetId: Int) {
-        prefs.edit()
-            .remove(configKey(appWidgetId))
-            .remove(snapshotKey(appWidgetId))
-            .apply()
+        prefs.edit {
+            remove(configKey(appWidgetId))
+            remove(snapshotKey(appWidgetId))
+        }
     }
 
     override fun clearAllForAccount(accountId: String) {
-        val editor = prefs.edit()
-        getAllConfigurations()
-            .filter { it.accountId == accountId }
-            .forEach { editor.remove(configKey(it.appWidgetId)) }
-        prefs.all.entries
-            .filter { it.key.startsWith(SNAPSHOT_PREFIX) }
-            .forEach { (key, value) ->
-                val snap = (value as? String)?.let(::parseSnapshot)
-                if (snap?.accountId == accountId) {
-                    editor.remove(key)
+        prefs.edit {
+            getAllConfigurations()
+                .filter { it.accountId == accountId }
+                .forEach { remove(configKey(it.appWidgetId)) }
+            prefs.all.entries
+                .filter { it.key.startsWith(SNAPSHOT_PREFIX) }
+                .forEach { (key, value) ->
+                    val snap = (value as? String)?.let(::parseSnapshot)
+                    if (snap?.accountId == accountId) {
+                        remove(key)
+                    }
                 }
-            }
-        editor.apply()
+        }
     }
 
     override fun clearAll() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     private fun parseConfiguration(raw: String): WidgetConfiguration? = try {

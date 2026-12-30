@@ -2184,6 +2184,7 @@ trước khi chuyển ca.</string>
     <string name="g5_widget_masked_chip">Đã ẩn tên thuốc</string>
     <string name="g5_widget_updated_at">Cập nhật lúc %1$s</string>
     <string name="g5_widget_stale_banner">Dữ liệu cũ hơn 30 phút - Chạm để cập nhật</string>
+    <string name="g5_widget_stale_short">Cũ - %1$s</string>
     <string name="g5_widget_locked_title">Đã ẩn thông tin sức khỏe</string>
     <string name="g5_widget_locked_desc">Đăng nhập Glueck để xem lịch nhắc của bạn</string>
     <string name="g5_widget_reconfig_desc">Chạm để cấu hình hồ sơ hiển thị</string>
@@ -2202,6 +2203,7 @@ trước khi chuyển ca.</string>
     <string name="g5_s14_voice_review_hint">Nội dung giọng nói được điền sẵn để bạn sửa trước khi gửi</string>
     <string name="g5_s14_voice_unavailable">Thiết bị chưa hỗ trợ nhận dạng giọng nói, hãy nhập chữ.</string>
     <string name="g5_s14_voice_permission_denied">Cần quyền micro để nhập bằng giọng nói.</string>
+    <string name="g5_s14_tts_unavailable">Thiết bị chưa có giọng đọc tiếng Việt. Bạn vẫn có thể đọc câu trả lời trên màn hình.</string>
     <string name="g5_s14_voice_no_match">Không nghe rõ, hãy thử nói lại hoặc nhập chữ.</string>
     <string name="g5_s14_voice_error">Không thể ghi âm lúc này, hãy nhập chữ.</string>
     <string name="g5_s14_consent_off_status">Quyền xử lý AI đang tắt</string>

@@ -2,12 +2,14 @@ package com.glueck.app.features.g5_experience_location.data
 
 import com.glueck.app.core.contracts.AiDataCleanupRegistry
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.PrivacyConsentProvider
 import com.glueck.app.core.database.ArticleAiSummaryEntity
 import com.glueck.app.core.database.ArticleReadHistoryEntity
 import com.glueck.app.core.database.ArticleReadingStateEntity
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.CareArticleEntity
 import com.glueck.app.core.database.TopicPreferenceEntity
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import kotlinx.coroutines.test.runTest
@@ -21,6 +23,7 @@ import org.junit.Test
 class ArticleAiSummaryCacheTest {
 
     private var gatewayCalls = 0
+    private var consentResult: Result<Boolean> = Result.success(true)
     private val dao = FakeSummaryDao()
     private val baseArticle = TrustedArticle(
         articleId = "art-01",
@@ -65,6 +68,9 @@ class ArticleAiSummaryCacheTest {
                 gatewayCalls++
                 return nextGatewayResult(request)
             }
+        },
+        privacyConsentProvider = object : PrivacyConsentProvider {
+            override suspend fun aiConsent(): Result<Boolean> = consentResult
         },
         clock = { 1_800_000_000_000L },
     )
@@ -126,6 +132,35 @@ class ArticleAiSummaryCacheTest {
         val report = registry.clearAll("u1")
         assertEquals(1, report.removedItems)
         assertNull(repository.getCachedSummary(baseArticle, "vi"))
+    }
+
+    @Test
+    fun blocksRemoteSummaryWithAiConsentRequiredWhenConsentDisabledOrFailing() = runTest {
+        val repository = repo()
+
+        consentResult = Result.success(false)
+        assertTrue(repository.summarizeArticle(baseArticle, "vi").exceptionOrNull() is AiConsentRequiredException)
+        assertEquals(0, gatewayCalls)
+
+        consentResult = Result.failure(IllegalStateException("boom"))
+        assertTrue(repository.summarizeArticle(baseArticle, "vi").exceptionOrNull() is AiConsentRequiredException)
+        assertEquals(0, gatewayCalls)
+
+        consentResult = Result.success(true)
+        val generated = repository.summarizeArticle(baseArticle, "vi").getOrThrow()
+        assertFalse(generated.fromCache)
+        assertEquals(1, gatewayCalls)
+
+        consentResult = Result.success(false)
+        val cached = repository.summarizeArticle(baseArticle, "vi", forceRefresh = false).getOrThrow()
+        assertTrue(cached.fromCache)
+        assertEquals(1, gatewayCalls)
+
+        assertTrue(
+            repository.summarizeArticle(baseArticle, "vi", forceRefresh = true).exceptionOrNull()
+                is AiConsentRequiredException,
+        )
+        assertEquals(1, gatewayCalls)
     }
 
     private class FakeSummaryDao : CareArticleDao {

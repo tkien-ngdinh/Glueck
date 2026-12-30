@@ -22,8 +22,8 @@ import javax.inject.Singleton
 
 /**
  * Abstraction bridging [GlueckWidgetCoordinator] to the Glance AppWidget UI surface.
- * Phase 1 binds [NoOpWidgetSurfaceRefresher]; Phase 2 replaces it with `GlueckHomeAppWidget().updateAll(context)`
- * once the Figma-approved Glance composable layout is added.
+ * Production binds [GlanceWidgetSurfaceRefresher], which invokes `GlueckHomeAppWidget().updateAll(context)`;
+ * unit tests may substitute [NoOpWidgetSurfaceRefresher].
  */
 interface WidgetSurfaceRefresher {
     suspend fun pushUpdateToAllWidgets()

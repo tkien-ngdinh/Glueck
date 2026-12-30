@@ -230,4 +230,53 @@ class WidgetSnapshotBuilderTest {
         val deniedRoute = verifier.verify(PendingWidgetOpen(42, ScreenId.S12, "p-owned", "u-owner"))
         assertEquals(ScreenId.S13, deniedRoute?.screenId)
     }
+
+    @Test
+    fun resolveRenderedWidgetSnapshotRecoversFromLogoutLockToNeedsConfigAfterReLogin() {
+        val snapBuilder = builder()
+        val lockedSignedOut = snapBuilder.lockedSnapshot(
+            appWidgetId = 7,
+            layoutStyle = WidgetLayoutStyle.COMPACT,
+            state = WidgetSnapshotState.LOCKED_SIGNED_OUT,
+        )
+        val signedOutRendered = resolveRenderedWidgetSnapshot(
+            appWidgetId = 7,
+            config = null,
+            storedSnapshot = lockedSignedOut,
+            sessionSignedIn = false,
+            snapshotBuilder = snapBuilder,
+        )
+        assertEquals(WidgetSnapshotState.LOCKED_SIGNED_OUT, signedOutRendered.state)
+
+        val reLoginAfterLogout = resolveRenderedWidgetSnapshot(
+            appWidgetId = 7,
+            config = null,
+            storedSnapshot = lockedSignedOut,
+            sessionSignedIn = true,
+            snapshotBuilder = snapBuilder,
+        )
+        assertEquals(WidgetSnapshotState.NEEDS_CONFIG, reLoginAfterLogout.state)
+        assertEquals(WidgetLayoutStyle.COMPACT, reLoginAfterLogout.layoutStyle)
+
+        val cfg = WidgetConfiguration(
+            appWidgetId = 7,
+            accountId = "u-owner",
+            profileId = "p-shared",
+            profileDisplayName = "Shared",
+            layoutStyle = WidgetLayoutStyle.WIDE,
+        )
+        val revokedSnapshot = snapBuilder.lockedSnapshot(
+            appWidgetId = 7,
+            layoutStyle = WidgetLayoutStyle.WIDE,
+            state = WidgetSnapshotState.LOCKED_NO_ACCESS,
+        )
+        val revokedRecovered = resolveRenderedWidgetSnapshot(
+            appWidgetId = 7,
+            config = cfg,
+            storedSnapshot = revokedSnapshot,
+            sessionSignedIn = true,
+            snapshotBuilder = snapBuilder,
+        )
+        assertEquals(WidgetSnapshotState.NEEDS_CONFIG, revokedRecovered.state)
+    }
 }

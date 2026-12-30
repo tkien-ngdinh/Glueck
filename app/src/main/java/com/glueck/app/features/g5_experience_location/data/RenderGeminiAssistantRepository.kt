@@ -94,6 +94,21 @@ class RenderGeminiAssistantRepository internal constructor(
         val now = clock()
         val lang = languageProvider()
         val isClinicalRisk = ActionProposalValidator.isClinicalRiskQuery(trimmedQuery)
+        if (isClinicalRisk) {
+            return Result.success(
+                AssistantMessage(
+                    messageId = "safety-$now",
+                    isFromUser = false,
+                    text = buildSafeReplyText(rawReply = "", language = lang, clinicalRisk = true),
+                    timestampEpochMillis = now,
+                    pendingAction = null,
+                    actionConfirmed = null,
+                    isAiGenerated = false,
+                    isSimulated = false,
+                    safetyFiltered = true,
+                ),
+            )
+        }
         val minimalContext = buildMinimalContext(actorId, profileId, now)
 
         val response = aiGatewayClient.requestAssistant(
@@ -129,7 +144,7 @@ class RenderGeminiAssistantRepository internal constructor(
                 actionConfirmed = null,
                 isAiGenerated = true,
                 isSimulated = false,
-                safetyFiltered = response.safetyFiltered || isClinicalRisk || validation.rejectedReason != null,
+                safetyFiltered = response.safetyFiltered,
             ),
         )
     }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,7 +144,7 @@ fun AssistantRoute(
             ttsSpeaker.stop()
             voiceController.startListening(voiceLanguageTag)
         } else {
-            voiceController.clearError()
+            voiceController.reportPermissionDenied()
         }
     }
 
@@ -172,16 +173,21 @@ fun AssistantRoute(
         viewModel.stopSpeaking()
     }
 
-    LaunchedEffect(speakingMessageId, state) {
+    val latestState by rememberUpdatedState(state)
+    val latestVoiceLanguageTag by rememberUpdatedState(voiceLanguageTag)
+    LaunchedEffect(speakingMessageId) {
         val targetId = speakingMessageId
         if (targetId == null) {
             ttsSpeaker.stop()
         } else {
-            val messages = (state as? UiState.Success)?.data.orEmpty()
+            val messages = (latestState as? UiState.Success)?.data.orEmpty()
             val msg = messages.firstOrNull { it.messageId == targetId }
             if (msg != null) {
-                val started = ttsSpeaker.speak(msg.text, targetId, voiceLanguageTag)
-                if (!started) viewModel.stopSpeaking(targetId)
+                val started = ttsSpeaker.speak(msg.text, targetId, latestVoiceLanguageTag)
+                if (!started) {
+                    viewModel.stopSpeaking(targetId)
+                    viewModel.reportTtsUnavailable()
+                }
             } else {
                 viewModel.stopSpeaking(targetId)
             }

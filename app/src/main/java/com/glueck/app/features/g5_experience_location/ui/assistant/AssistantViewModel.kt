@@ -203,13 +203,21 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun toggleSpeak(messageId: String) {
-        _speakingMessageId.value = if (_speakingMessageId.value == messageId) null else messageId
+        val next = if (_speakingMessageId.value == messageId) null else messageId
+        if (next != null && _errorRes.value == R.string.g5_s14_tts_unavailable) {
+            _errorRes.value = null
+        }
+        _speakingMessageId.value = next
     }
 
     fun stopSpeaking(utteranceId: String? = null) {
         if (utteranceId == null || _speakingMessageId.value == utteranceId) {
             _speakingMessageId.value = null
         }
+    }
+
+    fun reportTtsUnavailable() {
+        _errorRes.value = R.string.g5_s14_tts_unavailable
     }
 
     /** Executes the proposed action ONLY after explicit user confirmation on the confirmation card. */

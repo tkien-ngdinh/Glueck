@@ -1,6 +1,7 @@
 package com.glueck.app.features.g5_experience_location.data
 
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.PrivacyConsentProvider
 import com.glueck.app.core.database.ArticleAiSummaryEntity
 import com.glueck.app.core.database.ArticleReadHistoryEntity
 import com.glueck.app.core.database.ArticleReadingStateEntity
@@ -8,6 +9,7 @@ import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.CareArticleEntity
 import com.glueck.app.core.database.TopicPreferenceEntity
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
 import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ArticleReadingState
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
@@ -118,12 +120,17 @@ class FirestoreCareArticleRemoteGateway @Inject constructor(
     }
 }
 
+private object AlwaysAllowPrivacyConsentProvider : PrivacyConsentProvider {
+    override suspend fun aiConsent(): Result<Boolean> = Result.success(true)
+}
+
 @Singleton
 class FirestoreCareArticleRepository internal constructor(
     private val careArticleDao: CareArticleDao,
     private val remote: CareArticleRemoteGateway,
     private val seedFallback: FakeTrustedReadingRepository,
     private val aiGatewayClient: AiGatewayClient = NoOpAiGatewayClient,
+    private val privacyConsentProvider: PrivacyConsentProvider = AlwaysAllowPrivacyConsentProvider,
     private val clock: () -> Long,
 ) : TrustedReadingRepository {
 
@@ -133,11 +140,13 @@ class FirestoreCareArticleRepository internal constructor(
         remote: CareArticleRemoteGateway,
         seedFallback: FakeTrustedReadingRepository,
         aiGatewayClient: AiGatewayClient,
+        privacyConsentProvider: PrivacyConsentProvider,
     ) : this(
         careArticleDao = careArticleDao,
         remote = remote,
         seedFallback = seedFallback,
         aiGatewayClient = aiGatewayClient,
+        privacyConsentProvider = privacyConsentProvider,
         clock = { System.currentTimeMillis() },
     )
 
@@ -301,6 +310,12 @@ class FirestoreCareArticleRepository internal constructor(
         val lang = if (language == "en") "en" else "vi"
         if (!forceRefresh) {
             getCachedSummary(article, lang)?.let { return Result.success(it) }
+        }
+
+        // C16 consent gate: fail closed on both `false` and `Result.failure`.
+        val consented = privacyConsentProvider.aiConsent().getOrDefault(false)
+        if (!consented) {
+            return Result.failure(AiConsentRequiredException())
         }
 
         val normalizedBody = Normalizer.normalize(article.body, Normalizer.Form.NFC).trim()

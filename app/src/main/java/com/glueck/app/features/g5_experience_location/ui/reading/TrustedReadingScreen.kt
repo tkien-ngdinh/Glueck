@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -145,15 +146,17 @@ fun TrustedReadingRoute(
         }
     }
 
-    LaunchedEffect(speakingId, state, aiSummaries) {
+    val latestState by rememberUpdatedState(state)
+    val latestAiSummaries by rememberUpdatedState(aiSummaries)
+    LaunchedEffect(speakingId) {
         val targetId = speakingId
         if (targetId == null) {
             ttsSpeaker.stop()
         } else {
-            val articles = (state as? UiState.Success)?.data.orEmpty()
+            val articles = (latestState as? UiState.Success)?.data.orEmpty()
             val article = articles.firstOrNull { it.articleId == targetId }
             if (article != null) {
-                val aiNote = aiSummaries[article.articleId]?.summaryText.orEmpty()
+                val aiNote = latestAiSummaries[article.articleId]?.summaryText.orEmpty()
                 val speechText = listOf(article.title, aiNote.ifBlank { article.summary }, article.body)
                     .filter { it.isNotBlank() }
                     .joinToString(". ")

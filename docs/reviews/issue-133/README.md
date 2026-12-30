@@ -39,11 +39,11 @@ Xem [device_env.txt](visual-review/device_env.txt):
 | Hạng mục | Kết quả | Chi tiết |
 | --- | --- | --- |
 | `./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest` | **PASS** | `BUILD SUCCESSFUL` (`0` lỗi, **`0` cảnh báo compiler**) |
-| Unit tests (`:app:testDebugUnitTest`) | **PASS** | **`635/635`** (`77` suite, `0` fail, `0` error, `0` skip); riêng `g5_experience_location`: **`100/100`** |
-| Lint (`:app:lintDebug`) | **PASS** | **`0` error** (toàn repo: `359` warning, `4` note; riêng `g5_experience_location`: `9` warning không chặn: `1` `AppBundleLocaleChanges`, `8` `UseKtx`) |
+| Unit tests (`:app:testDebugUnitTest`) | **PASS** | **`638/638`** (`77` suite, `0` fail, `0` error, `0` skip); riêng `g5_experience_location`: **`103/103`** |
+| Lint (`:app:lintDebug`) | **PASS** | **`0` error** (toàn repo: `354` warning, `4` note; riêng `g5_experience_location`: `4` warning không chặn: `1` `AppBundleLocaleChanges`, `3` `UseKtx`) |
 | `G5RouteCaptureTest` (`S13`, `S14`, `S15`) | **PASS** | `OK (12 tests)` trong `50.91s` — **16 PNG** |
-| `G5RouteCaptureTest#acceptC15TrustedReadingFlows` | **PASS** | `OK (1 test)` trong `12.98s` — [c15_acceptance.log](c15_acceptance.log) |
-| `Issue133StatesCaptureTest` (`S14-CONSENT-OFF`, `S14-MEDICAL-REFUSAL`, `S15-AI-SUMMARY`, `C13-WIDGET-CONFIG`) | **PASS** | `OK (14 tests)` trong `59.35s` — **14 PNG** — [states_capture.log](states_capture.log) |
+| `G5RouteCaptureTest#acceptC15TrustedReadingFlows` | **PASS** | `OK (1 test)` trong `12.73s` — [c15_acceptance.log](c15_acceptance.log) |
+| `Issue133StatesCaptureTest` (`S14-CONSENT-OFF`, `S14-MEDICAL-REFUSAL`, `S15-AI-SUMMARY`, `C13-WIDGET-CONFIG`) | **PASS** | `OK (14 tests)` trong `89.30s` — **14 PNG** — [states_capture.log](states_capture.log) |
 | `GlueckDatabaseMigrationTest` (Room v2 → v5) | **PASS** | `OK (1 test)` trong `0.206s` — [migration_test.log](migration_test.log) |
 | Security & copy grep | **PASS** | `0` hit cho `UnavailableVietnameseAssistantRepository`, `0` hit cho `GEMINI_API_KEY`, `0` dấu `·` trong `widget/`, `ui/assistant/`, `ui/reading/` |
 
@@ -58,7 +58,14 @@ Xem [device_env.txt](visual-review/device_env.txt):
 3. **`GlueckWidgetConfigActivity` đồng bộ theme trong app:**
    - Inject `ThemeModeManager` để màn cấu hình widget đổi Sáng/Tối đồng bộ với cài đặt trong ứng dụng (không chỉ theo `isSystemInDarkTheme()`).
 4. **Hồi quy `androidTest` cũ:**
-   - Cập nhật `Issue127EmulatorEvidenceTest.kt` truyền `NoOpAiGatewayClient` cho constructor `FirestoreCareArticleRepository`.
+   - Cập nhật `Issue127EmulatorEvidenceTest.kt` truyền `NoOpAiGatewayClient` và `object : PrivacyConsentProvider` tường minh cho constructor `FirestoreCareArticleRepository`.
+5. **Bản vá củng cố sau tự re-review PR `#145`:**
+   - **C15 C16 consent gate (`FirestoreCareArticleSource.kt`):** kiểm tra `PrivacyConsentProvider.aiConsent()` fail-closed (`AiConsentRequiredException`) trước khi gọi Render AI (vẫn trả bản cache Room hợp lệ khi `!forceRefresh`). Thêm test hồi quy trong `ArticleAiSummaryCacheTest.kt`.
+   - **C13 widget re-login & `LOCKED_NO_ACCESS` (`GlueckHomeAppWidget.kt`):** thêm `resolveRenderedWidgetSnapshot(...)` đọc phiên đăng nhập hiện tại từ `AuthRepository` để chuyển widget sau đăng xuất/đăng nhập lại (hoặc mất quyền) về `NEEDS_CONFIG` mở `GlueckWidgetConfigActivity`; thêm stale badge trên Compact `2×2` (`g5_widget_stale_short`) và nâng chiều cao `WidgetPillButton` lên `44.dp`. Thêm test hồi quy trong `WidgetSnapshotBuilderTest.kt`.
+   - **TTS & giọng nói (`G5TtsSpeaker.kt`, `AssistantScreen.kt`, `TrustedReadingScreen.kt`, `AssistantVoiceController.kt`, `AssistantViewModel.kt`):** gọi `onUtteranceFinished` trên main thread cả khi mất `AudioFocus`; đổi `LaunchedEffect` sang khóa `speakingMessageId` / `speakingId` kèm `rememberUpdatedState` để tránh đọc lại từ đầu khi state cập nhật; hiện thông báo khi bị từ chối quyền micro hoặc thiếu TTS (`g5_s14_tts_unavailable`).
+   - **C14 QA-06 (`RenderGeminiAssistantRepository.kt`):** từ chối cục bộ ngay lập tức (0 lượt gọi mạng, chạy được ngoại tuyến) khi phát hiện câu hỏi rủi ro lâm sàng; chỉ đặt `safetyFiltered` theo cờ phản hồi Render/QA-06 chứ không bật cho lỗi kỹ thuật như đề xuất hết hạn. Thêm test hồi quy trong `RenderGeminiAssistantRepositoryTest.kt`.
+   - **Dọn dẹp (`WidgetConfigStore.kt`, `GlueckWidgetLifecycle.kt`):** chuyển 5 lời gọi `SharedPreferences.edit()` sang KTX `prefs.edit { ... }` (giảm cảnh báo `UseKtx` của G5 từ `8 → 3`) và cập nhật KDoc cũ.
+   - **Giữ nguyên `GlueckApp.kt` (`forceEnterApp = target != null`):** tránh bỏ qua cổng xác minh email/hồ sơ trong `LaunchFlow.kt`; người dùng đã đăng nhập vẫn bỏ qua splash và chờ `NavHost` gắn xong trước khi điều hướng deep-link.
 
 ---
 

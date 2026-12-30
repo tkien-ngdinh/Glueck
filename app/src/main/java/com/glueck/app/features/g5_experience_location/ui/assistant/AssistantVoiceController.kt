@@ -90,6 +90,10 @@ class AssistantVoiceController(
         }
     }
 
+    fun reportPermissionDenied() {
+        _state.value = VoiceListenState.Error(VoiceErrorReason.PERMISSION_DENIED)
+    }
+
     fun destroy() {
         runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }

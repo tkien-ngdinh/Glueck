@@ -2186,6 +2186,7 @@ before shift transfer.</string>
     <string name="g5_widget_masked_chip">Details hidden</string>
     <string name="g5_widget_updated_at">Updated %1$s</string>
     <string name="g5_widget_stale_banner">Older than 30 min - Tap to refresh</string>
+    <string name="g5_widget_stale_short">Stale - %1$s</string>
     <string name="g5_widget_locked_title">Health details hidden</string>
     <string name="g5_widget_locked_desc">Sign in to Glueck to view your reminders</string>
     <string name="g5_widget_reconfig_desc">Tap to choose a profile</string>
@@ -2204,6 +2205,7 @@ before shift transfer.</string>
     <string name="g5_s14_voice_review_hint">Voice text fills the box so you can edit before sending</string>
     <string name="g5_s14_voice_unavailable">Speech recognition is unavailable on this device. Please type instead.</string>
     <string name="g5_s14_voice_permission_denied">Microphone permission is needed for voice input.</string>
+    <string name="g5_s14_tts_unavailable">Text-to-speech is not available on this device. You can still read the response on screen.</string>
     <string name="g5_s14_voice_no_match">Could not catch that. Please try again or type.</string>
     <string name="g5_s14_voice_error">Unable to record right now. Please type instead.</string>
     <string name="g5_s14_consent_off_status">AI permission is off</string>
