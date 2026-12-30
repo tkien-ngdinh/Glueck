@@ -2186,4 +2186,11 @@ before shift transfer.</string>
         <item quantity="one">New prescription applied: %1$d medicine</item>
         <item quantity="other">New prescription applied: %1$d medicines</item>
     </plurals>
+    <string name="g2_paper_open">View photo</string>
+    <string name="g2_paper_prescription">Prescription photo</string>
+    <string name="g2_paper_receipt">Receipt photo</string>
+    <string name="g2_paper_receipt_note">Saved with the purchase of this lot</string>
+    <string name="g2_paper_follow_up">Follow-up prescription photos</string>
+    <string name="g2_paper_certificate">Vaccination certificate</string>
+    <string name="g2_paper_page">Page %1$d/%2$d</string>
 </resources>

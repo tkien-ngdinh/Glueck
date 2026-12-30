@@ -38,6 +38,7 @@ import com.glueck.app.features.g2_medication.data.TransitionReview
 import com.glueck.app.features.g2_medication.data.decide
 import com.glueck.app.features.g2_medication.data.demoDay
 import com.glueck.app.features.g2_medication.data.doseDue
+import com.glueck.app.features.g2_medication.data.evidenceSource
 import com.glueck.app.features.g2_medication.data.newTimes
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
@@ -69,6 +70,7 @@ internal fun TransitionReviewPage(
     waiting: Boolean,
     callbacks: TransitionCallbacks,
     onBack: () -> Unit,
+    paper: PaperActions? = null,
     retryPending: @Composable () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf<ReviewPage?>(null) }
@@ -167,7 +169,10 @@ internal fun TransitionReviewPage(
         TransitionLinePage(line, callbacks.draft(line), now, { callbacks.save(line, it); editing = null }) { editing = null }
     }
     when (page) {
-        ReviewPage.SOURCES -> TransitionSourcesPage(review) { page = null }
+        ReviewPage.SOURCES -> TransitionSourcesPage(review, paper) {
+            paper?.close?.invoke()
+            page = null
+        }
         ReviewPage.PREVIEW -> if (applied == null && !doseDue) {
             TransitionPreviewPage(review, callbacks, editable && missing == 0, { callbacks.apply(review); page = null }) { page = null }
         }
@@ -307,7 +312,7 @@ private fun TransitionPreviewPage(
 }
 
 @Composable
-private fun TransitionSourcesPage(review: TransitionReview, dismiss: () -> Unit) = StockPage(dismiss, chips = {}, footer = null) {
+private fun TransitionSourcesPage(review: TransitionReview, paper: PaperActions?, dismiss: () -> Unit) = StockPage(dismiss, chips = {}, footer = null) {
     StockTitle(stringResource(R.string.g2_s17_view), stringResource(R.string.g2_s17_subtitle))
     val none = listOf(stringResource(R.string.g2_no_line) to "")
     val old = review.applied?.lines?.mapNotNull { line -> line.old?.let { it to line.oldAt } }
@@ -318,6 +323,13 @@ private fun TransitionSourcesPage(review: TransitionReview, dismiss: () -> Unit)
     Gap(16)
     FieldLabel(stringResource(R.string.g2_s17_latest))
     TransitionList(new.map { it.label() to recorded(it.dosageForm) }.ifEmpty { none })
+    val kind = stringResource(R.string.g2_prescription)
+    val photos = review.sources.mapNotNull { line -> line.evidenceSource(review.profileId)?.let { PaperRow(line.product.label(), kind, it) } }
+    if (paper != null && photos.isNotEmpty()) {
+        Gap(16)
+        FieldLabel(stringResource(R.string.g2_paper_follow_up))
+        PaperCard(photos, paper)
+    }
 }
 
 /** The fact card of S17: one label and value per row. */
@@ -329,7 +341,7 @@ private fun TransitionList(rows: List<Pair<String, String>>) =
 
 // ───────────────────────────── labels ─────────────────────────────
 
-private fun MedicationProduct.label(): String =
+internal fun MedicationProduct.label(): String =
     strengthText?.trim()?.takeIf { it.isNotEmpty() && !displayName.contains(it, ignoreCase = true) }?.let { "$displayName $it" } ?: displayName
 
 private fun ChangeKind.choiceLabel(line: TransitionLine): Int =

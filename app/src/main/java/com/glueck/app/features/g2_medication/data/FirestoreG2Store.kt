@@ -508,7 +508,7 @@ internal class FirestoreG2Store @Inject constructor(
             val purchase = items.document(id).get(Source.SERVER).await()
             if (purchase.getString(G2_KIND) != PURCHASE) throw ContractError.NotFound()
             create(
-                items.document("lot-$id"),
+                items.document("$LOT_ID_PREFIX$id"),
                 mapOf(
                     G2_KIND to LOT, "purchaseId" to id, "product" to purchase.product().fields(),
                     "quantity" to quantity.stripTrailingZeros().toPlainString(),

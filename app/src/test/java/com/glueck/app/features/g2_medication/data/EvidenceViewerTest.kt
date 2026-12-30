@@ -64,22 +64,56 @@ class EvidenceViewerTest {
         val fixture = Fixture(this)
         fixture.owner()
         val saved = fixture.prescription("rx")
-        val errors = mutableListOf<Throwable>()
-        val session = fixture.viewer.session(backgroundScope) { errors += it }
+        val session = fixture.viewer.session(backgroundScope)
         runCurrent()
         session.open(saved)
         runCurrent()
         assertEquals(1, fixture.rendered.size)
-        assertEquals(0, session.preview.value?.page)
+        assertEquals(0, session.state.value?.image?.page)
 
         fixture.revokeAll()
         runCurrent()
-        assertNull(session.preview.value)
+        assertNull(session.state.value)
         session.open(saved)
         runCurrent()
-        assertNull(session.preview.value)
-        assertTrue(errors.single().toString(), errors.single() is ContractError.Forbidden)
+        assertNull(session.state.value?.image)
+        assertTrue(session.state.value.toString(), session.state.value?.error is ContractError.Forbidden)
         assertEquals("C01 was never asked for the bytes again", 1, fixture.rendered.size)
+    }
+
+    @Test
+    fun thePageStaysWhileTheNextOneLoadsAndAFailedOneClosesThePaper() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        val saved = fixture.prescription("rx")
+        val session = fixture.viewer.session(backgroundScope)
+        runCurrent()
+        session.open(saved)
+        assertEquals(OpenPaper(saved), session.state.value)
+        runCurrent()
+
+        session.page(1)
+        assertEquals("The first page is still shown", 0 to true, session.state.value?.run { image?.page to loading })
+        runCurrent()
+        assertEquals(1 to false, session.state.value?.run { image?.page to loading })
+        session.page(PAGES)
+        runCurrent()
+        assertEquals("There is no such page", 2, fixture.rendered.size)
+
+        fixture.refuseContent = true
+        session.page(0)
+        runCurrent()
+        assertNull(session.state.value?.image)
+        assertTrue(session.state.value?.error is ContractError.Network)
+        session.close()
+        assertNull(session.state.value)
+    }
+
+    @Test
+    fun onlyLotsPostedFromABillNameTheirPurchase() {
+        val lot = StockLot("lot-bill", "item", MedicationProduct("Mẫu", null, null, null), java.math.BigDecimal.ONE, "viên", 1L)
+        assertEquals("bill", lot.purchaseId)
+        assertNull(lot.copy(lotId = "demo").purchaseId)
     }
 
     @Test
@@ -117,17 +151,20 @@ class EvidenceViewerTest {
         private val checker = FakeAccessChecker()
         private val access = G2Access(DataSourceMode.FAKE, auth, checker, cleanup)
         var refuseHousehold = false
+        var refuseContent = false
         val documents = FakeProfileDocumentStore(auth, checker, FakeChannelAccessChecker(), cleanup, System::currentTimeMillis, false)
         private val c01 = object : DocumentRepository by documents {
             override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> =
                 if (refuseHousehold && request.targetId == DEMO_HOUSEHOLD_ID) Result.failure(ContractError.Network())
                 else documents.addDocument(request, content)
+            override suspend fun openContent(documentId: String, revision: Long?) =
+                if (refuseContent) Result.failure(ContractError.Network()) else documents.openContent(documentId, revision)
         }
         val evidence = G2Evidence(c01)
         val rendered = mutableListOf<ByteArray>()
         val viewer = EvidenceViewer(access, evidence) { input, page ->
             rendered += input.content.open().use { it.readBytes() }
-            CertificatePreview(emptyBitmap(), page, 1)
+            CertificatePreview(emptyBitmap(), page, PAGES)
         }
         private val saved = object : G2Repository by FakeG2Repository(FakeG2DataSource(), FakeG2MedicationReadApi(auth), evidence,
             FakeLocalReminderScheduler(), access, G2Clock()) {}
@@ -167,6 +204,10 @@ class EvidenceViewerTest {
             writes.submit(DEMO_PROFILE_ID, G2WriteCommand.Import(ImportKind.RECEIPT, MedicationProduct("Mẫu", null, null, null),
                 DEMO_HOUSEHOLD_ID, PendingEvidence("Bill", "image/png", photo), false), id)
         }
+    }
+
+    private companion object {
+        const val PAGES = 2
     }
 
     private class Memory : G2PendingStore {

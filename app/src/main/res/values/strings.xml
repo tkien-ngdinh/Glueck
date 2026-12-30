@@ -2183,4 +2183,11 @@ trước khi chuyển ca.</string>
     <plurals name="g2_timeline_transition">
         <item quantity="other">Đã áp dụng đơn mới: %1$d mục thuốc</item>
     </plurals>
+    <string name="g2_paper_open">Xem ảnh</string>
+    <string name="g2_paper_prescription">Ảnh đơn thuốc</string>
+    <string name="g2_paper_receipt">Ảnh hóa đơn</string>
+    <string name="g2_paper_receipt_note">Lưu cùng lần mua lô này</string>
+    <string name="g2_paper_follow_up">Ảnh đơn tái khám</string>
+    <string name="g2_paper_certificate">Chứng nhận tiêm</string>
+    <string name="g2_paper_page">Trang %1$d/%2$d</string>
 </resources>

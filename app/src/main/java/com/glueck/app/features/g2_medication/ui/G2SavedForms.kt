@@ -2,10 +2,8 @@ package com.glueck.app.features.g2_medication.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -17,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +25,6 @@ import com.glueck.app.core.designsystem.GlueckTheme
 import com.glueck.app.core.ui.GlueckButton
 import com.glueck.app.core.ui.GlueckTextField
 import com.glueck.app.features.g1_profile_comms.ui.common.Gap
-import com.glueck.app.features.g2_medication.data.CertificatePreview
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.IntakeAllocation
 import com.glueck.app.features.g2_medication.data.PurchaseDraft
@@ -294,36 +290,6 @@ private fun VaccinationPlanEditor(
             Text(stringResource(R.string.g2_vax_cancel_plan))
         } },
         dismissButton = { TextButton(onClick = { cancel = false }) { Text(stringResource(android.R.string.cancel)) } },
-    )
-}
-
-@Composable
-internal fun CertificateDialog(
-    preview: CertificatePreview,
-    dismiss: () -> Unit,
-    onPage: (Int) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.g2_open_certificate)) },
-        text = {
-            Image(
-                preview.bitmap.asImageBitmap(), stringResource(R.string.g2_original_image),
-                Modifier.fillMaxWidth().heightIn(max = 480.dp),
-            )
-        },
-        confirmButton = {
-            if (preview.page + 1 < preview.pageCount) {
-                TextButton(onClick = { onPage(preview.page + 1) }) { Text(stringResource(R.string.g2_next_page)) }
-            } else {
-                TextButton(onClick = dismiss) { Text(stringResource(android.R.string.ok)) }
-            }
-        },
-        dismissButton = {
-            if (preview.page > 0) {
-                TextButton(onClick = { onPage(preview.page - 1) }) { Text(stringResource(R.string.g2_previous_page)) }
-            }
-        },
     )
 }
 

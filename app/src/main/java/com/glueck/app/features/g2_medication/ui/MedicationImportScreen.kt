@@ -79,6 +79,7 @@ import com.glueck.app.features.g2_medication.data.DavCatalogSample
 import com.glueck.app.features.g2_medication.data.DavScope
 import com.glueck.app.features.g2_medication.data.EvidenceInput
 import com.glueck.app.features.g2_medication.data.ImportKind
+import com.glueck.app.features.g2_medication.data.evidenceSource
 import java.io.FileNotFoundException
 
 internal data class ImportActions(
@@ -116,6 +117,7 @@ internal fun MedicationImportContent(
     form: ImportForm,
     actions: ImportActions,
     awaitingRetry: Boolean = false,
+    paper: PaperActions? = null,
     onBack: (() -> Unit)? = null,
 ) {
     val canChange = !form.saving && !awaitingRetry
@@ -163,6 +165,12 @@ internal fun MedicationImportContent(
         if (confirming) {
             Gap(7)
             S03ConfirmCard(form, actions, mayChoosePhoto, editable, showLookup, awaitingRetry)
+        }
+        val saved = form.saved
+        val photoSource = saved?.evidenceSource()
+        if (paper != null && photoSource != null) {
+            Gap(14)
+            PaperCard(listOf(PaperRow(stringResource(photoSource.type.paperTitle()), saved.product.label(), photoSource)), paper)
         }
     }
 }

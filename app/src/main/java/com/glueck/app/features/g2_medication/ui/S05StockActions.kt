@@ -104,6 +104,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
 import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g1_profile_comms.ui.common.sparkleMesh
 import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
+import com.glueck.app.features.g2_medication.data.EvidenceSource
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovementRecord
@@ -601,6 +602,8 @@ internal fun StockLotPage(
     supply: String,
     callbacks: StockCallbacks?,
     onMode: (StockMode) -> Unit,
+    receipt: EvidenceSource? = null,
+    paper: PaperActions? = null,
     dismiss: () -> Unit,
 ) {
     val unit = lot.unitLabel()
@@ -633,6 +636,10 @@ internal fun StockLotPage(
                 recorded(lot.minQuantity?.let { stringResource(R.string.g2_stock_amount, number.format(it), unit) }),
             )
             LotFact(stringResource(R.string.g2_stock_unit), unit)
+        }
+        if (receipt != null && paper != null) {
+            Gap(16)
+            PaperCard(listOf(PaperRow(stringResource(receipt.type.paperTitle()), stringResource(R.string.g2_paper_receipt_note), receipt)), paper)
         }
     }
 }

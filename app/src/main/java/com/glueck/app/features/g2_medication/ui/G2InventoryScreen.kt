@@ -73,6 +73,7 @@ import com.glueck.app.features.g2_medication.data.NEAR_EXPIRY_MILLIS
 import com.glueck.app.features.g2_medication.data.StockAlert
 import com.glueck.app.features.g2_medication.data.StockAlertKind
 import com.glueck.app.features.g2_medication.data.stockAlerts
+import com.glueck.app.features.g2_medication.data.EvidenceSource
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovement
 import com.glueck.app.features.g2_medication.data.SupplyEstimate
@@ -127,6 +128,8 @@ internal fun HouseholdInventoryContent(
     history: StockHistory? = null,
     onCloseHistory: () -> Unit = {},
     supply: UiState<Map<String, SupplyEstimate>> = UiState.Empty,
+    receipts: Map<String, EvidenceSource> = emptyMap(),
+    paper: PaperActions? = null,
 ) {
     val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
     val states = lots.associate { it.lotId to it.state(now) }
@@ -176,7 +179,11 @@ internal fun HouseholdInventoryContent(
     }
     lots.firstOrNull { it.lotId == opened }?.let { lot ->
         val (badge, tone) = states.getValue(lot.lotId).badge()
-        StockLotPage(lot, badge, tone, number, supplyText(supply, lot.lotId), stock, { startAction?.invoke(it, lot.lotId) }) { opened = null }
+        StockLotPage(lot, badge, tone, number, supplyText(supply, lot.lotId), stock, { startAction?.invoke(it, lot.lotId) },
+            receipt = lot.purchaseId?.let(receipts::get), paper = paper) {
+            paper?.close?.invoke()
+            opened = null
+        }
     }
     val chosen = mode
     if (stock != null && chosen != null && lots.isNotEmpty()) {

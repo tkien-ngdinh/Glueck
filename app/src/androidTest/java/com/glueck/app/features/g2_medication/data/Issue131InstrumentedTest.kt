@@ -99,17 +99,16 @@ class Issue131InstrumentedTest {
         // Losing the grants closes the open paper and blocks the next one.
         val scope = CoroutineScope(Dispatchers.Main)
         try {
-            val errors = mutableListOf<Throwable>()
-            val open = withContext(Dispatchers.Main) { entry.viewer().session(scope) { errors += it } }
+            val open = withContext(Dispatchers.Main) { entry.viewer().session(scope) }
             delay(1_000L)
             withContext(Dispatchers.Main) { open.open(prescription) }
-            withTimeout(15_000L) { while (open.preview.value == null) delay(50L) }
+            withTimeout(15_000L) { while (open.state.value?.image == null) delay(50L) }
             revoke("PROFILE", profile)
-            withTimeout(15_000L) { while (open.preview.value != null) delay(50L) }
+            withTimeout(15_000L) { while (open.state.value?.image != null) delay(50L) }
             withContext(Dispatchers.Main) { open.open(prescription) }
-            withTimeout(15_000L) { while (errors.isEmpty()) delay(50L) }
-            assertNull(open.preview.value)
-            assertTrue(errors.single().toString(), errors.single() is ContractError.Forbidden)
+            withTimeout(15_000L) { while (open.state.value?.error == null) delay(50L) }
+            assertNull(open.state.value?.image)
+            assertTrue(open.state.value.toString(), open.state.value?.error is ContractError.Forbidden)
         } finally {
             scope.cancel()
             entry.auth().signOut().getOrThrow()

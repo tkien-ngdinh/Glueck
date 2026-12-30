@@ -143,12 +143,12 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 
 ### Chứng từ nguồn và timeline C01 (#131)
 
-**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi quyền hoặc phiên đổi, ảnh đang mở đóng lại. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
+**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi quyền hoặc phiên đổi, ảnh đang mở đóng lại. Khi chuyển trang, trang cũ còn hiện đến lúc đọc xong trang mới. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
 
 | Màn | Chứng từ | Nơi lưu |
 | --- | --- | --- |
 | S03 | Ảnh của dòng vừa lưu | Hồ sơ, `MEDICATION` |
-| S05 | Ảnh hóa đơn của lô hoặc nháp mua, tìm theo `STOCK_RECEIPT\|{purchaseId}` | Gia đình, `HOUSEHOLD_INVENTORY` |
+| S05 | Ảnh hóa đơn của lô, tìm theo `STOCK_RECEIPT\|{purchaseId}` | Gia đình, `HOUSEHOLD_INVENTORY` |
 | S17 | Ảnh đơn của từng dòng trong `TransitionReview.sources` | Hồ sơ, `MEDICATION` |
 | S21 | Chứng nhận tiêm | Hồ sơ, `VACCINATION` |
 
@@ -173,7 +173,7 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 Giới hạn đã biết:
 
 - Người chỉ có `CONFIRM_INTAKE` (không có `WRITE`) chưa gỡ hoặc ghi lại được mục timeline của lượt đã sửa: Rules vượt trần 1.000 biểu thức khi cập nhật `profiles/{id}/timeline`. S01 vẫn hiện "Đã ghi nhận uống" cho lượt đó. Lệnh sửa và tồn kho vẫn đúng. Mục này được ghi nợ và tự gửi lại khi Rules được sửa.
-- S03, S05 và S17 chưa có nút mở ảnh, chờ frame Figma. S21 đã mở được.
+- Hóa đơn chưa nhập vào lô (`PurchaseDraft`) chưa có nút xem ảnh, vì Figma chưa có frame cho trạng thái đó.
 - S01 chỉ đọc timeline của hồ sơ. Sự kiện hóa đơn nằm ở timeline gia đình nên chưa hiện trên S01.
 - `storage.rules` chưa mở đường dẫn tài liệu của gia đình, nên ở `EMULATOR` bản chép hóa đơn không lưu được và S05 dùng bản gốc.
 

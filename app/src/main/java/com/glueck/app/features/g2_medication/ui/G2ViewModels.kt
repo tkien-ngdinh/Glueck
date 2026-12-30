@@ -284,7 +284,7 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
         evidence.receipts(householdId, session.activeProfileId).also { access.requireCurrentSession(session) }
     }
-    val paper = viewer.session(viewModelScope, ::actionError)
+    val paper = viewer.session(viewModelScope)
 
     private val historyState = MutableStateFlow<StockHistory?>(null)
     val history = historyState.asStateFlow()
@@ -370,7 +370,7 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
     private val decisions = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
 
     /** The photo of the follow-up prescription, opened beside the comparison (C17-T02). */
-    val paper = viewer.session(viewModelScope, ::actionError)
+    val paper = viewer.session(viewModelScope)
 
     /** Decisions of the user by [draftKey]; lines without one show the suggestion of the diff. */
     val drafts = decisions.asStateFlow()
@@ -440,7 +440,7 @@ internal class VaccinationLogViewModel @Inject constructor(
         G2WriteKind.VACCINATION_REVIEW)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
     private var pendingCertificate: PendingCertificate? = null
-    val paper = viewer.session(viewModelScope, ::actionError)
+    val paper = viewer.session(viewModelScope)
 
     val screen = load(repository.changes) {
         val session = access.session.value

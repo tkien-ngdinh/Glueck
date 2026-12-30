@@ -119,7 +119,7 @@ internal class MedicationImportViewModel(
     private val draft = MutableStateFlow(ImportForm(demo = access.demo))
     val form = draft.asStateFlow()
     /** The stored photo of the line that was just saved, read back through C01. */
-    val paper = viewer.session(viewModelScope) { error -> draft.update { it.copy(errorRes = error.g2ErrorRes()) } }
+    val paper = viewer.session(viewModelScope)
     private val kinds = setOf(G2WriteKind.IMPORT)
     val pending = load(writes.updates) { writes.pending(profileId, kinds) }
 

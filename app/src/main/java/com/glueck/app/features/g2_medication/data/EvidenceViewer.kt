@@ -57,42 +57,45 @@ internal class EvidenceViewer @Inject constructor(
     }
 
     /** The view model side: one open paper at a time, closed as soon as the session or any grant changes. */
-    fun session(scope: CoroutineScope, onError: (Throwable) -> Unit) = EvidenceSession(scope, access, this, onError)
+    fun session(scope: CoroutineScope) = EvidenceSession(scope, access, this)
 }
 
-internal class EvidenceSession(
-    private val scope: CoroutineScope,
-    access: G2Access,
-    private val viewer: EvidenceViewer,
-    private val onError: (Throwable) -> Unit,
-) {
-    private val image = MutableStateFlow<CertificatePreview?>(null)
-    val preview = image.asStateFlow()
-    private var source: EvidenceSource? = null
+/** The paper being read. [image] is null until the first page arrives; [error] says why the last page did not. */
+internal data class OpenPaper(
+    val source: EvidenceSource,
+    val image: CertificatePreview? = null,
+    val loading: Boolean = true,
+    val error: Throwable? = null,
+)
+
+internal class EvidenceSession(private val scope: CoroutineScope, access: G2Access, private val viewer: EvidenceViewer) {
+    private val paper = MutableStateFlow<OpenPaper?>(null)
+    val state = paper.asStateFlow()
     private var job: Job? = null
 
     init {
         scope.launch { access.updates.collectLatest { close() } }
     }
 
-    fun open(source: EvidenceSource, page: Int = 0) {
-        close()
-        this.source = source
-        job = scope.launch {
-            val result = g2Result { viewer.open(source, page) }
-            image.value = result.getOrNull()
-            result.exceptionOrNull()?.let(onError)
-        }
+    fun open(source: EvidenceSource) = load(OpenPaper(source), 0)
+
+    /** Another page of the open paper. The current one stays until the new one is read. */
+    fun page(index: Int) {
+        val current = paper.value ?: return
+        if (index in 0 until (current.image?.pageCount ?: 0)) load(current.copy(loading = true), index)
     }
 
-    /** Another page of the open paper. */
-    fun page(index: Int) {
-        source?.let { open(it, index) }
+    private fun load(next: OpenPaper, page: Int) {
+        job?.cancel()
+        paper.value = next
+        job = scope.launch {
+            val result = g2Result { viewer.open(next.source, page) }
+            paper.value = OpenPaper(next.source, result.getOrNull(), loading = false, error = result.exceptionOrNull())
+        }
     }
 
     fun close() {
         job?.cancel()
-        source = null
-        image.value = null
+        paper.value = null
     }
 }
