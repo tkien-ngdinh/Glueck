@@ -67,7 +67,7 @@ PNG được xuất 1× từ chính các frame đó ngày 30/12/2026. Mỗi ô c
 | S11 · Danh bạ và lịch sử cuộc gọi | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3257:2816`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3257-2816) / [`3257:2859`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3257-2859) | [Sáng](states/figma/S11-history-top_light.png) · [Tối](states/figma/S11-history-top_dark.png) | [3,99%](states/diff/S11-history-top_light.png) / [3,99%](states/diff/S11-history-top_dark.png) |
 | S11 · Chưa có cuộc gọi | `51:98250` / `51:108422` | `2062:6839` / `2062:6938` | [`3257:2906`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3257-2906) / [`3257:2938`](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3257-2938) | [Sáng](states/figma/S11-history-empty_light.png) · [Tối](states/figma/S11-history-empty_dark.png) | [2,90%](states/diff/S11-history-empty_light.png) / [2,89%](states/diff/S11-history-empty_dark.png) |
 
-Mã node từng frame được suy từ mã section và thứ tự lớp trong file `.fig`. Cách này cho đúng cả 24 mã của section #128, nhưng chưa đọc trực tiếp từ file chung vì đã hết lượt gọi Figma MCP.
+Mã node từng frame được suy từ mã section và thứ tự lớp trong file `.fig`. Cách này cho đúng cả 24 mã của section #128; link frame cuối (`3257:2938`) đã được mở thử trong file chung và đúng.
 
 Khác biệt còn lại:
 - Viền chữ: khoảng cách chữ của Compose hẹp hơn Figma một chút, thấy rõ ở câu dài.
