@@ -197,6 +197,25 @@ data class AssetReservationSlot(
     fun windowLabel(): String = "%02d:00 - %02d:00".format(startHour, endHour)
 }
 
+enum class ConditionReportPhase { CHECK_IN, RETURN }
+
+/**
+ * Append-only equipment condition evidence attached during C22 check-in or return.
+ * Photo content is stored strictly via C01 DocumentRepository (CareScope.SHARED_ASSETS).
+ */
+data class ConditionReportItem(
+    val reportId: String,
+    val assetId: String,
+    val phase: ConditionReportPhase,
+    val conditionNote: String,
+    val photoDocumentId: String? = null,
+    val photoChecksumSha256: String? = null,
+    val actorName: String = "",
+    val actorAccountId: String = "",
+    val recordedAtLabel: String = "",
+    val recordedAtEpochMillis: Long = 0L,
+)
+
 data class CareAssetItem(
     val assetId: String,
     val householdId: String,
@@ -206,6 +225,8 @@ data class CareAssetItem(
     val status: CareAssetStatus,
     val conditionNote: String,
     val reservations: List<AssetReservationSlot> = emptyList(),
+    val conditionReports: List<ConditionReportItem> = emptyList(),
+    val activeCustodyRecordId: String? = null,
 )
 
 // --- S23: Shift Replacement ---

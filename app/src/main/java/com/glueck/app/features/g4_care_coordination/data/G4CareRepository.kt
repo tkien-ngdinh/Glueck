@@ -410,6 +410,16 @@ interface G4CareRepository {
         householdId: String,
     ): Result<CareAssetItem> = checkInAssetByQr(qrCode, borrowerName)
 
+    /** Checks in a shared care asset with optional condition note and C01 photo document reference. */
+    suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+        conditionNote: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
+    ): Result<CareAssetItem> = checkInAssetByQr(qrCode, borrowerName, householdId)
+
     suspend fun returnAssetByQr(
         qrCode: String,
         conditionNote: String,
@@ -417,6 +427,17 @@ interface G4CareRepository {
         outOfService: Boolean,
         householdId: String,
     ): Result<CareAssetItem> = returnAssetByQr(qrCode, conditionNote, needsCheck, outOfService)
+
+    /** Returns a shared care asset with optional condition note and C01 photo document reference. */
+    suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
+    ): Result<CareAssetItem> = returnAssetByQr(qrCode, conditionNote, needsCheck, outOfService, householdId)
 
     fun observeActivePairToken(householdId: String): Flow<DevicePairTokenItem?> = flowOf(null)
 
@@ -1422,6 +1443,22 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     override suspend fun checkInAssetByQr(
         qrCode: String,
         borrowerName: String,
+    ): Result<CareAssetItem> = checkInAssetByQr(
+        qrCode = qrCode,
+        borrowerName = borrowerName,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+        conditionNote = "",
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+        conditionNote: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = mutex.withLock {
         val trimmed = qrCode.trim()
         val trimmedBorrower = borrowerName.trim()
@@ -1448,9 +1485,27 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             )
         }
 
+        val now = System.currentTimeMillis()
+        val custodyId = "CUST-${idCounter.incrementAndGet()}"
+        val cleanNote = conditionNote.trim().ifBlank { existing.conditionNote }
+        val report = ConditionReportItem(
+            reportId = "cr-${idCounter.incrementAndGet()}",
+            assetId = existing.assetId,
+            phase = ConditionReportPhase.CHECK_IN,
+            conditionNote = cleanNote,
+            photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+            photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+            actorName = trimmedBorrower,
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+        )
         val updated = existing.copy(
             currentHolderName = trimmedBorrower,
             status = CareAssetStatus.IN_USE,
+            conditionNote = cleanNote,
+            conditionReports = (existing.conditionReports + report).takeLast(20),
+            activeCustodyRecordId = custodyId,
         )
         assetsFlow.value = current.map { if (it.assetId == existing.assetId) updated else it }
         Result.success(updated)
@@ -1461,6 +1516,24 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         conditionNote: String,
         needsCheck: Boolean,
         outOfService: Boolean,
+    ): Result<CareAssetItem> = returnAssetByQr(
+        qrCode = qrCode,
+        conditionNote = conditionNote,
+        needsCheck = needsCheck,
+        outOfService = outOfService,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = mutex.withLock {
         val trimmed = qrCode.trim()
         val current = assetsFlow.value
@@ -1471,10 +1544,26 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             needsCheck -> CareAssetStatus.NEEDS_CHECK
             else -> CareAssetStatus.AVAILABLE
         }
+        val now = System.currentTimeMillis()
+        val cleanNote = conditionNote.trim().ifBlank { existing.conditionNote }
+        val report = ConditionReportItem(
+            reportId = "cr-${idCounter.incrementAndGet()}",
+            assetId = existing.assetId,
+            phase = ConditionReportPhase.RETURN,
+            conditionNote = cleanNote,
+            photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+            photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+            actorName = existing.currentHolderName ?: "Thành viên",
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+        )
         val updated = existing.copy(
             currentHolderName = null,
             status = nextStatus,
-            conditionNote = conditionNote.trim().ifBlank { existing.conditionNote },
+            conditionNote = cleanNote,
+            conditionReports = (existing.conditionReports + report).takeLast(20),
+            activeCustodyRecordId = null,
         )
         assetsFlow.value = current.map { if (it.assetId == existing.assetId) updated else it }
         Result.success(updated)

@@ -845,13 +845,16 @@ class FakeAccessChecker internal constructor(
             updatedAtEpochMillis = now,
         )
 
-        // S05 reads the demo household as the signed-in owner.
+        // S05 reads inventory & S22 manages shared assets on the demo household as the signed-in owner.
         grantsById[GRANT_HOUSEHOLD_OWNER] = grantsById.getValue(GRANT_INVENTORY_ONLY).copy(
             grantId = GRANT_HOUSEHOLD_OWNER,
             granteeAccountId = ACTOR_OWNER,
             role = CareRole.OWNER,
-            purpose = "Đọc kho thuốc hộ gia đình mẫu",
-            scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ)),
+            purpose = "Chủ hộ quản lý kho thuốc & thiết bị dùng chung mẫu",
+            scopes = mapOf(
+                CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ),
+                CareScope.SHARED_ASSETS to setOf(CareAction.READ, CareAction.WRITE),
+            ),
         )
     }
 

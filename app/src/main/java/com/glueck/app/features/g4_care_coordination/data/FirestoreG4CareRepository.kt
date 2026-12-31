@@ -1782,6 +1782,22 @@ class FirestoreG4CareRepository @Inject constructor(
         qrCode: String,
         borrowerName: String,
         householdId: String,
+    ): Result<CareAssetItem> = checkInAssetByQr(
+        qrCode = qrCode,
+        borrowerName = borrowerName,
+        householdId = householdId,
+        conditionNote = "",
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+        conditionNote: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = runFirestoreOp {
         val uid = requireSignedInUid()
         val trimmedCode = qrCode.trim()
@@ -1791,6 +1807,11 @@ class FirestoreG4CareRepository @Inject constructor(
         }
         val assetDocRef = findAssetRefByQr(householdId, trimmedCode)
             ?: throw ContractError.NotFound("Unknown asset QR code: $trimmedCode")
+
+        val now = System.currentTimeMillis()
+        val timeLabel = currentTimeLabel()
+        val custodyId = "M-${UUID.randomUUID().toString().take(8).uppercase()}"
+        val reportId = "cr-${UUID.randomUUID().toString().take(12)}"
 
         firestore.runTransaction { tx ->
             val snap = tx.get(assetDocRef)
@@ -1802,15 +1823,38 @@ class FirestoreG4CareRepository @Inject constructor(
             if (existing.status == CareAssetStatus.IN_USE) {
                 throw ContractError.Conflict(message = "Asset is already in use")
             }
+            val nextNote = conditionNote.trim().ifEmpty { existing.conditionNote }
+            val report = ConditionReportItem(
+                reportId = reportId,
+                assetId = existing.assetId,
+                phase = ConditionReportPhase.CHECK_IN,
+                conditionNote = nextNote,
+                photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+                photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+                actorName = trimmedBorrower,
+                actorAccountId = uid,
+                recordedAtLabel = timeLabel,
+                recordedAtEpochMillis = now,
+            )
+            val updatedReports = (existing.conditionReports + report).takeLast(20)
             tx.update(
                 assetDocRef,
-                mapOf(
+                linkedMapOf<String, Any?>(
                     "status" to CareAssetStatus.IN_USE.name,
                     "currentHolderName" to trimmedBorrower,
+                    "conditionNote" to nextNote,
+                    "activeCustodyRecordId" to custodyId,
+                    "conditionReports" to updatedReports.map { it.toFirestoreMap() },
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )
-            existing.copy(status = CareAssetStatus.IN_USE, currentHolderName = trimmedBorrower)
+            existing.copy(
+                status = CareAssetStatus.IN_USE,
+                currentHolderName = trimmedBorrower,
+                conditionNote = nextNote,
+                conditionReports = updatedReports,
+                activeCustodyRecordId = custodyId,
+            )
         }.await()
     }
 
@@ -1825,6 +1869,8 @@ class FirestoreG4CareRepository @Inject constructor(
         needsCheck = needsCheck,
         outOfService = outOfService,
         householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
     )
 
     override suspend fun returnAssetByQr(
@@ -1833,14 +1879,37 @@ class FirestoreG4CareRepository @Inject constructor(
         needsCheck: Boolean,
         outOfService: Boolean,
         householdId: String,
+    ): Result<CareAssetItem> = returnAssetByQr(
+        qrCode = qrCode,
+        conditionNote = conditionNote,
+        needsCheck = needsCheck,
+        outOfService = outOfService,
+        householdId = householdId,
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = runFirestoreOp {
-        requireSignedInUid()
+        val uid = requireSignedInUid()
+        val actorName = currentActorDisplayName(uid)
         val trimmedCode = qrCode.trim()
         if (householdId.isBlank() || trimmedCode.isEmpty()) {
             throw ContractError.Forbidden("Household ID and QR code must not be blank")
         }
         val assetDocRef = findAssetRefByQr(householdId, trimmedCode)
             ?: throw ContractError.NotFound("Unknown asset QR code: $trimmedCode")
+
+        val now = System.currentTimeMillis()
+        val timeLabel = currentTimeLabel()
+        val reportId = "cr-${UUID.randomUUID().toString().take(12)}"
 
         firestore.runTransaction { tx ->
             val snap = tx.get(assetDocRef)
@@ -1852,16 +1921,37 @@ class FirestoreG4CareRepository @Inject constructor(
                 else -> CareAssetStatus.AVAILABLE
             }
             val nextNote = conditionNote.trim().ifEmpty { existing.conditionNote }
+            val report = ConditionReportItem(
+                reportId = reportId,
+                assetId = existing.assetId,
+                phase = ConditionReportPhase.RETURN,
+                conditionNote = nextNote,
+                photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+                photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+                actorName = actorName,
+                actorAccountId = uid,
+                recordedAtLabel = timeLabel,
+                recordedAtEpochMillis = now,
+            )
+            val updatedReports = (existing.conditionReports + report).takeLast(20)
             tx.update(
                 assetDocRef,
                 linkedMapOf<String, Any?>(
                     "status" to nextStatus.name,
                     "currentHolderName" to null,
                     "conditionNote" to nextNote,
+                    "activeCustodyRecordId" to null,
+                    "conditionReports" to updatedReports.map { it.toFirestoreMap() },
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )
-            existing.copy(status = nextStatus, currentHolderName = null, conditionNote = nextNote)
+            existing.copy(
+                status = nextStatus,
+                currentHolderName = null,
+                conditionNote = nextNote,
+                conditionReports = updatedReports,
+                activeCustodyRecordId = null,
+            )
         }.await()
     }
 
@@ -3246,8 +3336,30 @@ class FirestoreG4CareRepository @Inject constructor(
                 AssetReservationSlot(resId, borrower, startH, endH)
             }
             .orEmpty()
+        val assetIdVal = getString("assetId") ?: id
+        val reports = (get("conditionReports") as? List<*>)
+            ?.mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val rId = map["reportId"] as? String ?: return@mapNotNull null
+                val phase = (map["phase"] as? String)?.let { raw ->
+                    ConditionReportPhase.entries.firstOrNull { it.name == raw }
+                } ?: ConditionReportPhase.RETURN
+                ConditionReportItem(
+                    reportId = rId,
+                    assetId = (map["assetId"] as? String) ?: assetIdVal,
+                    phase = phase,
+                    conditionNote = (map["conditionNote"] as? String).orEmpty(),
+                    photoDocumentId = (map["photoDocumentId"] as? String)?.takeIf { it.isNotBlank() },
+                    photoChecksumSha256 = (map["photoChecksumSha256"] as? String)?.takeIf { it.isNotBlank() },
+                    actorName = (map["actorName"] as? String).orEmpty(),
+                    actorAccountId = (map["actorAccountId"] as? String).orEmpty(),
+                    recordedAtLabel = (map["recordedAtLabel"] as? String).orEmpty(),
+                    recordedAtEpochMillis = (map["recordedAtEpochMillis"] as? Number)?.toLong() ?: 0L,
+                )
+            }
+            .orEmpty()
         return CareAssetItem(
-            assetId = getString("assetId") ?: id,
+            assetId = assetIdVal,
             householdId = getString("householdId") ?: householdId,
             name = name,
             qrCode = qrCode,
@@ -3255,8 +3367,23 @@ class FirestoreG4CareRepository @Inject constructor(
             status = status,
             conditionNote = getString("conditionNote").orEmpty(),
             reservations = reservations,
+            conditionReports = reports,
+            activeCustodyRecordId = getString("activeCustodyRecordId")?.takeIf { it.isNotBlank() },
         )
     }
+
+    private fun ConditionReportItem.toFirestoreMap(): Map<String, Any?> = linkedMapOf(
+        "reportId" to reportId,
+        "assetId" to assetId,
+        "phase" to phase.name,
+        "conditionNote" to conditionNote,
+        "photoDocumentId" to photoDocumentId,
+        "photoChecksumSha256" to photoChecksumSha256,
+        "actorName" to actorName,
+        "actorAccountId" to actorAccountId,
+        "recordedAtLabel" to recordedAtLabel,
+        "recordedAtEpochMillis" to recordedAtEpochMillis,
+    )
 
     private fun DocumentSnapshot.toDevicePairTokenItem(householdId: String): DevicePairTokenItem? {
         val pairCode = getString("pairCode") ?: return null

@@ -2206,4 +2206,27 @@ trước khi chuyển ca.</string>
     <string name="g4_s09_msg_contact_recorded">Đã lưu nhật ký liên hệ mới.</string>
     <string name="g4_s09_msg_followup_sent">Đã ghi sự kiện quá hạn và gửi nhắc tới đầu mối.</string>
     <string name="g4_s09_msg_followup_already_sent">Đã gửi nhắc quá hạn cho việc này hôm nay.</string>
+    <!-- T132 C22 dynamic asset QR & ConditionReport photo -->
+    <string name="g4_c22_empty_code">Chưa chọn</string>
+    <string name="g4_c22_no_assets_yet">Chưa có thiết bị dùng chung trong hộ gia đình</string>
+    <string name="g4_c22_dynamic_qr_caption">QR động: %1$s · Trạng thái: %2$s</string>
+    <string name="g4_c22_photo_section_title">Ảnh tình trạng thiết bị</string>
+    <string name="g4_c22_btn_take_photo">Chụp ảnh mới</string>
+    <string name="g4_c22_btn_pick_gallery">Chọn thư viện</string>
+    <string name="g4_c22_pending_photo_ready">Đã đính ảnh tình trạng (%1$d KB) · Sẵn sàng lưu khi xác nhận</string>
+    <string name="g4_c22_uploaded_photos_header">Ảnh tình trạng đã tải lên (%1$d)</string>
+    <string name="g4_c22_uploaded_photos_empty">Chưa có ảnh tình trạng nào được lưu cho thiết bị này.</string>
+    <string name="g4_c22_phase_checkin">Lúc nhận</string>
+    <string name="g4_c22_phase_return">Lúc trả</string>
+    <string name="g4_c22_photo_uploaded">Đã tải lên</string>
+    <string name="g4_c22_photo_viewing">Đang xem</string>
+    <string name="g4_c22_zoom_header">Xem phóng to · Ảnh %1$s (%2$s)</string>
+    <string name="g4_c22_zoom_footer">%1$s · %2$s</string>
+    <string name="g4_c22_evidence_stored">Đã lưu chứng từ tình trạng thiết bị</string>
+    <string name="g4_c22_photo_evidence_saved_no_image">Bản ghi tình trạng đã lưu (không đính kèm ảnh)</string>
+    <string name="g4_c22_btn_confirm_checkin_short">Xác nhận nhận</string>
+    <string name="g4_c22_btn_confirm_return_short">Xác nhận trả</string>
+    <string name="g4_c22_msg_photo_attached">Đã đính ảnh tình trạng thiết bị.</string>
+    <string name="g4_c22_err_photo_invalid">Ảnh không hợp lệ hoặc vượt quá giới hạn 5 MB.</string>
+    <string name="g4_c22_err_photo_upload">Không thể tải ảnh tình trạng lên hệ thống lưu trữ. Vui lòng thử lại.</string>
 </resources>

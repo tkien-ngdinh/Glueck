@@ -2208,4 +2208,27 @@ before shift transfer.</string>
     <string name="g4_s09_msg_contact_recorded">Contact log entry saved.</string>
     <string name="g4_s09_msg_followup_sent">Overdue follow-up recorded and reminder sent.</string>
     <string name="g4_s09_msg_followup_already_sent">Overdue reminder was already sent today.</string>
+    <!-- T132 C22 dynamic asset QR & ConditionReport photo -->
+    <string name="g4_c22_empty_code">None</string>
+    <string name="g4_c22_no_assets_yet">No shared care assets in this household</string>
+    <string name="g4_c22_dynamic_qr_caption">Dynamic QR: %1$s · Status: %2$s</string>
+    <string name="g4_c22_photo_section_title">Equipment condition photos</string>
+    <string name="g4_c22_btn_take_photo">Take photo</string>
+    <string name="g4_c22_btn_pick_gallery">Choose gallery</string>
+    <string name="g4_c22_pending_photo_ready">Condition photo attached (%1$d KB) · Ready to save on confirm</string>
+    <string name="g4_c22_uploaded_photos_header">Uploaded condition photos (%1$d)</string>
+    <string name="g4_c22_uploaded_photos_empty">No condition reports stored for this asset yet.</string>
+    <string name="g4_c22_phase_checkin">Check-in</string>
+    <string name="g4_c22_phase_return">Return</string>
+    <string name="g4_c22_photo_uploaded">Uploaded</string>
+    <string name="g4_c22_photo_viewing">Viewing</string>
+    <string name="g4_c22_zoom_header">Zoom view · %1$s photo (%2$s)</string>
+    <string name="g4_c22_zoom_footer">%1$s · %2$s</string>
+    <string name="g4_c22_evidence_stored">Condition evidence saved</string>
+    <string name="g4_c22_photo_evidence_saved_no_image">Condition record saved (no photo attached)</string>
+    <string name="g4_c22_btn_confirm_checkin_short">Confirm check-in</string>
+    <string name="g4_c22_btn_confirm_return_short">Confirm return</string>
+    <string name="g4_c22_msg_photo_attached">Equipment condition photo attached.</string>
+    <string name="g4_c22_err_photo_invalid">Photo is invalid or exceeds the 5 MB limit.</string>
+    <string name="g4_c22_err_photo_upload">Failed to upload condition photo. Please retry.</string>
 </resources>

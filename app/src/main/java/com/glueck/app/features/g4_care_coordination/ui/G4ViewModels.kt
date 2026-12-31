@@ -11,6 +11,13 @@ import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.DocumentContentSource
+import com.glueck.app.core.contracts.DocumentRepository
+import com.glueck.app.core.contracts.DocumentType
+import com.glueck.app.core.contracts.NewDocument
+import com.glueck.app.features.g4_care_coordination.data.C22ConditionPhotoLogic
+import com.glueck.app.features.g4_care_coordination.data.ConditionReportPhase
+import java.io.ByteArrayInputStream
 import com.glueck.app.core.contracts.HealthTimelineQuery
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.SourceRef
@@ -2097,27 +2104,40 @@ class S10SupportShiftsViewModel internal constructor(
 }
 
 // ============================================================================
-// S22: Shared Care Assets & Mock QR Custody (C22)
+// S22: Shared Care Assets, ConditionReport Photos & QR Custody (C22)
 // ============================================================================
 
 data class S22UiState(
     val householdId: String = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
     val assets: List<CareAssetItem> = emptyList(),
+    val selectedAssetId: String? = null,
     val activePairToken: DevicePairTokenItem? = null,
     val pairedDevices: List<PairedDeviceItem> = emptyList(),
     val lastPairedDeviceId: String? = null,
     val isCurrentDeviceRevoked: Boolean = false,
     val canCreatePairToken: Boolean = true,
+    val canWrite: Boolean = true,
     val qrInput: String = "",
     val conditionNoteInput: String = "",
+    val pendingPhotoBytes: ByteArray? = null,
+    val pendingPhotoMimeType: String = "image/jpeg",
+    val isUploadingPhoto: Boolean = false,
+    val loadedPhotos: Map<String, ByteArray> = emptyMap(),
     val feedback: G4FeedbackMessage? = null,
-)
+) {
+    /** Currently selected shared care asset, falling back to the first asset in the household. */
+    val selectedAsset: CareAssetItem?
+        get() = assets.firstOrNull { it.assetId == selectedAssetId } ?: assets.firstOrNull()
+}
 
 @HiltViewModel
 class S22SharedAssetsViewModel internal constructor(
     private val repository: G4CareRepository,
     private val authRepository: AuthRepository?,
     private val accessRepository: G4AccessManagementRepository?,
+    private val accessChecker: AccessChecker?,
+    private val documentRepository: DocumentRepository?,
+    private val timelineAdapter: TimelineAdapter?,
     private val backendPushDispatcher: GlueckBackendPushDispatcher?,
     savedStateHandle: SavedStateHandle,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -2128,15 +2148,40 @@ class S22SharedAssetsViewModel internal constructor(
         repository: G4CareRepository,
         authRepository: AuthRepository,
         accessRepository: G4AccessManagementRepository,
+        accessChecker: AccessChecker,
+        documentRepository: DocumentRepository,
+        timelineAdapter: TimelineAdapter,
         backendPushDispatcher: GlueckBackendPushDispatcher,
         savedStateHandle: SavedStateHandle,
     ) : this(
         repository = repository,
         authRepository = authRepository,
         accessRepository = accessRepository,
+        accessChecker = accessChecker,
+        documentRepository = documentRepository,
+        timelineAdapter = timelineAdapter,
         backendPushDispatcher = backendPushDispatcher,
         savedStateHandle = savedStateHandle,
         clock = System::currentTimeMillis,
+    )
+
+    internal constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository?,
+        accessRepository: G4AccessManagementRepository?,
+        backendPushDispatcher: GlueckBackendPushDispatcher?,
+        savedStateHandle: SavedStateHandle,
+        clock: () -> Long = System::currentTimeMillis,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        accessChecker = null,
+        documentRepository = null,
+        timelineAdapter = null,
+        backendPushDispatcher = backendPushDispatcher,
+        savedStateHandle = savedStateHandle,
+        clock = clock,
     )
 
     constructor(
@@ -2146,6 +2191,9 @@ class S22SharedAssetsViewModel internal constructor(
         repository = repository,
         authRepository = null,
         accessRepository = null,
+        accessChecker = null,
+        documentRepository = null,
+        timelineAdapter = null,
         backendPushDispatcher = null,
         savedStateHandle = savedStateHandle,
         clock = System::currentTimeMillis,
@@ -2156,7 +2204,6 @@ class S22SharedAssetsViewModel internal constructor(
 
     private val localState = MutableStateFlow(S22UiState(householdId = householdId))
     private val streamRefreshTrigger = MutableStateFlow(0)
-
     private val expiryTick = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -2175,15 +2222,34 @@ class S22SharedAssetsViewModel internal constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val canCreatePairTokenFlow = streamRefreshTrigger.flatMapLatest {
+    private val permissionsFlow = streamRefreshTrigger.flatMapLatest {
         flow {
-            val allowed = if (authRepository == null) true else repository.isHouseholdOwner(householdId)
-            emit(allowed)
+            val isOwner = if (authRepository == null) true else repository.isHouseholdOwner(householdId)
+            val session = authRepository?.currentSession?.value
+            val actorId = if (authRepository == null) {
+                FakeAccessChecker.ACTOR_OWNER
+            } else {
+                session?.takeIf { it.isSignedIn }?.uid.orEmpty()
+            }
+            val canWrite = when {
+                session?.isSignedIn == true && session.defaultRole == CareRole.VIEW_ONLY -> false
+                authRepository != null && isOwner -> true
+                accessChecker != null -> runCatching {
+                    accessChecker.checkAccess(
+                        actorId = actorId,
+                        profileId = householdId,
+                        scope = CareScope.SHARED_ASSETS,
+                        action = CareAction.WRITE,
+                    ).isSuccess
+                }.getOrDefault(false)
+                else -> true
+            }
+            emit(isOwner to canWrite)
         }
     }
 
-    private val ownerAndLocalFlow = combine(canCreatePairTokenFlow, localState) { isOwner, local ->
-        isOwner to local
+    private val permissionsAndLocalFlow = combine(permissionsFlow, localState) { perms, local ->
+        Triple(perms.first, perms.second, local)
     }
 
     val uiState: StateFlow<S22UiState> = combine(
@@ -2191,9 +2257,9 @@ class S22SharedAssetsViewModel internal constructor(
         pairTokenFlow,
         pairedDevicesFlow,
         expiryTick,
-        ownerAndLocalFlow,
-    ) { assets, activePairToken, pairedDevices, _, ownerAndLocal ->
-        val (canCreateToken, local) = ownerAndLocal
+        permissionsAndLocalFlow,
+    ) { assets, activePairToken, pairedDevices, _, permsAndLocal ->
+        val (canCreateToken, canWrite, local) = permsAndLocal
         val nowMillis = clock()
         val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
         val trackedDevice = local.lastPairedDeviceId?.let { id ->
@@ -2209,12 +2275,17 @@ class S22SharedAssetsViewModel internal constructor(
         val liveToken = activePairToken?.takeIf {
             it.status == DevicePairTokenStatus.ACTIVE && it.expiresAtEpochMillis > nowMillis
         }
+        val resolvedSelectedId = local.selectedAssetId?.takeIf { selId ->
+            assets.any { it.assetId == selId }
+        } ?: assets.firstOrNull()?.assetId
         local.copy(
             assets = assets,
+            selectedAssetId = resolvedSelectedId,
             activePairToken = liveToken,
             pairedDevices = pairedDevices,
             isCurrentDeviceRevoked = revokedNow,
             canCreatePairToken = canCreateToken,
+            canWrite = canWrite,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -2225,8 +2296,63 @@ class S22SharedAssetsViewModel internal constructor(
     /** Re-evaluates active pairing token expiration against [clock] without an infinite ticker. */
     fun refreshPairTokenExpiry() = expiryTick.update { it + 1 }
 
+    /** Selects the active shared care asset displayed on S22 (drives dynamic QR & ConditionReport). */
+    fun selectAsset(assetId: String) {
+        localState.update { it.copy(selectedAssetId = assetId, feedback = null) }
+    }
+
     fun onQrInputChanged(value: String) = localState.update { it.copy(qrInput = value, feedback = null) }
     fun onConditionNoteChanged(value: String) = localState.update { it.copy(conditionNoteInput = value) }
+
+    /** Stages a validated condition photo (from camera or gallery) to be uploaded on check-in/return. */
+    fun attachPendingConditionPhoto(bytes: ByteArray, mimeType: String = "image/jpeg") {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val validated = C22ConditionPhotoLogic.validatePhotoPayload(bytes, mimeType)
+        validated.fold(
+            onSuccess = { cleanMime ->
+                localState.update {
+                    it.copy(
+                        pendingPhotoBytes = bytes,
+                        pendingPhotoMimeType = cleanMime,
+                        feedback = G4FeedbackMessage(R.string.g4_c22_msg_photo_attached),
+                    )
+                }
+            },
+            onFailure = {
+                localState.update {
+                    it.copy(feedback = G4FeedbackMessage(R.string.g4_c22_err_photo_invalid, isError = true))
+                }
+            },
+        )
+    }
+
+    /** Clears the staged condition photo before submission. */
+    fun clearPendingConditionPhoto() {
+        localState.update { it.copy(pendingPhotoBytes = null) }
+    }
+
+    /**
+     * Loads a previously uploaded `ConditionReport` photo from C01 `DocumentRepository`
+     * (via Render Supabase Storage Proxy in FIREBASE mode) and caches its bytes in UI state.
+     */
+    fun loadConditionPhoto(documentId: String) {
+        val repo = documentRepository ?: return
+        if (documentId.isBlank() || localState.value.loadedPhotos.containsKey(documentId)) return
+        viewModelScope.launch {
+            repo.openContent(documentId).fold(
+                onSuccess = { stream ->
+                    val bytes = runCatching { stream.use { it.readBytes() } }.getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        localState.update { it.copy(loadedPhotos = it.loadedPhotos + (documentId to bytes)) }
+                    }
+                },
+                onFailure = { /* Keep thumbnail placeholder when unauthorized or offline */ },
+            )
+        }
+    }
 
     /** Creates a new single-use QR device-pairing token valid for 15 minutes. */
     fun generatePairToken() {
@@ -2257,7 +2383,7 @@ class S22SharedAssetsViewModel internal constructor(
 
             is C22ScannedCode.AssetCode -> {
                 localState.update { it.copy(qrInput = parsed.qrCode) }
-                checkInByQr(qrCode = parsed.qrCode, borrowerName = resolvedActorName("Quỳnh"))
+                checkInByQr(qrCode = parsed.qrCode, borrowerName = resolvedActorName("Thành viên"))
             }
 
             C22ScannedCode.Invalid -> {
@@ -2289,7 +2415,6 @@ class S22SharedAssetsViewModel internal constructor(
                             feedback = G4FeedbackMessage(R.string.g4_c22_msg_device_paired),
                         )
                     }
-                    // Re-subscribe Firestore listeners now that HOUSEHOLD/SHARED_ASSETS grant is active.
                     streamRefreshTrigger.update { it + 1 }
                 },
                 onFailure = { err ->
@@ -2325,7 +2450,16 @@ class S22SharedAssetsViewModel internal constructor(
         }
     }
 
-    fun reserveAsset(assetId: String, borrowerName: String, startHour: Int, endHour: Int) {
+    fun reserveAsset(
+        assetId: String,
+        borrowerName: String = resolvedActorName("Thành viên"),
+        startHour: Int,
+        endHour: Int,
+    ) {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         viewModelScope.launch {
             repository.reserveAsset(assetId, borrowerName, startHour, endHour, householdId).fold(
                 onSuccess = {
@@ -2344,13 +2478,63 @@ class S22SharedAssetsViewModel internal constructor(
         }
     }
 
-    fun checkInByQr(qrCode: String = localState.value.qrInput, borrowerName: String = resolvedActorName("Quỳnh")) {
+    fun checkInByQr(
+        qrCode: String = localState.value.qrInput.ifBlank { uiState.value.selectedAsset?.qrCode.orEmpty() },
+        borrowerName: String = resolvedActorName("Thành viên"),
+    ) {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val effectiveQr = qrCode.trim()
+        val note = localState.value.conditionNoteInput
+        val stagedBytes = localState.value.pendingPhotoBytes
+        val stagedMime = localState.value.pendingPhotoMimeType
+        val matchedAsset = uiState.value.assets.firstOrNull { it.qrCode.equals(effectiveQr, ignoreCase = true) }
+
         viewModelScope.launch {
-            repository.checkInAssetByQr(qrCode, borrowerName, householdId).fold(
-                onSuccess = {
-                    localState.update {
-                        it.copy(qrInput = "", feedback = G4FeedbackMessage(R.string.g4_s22_msg_checked_in))
+            var uploadedDocId: String? = null
+            var uploadedSha: String? = null
+            if (stagedBytes != null && documentRepository != null && matchedAsset != null) {
+                localState.update { it.copy(isUploadingPhoto = true) }
+                val upload = uploadConditionPhoto(matchedAsset, ConditionReportPhase.CHECK_IN, stagedBytes, stagedMime)
+                localState.update { it.copy(isUploadingPhoto = false) }
+                val doc = upload.getOrElse { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err, R.string.g4_c22_err_photo_upload)) }
+                    return@launch
+                }
+                uploadedDocId = doc.documentId
+                uploadedSha = doc.checksumSha256
+            }
+
+            repository.checkInAssetByQr(
+                qrCode = effectiveQr,
+                borrowerName = borrowerName,
+                householdId = householdId,
+                conditionNote = note,
+                photoDocumentId = uploadedDocId,
+                photoChecksumSha256 = uploadedSha,
+            ).fold(
+                onSuccess = { updated ->
+                    val nextCache = if (uploadedDocId != null && stagedBytes != null) {
+                        localState.value.loadedPhotos + (uploadedDocId to stagedBytes)
+                    } else {
+                        localState.value.loadedPhotos
                     }
+                    localState.update {
+                        it.copy(
+                            qrInput = "",
+                            conditionNoteInput = "",
+                            pendingPhotoBytes = null,
+                            loadedPhotos = nextCache,
+                            feedback = G4FeedbackMessage(R.string.g4_s22_msg_checked_in),
+                        )
+                    }
+                    publishAssetTimelineBestEffort(
+                        asset = updated,
+                        phase = ConditionReportPhase.CHECK_IN,
+                        summary = "Nhận thiết bị ${updated.name} (${C22ConditionPhotoLogic.shortAssetCode(updated.qrCode)}) bởi $borrowerName",
+                    )
                 },
                 onFailure = { err ->
                     val res = when (err) {
@@ -2365,27 +2549,125 @@ class S22SharedAssetsViewModel internal constructor(
     }
 
     fun returnByQr(
-        qrCode: String = localState.value.qrInput,
+        qrCode: String = localState.value.qrInput.ifBlank { uiState.value.selectedAsset?.qrCode.orEmpty() },
         needsCheck: Boolean = false,
         outOfService: Boolean = false,
     ) {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val effectiveQr = qrCode.trim()
         val note = localState.value.conditionNoteInput
+        val stagedBytes = localState.value.pendingPhotoBytes
+        val stagedMime = localState.value.pendingPhotoMimeType
+        val matchedAsset = uiState.value.assets.firstOrNull { it.qrCode.equals(effectiveQr, ignoreCase = true) }
+
         viewModelScope.launch {
-            repository.returnAssetByQr(qrCode, note, needsCheck, outOfService, householdId).fold(
-                onSuccess = {
+            var uploadedDocId: String? = null
+            var uploadedSha: String? = null
+            if (stagedBytes != null && documentRepository != null && matchedAsset != null) {
+                localState.update { it.copy(isUploadingPhoto = true) }
+                val upload = uploadConditionPhoto(matchedAsset, ConditionReportPhase.RETURN, stagedBytes, stagedMime)
+                localState.update { it.copy(isUploadingPhoto = false) }
+                val doc = upload.getOrElse { err ->
+                    localState.update { it.copy(feedback = mapG4ErrorFeedback(err, R.string.g4_c22_err_photo_upload)) }
+                    return@launch
+                }
+                uploadedDocId = doc.documentId
+                uploadedSha = doc.checksumSha256
+            }
+
+            repository.returnAssetByQr(
+                qrCode = effectiveQr,
+                conditionNote = note,
+                needsCheck = needsCheck,
+                outOfService = outOfService,
+                householdId = householdId,
+                photoDocumentId = uploadedDocId,
+                photoChecksumSha256 = uploadedSha,
+            ).fold(
+                onSuccess = { updated ->
+                    val nextCache = if (uploadedDocId != null && stagedBytes != null) {
+                        localState.value.loadedPhotos + (uploadedDocId to stagedBytes)
+                    } else {
+                        localState.value.loadedPhotos
+                    }
                     localState.update {
                         it.copy(
                             qrInput = "",
                             conditionNoteInput = "",
+                            pendingPhotoBytes = null,
+                            loadedPhotos = nextCache,
                             feedback = G4FeedbackMessage(R.string.g4_s22_msg_returned),
                         )
                     }
+                    publishAssetTimelineBestEffort(
+                        asset = updated,
+                        phase = ConditionReportPhase.RETURN,
+                        summary = "Trả thiết bị ${updated.name} (${updated.status.name})",
+                    )
                 },
                 onFailure = {
                     localState.update {
                         it.copy(feedback = G4FeedbackMessage(R.string.g4_s22_err_qr_not_found, isError = true))
                     }
                 },
+            )
+        }
+    }
+
+    private suspend fun uploadConditionPhoto(
+        asset: CareAssetItem,
+        phase: ConditionReportPhase,
+        bytes: ByteArray,
+        mimeType: String,
+    ) = run {
+        val repo = documentRepository!!
+        val docId = C22ConditionPhotoLogic.buildConditionPhotoDocumentId(
+            assetId = asset.assetId,
+            phase = phase,
+            suffix = UUID.randomUUID().toString().replace("-", "").take(12),
+        )
+        val phaseLabel = if (phase == ConditionReportPhase.CHECK_IN) "Nhận" else "Trả"
+        repo.addDocument(
+            request = NewDocument(
+                documentId = docId,
+                targetId = householdId,
+                scope = CareScope.SHARED_ASSETS,
+                type = DocumentType.ASSET_CONDITION_PHOTO,
+                title = "${asset.name} · $phaseLabel",
+                mimeType = mimeType,
+                engagementId = null,
+            ),
+            content = DocumentContentSource { ByteArrayInputStream(bytes) },
+        ).also { result ->
+            result.getOrNull()?.let { doc ->
+                runCatching {
+                    repo.link(doc.documentId, SourceRef(SourceType.ASSET_HANDOVER, asset.assetId))
+                }
+            }
+        }
+    }
+
+    private suspend fun publishAssetTimelineBestEffort(
+        asset: CareAssetItem,
+        phase: ConditionReportPhase,
+        summary: String,
+    ) {
+        val adapter = timelineAdapter ?: return
+        val reportId = asset.conditionReports.lastOrNull()?.reportId ?: "${clock()}"
+        runCatching {
+            adapter.publish(
+                TimelineEvent(
+                    targetId = householdId,
+                    scope = CareScope.SHARED_ASSETS,
+                    source = SourceRef(SourceType.ASSET_HANDOVER, "${asset.assetId}-$reportId"),
+                    sourceRevision = 1L,
+                    timestampUtcEpochMillis = clock(),
+                    summary = summary.take(160),
+                    engagementId = null,
+                ),
             )
         }
     }
