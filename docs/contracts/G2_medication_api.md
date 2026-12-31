@@ -152,7 +152,7 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 | S17 | Ảnh đơn của từng dòng trong `TransitionReview.sources` | Hồ sơ, `MEDICATION` |
 | S21 | Chứng nhận tiêm | Hồ sơ, `VACCINATION` |
 
-Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Chép lỗi không làm hỏng lệnh. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
+Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Việc chép chạy nền nên không giữ lệnh, và chép lỗi không làm hỏng lệnh: G2 ghi nợ trên máy (chỉ gồm ID) rồi chép lại từ ảnh gốc ở lần tải S05 kế tiếp của tài khoản đã lưu hóa đơn, cho tới khi gia đình có ảnh. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
 
 **Timeline.** `FirestoreG2Repository` gọi `TimelineAdapter` sau khi giao dịch đã commit:
 

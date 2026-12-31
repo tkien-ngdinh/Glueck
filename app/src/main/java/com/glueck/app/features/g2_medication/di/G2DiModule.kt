@@ -121,6 +121,12 @@ internal object G2ReminderDiModule {
     ): com.glueck.app.features.g2_medication.data.OwedTimelineStore = store
 
     @Provides
+    @Singleton
+    fun provideOwedReceiptStore(
+        store: com.glueck.app.features.g2_medication.data.PrefsOwedReceiptStore,
+    ): com.glueck.app.features.g2_medication.data.OwedReceiptStore = store
+
+    @Provides
     fun provideG2PendingStore(store: EncryptedG2PendingStore): G2PendingStore = store
     @Provides
     @Singleton

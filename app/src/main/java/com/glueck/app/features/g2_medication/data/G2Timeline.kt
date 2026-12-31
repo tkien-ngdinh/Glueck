@@ -134,33 +134,42 @@ internal interface OwedTimelineStore {
 }
 
 internal class PrefsOwedTimelineStore @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @ApplicationContext context: Context,
 ) : OwedTimelineStore {
-    private val prefs by lazy { context.getSharedPreferences("g2_owed_timeline", Context.MODE_PRIVATE) }
+    private val lines = OwedLines(context, "g2_owed_timeline")
 
     override fun all(accountId: String, targetId: String) =
-        stored().mapNotNull(::decode).filter { it.accountId == accountId && it.targetId == targetId }
+        lines.all().mapNotNull(::decode).filter { it.accountId == accountId && it.targetId == targetId }
+
+    override fun add(entry: OwedTimeline) = lines.add(encode(entry))
+    override fun remove(entry: OwedTimeline) = lines.remove(encode(entry))
+
+    private fun encode(entry: OwedTimeline) = listOf(entry.accountId, entry.targetId, entry.record.name, entry.id, entry.note)
+
+    private fun decode(parts: List<String>): OwedTimeline? {
+        if (parts.size != 5) return null
+        val record = TimelineRecord.entries.firstOrNull { it.name == parts[2] } ?: return null
+        return OwedTimeline(parts[0], parts[1], record, parts[3], parts[4])
+    }
+}
+
+/** What G2 still has to send after a commit, one line of IDs per item. */
+internal class OwedLines(context: Context, name: String) {
+    private val prefs by lazy { context.getSharedPreferences(name, Context.MODE_PRIVATE) }
+
+    fun all(): List<List<String>> = stored().map { it.split(SEPARATOR) }
 
     @Synchronized
-    override fun add(entry: OwedTimeline) = write(stored() + encode(entry))
+    fun add(parts: List<String>) = write(stored() + parts.joinToString(SEPARATOR))
 
     @Synchronized
-    override fun remove(entry: OwedTimeline) = write(stored() - encode(entry))
+    fun remove(parts: List<String>) = write(stored() - parts.joinToString(SEPARATOR))
 
     private fun stored(): Set<String> = prefs.getStringSet(KEY, null).orEmpty()
 
-    private fun write(entries: Set<String>) {
+    private fun write(lines: Set<String>) {
         // commit, not apply: the process may be killed right after the command is acknowledged.
-        prefs.edit().putStringSet(KEY, entries).commit()
-    }
-
-    private fun encode(entry: OwedTimeline) =
-        listOf(entry.accountId, entry.targetId, entry.record.name, entry.id, entry.note).joinToString(SEPARATOR)
-
-    private fun decode(line: String): OwedTimeline? {
-        val parts = line.split(SEPARATOR).takeIf { it.size == 5 } ?: return null
-        val record = TimelineRecord.entries.firstOrNull { it.name == parts[2] } ?: return null
-        return OwedTimeline(parts[0], parts[1], record, parts[3], parts[4])
+        prefs.edit().putStringSet(KEY, lines).commit()
     }
 
     private companion object {

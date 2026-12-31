@@ -22,9 +22,14 @@ import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.features.g1_profile_comms.data.FakeChannelAccessChecker
 import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g4_care_coordination.data.FakeAccessChecker
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -121,6 +126,8 @@ class EvidenceViewerTest {
         val fixture = Fixture(this)
         fixture.owner()
         fixture.saveBill("bill")
+        fixture.settle()
+        assertTrue(fixture.owed.isEmpty())
 
         val household = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).getValue("bill")
         assertEquals(DEMO_HOUSEHOLD_ID to CareScope.HOUSEHOLD_INVENTORY, household.targetId to household.scope)
@@ -135,7 +142,9 @@ class EvidenceViewerTest {
         fixture.owner()
         fixture.refuseHousehold = true
         fixture.saveBill("bill")
+        fixture.settle()
         assertFalse(fixture.writes.pending(DEMO_PROFILE_ID, setOf(G2WriteKind.IMPORT)))
+        assertEquals(1, fixture.owed.size)
 
         assertTrue(fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).isEmpty())
         val original = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, DEMO_PROFILE_ID).getValue("bill")
@@ -144,21 +153,125 @@ class EvidenceViewerTest {
         assertArrayEquals(photo, fixture.rendered.single())
     }
 
+    @Test
+    fun anOwedCopyIsMadeTheNextTimeS05LoadsWithoutSavingTheBillAgain() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        fixture.saveBill("bill")
+        fixture.settle()
+
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        assertEquals("Still offline: the photo stays owed", 1, fixture.owed.size)
+
+        fixture.refuseHousehold = false
+        fixture.copies.retry("another-household")
+        fixture.settle()
+        assertTrue(fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).isEmpty())
+
+        repeat(2) { fixture.copies.retry(DEMO_HOUSEHOLD_ID) }
+        fixture.settle()
+        val household = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).getValue("bill")
+        fixture.viewer.open(household, 0)
+        assertArrayEquals(photo, fixture.rendered.single())
+        assertTrue(fixture.owed.isEmpty())
+        assertEquals("One bill and one copy", listOf(1, 1), listOf(fixture.bills, fixture.householdUploads))
+    }
+
+    @Test
+    fun linesOfOnePhotoShareOneCopy() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        listOf("line-1", "line-2").forEach { fixture.saveBill(it, photoId = "photo-1") }
+        fixture.settle()
+        assertEquals(2, fixture.owed.size)
+
+        fixture.refuseHousehold = false
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        val shared = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null)
+        assertEquals(setOf("line-1", "line-2"), shared.keys)
+        assertEquals(setOf("g2-receipt-photo-1"), shared.values.map { it.ref.documentId }.toSet())
+        assertTrue(fixture.owed.isEmpty())
+    }
+
+    @Test
+    fun aHangingCopyDoesNotHoldTheBillAndStaysOwed() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.hangHousehold = true
+        fixture.saveBill("bill")
+        assertEquals("The bill is saved at once", 0L, testScheduler.currentTime)
+        advanceTimeBy(61_000L)
+        assertEquals(1, fixture.owed.size)
+
+        fixture.hangHousehold = false
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        assertTrue(fixture.owed.isEmpty())
+    }
+
+    @Test
+    fun withoutTheRightToTheCabinetThePhotoIsNotFetchedAndStaysOwed() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        fixture.saveBill("bill")
+        fixture.settle()
+        val opened = fixture.opened
+
+        fixture.refuseHousehold = false
+        fixture.revokeAll()
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        assertEquals(opened, fixture.opened)
+        assertEquals(1, fixture.owed.size)
+    }
+
+    @Test
+    fun aCopyIsNeverMadeUnderAnotherAccount() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        fixture.saveBill("bill")
+        fixture.settle()
+        fixture.refuseHousehold = false
+        fixture.useAnotherAccount()
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        assertEquals(0, fixture.householdUploads)
+        assertEquals(1, fixture.owed.size)
+    }
+
     private inner class Fixture(scope: TestScope) {
-        private val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        private val scheduler = scope.testScheduler
+        private val dispatcher = StandardTestDispatcher(scheduler)
         private val cleanup = SessionCleanupRegistry()
         private val auth = FakeAuthRepository(cleanup)
         private val checker = FakeAccessChecker()
         private val access = G2Access(DataSourceMode.FAKE, auth, checker, cleanup)
         var refuseHousehold = false
+        var hangHousehold = false
         var refuseContent = false
+        var householdUploads = 0
+        var opened = 0
+        var bills = 0
         val documents = FakeProfileDocumentStore(auth, checker, FakeChannelAccessChecker(), cleanup, System::currentTimeMillis, false)
         private val c01 = object : DocumentRepository by documents {
-            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> =
-                if (refuseHousehold && request.targetId == DEMO_HOUSEHOLD_ID) Result.failure(ContractError.Network())
-                else documents.addDocument(request, content)
-            override suspend fun openContent(documentId: String, revision: Long?) =
-                if (refuseContent) Result.failure(ContractError.Network()) else documents.openContent(documentId, revision)
+            override suspend fun addDocument(request: NewDocument, content: DocumentContentSource): Result<MedicalDocument> {
+                if (request.targetId == DEMO_HOUSEHOLD_ID) {
+                    if (hangHousehold) awaitCancellation()
+                    if (refuseHousehold) return Result.failure(ContractError.Network())
+                    householdUploads++
+                }
+                return documents.addDocument(request, content)
+            }
+            override suspend fun openContent(documentId: String, revision: Long?): Result<java.io.InputStream> {
+                opened++
+                return if (refuseContent) Result.failure(ContractError.Network()) else documents.openContent(documentId, revision)
+            }
         }
         val evidence = G2Evidence(c01)
         val rendered = mutableListOf<ByteArray>()
@@ -166,12 +279,42 @@ class EvidenceViewerTest {
             rendered += input.content.open().use { it.readBytes() }
             CertificatePreview(emptyBitmap(), page, PAGES)
         }
+        private val copying = SupervisorJob(scope.backgroundScope.coroutineContext.job)
+        val owed = mutableSetOf<OwedReceiptCopy>()
+        val copies = G2ReceiptCopies(evidence, object : OwedReceiptStore {
+            override fun all(accountId: String, householdId: String) =
+                owed.filter { it.accountId == accountId && it.householdId == householdId }
+            override fun add(copy: OwedReceiptCopy) { owed += copy }
+            override fun remove(copy: OwedReceiptCopy) { owed -= copy }
+        }, access, CoroutineScope(scope.backgroundScope.coroutineContext + copying))
         private val saved = object : G2Repository by FakeG2Repository(FakeG2DataSource(), FakeG2MedicationReadApi(auth), evidence,
-            FakeLocalReminderScheduler(), access, G2Clock()) {}
+            FakeLocalReminderScheduler(), access, G2Clock()) {
+            // As in FirestoreG2Repository: the photo is copied after the bill is committed.
+            override suspend fun saveImport(entry: MedicationImport) {
+                bills++
+                copies.committed(entry)
+            }
+        }
         val writes = G2PendingWrites(access, saved, evidence, Memory(), cleanup, dispatcher)
 
         suspend fun owner() {
             auth.signInDemo(CareRole.OWNER).getOrThrow()
+            grant(GrantStatus.ACTIVE)
+        }
+
+        /** The fake C01 reads bytes on a real thread, so one runCurrent() can return too early. Virtual time stands still. */
+        fun settle() {
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (copying.children.any { it.isActive }) {
+                check(System.nanoTime() < deadline) { "The copy did not finish" }
+                scheduler.runCurrent()
+                Thread.sleep(1)
+            }
+        }
+
+        suspend fun useAnotherAccount() {
+            auth.signOut()
+            auth.signInDemo(CareRole.FAMILY_CAREGIVER).getOrThrow()
             grant(GrantStatus.ACTIVE)
         }
 
@@ -200,9 +343,9 @@ class EvidenceViewerTest {
                 DocumentRevisionRef(document.documentId, document.revision)).evidenceSource(DEMO_PROFILE_ID)!!
         }
 
-        suspend fun saveBill(id: String) {
+        suspend fun saveBill(id: String, photoId: String? = null) {
             writes.submit(DEMO_PROFILE_ID, G2WriteCommand.Import(ImportKind.RECEIPT, MedicationProduct("Mẫu", null, null, null),
-                DEMO_HOUSEHOLD_ID, PendingEvidence("Bill", "image/png", photo), false), id)
+                DEMO_HOUSEHOLD_ID, PendingEvidence("Bill", "image/png", photo), false, evidenceRequestId = photoId), id)
         }
     }
 

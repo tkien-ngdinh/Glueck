@@ -61,13 +61,16 @@ internal class G2Evidence @Inject constructor(private val documents: DocumentRep
 
     /**
      * C05 bill photos by purchase ID. The household copy comes first, since every member of the cabinet may open it.
-     * Bills without one (saved before #131, or whose copy failed) fall back to the original of [profileId].
+     * Bills without one (saved before #131, or whose copy is still owed) fall back to the original of [profileId].
      */
     suspend fun receipts(householdId: String, profileId: String?): Map<String, EvidenceSource> {
         val household = receiptsOf(householdId, CareScope.HOUSEHOLD_INVENTORY)
         val profile = profileId?.let { g2Result { receiptsOf(it, CareScope.MEDICATION) }.getOrNull() }.orEmpty()
         return profile + household
     }
+
+    suspend fun hasHouseholdReceipt(householdId: String, purchaseId: String): Boolean =
+        purchaseId in receiptsOf(householdId, CareScope.HOUSEHOLD_INVENTORY)
 
     private suspend fun receiptsOf(targetId: String, scope: CareScope): Map<String, EvidenceSource> =
         documents.documents(DocumentQuery(targetId, setOf(DocumentType.PURCHASE_RECEIPT))).getOrThrow()

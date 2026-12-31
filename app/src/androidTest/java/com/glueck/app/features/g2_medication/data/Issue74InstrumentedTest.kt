@@ -499,7 +499,7 @@ class Issue74InstrumentedTest {
             }
             val store = entry.store()
             val repo = FirestoreG2Repository(store, G2SavedReminders(failing, androidScheduler::scope),
-                entry.access(), G2Clock(), entry.timeline())
+                entry.access(), G2Clock(), entry.timeline(), entry.receiptCopies())
             val product = MedicationProduct("Synthetic schedule", null, null, null)
             store.saveImport(MedicationImport("rx-edit", profile, ImportKind.PRESCRIPTION, product, null, null, false))
             val id = "schedule-edit-" + UUID.randomUUID()

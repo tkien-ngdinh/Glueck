@@ -171,12 +171,16 @@ internal class FirestoreG2Repository @Inject constructor(
     private val access: G2Access,
     private val clock: G2Clock,
     private val timeline: G2Timeline,
+    private val receiptCopies: G2ReceiptCopies,
 ) : G2Repository {
     override val changes = store.changes.map { Unit }
     override suspend fun saveImport(entry: MedicationImport) {
         store.saveImport(entry)
         if (entry.kind == ImportKind.PRESCRIPTION) timeline.committed(entry.profileId, TimelineRecord.PRESCRIPTION, entry.id)
-        else entry.householdId?.let { timeline.committed(it, TimelineRecord.RECEIPT, entry.id) }
+        else entry.householdId?.let {
+            receiptCopies.committed(entry)
+            timeline.committed(it, TimelineRecord.RECEIPT, entry.id)
+        }
     }
     override suspend fun createIntake(profileId: String, input: ScheduleInput) =
         persistIntake(profileId, input.id) { store.createIntake(profileId, input) }
@@ -276,7 +280,10 @@ internal class FirestoreG2Repository @Inject constructor(
         } == 0
     }
     override suspend fun purchaseDrafts(householdId: String) =
-        store.purchaseDrafts(householdId).also { timeline.retry(householdId) }
+        store.purchaseDrafts(householdId).also {
+            timeline.retry(householdId)
+            receiptCopies.retry(householdId)
+        }
 
     override suspend fun postPurchase(
         householdId: String, id: String, quantity: BigDecimal, unit: String, expiresAt: Long, batchCode: String?,
