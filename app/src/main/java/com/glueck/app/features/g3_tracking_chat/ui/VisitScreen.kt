@@ -140,6 +140,7 @@ internal fun VisitRoute(
     val questionDraft by vm.questionDraft.collectAsStateWithLifecycle()
     val pendingAttachment by vm.pendingAttachment.collectAsStateWithLifecycle()
     val unavailableConfirmScopes by vm.unavailableConfirmScopes.collectAsStateWithLifecycle()
+    val reminderScheduled by vm.reminderScheduled.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val shareChooserTitle = stringResource(R.string.g3_visit_share_pdf)
@@ -247,6 +248,11 @@ internal fun VisitRoute(
                                 )
                                 PostVisitOutcomeCard(
                                     visit = currentBundle.visit,
+                                    reminderActive = reminderScheduled ?: (
+                                        currentBundle.visit.status != VisitStatus.CANCELLED &&
+                                            currentBundle.visit.status != VisitStatus.COMPLETED &&
+                                            currentBundle.visit.scheduledAtEpochMillis > System.currentTimeMillis()
+                                    ),
                                     busy = busy,
                                     onSaveOutcome = vm::savePostVisitRecord,
                                     onAttachNote = vm::attachPostVisitNote,
@@ -925,6 +931,7 @@ private fun SavedPdfDocumentsCard(
 @Composable
 private fun PostVisitOutcomeCard(
     visit: VisitDetail,
+    reminderActive: Boolean,
     busy: Boolean,
     onSaveOutcome: (String, Boolean) -> Unit,
     onAttachNote: (android.net.Uri) -> Unit,
@@ -946,17 +953,9 @@ private fun PostVisitOutcomeCard(
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 GlueckStatusBadge(
                     text = stringResource(
-                        if (visit.status == VisitStatus.CANCELLED || visit.status == VisitStatus.COMPLETED) {
-                            R.string.g3_visit_reminder_off
-                        } else {
-                            R.string.g3_visit_reminder_active
-                        },
+                        if (reminderActive) R.string.g3_visit_reminder_active else R.string.g3_visit_reminder_off,
                     ),
-                    tone = if (visit.status == VisitStatus.CANCELLED || visit.status == VisitStatus.COMPLETED) {
-                        GlueckBadgeTone.Info
-                    } else {
-                        GlueckBadgeTone.Success
-                    },
+                    tone = if (reminderActive) GlueckBadgeTone.Success else GlueckBadgeTone.Info,
                 )
                 GlueckTextField(
                     value = outcomeText,

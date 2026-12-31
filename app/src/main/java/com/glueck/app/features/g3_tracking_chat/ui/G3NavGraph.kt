@@ -38,7 +38,7 @@ private val destinations = listOf(
     G3Destination(ScreenId.S07, R.string.g3_journal, R.string.g3_journal_hint, G3_DEMO_PROFILE),
     G3Destination(ScreenId.S08, R.string.g3_growth, R.string.g3_growth_hint, G3_CHILD_PROFILE),
     G3Destination(ScreenId.S20, R.string.g3_goals, R.string.g3_goals_hint, G3_DEMO_PROFILE),
-    G3Destination(ScreenId.S25, R.string.g3_chat, R.string.g3_chat_hint, "list"),
+    G3Destination(ScreenId.S25, R.string.g3_chat, R.string.g3_chat_hint, FAMILY_CHANNEL),
 )
 
 fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
@@ -98,7 +98,7 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                             )
                             ScreenId.S25 -> UnifiedLiveChatRoute(
                                 target = target,
-                                initialChannelId = arg.takeIf { it != FAMILY_CHANNEL },
+                                initialChannelId = arg.takeIf { it != FAMILY_CHANNEL && it != "list" },
                                 back = back,
                                 onOpenCallS11 = { navController.navigateToScreen(GlueckScreen.S11TwoWayCall) },
                                 onOpenLocationS24 = { navController.navigateToScreen(GlueckScreen.S24LocationSharing, target.profileId) },

@@ -99,10 +99,28 @@ export interface PublishedChatMessage {
   sentAtEpochMillis: number;
 }
 
+export interface AuthoritativeCallRecord {
+  callId: string;
+  participants: string[];
+  profileId: string | null;
+  status: string;
+  endReason: string | null;
+  mediaType: string;
+}
+
+export interface AuthoritativeSourceRecord {
+  sourceType: string;
+  sourceId: string;
+  profileId: string | null;
+  scope: string;
+}
+
 export interface ChatStore {
   getProfileOwner(profileId: string): Promise<string | null>;
   getEngagement(profileId: string, engagementId: string): Promise<{ status: string; expiresAtEpochMillis: number | null } | null>;
   hasProfileScope(uid: string, profileId: string, scope: string, action: "READ" | "WRITE", nowMs: number, engagementId?: string | null): Promise<boolean>;
+  getCallRecord?(callId: string): Promise<AuthoritativeCallRecord | null>;
+  getAuthoritativeSource?(channelId: string, profileId: string | null, sourceType: string, sourceId: string): Promise<AuthoritativeSourceRecord | null>;
   accountExists(uid: string): Promise<boolean>;
   getChannel(channelId: string): Promise<ChannelMeta | null>;
   saveChannel(meta: ChannelMeta): Promise<void>;
@@ -135,7 +153,7 @@ export interface ChatPushDispatcher {
     messageId: string;
     recipientAccountIds: string[];
     occurredAtEpochMillis: number;
-  }): Promise<void>;
+  }): Promise<number>;
 }
 
 export interface ChatCoreDeps {
@@ -307,6 +325,14 @@ export async function createChannelCore(
     const allowed = await deps.store.hasProfileScope(actorUid, profileId, "CARE_CHAT", "WRITE", nowMs);
     if (!allowed) {
       throw new ChatRouteError(403, "FORBIDDEN", "Forbidden", "Missing CARE_CHAT WRITE permission on profile.");
+    }
+  } else if (type === "DIRECT_1ON1") {
+    // Do not bind an arbitrary profileId to a 1-1 channel unless caller has verified CARE_CHAT access on it.
+    if (profileId) {
+      const allowed = await deps.store.hasProfileScope(actorUid, profileId, "CARE_CHAT", "READ", nowMs);
+      if (!allowed) {
+        throw new ChatRouteError(403, "FORBIDDEN", "Forbidden", "Cannot bind a DIRECT_1ON1 channel to a profile you cannot access.");
+      }
     }
   } else if (type === "CARE_ENGAGEMENT") {
     if (!profileId || !engagementId) {
@@ -617,6 +643,9 @@ export async function publishMessageCore(
     const srcProfileId = optionalOpaqueId(raw.profileId, "sourceRef.profileId");
     sourceRef = { sourceType, sourceId, scope, profileId: srcProfileId };
   }
+  if ((type === "DOCUMENT_REF" || type === "TASK_REF") && !sourceRef) {
+    throw new ChatRouteError(400, "INVALID_PAYLOAD", "InvalidInput", `${type} requires sourceRef.`);
+  }
 
   const channel = await deps.store.getChannel(channelId);
   if (!channel) throw new ChatRouteError(404, "NOT_FOUND", "NotFound", "Channel not found.");
@@ -642,29 +671,75 @@ export async function publishMessageCore(
     throw new ChatRouteError(409, "MESSAGE_ID_CONFLICT", "Conflict", "clientMessageId already used for another message.");
   }
 
-  // Enforce C02 READ permission for ALL active channel members when attaching a medical/profile reference.
-  const activeMembers = (await deps.store.listMembers(channelId)).filter((m) => isMemberActive(m, nowMs));
-  if (sourceRef && isSourceMedicalOrScoped(sourceRef)) {
-    const targetProfileId = sourceRef.profileId ?? channel.profileId;
-    if (!targetProfileId || !sourceRef.scope) {
-      throw new ChatRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "Scoped reference requires profileId and scope.");
+  // Verify CALL_CARD against authoritative server calls/{callId}; never trust client call status/reason.
+  let effectiveCallStatus: string | null = callStatus;
+  let effectiveCallEndReason: string | null = callEndReason;
+  let effectiveCallMediaType: string | null = callMediaType;
+  if (type === "CALL_CARD") {
+    if (!callId) {
+      throw new ChatRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "CALL_CARD requires callId.");
     }
-    for (const member of activeMembers) {
-      const canRead = await deps.store.hasProfileScope(
-        member.accountId,
-        targetProfileId,
-        sourceRef.scope,
-        "READ",
-        nowMs,
-        channel.engagementId,
+    if (deps.store.getCallRecord) {
+      const callRecord = await deps.store.getCallRecord(callId);
+      if (!callRecord || !callRecord.participants.includes(actorUid)) {
+        throw new ChatRouteError(403, "FORBIDDEN", "Forbidden", "Only participants of a valid call may post its call card.");
+      }
+      effectiveCallStatus = callRecord.status;
+      effectiveCallEndReason = callRecord.endReason;
+      effectiveCallMediaType = callRecord.mediaType;
+    } else {
+      throw new ChatRouteError(503, "CHAT_UNAVAILABLE", "Retryable", "Call verification store unavailable.");
+    }
+  }
+
+  // Enforce C02 READ permission for ALL active channel members when attaching a medical/profile reference.
+  // Always prefer authoritative Firestore document/task scope over client-supplied `sourceRef.scope`.
+  const activeMembers = (await deps.store.listMembers(channelId)).filter((m) => isMemberActive(m, nowMs));
+  let effectiveSourceRef: ChatMessageSourceRef | null = sourceRef;
+  if (sourceRef && (type === "DOCUMENT_REF" || type === "TASK_REF" || isSourceMedicalOrScoped(sourceRef))) {
+    const requestedProfileId = sourceRef.profileId ?? channel.profileId;
+    if (deps.store.getAuthoritativeSource) {
+      const authSource = await deps.store.getAuthoritativeSource(
+        channelId,
+        requestedProfileId,
+        sourceRef.sourceType,
+        sourceRef.sourceId,
       );
-      if (!canRead) {
-        throw new ChatRouteError(
-          403,
-          "RECIPIENT_MISSING_SCOPE",
-          "Forbidden",
-          "A channel member lacks permission to view this medical reference. Choose a more restricted channel.",
+      if (!authSource) {
+        throw new ChatRouteError(403, "FORBIDDEN", "Forbidden", "Referenced document or task not found or inaccessible.");
+      }
+      effectiveSourceRef = {
+        sourceType: authSource.sourceType,
+        sourceId: authSource.sourceId,
+        scope: authSource.scope,
+        profileId: authSource.profileId,
+      };
+    } else if (!sourceRef.scope) {
+      throw new ChatRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "Scoped reference requires authoritative scope.");
+    }
+
+    if (effectiveSourceRef && isSourceMedicalOrScoped(effectiveSourceRef)) {
+      const targetProfileId = effectiveSourceRef.profileId ?? channel.profileId;
+      if (!targetProfileId || !effectiveSourceRef.scope) {
+        throw new ChatRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "Scoped reference requires profileId and scope.");
+      }
+      for (const member of activeMembers) {
+        const canRead = await deps.store.hasProfileScope(
+          member.accountId,
+          targetProfileId,
+          effectiveSourceRef.scope,
+          "READ",
+          nowMs,
+          channel.engagementId,
         );
+        if (!canRead) {
+          throw new ChatRouteError(
+            403,
+            "RECIPIENT_MISSING_SCOPE",
+            "Forbidden",
+            "A channel member lacks permission to view this medical reference. Choose a more restricted channel.",
+          );
+        }
       }
     }
   }
@@ -681,12 +756,12 @@ export async function publishMessageCore(
     mediaMimeType,
     mediaSizeBytes,
     mediaDurationMs,
-    sourceRef,
+    sourceRef: effectiveSourceRef,
     locationShareId,
     callId,
-    callStatus,
-    callEndReason,
-    callMediaType,
+    callStatus: effectiveCallStatus,
+    callEndReason: effectiveCallEndReason,
+    callMediaType: effectiveCallMediaType,
     sentAtEpochMillis: nowMs,
   };
 
@@ -698,8 +773,8 @@ export async function publishMessageCore(
       sentAtEpochMillis: nowMs,
     });
   }
-  if (sourceRef) {
-    const key = `${sourceRef.sourceType}:${sourceRef.sourceId}`;
+  if (effectiveSourceRef) {
+    const key = `${effectiveSourceRef.sourceType}:${effectiveSourceRef.sourceId}`;
     if (!publishedSources.some((p) => p.sourceKey === key)) {
       publishedSources.push({
         sourceKey: key,
@@ -719,8 +794,9 @@ export async function publishMessageCore(
   const recipients = activeMembers
     .filter((m) => m.accountId !== actorUid && !m.muted)
     .map((m) => m.accountId);
+  let pushedRecipients = 0;
   if (deps.push && recipients.length > 0 && channel.profileId) {
-    await deps.push
+    pushedRecipients = await deps.push
       .notifyChatMessageNew({
         callerUid: actorUid,
         channelId,
@@ -730,10 +806,10 @@ export async function publishMessageCore(
         recipientAccountIds: recipients,
         occurredAtEpochMillis: nowMs,
       })
-      .catch(() => undefined);
+      .catch(() => 0);
   }
 
-  return { message, deduplicated: false, pushedRecipients: recipients.length };
+  return { message, deduplicated: false, pushedRecipients };
 }
 
 export async function updateReadCursorCore(

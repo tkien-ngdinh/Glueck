@@ -2239,4 +2239,16 @@ before shift transfer.</string>
     <string name="g3_chat_voice_error">Could not record voice note.</string>
     <string name="g3_chat_no_recipient">No other active member in this channel.</string>
     <string name="g3_chat_recipient_missing_scope">A channel member lacks permission to view this medical document. Choose another channel.</string>
+    <string name="g3_chat_no_profile_for_location">This 1–1 channel is not linked to a profile for location sharing (C24).</string>
+    <string name="g3_call_status_completed">Completed</string>
+    <string name="g3_call_status_missed">Missed</string>
+    <string name="g3_call_status_rejected">Declined</string>
+    <string name="g3_call_status_busy">Busy</string>
+    <string name="g3_call_status_cancelled">Cancelled</string>
+    <string name="g3_call_status_revoked">Permission revoked</string>
+    <string name="g3_call_status_failed">Failed</string>
+    <string name="g3_call_status_active">In call</string>
+    <string name="g3_call_status_ringing">Ringing</string>
+    <string name="g3_visit_note_default_title">Visit note · %1$s</string>
+    <string name="g3_visit_note_default_summary">Post-visit document attached</string>
 </resources>

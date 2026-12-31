@@ -35,10 +35,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class VisitRequest(val profileId: String, val visitId: String)
 
@@ -139,6 +141,9 @@ class VisitViewModel @Inject internal constructor(
 
     private val _unavailableConfirmScopes = MutableStateFlow<List<VisitDataScope>?>(null)
     internal val unavailableConfirmScopes = _unavailableConfirmScopes.asStateFlow()
+
+    private val _reminderScheduled = MutableStateFlow<Boolean?>(null)
+    internal val reminderScheduled = _reminderScheduled.asStateFlow()
 
     private var request: VisitRequest? = null
     private var loadJob: Job? = null
@@ -439,17 +444,21 @@ class VisitViewModel @Inject internal constructor(
             _busy.value = true
             _statusMessage.value = null
             val mime = ctx.contentResolver.getType(uri)?.lowercase().orEmpty().ifBlank { "image/jpeg" }
-            val bytes = runCatching {
-                ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read attachment")
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read attachment")
+                }
             }.getOrElse {
                 _busy.value = false
                 _statusMessage.value = R.string.g3_visit_attach_error
                 return@launch
             }
+            val noteTitle = ctx.getString(R.string.g3_visit_note_default_title, visit.title)
+            val defaultSummary = ctx.getString(R.string.g3_visit_note_default_summary)
             val res = reportAssembler.savePostVisitAttachment(
                 profileId = req.profileId,
                 visitId = visit.visitId,
-                title = "Kết quả khám · ${visit.title}",
+                title = noteTitle,
                 mimeType = mime,
                 bytes = bytes,
             ).mapCatching { doc ->
@@ -458,7 +467,7 @@ class VisitViewModel @Inject internal constructor(
                     visitId = visit.visitId,
                     baseRevision = visit.revision,
                     update = VisitPostRecordUpdate(
-                        postVisitSummary = visit.postVisitSummary?.takeIf { it.isNotBlank() } ?: "Đã đính tài liệu kết quả sau khám",
+                        postVisitSummary = visit.postVisitSummary?.takeIf { it.isNotBlank() } ?: defaultSummary,
                         prescriptionChanged = visit.prescriptionChanged,
                         linkedNoteDocRef = DocumentRevisionRef(doc.documentId, doc.revision),
                     ),
@@ -478,24 +487,29 @@ class VisitViewModel @Inject internal constructor(
         val scheduler = reminderScheduler ?: return
         val scheduleId = "visit:${visit.profileId}:${visit.visitId}"
         val occurrenceId = "visit-occ:${visit.visitId}"
-        if (visit.status == VisitStatus.CANCELLED || visit.status == VisitStatus.COMPLETED) {
+        // Always cancel stale reminders when a visit is cancelled, completed, or moved into the past.
+        if (visit.status == VisitStatus.CANCELLED ||
+            visit.status == VisitStatus.COMPLETED ||
+            visit.scheduledAtEpochMillis <= System.currentTimeMillis()
+        ) {
             scheduler.cancel(scheduleId, visit.revision, occurrenceId)
+            _reminderScheduled.value = false
             return
         }
         val triggerAt = (visit.scheduledAtEpochMillis - 2L * 60L * 60L * 1000L)
             .coerceAtLeast(System.currentTimeMillis() + 60_000L)
-        if (visit.scheduledAtEpochMillis <= System.currentTimeMillis()) return
         val occurrence = ReminderOccurrence(
             occurrenceId = occurrenceId,
             triggerAtEpochMillis = triggerAt,
             expiresAtEpochMillis = visit.scheduledAtEpochMillis + 24L * 60L * 60L * 1000L,
             sourceId = visit.visitId,
         )
-        if (visit.revision <= 1L) {
+        val result = if (visit.revision <= 1L) {
             scheduler.schedule(scheduleId, visit.revision, occurrence)
         } else {
             scheduler.update(scheduleId, visit.revision, occurrence)
         }
+        _reminderScheduled.value = result.isSuccess
     }
 
     internal fun reload() {

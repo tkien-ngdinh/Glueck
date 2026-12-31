@@ -704,6 +704,18 @@ export async function uploadStorageObjectCore(
   };
 }
 
+const C01_OBJECT_ID_REGEX = /^c01\.([A-Za-z0-9_-]{1,100})@\d+(?:\.r\d+)?$/;
+
+/**
+ * Extracts the authoritative C01 documentId from a Render Supabase `objectId`.
+ * `RenderSupabaseDocumentRemote` encodes revisions as `c01.{documentId}@{revision}` (or `.r1`/`.r2`),
+ * whereas `care_chat_channels/{channelId}/published_sources` stores keys as `DOCUMENT:{documentId}`.
+ */
+export function extractChatDocumentIdFromObjectId(objectId: string): string {
+  const match = C01_OBJECT_ID_REGEX.exec(objectId);
+  return match ? match[1] : objectId;
+}
+
 export async function downloadStorageObjectCore(
   deps: StorageCoreDeps,
   actorUid: string,
@@ -732,7 +744,8 @@ export async function downloadStorageObjectCore(
   let channelSentAtMs: number | null = meta.createdAtEpochMillis;
   if (meta.targetType === "CHANNEL" && meta.uploadedByUid !== actorUid) {
     if (deps.store.getPublishedSource) {
-      const published = await deps.store.getPublishedSource(meta.targetId, `DOCUMENT:${meta.objectId}`);
+      const docId = extractChatDocumentIdFromObjectId(meta.objectId);
+      const published = await deps.store.getPublishedSource(meta.targetId, `DOCUMENT:${docId}`);
       channelSentAtMs =
         published && published.createdByAccountId === meta.uploadedByUid
           ? published.sentAtEpochMillis

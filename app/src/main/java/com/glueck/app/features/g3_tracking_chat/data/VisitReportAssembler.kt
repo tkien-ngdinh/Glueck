@@ -307,6 +307,7 @@ internal class VisitReportAssembler @Inject constructor(
                 val vacResult = vaccinationQuery.doses(profileId)
                 val vacSnapshot = vacResult.getOrNull()
                 vaccinationFingerprint = vacSnapshot?.let(::computeVaccinationFingerprint)
+                val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
                 val items = vacSnapshot?.items.orEmpty()
                     .filter { dose ->
                         val ts = dose.atEpochMillis
@@ -314,9 +315,14 @@ internal class VisitReportAssembler @Inject constructor(
                     }
                     .map { dose ->
                         val id = "vac:${dose.doseId}"
-                        val dayPart = dose.atEpochMillis?.let(::formatUtcDate) ?: "Chưa chốt ngày"
-                        val dupPart = if (dose.duplicateReviewPending) " · Chờ rà trùng" else ""
-                        val certPart = if (dose.hasCertificate) " · Có chứng từ" else ""
+                        val dayPart = dose.atEpochMillis?.let(::formatUtcDate)
+                            ?: if (isEnglish) "Date TBD" else "Chưa chốt ngày"
+                        val dupPart = if (dose.duplicateReviewPending) {
+                            if (isEnglish) " · Duplicate review pending" else " · Chờ rà trùng"
+                        } else ""
+                        val certPart = if (dose.hasCertificate) {
+                            if (isEnglish) " · Certificate attached" else " · Có chứng từ"
+                        } else ""
                         ScopedReportItem(
                             itemId = id,
                             scope = VisitDataScope.VACCINATION,
@@ -412,12 +418,13 @@ internal class VisitReportAssembler @Inject constructor(
         bundle.scopeStates.filter { it.selected && it.status in setOf(ScopeLoadStatus.LOADED, ScopeLoadStatus.EMPTY) }
             .forEach { scopeState ->
                 val activeItems = scopeState.items.filterNot { it.excluded }
+                val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
                 val heading = when (scopeState.scope) {
-                    VisitDataScope.PROFILE_CORE -> "2. Hồ sơ & Tiền sử khai báo (C01)"
-                    VisitDataScope.MEDICATION -> "3. Thuốc đang sử dụng (C04/G2)"
-                    VisitDataScope.HEALTH_TRACKING -> "4. Nhật ký chỉ số sức khỏe (C07)"
-                    VisitDataScope.CARE_TASKS_HANDOFF -> "5. Bàn giao chăm sóc (C09)"
-                    VisitDataScope.VACCINATION -> "6. Sổ tiêm chủng (C21)"
+                    VisitDataScope.PROFILE_CORE -> if (isEnglish) "2. Profile & Declared History (C01)" else "2. Hồ sơ & Tiền sử khai báo (C01)"
+                    VisitDataScope.MEDICATION -> if (isEnglish) "3. Active Medications (C04/G2)" else "3. Thuốc đang sử dụng (C04/G2)"
+                    VisitDataScope.HEALTH_TRACKING -> if (isEnglish) "4. Health Metrics Log (C07)" else "4. Nhật ký chỉ số sức khỏe (C07)"
+                    VisitDataScope.CARE_TASKS_HANDOFF -> if (isEnglish) "5. Care Handoffs (C09)" else "5. Bàn giao chăm sóc (C09)"
+                    VisitDataScope.VACCINATION -> if (isEnglish) "6. Vaccination Log (C21)" else "6. Sổ tiêm chủng (C21)"
                 }
                 sections += ShortReportSection(
                     heading = heading,
@@ -690,13 +697,18 @@ internal class VisitReportAssembler @Inject constructor(
             throw ContractError.Conflict(message = "Attachment must be between 1 byte and 10 MB")
         }
         val docId = "vnote-${UUID.randomUUID().toString().take(12)}"
+        val defaultTitle = if (java.util.Locale.getDefault().language.equals("en", ignoreCase = true)) {
+            "Post-visit note $visitId"
+        } else {
+            "Kết quả sau khám $visitId"
+        }
         val saved = documentRepository.addDocument(
             NewDocument(
                 documentId = docId,
                 targetId = profileId,
                 scope = CareScope.VISITS_REPORTS,
                 type = DocumentType.VISIT_NOTE,
-                title = title.ifBlank { "Kết quả sau khám $visitId" },
+                title = title.ifBlank { defaultTitle },
                 mimeType = mimeType,
             ),
             content = { ByteArrayInputStream(bytes) },

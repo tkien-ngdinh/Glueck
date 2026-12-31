@@ -3,9 +3,11 @@
  */
 
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
-import { dispatchPushEventCore } from "../g4_push/pushCore";
+import { dispatchPushEventCore, grantAllowsScopeAction, isGrantActiveNow } from "../g4_push/pushCore";
 import { firestorePushStore, selectRuntimePushTransport } from "../g4_push/pushStore";
 import type {
+  AuthoritativeCallRecord,
+  AuthoritativeSourceRecord,
   ChannelInvite,
   ChannelMember,
   ChannelMemberRole,
@@ -101,12 +103,52 @@ export function firestoreChatStore(): ChatStore {
       if (!owner) return false;
       if (owner === uid) return true;
       const grant = await pushStore.getProfileGrant(profileId, uid);
-      if (!grant || grant.status !== "ACTIVE") return false;
-      if (grant.effectiveFromMs > nowMs) return false;
-      if (grant.expiresAtMs !== null && grant.expiresAtMs <= nowMs) return false;
-      if (engagementId && grant.engagementId && grant.engagementId !== engagementId) return false;
-      const allowed = grant.scopes[scope] ?? [];
-      return allowed.includes(action);
+      if (!isGrantActiveNow(grant, profileId, owner, uid, nowMs)) return false;
+      return grantAllowsScopeAction(grant, scope, action, engagementId ?? undefined);
+    },
+
+    async getCallRecord(callId): Promise<AuthoritativeCallRecord | null> {
+      const snap = await db.collection("calls").doc(callId).get();
+      if (!snap.exists) return null;
+      const d = snap.data() ?? {};
+      const participants = Array.isArray(d.participants)
+        ? d.participants.filter((v): v is string => typeof v === "string")
+        : [];
+      return {
+        callId: snap.id,
+        participants,
+        profileId: typeof d.profileId === "string" && d.profileId.length > 0 ? d.profileId : null,
+        status: typeof d.status === "string" ? d.status : "ENDED",
+        endReason: typeof d.endReason === "string" ? d.endReason : null,
+        mediaType: typeof d.mediaType === "string" ? d.mediaType : "AUDIO",
+      };
+    },
+
+    async getAuthoritativeSource(channelId, profileId, sourceType, sourceId): Promise<AuthoritativeSourceRecord | null> {
+      if (sourceType === "DOCUMENT") {
+        // Check profile-scoped document first when profileId is available
+        if (profileId) {
+          const pSnap = await db.collection("profiles").doc(profileId).collection("documents").doc(sourceId).get();
+          if (pSnap.exists) {
+            const scope = typeof pSnap.get("scope") === "string" ? (pSnap.get("scope") as string) : "PROFILE_CORE";
+            return { sourceType, sourceId, profileId, scope };
+          }
+        }
+        // Channel-scoped media attachment
+        const cSnap = await db.collection("care_chat_channels").doc(channelId).collection("documents").doc(sourceId).get();
+        if (cSnap.exists) {
+          return { sourceType, sourceId, profileId: null, scope: "CARE_CHAT" };
+        }
+        return null;
+      }
+      if (sourceType === "CARE_TASK" && profileId) {
+        const tSnap = await db.collection("profiles").doc(profileId).collection("care_tasks").doc(sourceId).get();
+        if (tSnap.exists) {
+          return { sourceType, sourceId, profileId, scope: "CARE_TASKS_HANDOFF" };
+        }
+        return null;
+      }
+      return null;
     },
 
     async accountExists(uid) {
@@ -254,7 +296,7 @@ export function firestoreChatStore(): ChatStore {
 export function defaultChatPushDispatcher(): ChatPushDispatcher {
   return {
     async notifyChatMessageNew({ callerUid, channelId, profileId, engagementId, messageId, recipientAccountIds, occurredAtEpochMillis }) {
-      await dispatchPushEventCore(
+      const outcome = await dispatchPushEventCore(
         {
           store: firestorePushStore(),
           transport: selectRuntimePushTransport(),
@@ -272,6 +314,8 @@ export function defaultChatPushDispatcher(): ChatPushDispatcher {
           ...(engagementId ? { engagementId } : {}),
         },
       );
+      if (!outcome.ok) return 0;
+      return outcome.deliveredAccountIds.length;
     },
   };
 }

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 
 const RULES_PATH = path.resolve(import.meta.dirname, "../firestore.rules");
 let testEnv;
@@ -47,6 +47,11 @@ before(async () => {
       senderAccountId: "owner",
       sentAtEpochMillis: 6000,
       text: "Tin sau khi tham gia",
+    });
+    await setDoc(doc(db, "care_chat_channels/ch-fam/invites/invitee-1"), {
+      channelId: "ch-fam",
+      inviteeAccountId: "invitee-1",
+      status: "PENDING",
     });
   });
 });
@@ -94,5 +99,33 @@ describe("C25 care_chat_channels rules (#134)", () => {
         lastReadAtEpochMillis: 7000,
       }),
     );
+  });
+
+  it("allows list query scoped by joinedAtEpochMillis, isolates member_prefs, and restricts invites (#148 Suggestion 7)", async () => {
+    const lateDb = testEnv.authenticatedContext("late-joiner").firestore();
+    const q = query(
+      collection(lateDb, "care_chat_channels/ch-fam/messages"),
+      where("sentAtEpochMillis", ">=", 5000),
+    );
+    const snap = await assertSucceeds(getDocs(q));
+    assert.equal(snap.docs.length, 1);
+    assert.equal(snap.docs[0].id, "m-new");
+
+    await assertSucceeds(
+      setDoc(doc(lateDb, "care_chat_channels/ch-fam/member_prefs/late-joiner"), {
+        accountId: "late-joiner",
+        muted: true,
+      }),
+    );
+    await assertFails(
+      setDoc(doc(lateDb, "care_chat_channels/ch-fam/member_prefs/owner"), {
+        accountId: "owner",
+        muted: true,
+      }),
+    );
+
+    const inviteeDb = testEnv.authenticatedContext("invitee-1").firestore();
+    await assertSucceeds(getDoc(doc(inviteeDb, "care_chat_channels/ch-fam/invites/invitee-1")));
+    await assertFails(getDoc(doc(lateDb, "care_chat_channels/ch-fam/invites/invitee-1")));
   });
 });

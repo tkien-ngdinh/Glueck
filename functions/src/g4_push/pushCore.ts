@@ -453,7 +453,7 @@ function createRequestCache(store: PushStore): RequestLookupCache {
   };
 }
 
-function isGrantActiveNow(
+export function isGrantActiveNow(
   grant: GrantSnapshot | null,
   expectedProfileId: string,
   expectedOwnerId: string,
@@ -473,7 +473,7 @@ function isGrantActiveNow(
   return true;
 }
 
-function grantAllowsScopeAction(
+export function grantAllowsScopeAction(
   grant: GrantSnapshot,
   scope: string,
   action: string,

@@ -193,6 +193,9 @@ internal interface G3ChatDao {
     @Query("SELECT * FROM chat_outbox WHERE accountId = :accountId AND channelId = :channelId ORDER BY createdAt ASC")
     suspend fun outboxForChannel(accountId: String, channelId: String): List<ChatOutboxRow>
 
+    @Query("SELECT * FROM chat_outbox WHERE accountId = :accountId AND channelId = :channelId ORDER BY createdAt ASC")
+    fun observeOutboxForChannel(accountId: String, channelId: String): kotlinx.coroutines.flow.Flow<List<ChatOutboxRow>>
+
     @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun upsertOutbox(row: ChatOutboxRow)
 

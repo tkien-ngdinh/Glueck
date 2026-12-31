@@ -99,8 +99,10 @@ class RenderSupabaseDocumentRemote internal constructor(
         /** The ID was used by an upload that failed, just now or earlier, or that never finished. */
         val SPENT_ID_CODES = setOf("STORAGE_UPSTREAM_ERROR", "OBJECT_ID_CONFLICT", "UPLOAD_IN_PROGRESS")
 
-        /** `ALLOWED_STORAGE_MIME_TYPES` of the server. */
-        val SUPPORTED_MIME =
-            setOf("image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf", "text/plain")
+        /** `ALLOWED_STORAGE_MIME_TYPES` of the server (video/audio restricted to CARE_CHAT). */
+        val SUPPORTED_MIME = setOf(
+            "image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf", "text/plain",
+            "video/mp4", "audio/mp4", "audio/m4a", "audio/aac",
+        )
     }
 }

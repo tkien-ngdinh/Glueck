@@ -34,7 +34,7 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 | Trường | Kiểu | Bắt buộc / Quy ước |
 |---|---|---|
 | `profileId` | `String` | Khác rỗng và phải trùng `activeProfileId` của phiên T01 hiện hành. |
-| `purpose` | `ShortReportPurpose` | `VISIT_SUMMARY` (kiểm `VISITS_REPORTS + EXPORT_REPORT`) hoặc `EMERGENCY_CARD` (kiểm `EMERGENCY_CARD + EXPORT_REPORT`). |
+| `purpose` | `ShortReportPurpose` | `VISIT_SUMMARY` (kiểm `VISITS_REPORTS + EXPORT_REPORT`, `allowedSectionScopes` gồm `VISITS_REPORTS`, `PROFILE_CORE`, `MEDICATION`, `HEALTH_TRACKING`, `CARE_TASKS_HANDOFF`, và **`VACCINATION`** từ C21 `#134`) hoặc `EMERGENCY_CARD` (kiểm `EMERGENCY_CARD + EXPORT_REPORT`). |
 | `title` | `String` | Tiêu đề chính của bản PDF (khác rỗng). |
 | `subtitle` | `String?` | Tên hiển thị hồ sơ / năm sinh / ngữ cảnh tóm tắt (tùy chọn). |
 | `generatedAtEpochMillis` | `Long` | Mốc thời gian tạo bản PDF (UTC epoch millis). |
@@ -48,7 +48,7 @@ Thời gian là UTC epoch milliseconds. Khoảng truy vấn bao gồm cận đ�
 
 - **Thành công (`Result.success`):** `RenderedPdfReport(fileName, mimeType = "application/pdf", pdfBytes, pageCount, checksumSha256, generatedAtEpochMillis, includedScopes, excludedPrivateNotes = true)`.
 - **Thất bại (`Result.failure`):** `Unauthenticated` (chưa đăng nhập), `Forbidden` (sai `activeProfileId` hoặc thiếu quyền `EXPORT_REPORT` / `READ` trên scope đã chọn — kể cả khi bị thu hồi trong lúc encode), `Expired` (grant hết hạn), `Conflict` (`profileId`/`title` rỗng, `sections` rỗng, `section.scope == null`, `line.sourceScope == null`, scope ngoài `purpose.allowedSectionScopes` hoặc payload mâu thuẫn scope).
-- **Ranh giới tin cậy & Snapshot:** `ShortReportRenderer` kiểm tra phiên T01, quyền C02 trên từng scope trước/sau encode, tính khớp `section.scope == line.sourceScope` và lọc marker C16; còn nguồn DTO đầu vào thuộc trách nhiệm consumer đọc từ API hợp lệ của từng gói (renderer không đọc `PrivateSpaceRepository`). Ở C06, trước khi gọi `DocumentRepository.addDocument`, assembler kiểm tra lại quyền C02 và đối chiếu fingerprint toàn bộ trường xuất PDF của các nguồn C01 (`profile` + `healthHistory`), G2, C07, C09 (đây là kiểm tra lạc quan trước lúc lưu, không phải transaction nguyên tử liên gói).
+- **Ranh giới tin cậy & Snapshot:** `ShortReportRenderer` kiểm tra phiên T01, quyền C02 trên từng scope trước/sau encode, tính khớp `section.scope == line.sourceScope` và lọc marker C16; còn nguồn DTO đầu vào thuộc trách nhiệm consumer đọc từ API hợp lệ của từng gói (renderer không đọc `PrivateSpaceRepository`). Ở C06, trước khi gọi `DocumentRepository.addDocument`, assembler kiểm tra lại quyền C02 và đối chiếu fingerprint toàn bộ trường xuất PDF của các nguồn C01 (`profile` + `healthHistory`), G2 (`medication` + `vaccination` C21 từ `#134`), C07, C09 (đây là kiểm tra lạc quan trước lúc lưu, không phải transaction nguyên tử liên gói).
 
 ### Ví dụ gọi từ C12 (`EmergencyCardViewModel` — Issue `#80`)
 

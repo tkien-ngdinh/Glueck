@@ -42,21 +42,24 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class MediaPreviewState(
     val documentId: String,
     val title: String,
     val mimeType: String,
     val bytes: ByteArray,
+    val tempFilePath: String? = null,
 ) {
     override fun equals(other: Any?): Boolean =
-        this === other || (other is MediaPreviewState && documentId == other.documentId && bytes.contentEquals(other.bytes))
+        this === other || (other is MediaPreviewState && documentId == other.documentId && tempFilePath == other.tempFilePath && bytes.contentEquals(other.bytes))
     override fun hashCode(): Int = 31 * documentId.hashCode() + bytes.contentHashCode()
 }
 
@@ -120,6 +123,7 @@ class LiveChatViewModel @Inject internal constructor(
     private var accessWatchJob: Job? = null
     private var callJob: Job? = null
     private var loadedLimit: Long = 100L
+    private val lastReportedReadTs = mutableMapOf<String, Long>()
 
     val currentAccountId: String
         get() = auth.currentSession.value.uid
@@ -182,12 +186,20 @@ class LiveChatViewModel @Inject internal constructor(
             repository.observeMessages(channelId, loadedLimit).collect { state ->
                 _messages.value = state
                 if (state is UiState.Success) {
-                    val lastTs = state.data.maxOfOrNull { it.sentAtEpochMillis }
-                    if (lastTs != null && lastTs > 0L) {
-                        repository.markRead(channelId, lastTs)
+                    val sentMessages = state.data.filter { it.deliveryStatus == com.glueck.app.features.g3_tracking_chat.data.OutboxDeliveryStatus.SENT }
+                    val lastSentTs = sentMessages.maxOfOrNull { it.sentAtEpochMillis }
+                    val prevReported = lastReportedReadTs[channelId] ?: 0L
+                    if (lastSentTs != null && lastSentTs > prevReported) {
+                        lastReportedReadTs[channelId] = lastSentTs
+                        repository.markRead(channelId, lastSentTs)
                     }
-                    state.data.filter { it.type == LiveChatMessageType.LOCATION_CARD && it.locationShareId != null }
-                        .forEach { refreshLocationCard(it.locationShareId!!) }
+                    val shareIds = sentMessages
+                        .filter { it.type == LiveChatMessageType.LOCATION_CARD && it.locationShareId != null }
+                        .mapNotNull { it.locationShareId }
+                        .distinct()
+                    if (shareIds.isNotEmpty()) {
+                        refreshLocationCards(shareIds)
+                    }
                 }
             }
         }
@@ -318,38 +330,44 @@ class LiveChatViewModel @Inject internal constructor(
             val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
             val isVideo = mime.startsWith("video/")
             val ext = if (isVideo) "mp4" else "jpg"
-            val outFile = File(context.cacheDir, "chat_stage_${UUID.randomUUID()}.$ext")
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    outFile.outputStream().use { output -> input.copyTo(output) }
-                } ?: error("Cannot read file")
-            }.onFailure {
+            val copyResult = withContext(Dispatchers.IO) {
+                val outFile = File(context.cacheDir, "chat_stage_${UUID.randomUUID()}.$ext")
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        outFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Cannot read file")
+                    outFile
+                }
+                copied.map { file ->
+                    val dur = if (isVideo) readMediaDurationMs(file) else null
+                    Triple(file, file.length(), dur)
+                }.onFailure { runCatching { outFile.delete() } }
+            }
+            val (outFile, size, durationMs) = copyResult.getOrElse {
                 _errorMessage.value = R.string.g3_chat_media_error
                 return@launch
             }
-            val size = outFile.length()
-            val durationMs = if (isVideo) readMediaDurationMs(outFile) else null
             val type = if (isVideo) LiveChatMessageType.MEDIA_VIDEO else LiveChatMessageType.MEDIA_IMAGE
             if (isVideo && (size > CHAT_MAX_VIDEO_BYTES || (durationMs != null && durationMs > CHAT_MAX_VIDEO_DURATION_MS))) {
-                outFile.delete()
+                withContext(Dispatchers.IO) { runCatching { outFile.delete() } }
                 _errorMessage.value = R.string.g3_chat_video_limit
                 return@launch
             }
             if (!isVideo && size > CHAT_MAX_IMAGE_BYTES) {
-                outFile.delete()
+                withContext(Dispatchers.IO) { runCatching { outFile.delete() } }
                 _errorMessage.value = R.string.g3_chat_image_limit
                 return@launch
             }
-            _stagedMedia.value = ChatMediaDraft(
-                type = type,
-                localFilePath = outFile.absolutePath,
-                mimeType = if (isVideo) "video/mp4" else mime.ifBlank { "image/jpeg" },
-                sizeBytes = size,
-                durationMs = durationMs,
-                replyToMessageId = _replyTarget.value?.messageId,
-            )
-            // Keep channelId referenced cleanly for clarity
-            if (channelId.isBlank()) _stagedMedia.value = null
+            if (channelId.isNotBlank()) {
+                _stagedMedia.value = ChatMediaDraft(
+                    type = type,
+                    localFilePath = outFile.absolutePath,
+                    mimeType = if (isVideo) "video/mp4" else mime.ifBlank { "image/jpeg" },
+                    sizeBytes = size,
+                    durationMs = durationMs,
+                    replyToMessageId = _replyTarget.value?.messageId,
+                )
+            }
         }
     }
 
@@ -425,29 +443,56 @@ class LiveChatViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _errorMessage.value = null
-            repository.downloadMediaBytes(docId)
-                .onSuccess { bytes ->
-                    if (msg.type == LiveChatMessageType.VOICE) {
-                        audio.playBytes(msg.messageId, bytes)
-                    } else {
+            if (msg.type == LiveChatMessageType.MEDIA_VIDEO) {
+                val targetFile = File(context.cacheDir, "chat_video_${docId.hashCode()}_${System.currentTimeMillis()}.mp4")
+                repository.downloadMediaToFile(docId, targetFile)
+                    .onSuccess { videoFile ->
                         _mediaPreview.value = MediaPreviewState(
                             documentId = docId,
                             title = msg.text ?: docId,
-                            mimeType = msg.mediaMimeType ?: "image/jpeg",
-                            bytes = bytes,
+                            mimeType = msg.mediaMimeType ?: "video/mp4",
+                            bytes = ByteArray(0),
+                            tempFilePath = videoFile.absolutePath,
                         )
                     }
-                }
-                .onFailure { _errorMessage.value = mapChatError(it) }
+                    .onFailure {
+                        runCatching { targetFile.delete() }
+                        _errorMessage.value = mapChatError(it)
+                    }
+            } else {
+                repository.downloadMediaBytes(docId)
+                    .onSuccess { bytes ->
+                        if (msg.type == LiveChatMessageType.VOICE) {
+                            audio.playBytes(msg.messageId, bytes)
+                                .onFailure { _errorMessage.value = R.string.g3_chat_voice_error }
+                        } else {
+                            _mediaPreview.value = MediaPreviewState(
+                                documentId = docId,
+                                title = msg.text ?: docId,
+                                mimeType = msg.mediaMimeType ?: "image/jpeg",
+                                bytes = bytes,
+                            )
+                        }
+                    }
+                    .onFailure { _errorMessage.value = mapChatError(it) }
+            }
             _busy.value = false
         }
     }
 
     fun stopAudioPlayback() = audio.stopPlayback()
-    fun closeMediaPreview() { _mediaPreview.value = null }
+    fun closeMediaPreview() {
+        val oldPath = _mediaPreview.value?.tempFilePath
+        _mediaPreview.value = null
+        if (oldPath != null) runCatching { File(oldPath).delete() }
+    }
 
     internal fun shareLocation(channel: LiveChannelSummary) {
-        val profileId = channel.profileId ?: return
+        val profileId = channel.profileId
+        if (profileId.isNullOrBlank()) {
+            _errorMessage.value = R.string.g3_chat_no_profile_for_location
+            return
+        }
         val viewers = channel.memberAccountIds.filter { it != currentAccountId }.toSet()
         if (viewers.isEmpty()) {
             _errorMessage.value = R.string.g3_chat_no_recipient
@@ -469,22 +514,25 @@ class LiveChatViewModel @Inject internal constructor(
                 ),
             ).onSuccess { session ->
                 repository.sendLocationCard(channel.channelId, "loc-${UUID.randomUUID()}", session.shareId)
-                    .onSuccess { refreshLocationCard(session.shareId) }
+                    .onSuccess { refreshLocationCards(listOf(session.shareId)) }
                     .onFailure { _errorMessage.value = mapChatError(it) }
             }.onFailure { _errorMessage.value = mapChatError(it) }
             _busy.value = false
         }
     }
 
-    private fun refreshLocationCard(shareId: String) {
+    private fun refreshLocationCards(shareIds: List<String>) {
         viewModelScope.launch {
             val uid = currentAccountId
             if (uid.isBlank()) return@launch
             val now = System.currentTimeMillis()
-            val session = locations.getVisibleSessions(actorId = uid, nowEpochMillis = now)
+            val visible = locations.getVisibleSessions(actorId = uid, nowEpochMillis = now)
                 .getOrNull()
-                ?.firstOrNull { it.shareId == shareId && it.status == LocationShareStatus.ACTIVE && it.expiresAtEpochMillis > now }
-            _locationStates.value = _locationStates.value + (shareId to session?.toCardRef())
+                .orEmpty()
+                .filter { it.status == LocationShareStatus.ACTIVE && it.expiresAtEpochMillis > now }
+                .associate { it.shareId to it.toCardRef() }
+            val updates = shareIds.associateWith { visible[it] }
+            _locationStates.value = _locationStates.value + updates
         }
     }
 

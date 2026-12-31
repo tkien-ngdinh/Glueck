@@ -30,6 +30,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.MediaController
+import android.widget.VideoView
+import android.net.Uri as AndroidUri
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Mic
@@ -133,12 +141,13 @@ internal fun UnifiedLiveChatRoute(
 
     LaunchedEffect(target.accountId) {
         vm.refreshChannels()
-        if (!initialChannelId.isNullOrBlank() && initialChannelId != "list") {
+        if (!initialChannelId.isNullOrBlank() && initialChannelId != "list" && activeChannelId == null) {
             vm.openChannel(initialChannelId)
         }
     }
     DisposableEffect(Unit) {
-        onDispose { vm.closeChannel(wipeCache = false) }
+        // Stop active audio/recording on navigation away, while keeping activeChannelId so returning from S11/S24 lands right back in this room.
+        onDispose { vm.stopAudioPlayback() }
     }
 
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
@@ -204,7 +213,9 @@ internal fun UnifiedLiveChatRoute(
             busy = busy,
             onDismiss = { showCreateDialog = false },
             onCreate = { type, title, engagementId, inviteCsv ->
-                vm.createChannel(type, title, target.profileId, engagementId, inviteCsv)
+                // Only bind profileId automatically for FAMILY/CARE_ENGAGEMENT; DIRECT_1ON1 omits it unless needed.
+                val boundProfileId = if (type == ChannelType.DIRECT_1ON1) null else target.profileId
+                vm.createChannel(type, title, boundProfileId, engagementId, inviteCsv)
                 showCreateDialog = false
             },
         )
@@ -240,20 +251,36 @@ internal fun UnifiedLiveChatRoute(
             onDismissRequest = vm::closeMediaPreview,
             title = { Text(preview.title) },
             text = {
-                val bmp = remember(preview.bytes) {
-                    if (preview.mimeType.startsWith("image/")) {
-                        BitmapFactory.decodeByteArray(preview.bytes, 0, preview.bytes.size)?.asImageBitmap()
-                    } else null
-                }
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = preview.title,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
+                val videoPath = preview.tempFilePath
+                if (preview.mimeType.startsWith("video/") && videoPath != null) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(12.dp)),
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoURI(AndroidUri.fromFile(java.io.File(videoPath)))
+                                start()
+                            }
+                        },
                     )
                 } else {
-                    G3Note("${preview.mimeType} · ${preview.bytes.size} bytes")
+                    val bmp = remember(preview.bytes) {
+                        if (preview.mimeType.startsWith("image/")) {
+                            BitmapFactory.decodeByteArray(preview.bytes, 0, preview.bytes.size)?.asImageBitmap()
+                        } else null
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = preview.title,
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
+                        )
+                    } else {
+                        G3Note("${preview.mimeType} · ${preview.bytes.size} bytes")
+                    }
                 }
             },
             confirmButton = {
@@ -305,7 +332,7 @@ private fun ChannelListView(
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text(stringResource(R.string.g3_chat_filter_all)) })
@@ -380,8 +407,6 @@ private fun ChannelListView(
             )
         }
     }
-    // Keep target referenced explicitly for callers scoping to active profile
-    if (target.profileId.isBlank()) onRefresh()
 }
 
 @Composable
@@ -425,6 +450,7 @@ private fun ChatRoomView(
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showAttachMenu by rememberSaveable { mutableStateOf(false) }
     var showCallMenu by rememberSaveable { mutableStateOf(false) }
+    var pendingCallMedia by rememberSaveable { mutableStateOf<CallMediaType?>(null) }
 
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPickMedia(uri)
@@ -478,16 +504,23 @@ private fun ChatRoomView(
                     }
                 }
                 DropdownMenu(expanded = showCallMenu, onDismissRequest = { showCallMenu = false }) {
-                    val callee = peerUids.firstOrNull().orEmpty()
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.g3_voice_call)) },
-                        enabled = callee.isNotBlank() && !busy,
-                        onClick = { showCallMenu = false; onStartCall(callee, CallMediaType.AUDIO) },
+                        enabled = peerUids.isNotEmpty() && !busy,
+                        onClick = {
+                            showCallMenu = false
+                            if (peerUids.size == 1) onStartCall(peerUids.first(), CallMediaType.AUDIO)
+                            else pendingCallMedia = CallMediaType.AUDIO
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.g3_video_call)) },
-                        enabled = callee.isNotBlank() && !busy,
-                        onClick = { showCallMenu = false; onStartCall(callee, CallMediaType.VIDEO) },
+                        enabled = peerUids.isNotEmpty() && !busy,
+                        onClick = {
+                            showCallMenu = false
+                            if (peerUids.size == 1) onStartCall(peerUids.first(), CallMediaType.VIDEO)
+                            else pendingCallMedia = CallMediaType.VIDEO
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(if (channel.muted) R.string.g3_chat_unmute else R.string.g3_chat_mute)) },
@@ -495,6 +528,30 @@ private fun ChatRoomView(
                     )
                 }
             }
+        }
+        pendingCallMedia?.let { media ->
+            AlertDialog(
+                onDismissRequest = { pendingCallMedia = null },
+                title = { Text(stringResource(if (media == CallMediaType.VIDEO) R.string.g3_video_call else R.string.g3_voice_call)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        peerUids.forEach { uid ->
+                            GlueckButton(
+                                text = uid.take(16),
+                                onClick = {
+                                    pendingCallMedia = null
+                                    onStartCall(uid, media)
+                                },
+                                variant = GlueckButtonVariant.Secondary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { pendingCallMedia = null }) { Text(stringResource(R.string.action_close)) }
+                },
+            )
         }
 
         if (showSearch) {
@@ -514,45 +571,54 @@ private fun ChatRoomView(
             Text(stringResource(it), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
+        val successMessages = (messagesState as? UiState.Success)?.data
+        val displayList = if (successMessages != null) {
+            if (searchQuery.isNotBlank()) searchResults else successMessages
+        } else {
+            emptyList()
+        }
+        val byId = remember(successMessages) { successMessages.orEmpty().associateBy { it.messageId } }
+        LaunchedEffect(channel.channelId, displayList.size) {
+            if (displayList.isNotEmpty()) {
+                listState.animateScrollToItem(displayList.lastIndex + 1)
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 12.dp),
         ) {
-            item {
+            item(key = "load-older") {
                 TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.g3_chat_load_older))
                 }
             }
-            item {
-                UiStateHost(messagesState, onLoadMore) { messages ->
-                    val displayList = if (searchQuery.isNotBlank()) searchResults else messages
-                    LaunchedEffect(displayList.size) {
-                        if (displayList.isNotEmpty()) listState.animateScrollToItem(displayList.size)
-                    }
-                    if (displayList.isEmpty()) {
-                        G3Empty(stringResource(R.string.g3_chat_no_messages_yet))
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            displayList.forEach { msg ->
-                                val outgoing = msg.senderAccountId == currentUid
-                                val readCount = readCursors.count { (uid, ts) -> uid != currentUid && ts >= msg.sentAtEpochMillis }
-                                LiveMessageBubble(
-                                    message = msg,
-                                    outgoing = outgoing,
-                                    readCount = readCount,
-                                    locationRef = msg.locationShareId?.let { locationStates[it] },
-                                    voicePlaying = voicePlayingId == msg.messageId,
-                                    onReply = { onReply(msg) },
-                                    onRetry = { onRetryOutbox(msg.clientMessageId) },
-                                    onOpenMedia = { onOpenMedia(msg) },
-                                    onStopAudio = onStopAudio,
-                                    onOpenLocation = { msg.locationShareId?.let(onOpenLocation) },
-                                )
-                            }
-                        }
-                    }
+            if (messagesState !is UiState.Success) {
+                item(key = "state-host") {
+                    UiStateHost(messagesState, onLoadMore) { }
+                }
+            } else if (displayList.isEmpty()) {
+                item(key = "empty-messages") {
+                    G3Empty(stringResource(R.string.g3_chat_no_messages_yet))
+                }
+            } else {
+                items(displayList, key = { it.clientMessageId }) { msg ->
+                    val outgoing = msg.senderAccountId == currentUid
+                    val readCount = readCursors.count { (uid, ts) -> uid != currentUid && ts >= msg.sentAtEpochMillis }
+                    LiveMessageBubble(
+                        message = msg,
+                        quotedMessage = msg.replyToMessageId?.let { byId[it] },
+                        outgoing = outgoing,
+                        readCount = readCount,
+                        locationRef = msg.locationShareId?.let { locationStates[it] },
+                        voicePlaying = voicePlayingId == msg.messageId,
+                        onReply = { onReply(msg) },
+                        onRetry = { onRetryOutbox(msg.clientMessageId) },
+                        onOpenMedia = { onOpenMedia(msg) },
+                        onStopAudio = onStopAudio,
+                        onOpenLocation = { msg.locationShareId?.let(onOpenLocation) },
+                    )
                 }
             }
         }
@@ -571,7 +637,7 @@ private fun ChatRoomView(
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${staged.type.name} · ${(staged.sizeBytes / 1024)} KB${staged.durationMs?.let { " · ${it / 1000}s" }.orEmpty()}",
+                        "${messageTypeLabel(staged.type)} · ${(staged.sizeBytes / 1024)} KB${staged.durationMs?.let { " · ${it / 1000}s" }.orEmpty()}",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -667,6 +733,7 @@ private fun ChatRoomView(
 @Composable
 private fun LiveMessageBubble(
     message: LiveChatMessage,
+    quotedMessage: LiveChatMessage?,
     outgoing: Boolean,
     readCount: Int,
     locationRef: LocationShareCardRef?,
@@ -694,6 +761,21 @@ private fun LiveMessageBubble(
             modifier = Modifier.fillMaxWidth(0.84f).clickable { onReply() },
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                quotedMessage?.let { quoted ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = quoted.text?.takeIf { it.isNotBlank() } ?: messageTypeLabel(quoted.type),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 when (message.type) {
                     LiveChatMessageType.MEDIA_IMAGE, LiveChatMessageType.MEDIA_VIDEO -> {
                         GlueckStatusBadge(
@@ -727,15 +809,16 @@ private fun LiveMessageBubble(
                         }
                     }
                     LiveChatMessageType.CALL_CARD -> {
-                        GlueckStatusBadge(
-                            "${message.callMediaType?.name ?: "CALL"} · ${message.callEndReason?.name ?: message.callStatus?.name ?: ""}",
-                            tone = GlueckBadgeTone.Info,
+                        val kindText = stringResource(
+                            if (message.callMediaType == CallMediaType.VIDEO) R.string.g3_video_call else R.string.g3_voice_call,
                         )
+                        val outcomeText = callOutcomeLabel(message.callEndReason, message.callStatus)
+                        GlueckStatusBadge("$kindText · $outcomeText", tone = GlueckBadgeTone.Info)
                     }
                     LiveChatMessageType.DOCUMENT_REF, LiveChatMessageType.TASK_REF -> {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("${message.sourceType ?: "DOC"}: ${message.sourceId.orEmpty()}", style = MaterialTheme.typography.titleSmall)
+                            Text(message.text?.takeIf { it.isNotBlank() } ?: message.sourceId.orEmpty(), style = MaterialTheme.typography.titleSmall)
                         }
                     }
                     LiveChatMessageType.TEXT -> Unit
@@ -750,7 +833,7 @@ private fun LiveMessageBubble(
                         OutboxDeliveryStatus.FAILED -> stringResource(R.string.g3_chat_status_failed)
                         OutboxDeliveryStatus.SENT -> if (outgoing && readCount > 0) stringResource(R.string.g3_chat_read_by, readCount) else timeText
                     }
-                    Text(statusText, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (message.deliveryStatus == OutboxDeliveryStatus.FAILED) {
                         TextButton(onClick = onRetry) { Text(stringResource(R.string.g3_chat_retry)) }
                     }
@@ -759,6 +842,36 @@ private fun LiveMessageBubble(
         }
     }
 }
+
+@Composable
+private fun messageTypeLabel(type: LiveChatMessageType): String = stringResource(
+    when (type) {
+        LiveChatMessageType.MEDIA_IMAGE -> R.string.g3_chat_media_image
+        LiveChatMessageType.MEDIA_VIDEO -> R.string.g3_chat_media_video
+        LiveChatMessageType.VOICE -> R.string.g3_chat_voice_record
+        LiveChatMessageType.LOCATION_CARD -> R.string.g3_chat_loc_active
+        LiveChatMessageType.CALL_CARD -> R.string.g3_voice_call
+        LiveChatMessageType.DOCUMENT_REF, LiveChatMessageType.TASK_REF -> R.string.g3_chat_attach_doc_ref
+        LiveChatMessageType.TEXT -> R.string.g3_message
+    },
+)
+
+@Composable
+private fun callOutcomeLabel(
+    reason: com.glueck.app.core.contracts.CallEndReason?,
+    status: com.glueck.app.core.contracts.CallStatus?,
+): String = stringResource(
+    when (reason) {
+        com.glueck.app.core.contracts.CallEndReason.COMPLETED -> R.string.g3_call_status_completed
+        com.glueck.app.core.contracts.CallEndReason.MISSED -> R.string.g3_call_status_missed
+        com.glueck.app.core.contracts.CallEndReason.REJECTED -> R.string.g3_call_status_rejected
+        com.glueck.app.core.contracts.CallEndReason.BUSY -> R.string.g3_call_status_busy
+        com.glueck.app.core.contracts.CallEndReason.CANCELLED -> R.string.g3_call_status_cancelled
+        com.glueck.app.core.contracts.CallEndReason.PERMISSION_REVOKED -> R.string.g3_call_status_revoked
+        com.glueck.app.core.contracts.CallEndReason.FAILED -> R.string.g3_call_status_failed
+        null -> if (status == com.glueck.app.core.contracts.CallStatus.IN_CALL) R.string.g3_call_status_active else R.string.g3_call_status_ringing
+    },
+)
 
 @Composable
 private fun channelTypeLabel(type: ChannelType): String = stringResource(
@@ -786,7 +899,7 @@ private fun CreateChannelDialog(
         title = { Text(stringResource(R.string.g3_chat_create_channel)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChannelType.entries.forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(channelTypeLabel(t)) })
                     }
@@ -796,7 +909,6 @@ private fun CreateChannelDialog(
                     GlueckTextField(engagementId, { engagementId = it }, stringResource(R.string.g3_chat_engagement_id))
                 }
                 GlueckTextField(inviteCsv, { inviteCsv = it }, stringResource(R.string.g3_chat_invite_uids))
-                G3Note("profileId: $profileId")
             }
         },
         confirmButton = {
@@ -829,9 +941,13 @@ private fun AttachDocRefDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlueckTextField(docId, { docId = it }, stringResource(R.string.g3_chat_doc_id))
                 GlueckTextField(label, { label = it }, stringResource(R.string.g3_chat_doc_label))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(CareScope.MEDICATION, CareScope.VISITS_REPORTS, CareScope.HEALTH_TRACKING).forEach { s ->
-                        FilterChip(selected = scope == s, onClick = { scope = s }, label = { Text(s.name) })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        CareScope.MEDICATION to R.string.g3_scope_medications,
+                        CareScope.VISITS_REPORTS to R.string.g3_visit,
+                        CareScope.HEALTH_TRACKING to R.string.g3_scope_health_logs,
+                    ).forEach { (s, labelRes) ->
+                        FilterChip(selected = scope == s, onClick = { scope = s }, label = { Text(stringResource(labelRes)) })
                     }
                 }
             }

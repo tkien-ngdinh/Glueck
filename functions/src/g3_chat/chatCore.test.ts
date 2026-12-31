@@ -19,6 +19,7 @@ import {
 } from "./chatCore";
 import {
   downloadStorageObjectCore,
+  extractChatDocumentIdFromObjectId,
   StorageRouteError,
   type StorageAuthStore,
   type StorageBucketAdapter,
@@ -120,6 +121,7 @@ describe("C25 chatCore (#134)", () => {
     const push: ChatPushDispatcher = {
       async notifyChatMessageNew(params) {
         pushed.push({ recipients: params.recipientAccountIds, messageId: params.messageId });
+        return params.recipientAccountIds.length;
       },
     };
     const deps = { store, push, now: () => clock, newChannelId: () => "ch-fam-1" };
@@ -309,5 +311,89 @@ describe("C25 chatCore (#134)", () => {
     publishedSentAt = 1_600_000;
     const dl = await downloadStorageObjectCore(deps, "u2", { objectId: "att-chat-1", mode: "proxy" });
     assert.equal(dl.mode, "proxy");
+
+    // #148 Blocker 1 regression: RenderSupabaseDocumentRemote uploads objectId as c01.{docId}@{rev}(.r{n})?
+    assert.equal(extractChatDocumentIdFromObjectId("c01.chat-abc-123@1"), "chat-abc-123");
+    assert.equal(extractChatDocumentIdFromObjectId("c01.chat-abc-123@2.r1"), "chat-abc-123");
+    const encodedMeta: StorageObjectMetadata = { ...meta, objectId: "c01.att-chat-1@1.r1" };
+    const encodedDeps = {
+      ...deps,
+      store: { ...store, getObjectMetadata: async () => encodedMeta },
+    };
+    const encodedDl = await downloadStorageObjectCore(encodedDeps, "u2", { objectId: "c01.att-chat-1@1.r1", mode: "proxy" });
+    assert.equal(encodedDl.mode, "proxy");
+  });
+
+  it("blocks forged CALL_CARD, bypassed DOCUMENT_REF scope, and unauthorized DIRECT_1ON1 profileId (#148 Blocker 4)", async () => {
+    const clock = 3_000_000;
+    const { store } = makeInMemoryChatStore();
+    store.getCallRecord = async (callId) =>
+      callId === "call-real"
+        ? { callId, participants: ["owner", "u2"], profileId: "p1", status: "ENDED", endReason: "COMPLETED", mediaType: "VIDEO" }
+        : null;
+    store.getAuthoritativeSource = async (_ch, profileId, sourceType, sourceId) =>
+      sourceType === "DOCUMENT" && sourceId === "doc-secret" && profileId === "p1"
+        ? { sourceType, sourceId, profileId: "p1", scope: "MEDICATION" }
+        : null;
+    const deps = { store, now: () => clock, newChannelId: () => "ch-sec" };
+
+    // Unauthorized DIRECT_1ON1 binding to p1 must fail
+    await assert.rejects(
+      () =>
+        createChannelCore(deps, "stranger", {
+          type: "DIRECT_1ON1",
+          title: "1-1",
+          profileId: "p1",
+          inviteAccountIds: ["owner"],
+        }),
+      (e: unknown) => e instanceof ChatRouteError && e.statusCode === 403,
+    );
+
+    await createChannelCore(deps, "owner", {
+      type: "FAMILY",
+      title: "Bảo mật",
+      profileId: "p1",
+      inviteAccountIds: ["u2"],
+    });
+    await respondInviteCore(deps, "u2", { channelId: "ch-sec", decision: "ACCEPT" });
+
+    // DOCUMENT_REF trying to bypass scope check with scope=CARE_CHAT must still be rejected using authoritative scope=MEDICATION
+    await assert.rejects(
+      () =>
+        publishMessageCore(deps, "owner", {
+          channelId: "ch-sec",
+          clientMessageId: "bypass-1",
+          type: "DOCUMENT_REF",
+          sourceRef: { sourceType: "DOCUMENT", sourceId: "doc-secret", scope: "CARE_CHAT", profileId: "p1" },
+        }),
+      (e: unknown) => e instanceof ChatRouteError && e.errorCode === "RECIPIENT_MISSING_SCOPE",
+    );
+
+    // CALL_CARD with unknown call must be rejected
+    await assert.rejects(
+      () =>
+        publishMessageCore(deps, "owner", {
+          channelId: "ch-sec",
+          clientMessageId: "fake-call",
+          type: "CALL_CARD",
+          callId: "call-forged",
+          callStatus: "IN_CALL",
+        }),
+      (e: unknown) => e instanceof ChatRouteError && e.statusCode === 403,
+    );
+
+    // Valid CALL_CARD overrides client status with server-authoritative status
+    const publishedCall = await publishMessageCore(deps, "owner", {
+      channelId: "ch-sec",
+      clientMessageId: "real-call",
+      type: "CALL_CARD",
+      callId: "call-real",
+      callStatus: "IN_CALL",
+      callEndReason: "FAILED",
+      callMediaType: "AUDIO",
+    });
+    assert.equal(publishedCall.message.callStatus, "ENDED");
+    assert.equal(publishedCall.message.callEndReason, "COMPLETED");
+    assert.equal(publishedCall.message.callMediaType, "VIDEO");
   });
 });

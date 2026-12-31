@@ -53,11 +53,13 @@ internal class LiveChatRepository @Inject constructor(
     private val api: ChatBackendApi,
     private val documents: DocumentRepository,
     private val database: G3TrackingDatabase,
+    private val audio: ChatAudioController,
     @G3IoDispatcher private val io: CoroutineDispatcher,
 ) {
     init {
         cleanup.register("g3-live-chat") {
             withContext(io) {
+                audio.clearTempFiles()
                 database.chat().clearAllCachedMessages()
                 database.chat().clearAllOutbox()
             }
@@ -173,79 +175,87 @@ internal class LiveChatRepository @Inject constructor(
      * Observes published messages for [channelId] combined with Room outbox items.
      * Re-checks [ChannelAccessChecker] before attaching; wipes local Room cache immediately on denial.
      */
-    fun observeMessages(channelId: String, limit: Long = 100L): Flow<UiState<List<LiveChatMessage>>> = callbackFlow {
-        val uid = runCatching { requireAccountId() }.getOrElse {
-            trySend(UiState.Error(fallbackMessage = it.message ?: "Unauthenticated"))
-            close()
-            return@callbackFlow
-        }
-        trySend(UiState.Loading)
+    fun observeMessages(channelId: String, limit: Long = 100L): Flow<UiState<List<LiveChatMessage>>> {
+        val remoteFlow = callbackFlow<UiState<List<LiveChatMessage>>> {
+            val uid = runCatching { requireAccountId() }.getOrElse {
+                trySend(UiState.Error(fallbackMessage = it.message ?: "Unauthenticated"))
+                close()
+                return@callbackFlow
+            }
+            trySend(UiState.Loading)
 
-        val allowed = channelAccess.canAccess(channelId, uid, CareAction.READ, null)
-        if (!allowed) {
-            clearChannelCache(channelId)
-            trySend(UiState.Error(fallbackMessage = "Forbidden"))
-            close()
-            return@callbackFlow
-        }
+            val allowed = channelAccess.canAccess(channelId, uid, CareAction.READ, null)
+            if (!allowed) {
+                clearChannelCache(channelId)
+                trySend(UiState.Error(fallbackMessage = "Forbidden"))
+                close()
+                return@callbackFlow
+            }
 
-        val memberDoc = runCatching {
-            firebase.firestore.collection("care_chat_channels").document(channelId)
-                .collection("members").document(uid).get(Source.SERVER).await()
-        }.getOrNull()
-        val joinedAt = memberDoc?.getLong("joinedAtEpochMillis") ?: 0L
-        val removedAt = memberDoc?.getLong("removedAtEpochMillis")
-        if (memberDoc == null || !memberDoc.exists() || removedAt != null || joinedAt <= 0L) {
-            clearChannelCache(channelId)
-            trySend(UiState.Error(fallbackMessage = "Forbidden"))
-            close()
-            return@callbackFlow
-        }
+            val memberDoc = runCatching {
+                firebase.firestore.collection("care_chat_channels").document(channelId)
+                    .collection("members").document(uid).get(Source.SERVER).await()
+            }.getOrNull()
+            val joinedAt = memberDoc?.getLong("joinedAtEpochMillis") ?: 0L
+            val removedAt = memberDoc?.getLong("removedAtEpochMillis")
+            if (memberDoc == null || !memberDoc.exists() || removedAt != null || joinedAt <= 0L) {
+                clearChannelCache(channelId)
+                trySend(UiState.Error(fallbackMessage = "Forbidden"))
+                close()
+                return@callbackFlow
+            }
 
-        // Emit cached rows immediately while server listener connects.
-        val cached = withContext(io) { database.chat().cachedMessages(uid, channelId) }
-        val outboxRows = withContext(io) { database.chat().outboxForChannel(uid, channelId) }
-        if (cached.isNotEmpty() || outboxRows.isNotEmpty()) {
-            trySend(UiState.Success(mergeMessages(cached.map { it.toModel() }, outboxRows)))
-        }
+            val cached = withContext(io) { database.chat().cachedMessages(uid, channelId) }
+            if (cached.isNotEmpty()) {
+                trySend(UiState.Success(cached.map { it.toModel() }))
+            }
 
-        val query = firebase.firestore.collection("care_chat_channels").document(channelId)
-            .collection("messages")
-            .whereGreaterThanOrEqualTo("sentAtEpochMillis", joinedAt)
-            .orderBy("sentAtEpochMillis", Query.Direction.ASCENDING)
-            .limitToLast(limit)
+            val query = firebase.firestore.collection("care_chat_channels").document(channelId)
+                .collection("messages")
+                .whereGreaterThanOrEqualTo("sentAtEpochMillis", joinedAt)
+                .orderBy("sentAtEpochMillis", Query.Direction.ASCENDING)
+                .limitToLast(limit)
 
-        val listener = query.addSnapshotListener { snap, error ->
-            if (error != null) {
-                launch {
-                    if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        clearChannelCache(channelId)
-                        trySend(UiState.Error(fallbackMessage = "Forbidden"))
-                    } else {
-                        trySend(UiState.Error(fallbackMessage = error.message ?: "Chat sync error"))
+            val listener = query.addSnapshotListener { snap, error ->
+                if (error != null) {
+                    launch {
+                        if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            clearChannelCache(channelId)
+                            trySend(UiState.Error(fallbackMessage = "Forbidden"))
+                        } else {
+                            trySend(UiState.Error(fallbackMessage = error.message ?: "Chat sync error"))
+                        }
                     }
+                    return@addSnapshotListener
                 }
-                return@addSnapshotListener
-            }
-            if (snap == null) return@addSnapshotListener
-            launch {
-                val remote = snap.documents.mapNotNull { it.toLiveChatMessage(channelId) }
-                withContext(io) {
-                    val dao = database.chat()
-                    dao.upsertCachedMessages(remote.map { it.toCacheRow(uid) })
-                    // Drop any outbox item that is already reflected on server.
-                    val serverClientIds = remote.map { it.clientMessageId }.toSet()
-                    dao.outboxForChannel(uid, channelId)
-                        .filter { it.clientMessageId in serverClientIds }
-                        .forEach { dao.deleteOutbox(uid, it.clientMessageId) }
+                if (snap == null) return@addSnapshotListener
+                launch {
+                    val remote = snap.documents.mapNotNull { it.toLiveChatMessage(channelId) }
+                    withContext(io) {
+                        val dao = database.chat()
+                        dao.upsertCachedMessages(remote.map { it.toCacheRow(uid) })
+                        val serverClientIds = remote.map { it.clientMessageId }.toSet()
+                        dao.outboxForChannel(uid, channelId)
+                            .filter { it.clientMessageId in serverClientIds }
+                            .forEach { dao.deleteOutbox(uid, it.clientMessageId) }
+                    }
+                    trySend(UiState.Success(remote))
                 }
-                val remainingOutbox = withContext(io) { database.chat().outboxForChannel(uid, channelId) }
-                trySend(UiState.Success(mergeMessages(remote, remainingOutbox)))
             }
-        }
 
-        awaitClose { listener.remove() }
-    }.flowOn(io)
+            awaitClose { listener.remove() }
+        }.flowOn(io)
+
+        val uid = auth.currentSession.value.uid
+        if (uid.isBlank()) return remoteFlow
+        return combine(remoteFlow, database.chat().observeOutboxForChannel(uid, channelId)) { state, outboxRows ->
+            when (state) {
+                is UiState.Success -> UiState.Success(mergeMessages(state.data, outboxRows))
+                is UiState.Loading -> if (outboxRows.isNotEmpty()) UiState.Success(outboxRows.map { it.toModel() }) else UiState.Loading
+                else -> state
+            }
+        }.flowOn(io)
+    }
 
     fun observeReadCursors(channelId: String): Flow<Map<String, Long>> = callbackFlow {
         val listener = firebase.firestore.collection("care_chat_channels").document(channelId)
@@ -436,6 +446,17 @@ internal class LiveChatRepository @Inject constructor(
         }
     }
 
+    /** Streams media content directly to [destination] on IO to avoid buffering large videos (<= 20 MB) in RAM. */
+    suspend fun downloadMediaToFile(documentId: String, destination: File): Result<File> = g3Result {
+        requireAccountId()
+        withContext(io) {
+            documents.openContent(documentId).getOrThrow().use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+            destination
+        }
+    }
+
     private suspend fun dispatchOutboxRow(row: ChatOutboxRow): LiveChatMessage {
         val uploading = row.copy(status = OutboxDeliveryStatus.UPLOADING.name, errorHint = null)
         withContext(io) { database.chat().upsertOutbox(uploading) }
@@ -447,18 +468,22 @@ internal class LiveChatRepository @Inject constructor(
             }
 
             if (row.localMediaPath != null && row.mediaDocumentId != null && row.mediaMimeType != null) {
-                val file = File(row.localMediaPath)
-                if (!file.exists()) throw ContractError.NotFound("Attachment file missing")
-                val source = DocumentContentSource { FileInputStream(file) }
-                val newDoc = NewDocument(
-                    documentId = row.mediaDocumentId,
-                    targetId = row.channelId,
-                    scope = CareScope.CARE_CHAT,
-                    type = com.glueck.app.core.contracts.DocumentType.CHAT_MEDIA,
-                    title = row.text?.take(48) ?: file.name,
-                    mimeType = row.mediaMimeType,
-                )
-                documents.addDocument(newDoc, source).getOrThrow()
+                // Skip re-upload on retry when the C01 document was already committed before a transient publish failure.
+                val alreadyUploaded = documents.document(row.mediaDocumentId).isSuccess
+                if (!alreadyUploaded) {
+                    val file = File(row.localMediaPath)
+                    if (!file.exists()) throw ContractError.NotFound("Attachment file missing")
+                    val source = DocumentContentSource { FileInputStream(file) }
+                    val newDoc = NewDocument(
+                        documentId = row.mediaDocumentId,
+                        targetId = row.channelId,
+                        scope = CareScope.CARE_CHAT,
+                        type = com.glueck.app.core.contracts.DocumentType.CHAT_MEDIA,
+                        title = row.text?.take(48) ?: file.name,
+                        mimeType = row.mediaMimeType,
+                    )
+                    documents.addDocument(newDoc, source).getOrThrow()
+                }
             }
 
             val sourceRefMap = if (row.sourceType != null && row.sourceId != null) {
@@ -494,17 +519,27 @@ internal class LiveChatRepository @Inject constructor(
             withContext(io) {
                 database.chat().upsertCachedMessages(listOf(published.toCacheRow(row.accountId)))
                 database.chat().deleteOutbox(row.accountId, row.clientMessageId)
+                // Clean up staged temporary media/voice file once committed on server.
+                if (row.localMediaPath != null) runCatching { File(row.localMediaPath).delete() }
             }
             published
         } catch (t: Throwable) {
+            // Never resurrect sensitive outbox rows after permission revocation or auth loss.
+            val isRevoked = t is ContractError.Forbidden || t is ContractError.Unauthenticated || t is ContractError.Expired
             withContext(io) {
-                database.chat().upsertOutbox(
-                    row.copy(
-                        status = OutboxDeliveryStatus.FAILED.name,
-                        retryCount = row.retryCount + 1,
-                        errorHint = t.message?.take(120),
-                    ),
-                )
+                if (isRevoked) {
+                    database.chat().clearCachedChannel(row.accountId, row.channelId)
+                    database.chat().clearOutboxForChannel(row.accountId, row.channelId)
+                    if (row.localMediaPath != null) runCatching { File(row.localMediaPath).delete() }
+                } else {
+                    database.chat().upsertOutbox(
+                        row.copy(
+                            status = OutboxDeliveryStatus.FAILED.name,
+                            retryCount = row.retryCount + 1,
+                            errorHint = t.message?.take(120),
+                        ),
+                    )
+                }
             }
             throw t
         }
@@ -514,19 +549,6 @@ internal class LiveChatRepository @Inject constructor(
         val serverIds = remote.map { it.clientMessageId }.toSet()
         val pending = outbox.filter { it.clientMessageId !in serverIds }.map { it.toModel() }
         return (remote + pending).sortedBy { it.sentAtEpochMillis }
-    }
-
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(8192)
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 }
 
