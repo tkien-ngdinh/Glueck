@@ -18,6 +18,7 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreEmergencyCar
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeRepository
 import com.glueck.app.features.g5_experience_location.model.FamilyHomeSnapshot
 import com.glueck.app.features.g5_experience_location.ui.common.g5ErrorMessageRes
+import com.glueck.app.features.g5_experience_location.widget.GlueckWidgetCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -44,6 +45,7 @@ class G5HomeViewModel internal constructor(
     private val syncEngine: SyncEngine,
     private val repository: FamilyHomeRepository,
     private val accessChecker: AccessChecker,
+    private val widgetCoordinator: GlueckWidgetCoordinator? = null,
 ) : ViewModel() {
 
     @Inject
@@ -53,6 +55,7 @@ class G5HomeViewModel internal constructor(
         syncEngine: SyncEngine,
         repository: FamilyHomeRepository,
         accessChecker: AccessChecker,
+        widgetCoordinator: GlueckWidgetCoordinator,
     ) : this(
         auth = auth,
         overrideEasyMode = easyModeManager.easyMode,
@@ -60,6 +63,7 @@ class G5HomeViewModel internal constructor(
         syncEngine = syncEngine,
         repository = repository,
         accessChecker = accessChecker,
+        widgetCoordinator = widgetCoordinator,
     )
 
     private val seq = AtomicLong(0L)
@@ -148,6 +152,7 @@ class G5HomeViewModel internal constructor(
                                 lastFailedProfileSyncKey = uid to resolvedId
                             }
                             _state.value = UiState.Success(snapshot)
+                            runCatching { widgetCoordinator?.refreshAllWidgets() }
                         }
                         .onFailure { _state.value = UiState.Error(g5ErrorMessageRes(it)) }
                 }
@@ -204,6 +209,7 @@ class G5HomeViewModel internal constructor(
                         }
                         else -> {
                             _message.value = R.string.g5_s13_sync_card_synced
+                            runCatching { widgetCoordinator?.refreshAllWidgets() }
                         }
                     }
                 }

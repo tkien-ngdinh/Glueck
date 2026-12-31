@@ -100,6 +100,26 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `care_article_ai_summaries` (
+                    `cacheKey` TEXT NOT NULL,
+                    `articleId` TEXT NOT NULL,
+                    `version` TEXT NOT NULL,
+                    `language` TEXT NOT NULL,
+                    `contentHash` TEXT NOT NULL,
+                    `summaryText` TEXT NOT NULL,
+                    `model` TEXT NOT NULL,
+                    `generatedAtEpochMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`cacheKey`)
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideGlueckDatabase(@ApplicationContext context: Context): GlueckDatabase =
@@ -108,7 +128,7 @@ object DatabaseModule {
             GlueckDatabase::class.java,
             "glueck.db",
         )
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 

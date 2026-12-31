@@ -255,7 +255,9 @@ object G1DiModule {
     @Provides
     @Singleton
     fun providePrivacyConsentProvider(repository: PrivateSpaceRepository): PrivacyConsentProvider =
-        PrivacyConsentProvider { repository.aiConsent() }
+        object : PrivacyConsentProvider {
+            override suspend fun aiConsent(): Result<Boolean> = repository.aiConsent()
+        }
 
     /** Packages that keep AI data register their own cleaner; G1 keeps none. */
     @Provides

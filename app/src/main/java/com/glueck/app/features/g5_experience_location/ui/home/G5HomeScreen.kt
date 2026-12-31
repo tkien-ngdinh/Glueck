@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.ui.home
 
+import android.content.Intent
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +97,7 @@ import com.glueck.app.features.g5_experience_location.model.QueueCategory
 import com.glueck.app.features.g5_experience_location.model.WidgetPreviewData
 import com.glueck.app.features.g5_experience_location.ui.common.G5Notice
 import com.glueck.app.features.g5_experience_location.ui.common.G5StateHost
+import com.glueck.app.features.g5_experience_location.widget.GlueckWidgetConfigActivity
 
 @Composable
 fun G5HomeRoute(
@@ -1278,6 +1282,49 @@ fun G5HomeScreen(
                                 else R.string.g5_s13_sync_action_check,
                             ),
                             tone = if (conflictCount > 0) GlueckBadgeTone.Danger else GlueckBadgeTone.Teal,
+                        )
+                    }
+                }
+
+                // Compact C13 home-screen widget configuration entry below the initial Figma fold
+                Spacer(modifier = Modifier.height(12.dp))
+                val widgetContext = LocalContext.current
+                GlueckCard(
+                    onClick = {
+                        runCatching {
+                            widgetContext.startActivity(
+                                Intent(widgetContext, GlueckWidgetConfigActivity::class.java),
+                            )
+                        }
+                    },
+                    border = null,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.GridView,
+                            contentDescription = null,
+                            tint = extended.onBrandSoft,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.g5_widget_home_card_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.g5_widget_home_card_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.textMuted,
+                            )
+                        }
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.g5_widget_home_card_action),
+                            tone = GlueckBadgeTone.Teal,
                         )
                     }
                 }

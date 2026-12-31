@@ -58,6 +58,7 @@ import com.glueck.app.core.contracts.MedicationSnapshot
 import com.glueck.app.core.contracts.MedicationSummaryProvider
 import com.glueck.app.core.contracts.MedicationUseSource
 import com.glueck.app.core.contracts.MedicationUseSourceKind
+import com.glueck.app.core.contracts.PrivacyConsentProvider
 import com.glueck.app.core.contracts.Profile
 import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.contracts.ProfileRepository
@@ -95,6 +96,7 @@ import com.glueck.app.features.g5_experience_location.data.FirestoreLocationSour
 import com.glueck.app.features.g5_experience_location.data.FirestoreReceiptFallbackSyncAdapter
 import com.glueck.app.features.g5_experience_location.data.FirestoreSyncRemoteGateway
 import com.glueck.app.features.g5_experience_location.data.LiveFamilyHomeRepository
+import com.glueck.app.features.g5_experience_location.data.NoOpAiGatewayClient
 import com.glueck.app.features.g5_experience_location.data.RemoteIceCard
 import com.glueck.app.features.g5_experience_location.data.RoomSyncOutboxStore
 import com.glueck.app.features.g5_experience_location.data.RoomWorkManagerSyncEngine
@@ -402,7 +404,15 @@ class Issue127EmulatorEvidenceTest {
             .allowMainThreadQueries()
             .build()
         try {
-            val repo1 = FirestoreCareArticleRepository(db1.careArticleDao(), articleGateway, fallback)
+            val repo1 = FirestoreCareArticleRepository(
+                db1.careArticleDao(),
+                articleGateway,
+                fallback,
+                NoOpAiGatewayClient,
+                object : PrivacyConsentProvider {
+                    override suspend fun aiConsent(): Result<Boolean> = Result.success(true)
+                },
+            )
             val auth1 = mutableAuthRepo(uid, "s15-$ts@glueck.local", "profile-1")
             val vm1 = TrustedReadingViewModel(auth1, repo1)
             composeRule.waitUntil(timeoutMillis = 10_000L) { vm1.state.value is UiState.Success }
@@ -422,7 +432,15 @@ class Issue127EmulatorEvidenceTest {
             .allowMainThreadQueries()
             .build()
         try {
-            val repo2 = FirestoreCareArticleRepository(db2.careArticleDao(), articleGateway, fallback)
+            val repo2 = FirestoreCareArticleRepository(
+                db2.careArticleDao(),
+                articleGateway,
+                fallback,
+                NoOpAiGatewayClient,
+                object : PrivacyConsentProvider {
+                    override suspend fun aiConsent(): Result<Boolean> = Result.success(true)
+                },
+            )
             val auth2 = mutableAuthRepo(uid, "s15-$ts@glueck.local", "profile-1")
             val vm2 = TrustedReadingViewModel(auth2, repo2)
             composeRule.waitUntil(timeoutMillis = 10_000L) {

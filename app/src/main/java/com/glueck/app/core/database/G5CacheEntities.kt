@@ -79,6 +79,22 @@ data class TopicPreferenceEntity(
     val updatedAtEpochMs: Long,
 )
 
+/**
+ * Room offline cache for C15 AI article summaries (#133).
+ * Keyed by `articleId::version::language` and verified against SHA-256 [contentHash] of the article body.
+ */
+@Entity(tableName = "care_article_ai_summaries")
+data class ArticleAiSummaryEntity(
+    @PrimaryKey val cacheKey: String,
+    val articleId: String,
+    val version: String,
+    val language: String,
+    val contentHash: String,
+    val summaryText: String,
+    val model: String,
+    val generatedAtEpochMs: Long,
+)
+
 @Dao
 interface IceCardDao {
     @Query("SELECT * FROM ice_cards WHERE profileId = :profileId LIMIT 1")
@@ -148,4 +164,26 @@ interface CareArticleDao {
 
     @Query("DELETE FROM care_topic_preferences")
     suspend fun clearTopicPreferences()
+
+    @Query(
+        "SELECT * FROM care_article_ai_summaries " +
+            "WHERE articleId = :articleId AND version = :version AND language = :language LIMIT 1",
+    )
+    suspend fun getAiSummary(
+        articleId: String,
+        version: String,
+        language: String,
+    ): ArticleAiSummaryEntity?
+
+    @Query("SELECT * FROM care_article_ai_summaries")
+    suspend fun getAllAiSummaries(): List<ArticleAiSummaryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAiSummary(entity: ArticleAiSummaryEntity)
+
+    @Query("DELETE FROM care_article_ai_summaries WHERE articleId = :articleId")
+    suspend fun deleteAiSummariesForArticle(articleId: String)
+
+    @Query("DELETE FROM care_article_ai_summaries")
+    suspend fun clearAiSummaries(): Int
 }

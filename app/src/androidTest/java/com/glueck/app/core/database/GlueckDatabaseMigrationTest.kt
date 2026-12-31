@@ -54,14 +54,18 @@ class GlueckDatabaseMigrationTest {
         }
 
         val roomDb = Room.databaseBuilder(context, GlueckDatabase::class.java, dbName)
-            .addMigrations(DatabaseModule.MIGRATION_2_3, DatabaseModule.MIGRATION_3_4)
+            .addMigrations(
+                DatabaseModule.MIGRATION_2_3,
+                DatabaseModule.MIGRATION_3_4,
+                DatabaseModule.MIGRATION_4_5,
+            )
             .build()
         try {
             // Existing sync_outbox row preserved
             val preserved = roomDb.syncOutboxDao().getByOperationId("op-mig-1")
             assertEquals("uid-1", preserved?.accountId)
 
-            // New C15 tables work cleanly under v4 schema
+            // New C15 tables work cleanly under v5 schema
             val articleDao = roomDb.careArticleDao()
             articleDao.upsertReadingState(
                 ArticleReadingStateEntity(
@@ -88,6 +92,24 @@ class GlueckDatabaseMigrationTest {
             val prefs = articleDao.getTopicPreferences()
             assertEquals(1, prefs.size)
             assertTrue(prefs.first().hidden)
+
+            articleDao.upsertAiSummary(
+                ArticleAiSummaryEntity(
+                    cacheKey = "art-mig-1::v1::vi",
+                    articleId = "art-mig-1",
+                    version = "v1",
+                    language = "vi",
+                    contentHash = "sha256-abc",
+                    summaryText = "Tóm tắt AI mẫu",
+                    model = "gemini-2.5-flash",
+                    generatedAtEpochMs = 2500L,
+                ),
+            )
+            val savedSummary = articleDao.getAiSummary("art-mig-1", "v1", "vi")
+            assertEquals("sha256-abc", savedSummary?.contentHash)
+            assertEquals("Tóm tắt AI mẫu", savedSummary?.summaryText)
+            assertEquals(1, articleDao.clearAiSummaries())
+            assertEquals(0, articleDao.getAllAiSummaries().size)
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)

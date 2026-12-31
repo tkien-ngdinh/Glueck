@@ -1,22 +1,51 @@
 package com.glueck.app.features.g5_experience_location.data
 
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.PrivacyConsentProvider
+import com.glueck.app.core.database.ArticleAiSummaryEntity
 import com.glueck.app.core.database.ArticleReadHistoryEntity
 import com.glueck.app.core.database.ArticleReadingStateEntity
 import com.glueck.app.core.database.CareArticleDao
 import com.glueck.app.core.database.CareArticleEntity
 import com.glueck.app.core.database.TopicPreferenceEntity
 import com.glueck.app.features.g4_care_coordination.data.G4FirebaseClients
+import com.glueck.app.features.g5_experience_location.model.AiConsentRequiredException
+import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ArticleReadingState
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TopicPreference
 import com.glueck.app.features.g5_experience_location.model.TrustedArticle
 import com.glueck.app.features.g5_experience_location.model.TrustedReadingRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.security.MessageDigest
+import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal const val MIN_ARTICLE_SUMMARY_BODY_CHARS = 80
+private val OPAQUE_VERSION_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+private val INVALID_VERSION_CHARS = Regex("[^A-Za-z0-9._-]+")
+
+internal fun computeArticleVersion(article: TrustedArticle): String {
+    val combined = "${article.referenceCode}-${article.publishedDateLabel}"
+        .trim()
+        .replace(INVALID_VERSION_CHARS, "_")
+        .trim('_', '.', '-')
+        .take(120)
+    return if (combined.isNotEmpty() && OPAQUE_VERSION_REGEX.matches(combined) && !combined.contains("..")) {
+        combined
+    } else {
+        "v1"
+    }
+}
+
+internal fun computeArticleBodySha256(rawBody: String): String {
+    val normalized = Normalizer.normalize(rawBody, Normalizer.Form.NFC).trim()
+    val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
+}
 
 interface CareArticleRemoteGateway {
     suspend fun fetchModeratedArticles(): Result<List<TrustedArticle>>
@@ -91,11 +120,17 @@ class FirestoreCareArticleRemoteGateway @Inject constructor(
     }
 }
 
+private object AlwaysAllowPrivacyConsentProvider : PrivacyConsentProvider {
+    override suspend fun aiConsent(): Result<Boolean> = Result.success(true)
+}
+
 @Singleton
 class FirestoreCareArticleRepository internal constructor(
     private val careArticleDao: CareArticleDao,
     private val remote: CareArticleRemoteGateway,
     private val seedFallback: FakeTrustedReadingRepository,
+    private val aiGatewayClient: AiGatewayClient = NoOpAiGatewayClient,
+    private val privacyConsentProvider: PrivacyConsentProvider = AlwaysAllowPrivacyConsentProvider,
     private val clock: () -> Long,
 ) : TrustedReadingRepository {
 
@@ -104,10 +139,14 @@ class FirestoreCareArticleRepository internal constructor(
         careArticleDao: CareArticleDao,
         remote: CareArticleRemoteGateway,
         seedFallback: FakeTrustedReadingRepository,
+        aiGatewayClient: AiGatewayClient,
+        privacyConsentProvider: PrivacyConsentProvider,
     ) : this(
         careArticleDao = careArticleDao,
         remote = remote,
         seedFallback = seedFallback,
+        aiGatewayClient = aiGatewayClient,
+        privacyConsentProvider = privacyConsentProvider,
         clock = { System.currentTimeMillis() },
     )
 
@@ -235,6 +274,103 @@ class FirestoreCareArticleRepository internal constructor(
     override suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> {
         careArticleDao.deleteTopicPreference(topic.name)
         return Result.success(Unit)
+    }
+
+    override suspend fun getCachedSummary(
+        article: TrustedArticle,
+        language: String,
+    ): ArticleAiSummary? {
+        val lang = if (language == "en") "en" else "vi"
+        val version = computeArticleVersion(article)
+        val bodyHash = computeArticleBodySha256(article.body)
+        val cached = careArticleDao.getAiSummary(article.articleId, version, lang) ?: return null
+        if (cached.articleId != article.articleId ||
+            cached.contentHash != bodyHash ||
+            cached.summaryText.isBlank()
+        ) {
+            return null
+        }
+        return ArticleAiSummary(
+            articleId = cached.articleId,
+            version = cached.version,
+            language = cached.language,
+            contentHash = cached.contentHash,
+            summaryText = cached.summaryText,
+            fromCache = true,
+            model = cached.model,
+            generatedAtEpochMs = cached.generatedAtEpochMs,
+        )
+    }
+
+    override suspend fun summarizeArticle(
+        article: TrustedArticle,
+        language: String,
+        forceRefresh: Boolean,
+    ): Result<ArticleAiSummary> {
+        val lang = if (language == "en") "en" else "vi"
+        if (!forceRefresh) {
+            getCachedSummary(article, lang)?.let { return Result.success(it) }
+        }
+
+        // C16 consent gate: fail closed on both `false` and `Result.failure`.
+        val consented = privacyConsentProvider.aiConsent().getOrDefault(false)
+        if (!consented) {
+            return Result.failure(AiConsentRequiredException())
+        }
+
+        val normalizedBody = Normalizer.normalize(article.body, Normalizer.Form.NFC).trim()
+        if (normalizedBody.length < MIN_ARTICLE_SUMMARY_BODY_CHARS) {
+            return Result.failure(
+                InsufficientArticleContentException(
+                    "Article body must contain at least $MIN_ARTICLE_SUMMARY_BODY_CHARS characters.",
+                ),
+            )
+        }
+
+        val version = computeArticleVersion(article)
+        val bodyHash = computeArticleBodySha256(normalizedBody)
+        val response = aiGatewayClient.summarizeArticle(
+            SummarizeArticleRequest(
+                articleId = article.articleId,
+                title = article.title,
+                body = normalizedBody,
+                version = version,
+                language = lang,
+                sourceOrganization = article.sourceOrganization,
+            ),
+        ).getOrElse { return Result.failure(it) }
+
+        if (response.articleId != article.articleId || response.summary.isBlank()) {
+            return Result.failure(ContractError.Conflict(message = "Summary articleId or content mismatch"))
+        }
+        if (response.contentHash.isNotBlank() && !response.contentHash.equals(bodyHash, ignoreCase = true)) {
+            return Result.failure(ContractError.Conflict(message = "Summary content hash mismatch"))
+        }
+
+        val now = clock()
+        val entity = ArticleAiSummaryEntity(
+            cacheKey = "${article.articleId}::$version::$lang",
+            articleId = article.articleId,
+            version = version,
+            language = lang,
+            contentHash = bodyHash,
+            summaryText = response.summary.trim(),
+            model = response.model,
+            generatedAtEpochMs = now,
+        )
+        careArticleDao.upsertAiSummary(entity)
+        return Result.success(
+            ArticleAiSummary(
+                articleId = entity.articleId,
+                version = entity.version,
+                language = entity.language,
+                contentHash = entity.contentHash,
+                summaryText = entity.summaryText,
+                fromCache = false,
+                model = entity.model,
+                generatedAtEpochMs = entity.generatedAtEpochMs,
+            ),
+        )
     }
 
     private fun TrustedArticle.toEntity(cachedAt: Long): CareArticleEntity =

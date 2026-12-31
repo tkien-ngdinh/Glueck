@@ -39,8 +39,18 @@ fun NavGraphBuilder.g5ExperienceLocationGraph(navController: NavController) {
         )
     }
     g5Screen(s12) { EmergencyCardRoute(onBack = back) }
-    g5Screen(s14) { AssistantRoute(onBack = back) }
-    g5Screen(s15) { TrustedReadingRoute(onBack = back) }
+    g5Screen(s14) {
+        AssistantRoute(
+            onBack = back,
+            onOpenScreen = { screen, arg -> navController.navigateToScreen(screen, arg) },
+        )
+    }
+    g5Screen(s15) {
+        TrustedReadingRoute(
+            onBack = back,
+            onOpenScreen = { screen, arg -> navController.navigateToScreen(screen, arg) },
+        )
+    }
     g5Screen(s24) { LocationSharingRoute(onBack = back) }
 }
 

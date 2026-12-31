@@ -14,6 +14,7 @@ import com.glueck.app.core.contracts.SyncAdapter
 import com.glueck.app.core.contracts.SyncOperation
 import com.glueck.app.core.contracts.SyncResult
 import com.glueck.app.core.navigation.ScreenId
+import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.AssistantActionItem
 import com.glueck.app.features.g5_experience_location.model.AssistantActionKind
 import com.glueck.app.features.g5_experience_location.model.AssistantMessage
@@ -339,6 +340,25 @@ class FakeVietnameseAssistantRepository internal constructor(
         val now = clock()
         val actionNum = seq.incrementAndGet()
 
+        if (ActionProposalValidator.isClinicalRiskQuery(query)) {
+            return Result.success(
+                AssistantMessage(
+                    messageId = "msg-bot-$actionNum",
+                    isFromUser = false,
+                    text = tr(
+                        "Glueck không chẩn đoán bệnh hay hướng dẫn thay đổi liều thuốc. Vui lòng trao đổi với bác sĩ hoặc dược sĩ.",
+                        "Glueck cannot diagnose or advise changing medication doses. Please consult a doctor or pharmacist.",
+                    ),
+                    timestampEpochMillis = now,
+                    pendingAction = null,
+                    actionConfirmed = null,
+                    isAiGenerated = false,
+                    isSimulated = true,
+                    safetyFiltered = true,
+                ),
+            )
+        }
+
         val pendingAction = when {
             normalized.contains("hồ sơ khám") ||
                 normalized.contains("4 giờ chiều") ||
@@ -434,8 +454,16 @@ class FakeVietnameseAssistantRepository internal constructor(
                 isFromUser = false,
                 text = replyText,
                 timestampEpochMillis = now,
-                pendingAction = pendingAction,
+                pendingAction = pendingAction.copy(
+                    requestId = "req-fake-$actionNum",
+                    profileId = profileId,
+                    targetId = profileId,
+                    expiresAtEpochMillis = now + 10L * 60L * 1000L,
+                    requiresConfirmation = true,
+                ),
                 actionConfirmed = null,
+                isAiGenerated = false,
+                isSimulated = true,
             ),
         )
     }
@@ -586,6 +614,53 @@ class FakeTrustedReadingRepository @Inject constructor() : TrustedReadingReposit
     override suspend fun clearTopicPreference(topic: ReadingTopic): Result<Unit> {
         topicPreferences.remove(topic)
         return Result.success(Unit)
+    }
+
+    private val aiSummaryCache = mutableMapOf<String, ArticleAiSummary>()
+
+    override suspend fun getCachedSummary(
+        article: TrustedArticle,
+        language: String,
+    ): ArticleAiSummary? {
+        val lang = if (language == "en") "en" else "vi"
+        val version = computeArticleVersion(article)
+        val bodyHash = computeArticleBodySha256(article.body)
+        return aiSummaryCache["${article.articleId}::$version::$lang"]
+            ?.takeIf { it.contentHash == bodyHash && it.articleId == article.articleId }
+            ?.copy(fromCache = true)
+    }
+
+    override suspend fun summarizeArticle(
+        article: TrustedArticle,
+        language: String,
+        forceRefresh: Boolean,
+    ): Result<ArticleAiSummary> {
+        val lang = if (language == "en") "en" else "vi"
+        if (!forceRefresh) {
+            getCachedSummary(article, lang)?.let { return Result.success(it) }
+        }
+        val normalizedBody = article.body.trim()
+        if (normalizedBody.length < MIN_ARTICLE_SUMMARY_BODY_CHARS) {
+            return Result.failure(
+                InsufficientArticleContentException(
+                    "Article body must be at least $MIN_ARTICLE_SUMMARY_BODY_CHARS characters",
+                ),
+            )
+        }
+        val version = computeArticleVersion(article)
+        val hash = computeArticleBodySha256(normalizedBody)
+        val created = ArticleAiSummary(
+            articleId = article.articleId,
+            version = version,
+            language = lang,
+            contentHash = hash,
+            summaryText = article.summary.ifBlank { normalizedBody.take(180) },
+            fromCache = false,
+            model = "fake-preview",
+            generatedAtEpochMs = System.currentTimeMillis(),
+        )
+        aiSummaryCache["${article.articleId}::$version::$lang"] = created
+        return Result.success(created)
     }
 }
 
