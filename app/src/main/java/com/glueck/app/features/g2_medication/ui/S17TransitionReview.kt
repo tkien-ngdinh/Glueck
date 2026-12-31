@@ -39,6 +39,7 @@ import com.glueck.app.features.g2_medication.data.decide
 import com.glueck.app.features.g2_medication.data.demoDay
 import com.glueck.app.features.g2_medication.data.doseDue
 import com.glueck.app.features.g2_medication.data.evidenceSource
+import com.glueck.app.features.g2_medication.data.label
 import com.glueck.app.features.g2_medication.data.newTimes
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
@@ -340,9 +341,6 @@ private fun TransitionList(rows: List<Pair<String, String>>) =
     }
 
 // ───────────────────────────── labels ─────────────────────────────
-
-internal fun MedicationProduct.label(): String =
-    strengthText?.trim()?.takeIf { it.isNotEmpty() && !displayName.contains(it, ignoreCase = true) }?.let { "$displayName $it" } ?: displayName
 
 private fun ChangeKind.choiceLabel(line: TransitionLine): Int =
     if (this == ChangeKind.KEEP && line.doses.isEmpty()) R.string.g2_s17_not_added else label()

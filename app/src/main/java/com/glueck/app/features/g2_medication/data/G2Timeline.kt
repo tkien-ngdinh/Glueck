@@ -254,8 +254,8 @@ internal class G2Timeline @Inject constructor(
             timeline.publish(TimelineEvent(entry.targetId, change.scope, change.source, change.revision, change.at, change.summary))
         }
         val error = result.exceptionOrNull()
-        // Conflict: this revision or a newer one is already there. A refusal stays owed: a corrected dose must not
-        // keep showing as taken once the right to withdraw it is back.
-        return error == null || error is ContractError.Conflict
+        // Conflict with a revision: this one or a newer one is already there. Without one, C01 found the request itself
+        // wrong. That and a refusal stay owed: a corrected dose must not keep showing as taken once it can be withdrawn.
+        return error == null || (error is ContractError.Conflict && error.serverRevision != null)
     }
 }

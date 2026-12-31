@@ -90,7 +90,8 @@ internal fun PaperCard(rows: List<PaperRow>, paper: PaperActions) {
             }
         }
     }
-    paper.state?.takeIf { state -> rows.any { it.source == state.source } }?.error?.let {
+    // With a page open, the dialog above this card tells it.
+    paper.state?.takeIf { state -> state.image == null && rows.any { it.source == state.source } }?.error?.let {
         Gap(8)
         G2Feedback(it.g2ErrorRes(), error = true)
     }
@@ -123,6 +124,7 @@ internal fun PaperDialog(state: OpenPaper?, onPage: (Int) -> Unit, onDismiss: ()
                         PageButton(R.drawable.ic_chevron_right, R.string.g2_next_page, !state.loading && image.page + 1 < image.pageCount) { onPage(image.page + 1) }
                     }
                 }
+                state.error?.let { G2Feedback(it.g2ErrorRes(), error = true) }
             }
         },
         confirmButton = { GlueckButton(stringResource(R.string.action_close), onDismiss) },

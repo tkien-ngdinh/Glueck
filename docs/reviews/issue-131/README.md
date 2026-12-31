@@ -26,7 +26,7 @@ Mỗi ảnh gồm Figma, app và lớp chồng 50%. Ảnh Figma chụp thẳng t
 | S05 · Xem ảnh hóa đơn | [ảnh](android/compare_PAPER-IMAGE_light.png) | [ảnh](android/compare_PAPER-IMAGE_dark.png) |
 | S21 · Xem chứng nhận PDF | [ảnh](android/compare_PAPER-PDF_light.png) | [ảnh](android/compare_PAPER-PDF_dark.png) |
 
-Easy Mode và trạng thái mở ảnh lỗi: [easy_mode.png](android/easy_mode.png). Figma không có frame riêng cho hai phần này.
+Easy Mode và trạng thái mở ảnh lỗi: [easy_mode.png](android/easy_mode.png). Chuyển trang PDF bị lỗi mạng (Sáng, Tối, Easy Mode Sáng, Easy Mode Tối): [paper_pdf_error.png](android/paper_pdf_error.png). Trang cũ được giữ, dòng lỗi dùng lại `G2Feedback` như dưới thẻ. Figma không có frame riêng cho các phần này.
 
 Sai khác còn lại, chờ reviewer đồng ý:
 

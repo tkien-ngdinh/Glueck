@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
+import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.AccessDecision
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -87,7 +89,7 @@ class EvidenceViewerTest {
     }
 
     @Test
-    fun thePageStaysWhileTheNextOneLoadsAndAFailedOneClosesThePaper() = runTest {
+    fun thePageStaysWhileTheNextOneLoadsAndWhenItCannotBeFetched() = runTest {
         val fixture = Fixture(this)
         fixture.owner()
         val saved = fixture.prescription("rx")
@@ -105,12 +107,45 @@ class EvidenceViewerTest {
         runCurrent()
         assertEquals("There is no such page", 2, fixture.rendered.size)
 
-        fixture.refuseContent = true
+        fixture.contentError = ContractError.Network()
         session.page(0)
         runCurrent()
-        assertNull(session.state.value?.image)
+        assertEquals("The page already read stays", 1, session.state.value?.image?.page)
         assertTrue(session.state.value?.error is ContractError.Network)
+        fixture.contentError = null
+        session.page(0)
+        assertNull("The old error goes away with the new try", session.state.value?.error)
+        runCurrent()
+        assertEquals(0, session.state.value?.image?.page)
+
+        fixture.contentError = ContractError.NotFound()
+        session.page(1)
+        runCurrent()
+        assertNull("A deleted paper is not kept on screen", session.state.value?.image)
         session.close()
+        assertNull(session.state.value)
+    }
+
+    @Test
+    fun onlyLosingTheRightToThisPaperClosesIt() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        val saved = fixture.prescription("rx")
+        val session = fixture.viewer.session(backgroundScope)
+        runCurrent()
+        session.open(saved)
+        runCurrent()
+
+        fixture.changeHouseholdGrant()
+        runCurrent()
+        assertEquals("Another grant changed", 0, session.state.value?.image?.page)
+        fixture.offline = true
+        fixture.changeHouseholdGrant()
+        runCurrent()
+        assertEquals("C02 did not answer", 0, session.state.value?.image?.page)
+        fixture.offline = false
+        fixture.revokeAll()
+        runCurrent()
         assertNull(session.state.value)
     }
 
@@ -161,11 +196,13 @@ class EvidenceViewerTest {
         fixture.saveBill("bill")
         fixture.settle()
 
+        fixture.now += DAY
         fixture.copies.retry(DEMO_HOUSEHOLD_ID)
         fixture.settle()
         assertEquals("Still offline: the photo stays owed", 1, fixture.owed.size)
 
         fixture.refuseHousehold = false
+        fixture.now += DAY
         fixture.copies.retry("another-household")
         fixture.settle()
         assertTrue(fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null).isEmpty())
@@ -189,6 +226,7 @@ class EvidenceViewerTest {
         assertEquals(2, fixture.owed.size)
 
         fixture.refuseHousehold = false
+        fixture.now += DAY
         fixture.copies.retry(DEMO_HOUSEHOLD_ID)
         fixture.settle()
         val shared = fixture.evidence.receipts(DEMO_HOUSEHOLD_ID, null)
@@ -208,6 +246,47 @@ class EvidenceViewerTest {
         assertEquals(1, fixture.owed.size)
 
         fixture.hangHousehold = false
+        fixture.now += DAY
+        fixture.copies.retry(DEMO_HOUSEHOLD_ID)
+        fixture.settle()
+        assertTrue(fixture.owed.isEmpty())
+    }
+
+    /** S05 asks on every reload, and every attempt downloads the whole photo. */
+    @Test
+    fun aCopyThatKeepsFailingWaitsLongerBeforeThePhotoIsDownloadedAgain() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.refuseHousehold = true
+        listOf("line-1", "line-2").forEach { fixture.saveBill(it, photoId = "photo-1") }
+        fixture.settle()
+        assertEquals("Both lines need the same photo", 1, fixture.opened)
+
+        suspend fun reload(after: Long): Int {
+            fixture.now += after
+            repeat(3) { fixture.copies.retry(DEMO_HOUSEHOLD_ID) }
+            fixture.settle()
+            return fixture.opened
+        }
+        assertEquals(listOf(1, 2, 2, 3), listOf(reload(29_000L), reload(1_000L), reload(59_000L), reload(1_000L)))
+        repeat(20) { reload(DAY) }
+        val opened = fixture.opened
+        assertEquals("The wait stops growing at six hours", listOf(opened, opened + 1),
+            listOf(reload(6 * 3_600_000L - 1L), reload(1L)))
+        assertEquals("Nothing is given up", 2, fixture.owed.size)
+    }
+
+    @Test
+    fun aRefusedRequestStaysOwedWhileATakenIdDoesNot() = runTest {
+        val fixture = Fixture(this)
+        fixture.owner()
+        fixture.householdError = ContractError.Conflict(message = "The server refused this file")
+        fixture.saveBill("bill")
+        fixture.settle()
+        assertEquals(1, fixture.owed.size)
+
+        fixture.householdError = ContractError.Conflict(serverRevision = 1L)
+        fixture.now += DAY
         fixture.copies.retry(DEMO_HOUSEHOLD_ID)
         fixture.settle()
         assertTrue(fixture.owed.isEmpty())
@@ -223,6 +302,7 @@ class EvidenceViewerTest {
         val opened = fixture.opened
 
         fixture.refuseHousehold = false
+        fixture.now += DAY
         fixture.revokeAll()
         fixture.copies.retry(DEMO_HOUSEHOLD_ID)
         fixture.settle()
@@ -238,6 +318,7 @@ class EvidenceViewerTest {
         fixture.saveBill("bill")
         fixture.settle()
         fixture.refuseHousehold = false
+        fixture.now += DAY
         fixture.useAnotherAccount()
         fixture.copies.retry(DEMO_HOUSEHOLD_ID)
         fixture.settle()
@@ -251,10 +332,19 @@ class EvidenceViewerTest {
         private val cleanup = SessionCleanupRegistry()
         private val auth = FakeAuthRepository(cleanup)
         private val checker = FakeAccessChecker()
-        private val access = G2Access(DataSourceMode.FAKE, auth, checker, cleanup)
+        private val c02 = object : AccessChecker by checker {
+            override suspend fun checkAccess(
+                actorId: String, profileId: String, scope: CareScope, action: CareAction, engagementId: String?, serverNowEpochMillis: Long?,
+            ): Result<AccessDecision> = if (offline) Result.failure(ContractError.Network())
+            else checker.checkAccess(actorId, profileId, scope, action, engagementId, serverNowEpochMillis)
+        }
+        private val access = G2Access(DataSourceMode.FAKE, auth, c02, cleanup)
         var refuseHousehold = false
         var hangHousehold = false
-        var refuseContent = false
+        var householdError: ContractError? = null
+        var contentError: ContractError? = null
+        var offline = false
+        var now = 0L
         var householdUploads = 0
         var opened = 0
         var bills = 0
@@ -264,13 +354,14 @@ class EvidenceViewerTest {
                 if (request.targetId == DEMO_HOUSEHOLD_ID) {
                     if (hangHousehold) awaitCancellation()
                     if (refuseHousehold) return Result.failure(ContractError.Network())
+                    householdError?.let { return Result.failure(it) }
                     householdUploads++
                 }
                 return documents.addDocument(request, content)
             }
             override suspend fun openContent(documentId: String, revision: Long?): Result<java.io.InputStream> {
                 opened++
-                return if (refuseContent) Result.failure(ContractError.Network()) else documents.openContent(documentId, revision)
+                return contentError?.let { Result.failure(it) } ?: documents.openContent(documentId, revision)
             }
         }
         val evidence = G2Evidence(c01)
@@ -286,7 +377,7 @@ class EvidenceViewerTest {
                 owed.filter { it.accountId == accountId && it.householdId == householdId }
             override fun add(copy: OwedReceiptCopy) { owed += copy }
             override fun remove(copy: OwedReceiptCopy) { owed -= copy }
-        }, access, CoroutineScope(scope.backgroundScope.coroutineContext + copying))
+        }, access, G2Clock { now }, CoroutineScope(scope.backgroundScope.coroutineContext + copying))
         private val saved = object : G2Repository by FakeG2Repository(FakeG2DataSource(), FakeG2MedicationReadApi(auth), evidence,
             FakeLocalReminderScheduler(), access, G2Clock()) {
             // As in FirestoreG2Repository: the photo is copied after the bill is committed.
@@ -325,11 +416,14 @@ class EvidenceViewerTest {
             }
         }
 
-        private suspend fun grant(status: GrantStatus) {
+        suspend fun changeHouseholdGrant() = grant(GrantStatus.ACTIVE, ++householdRevision)
+        private var householdRevision = 1L
+
+        private suspend fun grant(status: GrantStatus, revision: Long = 1L) {
             val uid = auth.currentSession.value.uid
             checker.upsertGrant(ProfileGrant(
                 grantId = "issue131-household", profileId = DEMO_HOUSEHOLD_ID, ownerAccountId = uid, granteeAccountId = uid,
-                role = CareRole.OWNER, purpose = "Household bills", status = status, callPolicy = null, revision = 1L,
+                role = CareRole.OWNER, purpose = "Household bills", status = status, callPolicy = null, revision = revision,
                 scopes = mapOf(CareScope.HOUSEHOLD_INVENTORY to setOf(CareAction.READ, CareAction.WRITE)),
                 effectiveFromEpochMillis = 0L, expiresAtEpochMillis = null, updatedAtEpochMillis = 0L,
             ))
@@ -351,6 +445,7 @@ class EvidenceViewerTest {
 
     private companion object {
         const val PAGES = 2
+        const val DAY = 86_400_000L
     }
 
     private class Memory : G2PendingStore {

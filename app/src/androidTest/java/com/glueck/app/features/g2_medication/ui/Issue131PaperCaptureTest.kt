@@ -126,6 +126,10 @@ class Issue131PaperCaptureTest {
         assertEquals(listOf(1), pages)
         compose.runOnIdle { paper = paper?.copy(loading = true) }
         button(R.string.g2_next_page).assertIsNotEnabled()
+        compose.runOnIdle { paper = paper?.copy(loading = false, error = ContractError.Network()) }
+        compose.onNode(hasText(text(R.string.state_error_generic))).performScrollTo().assertIsDisplayed()
+        button(R.string.g2_next_page).assertIsEnabled()
+        save("PAPER-PDF-ERROR", suffix)
         compose.runOnIdle { paper = OpenPaper(certificate, page(CERTIFICATE, 1, 2), loading = false) }
         compose.onNode(hasText(text(R.string.g2_paper_page, 2, 2))).assertExists()
         button(R.string.g2_previous_page).assertIsEnabled()

@@ -1,7 +1,9 @@
 package com.glueck.app.features.g2_medication.data
 
+import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
+import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.DocumentType
 import com.glueck.app.core.contracts.SourceRef
@@ -48,19 +50,26 @@ internal class EvidenceViewer @Inject constructor(
 ) {
     suspend fun open(source: EvidenceSource, page: Int): CertificatePreview {
         val session = access.session.value
-        access.require(source.targetId, source.scope, CareAction.READ)
+        requireRead(source)
         val rendered = renderer.render(evidence.open(source), page)
         // Access may have ended while the bytes were on their way.
-        access.require(source.targetId, source.scope, CareAction.READ)
+        requireRead(source)
         access.requireCurrentSession(session)
         return rendered
     }
 
-    /** The view model side: one open paper at a time, closed as soon as the session or any grant changes. */
+    suspend fun requireRead(source: EvidenceSource) {
+        access.require(source.targetId, source.scope, CareAction.READ)
+    }
+
+    /** The view model side: one open paper at a time, closed as soon as the session or the right to read it ends. */
     fun session(scope: CoroutineScope) = EvidenceSession(scope, access, this)
 }
 
-/** The paper being read. [image] is null until the first page arrives; [error] says why the last page did not. */
+/**
+ * The paper being read. [image] is null until the first page arrives; [error] says why the last page did not. Both are
+ * set when another page could not be fetched: the page already read stays.
+ */
 internal data class OpenPaper(
     val source: EvidenceSource,
     val image: CertificatePreview? = null,
@@ -68,21 +77,40 @@ internal data class OpenPaper(
     val error: Throwable? = null,
 )
 
-internal class EvidenceSession(private val scope: CoroutineScope, access: G2Access, private val viewer: EvidenceViewer) {
+internal class EvidenceSession(
+    private val scope: CoroutineScope,
+    private val access: G2Access,
+    private val viewer: EvidenceViewer,
+) {
     private val paper = MutableStateFlow<OpenPaper?>(null)
     val state = paper.asStateFlow()
     private var job: Job? = null
+    private var openedIn: UserSession? = null
 
     init {
-        scope.launch { access.updates.collectLatest { close() } }
+        scope.launch { access.updates.collectLatest { recheck() } }
     }
 
-    fun open(source: EvidenceSource) = load(OpenPaper(source), 0)
+    /**
+     * The signal covers every grant of the account and repeats while C02 is unreachable, so it only closes the paper
+     * when this one may no longer be read. Without an answer the page on screen stays; the next one needs C02 anyway.
+     */
+    private suspend fun recheck() {
+        val source = paper.value?.source ?: return
+        if (access.session.value !== openedIn) return close()
+        val error = g2Result { viewer.requireRead(source) }.exceptionOrNull() ?: return
+        if (!error.isTemporary() && paper.value?.source == source) close()
+    }
+
+    fun open(source: EvidenceSource) {
+        openedIn = access.session.value
+        load(OpenPaper(source), 0)
+    }
 
     /** Another page of the open paper. The current one stays until the new one is read. */
     fun page(index: Int) {
         val current = paper.value ?: return
-        if (index in 0 until (current.image?.pageCount ?: 0)) load(current.copy(loading = true), index)
+        if (index in 0 until (current.image?.pageCount ?: 0)) load(current.copy(loading = true, error = null), index)
     }
 
     private fun load(next: OpenPaper, page: Int) {
@@ -90,7 +118,10 @@ internal class EvidenceSession(private val scope: CoroutineScope, access: G2Acce
         paper.value = next
         job = scope.launch {
             val result = g2Result { viewer.open(next.source, page) }
-            paper.value = OpenPaper(next.source, result.getOrNull(), loading = false, error = result.exceptionOrNull())
+            val error = result.exceptionOrNull()
+            // Only a passing fault keeps the page already read. A refusal or a deleted paper takes it away.
+            val image = result.getOrNull() ?: next.image.takeIf { error?.isTemporary() == true }
+            paper.value = OpenPaper(next.source, image, loading = false, error = error)
         }
     }
 
@@ -98,4 +129,6 @@ internal class EvidenceSession(private val scope: CoroutineScope, access: G2Acce
         job?.cancel()
         paper.value = null
     }
+
+    private fun Throwable.isTemporary() = this is ContractError && retryable
 }

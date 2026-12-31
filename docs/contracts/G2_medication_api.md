@@ -143,7 +143,7 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 
 ### Chứng từ nguồn và timeline C01 (#131)
 
-**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi quyền hoặc phiên đổi, ảnh đang mở đóng lại. Khi chuyển trang, trang cũ còn hiện đến lúc đọc xong trang mới. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
+**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi có tín hiệu quyền thay đổi, G2 kiểm lại `READ` của đúng chứng từ đang mở: mất quyền hoặc đổi phiên thì đóng, còn quyền hoặc C02 tạm thời không trả lời thì giữ. Khi chuyển trang, trang cũ còn hiện đến lúc đọc xong trang mới. Lỗi tạm thời khi chuyển trang được báo ngay trong hộp thoại và trang cũ vẫn giữ; mất quyền hoặc tài liệu đã xóa thì đóng. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
 
 | Màn | Chứng từ | Nơi lưu |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 | S17 | Ảnh đơn của từng dòng trong `TransitionReview.sources` | Hồ sơ, `MEDICATION` |
 | S21 | Chứng nhận tiêm | Hồ sơ, `VACCINATION` |
 
-Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Việc chép chạy nền nên không giữ lệnh, và chép lỗi không làm hỏng lệnh: G2 ghi nợ trên máy (chỉ gồm ID) rồi chép lại từ ảnh gốc ở lần tải S05 kế tiếp của tài khoản đã lưu hóa đơn, cho tới khi gia đình có ảnh. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
+Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Việc chép chạy nền nên không giữ lệnh, và chép lỗi không làm hỏng lệnh: G2 ghi nợ trên máy (chỉ gồm ID) rồi chép lại từ ảnh gốc ở lần tải S05 kế tiếp của tài khoản đã lưu hóa đơn, cho tới khi gia đình có ảnh. Mỗi lần chép phải tải cả ảnh gốc, nên sau mỗi lần lỗi, lần kế tiếp của ảnh đó phải chờ 30 giây, rồi gấp đôi, tối đa 6 giờ. Thời gian chờ tính lại khi mở lại app. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
 
 **Timeline.** `FirestoreG2Repository` gọi `TimelineAdapter` sau khi giao dịch đã commit:
 
@@ -167,7 +167,7 @@ Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang ch�
 - Lịch hẹn tiêm chưa hoàn thành và lượt uống chưa ghi nhận không lên timeline.
 - Tóm tắt hóa đơn không nêu hồ sơ, vì mọi người có quyền kho đều đọc được.
 - C01 không có `SourceType` cho ChangeSet, nên C17 dùng `PRESCRIPTION`.
-- Lỗi timeline không làm lệnh thất bại. Lời gọi quá 5 giây bị bỏ dở. Mục chưa gửi được ghi nợ trên máy (chỉ có ID) và gửi lại khi S04, S05 hoặc S21 tải lại. Khi gửi lại, G2 đọc bản ghi hiện tại nên không gửi trạng thái cũ. `Conflict` nghĩa là timeline đã có bản bằng hoặc mới hơn nên không gửi lại.
+- Lỗi timeline không làm lệnh thất bại. Lời gọi quá 5 giây bị bỏ dở. Mục chưa gửi được ghi nợ trên máy (chỉ có ID) và gửi lại khi S04, S05 hoặc S21 tải lại. Khi gửi lại, G2 đọc bản ghi hiện tại nên không gửi trạng thái cũ. `Conflict` có `serverRevision` nghĩa là timeline đã có bản bằng hoặc mới hơn nên không gửi lại. `Conflict` không có `serverRevision` là dữ liệu gửi sai, vẫn giữ trong sổ nợ.
 - Bản ghi có từ trước #131 không được đưa lên timeline, vì đơn và mũi tiêm cũ không lưu người ghi.
 
 Giới hạn đã biết:
@@ -175,7 +175,8 @@ Giới hạn đã biết:
 - Người chỉ có `CONFIRM_INTAKE` (không có `WRITE`) chưa gỡ hoặc ghi lại được mục timeline của lượt đã sửa: Rules vượt trần 1.000 biểu thức khi cập nhật `profiles/{id}/timeline`. S01 vẫn hiện "Đã ghi nhận uống" cho lượt đó. Lệnh sửa và tồn kho vẫn đúng. Mục này được ghi nợ và tự gửi lại khi Rules được sửa.
 - Hóa đơn chưa nhập vào lô (`PurchaseDraft`) chưa có nút xem ảnh, vì Figma chưa có frame cho trạng thái đó.
 - S01 chỉ đọc timeline của hồ sơ. Sự kiện hóa đơn nằm ở timeline gia đình nên chưa hiện trên S01.
-- `storage.rules` chưa mở đường dẫn tài liệu của gia đình, nên ở `EMULATOR` bản chép hóa đơn không lưu được và S05 dùng bản gốc.
+- Bản chép hóa đơn chưa chạy trọn luồng ở cả `EMULATOR` lẫn `FIREBASE`. Ở `EMULATOR`, bytes nằm trên Firebase Storage và `storage.rules` chưa mở `households/{id}/document_files`, nên không lưu được. Ở `FIREBASE`, bytes đi qua Render lên Supabase (`RenderSupabaseDocumentRemote`), không qua `storage.rules`; `firestore.rules` và máy chủ đều cho người có `HOUSEHOLD_INVENTORY × WRITE` lưu, `READ` xem.
+- Khi chưa có bản chép, người lưu hóa đơn chỉ mở được bản gốc nếu đang chọn đúng hồ sơ đã quét.
 
 ### Vòng đời C21 từ #74
 

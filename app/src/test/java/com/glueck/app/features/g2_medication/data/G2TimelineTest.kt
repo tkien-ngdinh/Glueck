@@ -145,7 +145,7 @@ class G2TimelineTest {
         fixture.signIn()
         fixture.dose = dose(MedicationOccurrenceStatus.RECORDED, 2L)
         fixture.timeline.committed(DEMO_PROFILE_ID, TimelineRecord.INTAKE, "dose")
-        fixture.failure = ContractError.Conflict()
+        fixture.failure = ContractError.Conflict(serverRevision = 2L)
         fixture.timeline.committed(DEMO_PROFILE_ID, TimelineRecord.INTAKE, "dose")
         assertTrue(fixture.owed.entries.isEmpty())
 
@@ -158,6 +158,16 @@ class G2TimelineTest {
         runCurrent()
         assertTrue(fixture.shown().isEmpty())
         assertTrue(fixture.owed.entries.isEmpty())
+    }
+
+    @Test
+    fun aRequestThatC01FindsWrongIsNotTakenForSent() = runTest {
+        val fixture = Fixture(this)
+        fixture.signIn()
+        fixture.dose = dose(MedicationOccurrenceStatus.RECORDED, 2L)
+        fixture.failure = ContractError.Conflict(message = "Invalid timeline source, revision or scope")
+        fixture.timeline.committed(DEMO_PROFILE_ID, TimelineRecord.INTAKE, "dose")
+        assertEquals(1, fixture.owed.entries.size)
     }
 
     /** The retry has read the recorded dose; the correction that follows cannot reach C01. */

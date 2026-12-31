@@ -56,14 +56,23 @@ internal class PrefsOwedReceiptStore @Inject constructor(@ApplicationContext con
 /** Long enough for a photo on a slow network; a request that hangs must not block the copies behind it. */
 private const val COPY_TIMEOUT_MILLIS = 60_000L
 
+/** The wait after the first failed copy. It doubles with every further failure, up to [MAX_WAIT_MILLIS]. */
+private const val FIRST_WAIT_MILLIS = 30_000L
+private const val MAX_WAIT_MILLIS = 6 * 3_600_000L
+
 @Singleton
 internal class G2ReceiptCopies @Inject constructor(
     private val evidence: G2Evidence,
     private val owed: OwedReceiptStore,
     private val access: G2Access,
+    private val clock: G2Clock,
     @param:G2SessionScope private val background: CoroutineScope,
 ) {
     private val copying = Mutex()
+
+    /** Failures of one photo since the app started, and when it may be downloaded again. Guarded by [copying]. */
+    private class Failed(val times: Int, val nextAt: Long)
+    private val failed = mutableMapOf<Pair<String, DocumentRevisionRef>, Failed>()
 
     /** Call after the bill is committed. Never fails and never waits for the photo to upload. */
     fun committed(entry: MedicationImport) {
@@ -95,6 +104,14 @@ internal class G2ReceiptCopies @Inject constructor(
         // Asked before the photo is downloaded, so a member who lost the right does not fetch it for nothing.
         access.require(copy.householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
         if (evidence.hasHouseholdReceipt(copy.householdId, copy.receiptId)) return true
+        // Every attempt downloads the whole photo, and S05 asks each time it reloads: a copy that keeps failing must wait.
+        val photoKey = copy.householdId to copy.original
+        val before = failed[photoKey]
+        if (before != null && clock.now() < before.nextAt) return false
+        val times = (before?.times ?: 0) + 1
+        val wait = (FIRST_WAIT_MILLIS shl (times - 1).coerceAtMost(16)).coerceAtMost(MAX_WAIT_MILLIS)
+        // Counted before it starts, so a copy that hangs until the timeout waits as well.
+        failed[photoKey] = Failed(times, clock.now() + wait)
         val source = SourceRef(SourceType.STOCK_RECEIPT, copy.receiptId)
         return try {
             val photo = evidence.open(EvidenceSource(copy.profileId, CareScope.MEDICATION, DocumentType.PURCHASE_RECEIPT,
@@ -103,11 +120,15 @@ internal class G2ReceiptCopies @Inject constructor(
             // Lines read from one photo share the original, so they share the copy as well.
             evidence.attach(copy.householdId, "g2-receipt-${copy.original.documentId.removePrefix("g2-evidence-")}", source,
                 CareScope.HOUSEHOLD_INVENTORY, DocumentType.PURCHASE_RECEIPT, photo)
+            failed.remove(photoKey)
             true
         } catch (_: ContractError.NotFound) {
             true // The photo was deleted.
-        } catch (_: ContractError.Conflict) {
-            true // The ID already holds something else, which sending again cannot change.
+        } catch (error: ContractError.Conflict) {
+            // With a revision, the ID already holds something else, which sending again cannot change. Without one the
+            // request itself was refused, so it stays owed.
+            if (error.serverRevision == null) throw error
+            true
         }
     }
 }
