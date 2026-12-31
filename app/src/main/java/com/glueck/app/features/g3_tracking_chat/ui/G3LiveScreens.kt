@@ -320,64 +320,6 @@ internal fun GrowthChart(readings: List<GrowthMeasurement>, latest: GrowthMeasur
 }
 
 @Composable
-internal fun LiveChatRoute(target: G3Target, back: () -> Unit, vm: G3LiveViewModel = hiltViewModel()) {
-    var reload by remember { mutableIntStateOf(0) }
-    val source = remember(target, reload) { vm.chat.messages(target) }
-    val state by source.collectAsStateWithLifecycle(initialValue = UiState.Loading)
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var text by rememberSaveable { mutableStateOf("") }
-    var clientMessageId by rememberSaveable { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Int?>(null) }
-    val current = state
-    val spacing = GlueckTheme.spacing
-
-    Column(Modifier.fillMaxSize().imePadding()) {
-        G3Header(stringResource(R.string.g3_chat), back)
-        Column(Modifier.fillMaxSize().padding(spacing.screenPadding), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            Text(stringResource(R.string.g3_family_channel), style = MaterialTheme.typography.titleMedium)
-            if (current !is UiState.Success) {
-                LiveStatus(current) { reload++ }
-                return@Column
-            }
-            val messages = current.data
-            LaunchedEffect(messages.lastOrNull()?.clientMessageId) {
-                if (messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
-                verticalArrangement = Arrangement.spacedBy(spacing.sm, androidx.compose.ui.Alignment.Bottom)) {
-                items(messages, key = { it.clientMessageId }) { TextMessage(it, showDemoContact = false) }
-            }
-            error?.let { G3Note(stringResource(it)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                GlueckTextField(text, {
-                    if (!working && it.length <= 800 && text != it) {
-                        text = it
-                        clientMessageId = null
-                        error = null
-                    }
-                }, stringResource(R.string.g3_message), modifier = Modifier.weight(1f))
-                GlueckButton(stringResource(if (error != null) R.string.action_retry else R.string.g3_send), {
-                    if (!working) {
-                        val id = clientMessageId ?: UUID.randomUUID().toString()
-                        clientMessageId = id
-                        val draft = text
-                        working = true
-                        scope.launch {
-                            vm.chat.send(target, id, draft)
-                                .onSuccess { text = ""; clientMessageId = null; error = null }
-                                .onFailure { error = g3LiveError(it) }
-                            working = false
-                        }
-                    }
-                }, enabled = text.isNotBlank() && !working)
-            }
-        }
-    }
-}
-
-@Composable
 internal fun LiveStatus(state: UiState<*>, retry: () -> Unit) {
     when (state) {
         UiState.Loading -> G3Note(stringResource(R.string.state_loading))

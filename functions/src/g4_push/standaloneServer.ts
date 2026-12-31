@@ -34,6 +34,7 @@ import {
 import { createStorageRoutes } from "../g4_storage/storageRoutes";
 import { createAiRoutes } from "../g5_ai/aiRoutes";
 import { createEngagementClosureRoutes } from "./engagementClosureRoute";
+import { createChatRoutes } from "../g3_chat/chatRoutes";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 
@@ -444,6 +445,7 @@ export function startStandalonePushServer(): Server {
       ...createHelpRoutes(help),
       ...createStorageRoutes(),
       ...createAiRoutes(),
+      ...createChatRoutes(),
     ],
   });
   const stopCalls = startCallSweeper();

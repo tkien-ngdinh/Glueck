@@ -160,6 +160,24 @@ export function firestoreStorageAuthStore(): StorageAuthStore {
       };
     },
 
+    async getPublishedSource(
+      channelId: string,
+      sourceKey: string,
+    ): Promise<{ createdByAccountId: string; sentAtEpochMillis: number } | null> {
+      const snap = await db
+        .collection("care_chat_channels")
+        .doc(channelId)
+        .collection("published_sources")
+        .doc(sourceKey)
+        .get();
+      if (!snap.exists) return null;
+      const data = snap.data() ?? {};
+      const createdBy = typeof data.createdByAccountId === "string" ? data.createdByAccountId : "";
+      const sentAt = toEpochMillis(data.sentAtEpochMillis);
+      if (!createdBy || sentAt === null) return null;
+      return { createdByAccountId: createdBy, sentAtEpochMillis: sentAt };
+    },
+
     async getObjectMetadata(objectId: string): Promise<StorageObjectMetadata | null> {
       const snap = await db.collection("storage_objects").doc(objectId).get();
       if (!snap.exists) return null;

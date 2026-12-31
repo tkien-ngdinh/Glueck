@@ -87,6 +87,27 @@ class ShortReportAndVisitPdfTest {
         }
         EncodedPdfResult(text.toByteArray(StandardCharsets.UTF_8), pageCount = 1)
     }
+    private val vaccinationQuery = object : com.glueck.app.core.contracts.VaccinationScheduleQuery {
+        override suspend fun doses(profileId: String): Result<com.glueck.app.core.contracts.VaccinationDoseSnapshot> =
+            Result.success(
+                com.glueck.app.core.contracts.VaccinationDoseSnapshot(
+                    profileId = profileId,
+                    items = listOf(
+                        com.glueck.app.core.contracts.VaccinationDose(
+                            doseId = "dose-1",
+                            name = "Cúm mùa",
+                            status = com.glueck.app.core.contracts.VaccinationDoseStatus.COMPLETED,
+                            appointmentAtEpochMillis = null,
+                            performedAtEpochMillis = now - DAY_MILLIS,
+                            lotText = "LOT-A1",
+                            hasCertificate = true,
+                            duplicateReviewPending = false,
+                            version = 1L,
+                        ),
+                    ),
+                ),
+            )
+    }
     private val renderer = G3ShortReportRenderer(auth, access, encoder, dispatcher)
     private val assembler = VisitReportAssembler(
         authRepository = auth,
@@ -99,6 +120,7 @@ class ShortReportAndVisitPdfTest {
         timelineAdapter = profileDocs,
         shortReportRenderer = renderer,
         visitRepository = visitRepo,
+        vaccinationQuery = vaccinationQuery,
         ioDispatcher = dispatcher,
     )
 
@@ -493,7 +515,7 @@ class ShortReportAndVisitPdfTest {
         val racingRenderer = G3ShortReportRenderer(auth, access, racingEncoder, dispatcher)
         val racingAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            profileDocs, profileDocs, racingRenderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, racingRenderer, visitRepo, vaccinationQuery, dispatcher,
         )
 
         val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
@@ -527,7 +549,7 @@ class ShortReportAndVisitPdfTest {
         }
         val staleAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            profileDocs, profileDocs, mutatingRenderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, mutatingRenderer, visitRepo, vaccinationQuery, dispatcher,
         )
         val staleErr = staleAssembler.exportAndSavePdf(freshBundle, now + 2000L).exceptionOrNull()
         assertTrue(staleErr is ContractError.Conflict)
@@ -571,7 +593,7 @@ class ShortReportAndVisitPdfTest {
 
         val dynamicAssembler = VisitReportAssembler(
             auth, access, profileDocs, mutatingMedProvider, mutatingTimeline, mutatingCare,
-            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, renderer, visitRepo, vaccinationQuery, dispatcher,
         )
 
         // 1. C01 HealthHistory modified after buildBundle
@@ -628,7 +650,7 @@ class ShortReportAndVisitPdfTest {
 
         val flakyAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            flakyDocs, profileDocs, renderer, flakyVisits, dispatcher,
+            flakyDocs, profileDocs, renderer, flakyVisits, vaccinationQuery, dispatcher,
         )
         val vm = VisitViewModel(flakyVisits, healthReadApi, flakyVisits, flakyAssembler, null)
         vm.open(G3_DEMO_PROFILE, "visit-01")
@@ -674,7 +696,7 @@ class ShortReportAndVisitPdfTest {
         }
         val partialAssembler = VisitReportAssembler(
             auth, access, failingProfileRepo, medicationApi, failingTimeline, careHandoffProvider,
-            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, renderer, visitRepo, vaccinationQuery, dispatcher,
         )
         val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
 

@@ -38,7 +38,7 @@ private val destinations = listOf(
     G3Destination(ScreenId.S07, R.string.g3_journal, R.string.g3_journal_hint, G3_DEMO_PROFILE),
     G3Destination(ScreenId.S08, R.string.g3_growth, R.string.g3_growth_hint, G3_CHILD_PROFILE),
     G3Destination(ScreenId.S20, R.string.g3_goals, R.string.g3_goals_hint, G3_DEMO_PROFILE),
-    G3Destination(ScreenId.S25, R.string.g3_chat, R.string.g3_chat_hint, FAMILY_CHANNEL),
+    G3Destination(ScreenId.S25, R.string.g3_chat, R.string.g3_chat_hint, "list"),
 )
 
 fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
@@ -63,7 +63,7 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                     val target = G3Target(session.uid, requireNotNull(session.activeProfileId))
                     val validArg = when (screen.screenId) {
                         ScreenId.S06 -> arg.isNotBlank()
-                        ScreenId.S25 -> arg == FAMILY_CHANNEL
+                        ScreenId.S25 -> arg.isNotBlank()
                         else -> arg == target.profileId
                     }
                     if (!validArg) {
@@ -96,7 +96,13 @@ fun NavGraphBuilder.g3TrackingChatGraph(navController: NavController) {
                                     navController.currentBackStackEntry?.savedStateHandle?.set(JOURNAL_EVIDENCE_ARG, sourceId)
                                 },
                             )
-                            ScreenId.S25 -> LiveChatRoute(target, back)
+                            ScreenId.S25 -> UnifiedLiveChatRoute(
+                                target = target,
+                                initialChannelId = arg.takeIf { it != FAMILY_CHANNEL },
+                                back = back,
+                                onOpenCallS11 = { navController.navigateToScreen(GlueckScreen.S11TwoWayCall) },
+                                onOpenLocationS24 = { navController.navigateToScreen(GlueckScreen.S24LocationSharing, target.profileId) },
+                            )
                             else -> error("Unexpected live G3 screen: ${screen.screenId}")
                         }
                     }

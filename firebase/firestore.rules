@@ -2623,6 +2623,46 @@ service cloud.firestore {
             || resource.data.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis);
         allow list, write: if false;
       }
+
+      // C25 (#134): published messages are server-written to guarantee atomic published_sources,
+      // idempotency, and all-member C02 checks. Members read only from joinedAtEpochMillis onward.
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isActiveChannelMember(channelId)
+          && (resource.data.senderAccountId == currentUid()
+            || resource.data.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis);
+        allow write: if false;
+      }
+
+      // C25 (#134): read cursors are visible to active members; only the owner can advance monotonically.
+      match /read_cursors/{accountId} {
+        allow read: if isSignedIn() && isActiveChannelMember(channelId);
+        allow create: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.lastReadAtEpochMillis is int
+          && request.resource.data.lastReadAtEpochMillis <= request.time.toMillis();
+        allow update: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.lastReadAtEpochMillis is int
+          && request.resource.data.lastReadAtEpochMillis >= resource.data.lastReadAtEpochMillis
+          && request.resource.data.lastReadAtEpochMillis <= request.time.toMillis();
+        allow delete: if false;
+      }
+
+      match /member_prefs/{accountId} {
+        allow get: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId);
+        allow list: if false;
+        allow create, update: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.keys().hasOnly(['accountId', 'muted', 'serverUpdatedAt'])
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.muted is bool;
+        allow delete: if false;
+      }
+
+      match /invites/{accountId} {
+        allow get: if isSignedIn() && (currentUid() == accountId
+          || (isActiveChannelMember(channelId) && get(careChatMemberPath(channelId)).data.role == 'ADMIN'));
+        allow list, write: if false;
+      }
     }
 
     match /users/{uid}/private_notes/{noteId} {

@@ -31,6 +31,9 @@ import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.contracts.TimelineAdapter
 import com.glueck.app.core.contracts.TimelineEvent
+import com.glueck.app.core.contracts.VaccinationDoseSnapshot
+import com.glueck.app.core.contracts.VaccinationScheduleQuery
+import java.util.UUID
 import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,6 +58,7 @@ internal data class VisitSourceSnapshot(
     val medicationFingerprint: String? = null,
     val healthTimelineFingerprint: String? = null,
     val careHandoffFingerprint: String? = null,
+    val vaccinationFingerprint: String? = null,
 )
 
 internal class VisitPdfLinkFailedException(
@@ -132,6 +136,7 @@ internal class VisitReportAssembler @Inject constructor(
     private val timelineAdapter: TimelineAdapter,
     private val shortReportRenderer: ShortReportRenderer,
     private val visitRepository: VisitRepository,
+    private val vaccinationQuery: VaccinationScheduleQuery,
     @G3IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     suspend fun buildBundle(
@@ -164,6 +169,7 @@ internal class VisitReportAssembler @Inject constructor(
         var medFingerprint: String? = null
         var healthFingerprint: String? = null
         var careFingerprint: String? = null
+        var vaccinationFingerprint: String? = null
         val scopeStates = mutableListOf<VisitScopeState>()
         var timelineEntries: List<HealthTimelineEntry> = emptyList()
 
@@ -292,6 +298,45 @@ internal class VisitReportAssembler @Inject constructor(
             scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
         }
 
+        // 5. VACCINATION (C21 doses via VaccinationScheduleQuery)
+        if (VisitDataScope.VACCINATION in selectedScopes) {
+            val perm = accessChecker.checkAccess(session.uid, profileId, CareScope.VACCINATION, CareAction.READ)
+            if (perm.isFailure) {
+                scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
+            } else {
+                val vacResult = vaccinationQuery.doses(profileId)
+                val vacSnapshot = vacResult.getOrNull()
+                vaccinationFingerprint = vacSnapshot?.let(::computeVaccinationFingerprint)
+                val items = vacSnapshot?.items.orEmpty()
+                    .filter { dose ->
+                        val ts = dose.atEpochMillis
+                        ts == null || ts in from..until
+                    }
+                    .map { dose ->
+                        val id = "vac:${dose.doseId}"
+                        val dayPart = dose.atEpochMillis?.let(::formatUtcDate) ?: "Chưa chốt ngày"
+                        val dupPart = if (dose.duplicateReviewPending) " · Chờ rà trùng" else ""
+                        val certPart = if (dose.hasCertificate) " · Có chứng từ" else ""
+                        ScopedReportItem(
+                            itemId = id,
+                            scope = VisitDataScope.VACCINATION,
+                            label = dose.name,
+                            value = "${dose.status.name} · $dayPart$dupPart$certPart",
+                            sourceNote = "C21 · ${dose.lotText ?: dose.doseId}",
+                            excluded = id in excludedItemIds,
+                        )
+                    }
+                val status = when {
+                    vacResult.isFailure || vacSnapshot == null -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
+                scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = true, status = status, items = items)
+            }
+        } else {
+            scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
+        }
+
         // Existing saved PDF & visit note documents linked to this visit (fail loudly on real repo error)
         val savedDocs = documentRepository.documents(
             DocumentQuery(
@@ -319,6 +364,7 @@ internal class VisitReportAssembler @Inject constructor(
                 medicationFingerprint = medFingerprint,
                 healthTimelineFingerprint = healthFingerprint,
                 careHandoffFingerprint = careFingerprint,
+                vaccinationFingerprint = vaccinationFingerprint,
             ),
         )
     }
@@ -371,6 +417,7 @@ internal class VisitReportAssembler @Inject constructor(
                     VisitDataScope.MEDICATION -> "3. Thuốc đang sử dụng (C04/G2)"
                     VisitDataScope.HEALTH_TRACKING -> "4. Nhật ký chỉ số sức khỏe (C07)"
                     VisitDataScope.CARE_TASKS_HANDOFF -> "5. Bàn giao chăm sóc (C09)"
+                    VisitDataScope.VACCINATION -> "6. Sổ tiêm chủng (C21)"
                 }
                 sections += ShortReportSection(
                     heading = heading,
@@ -572,6 +619,13 @@ internal class VisitReportAssembler @Inject constructor(
                 throw ContractError.Conflict(message = "Care handoff snapshot changed during export")
             }
         }
+        if (VisitDataScope.VACCINATION in bundle.includedScopes) {
+            val latestVac = vaccinationQuery.doses(profileId).getOrThrow()
+            val currentFingerprint = computeVaccinationFingerprint(latestVac)
+            if (currentFingerprint != bundle.sourceSnapshot.vaccinationFingerprint) {
+                throw ContractError.Conflict(message = "Vaccination snapshot changed during export")
+            }
+        }
 
         val currentAfterChecks = authRepository.currentSession.value
         if (!currentAfterChecks.isSignedIn || currentAfterChecks.uid != session.uid ||
@@ -615,6 +669,40 @@ internal class VisitReportAssembler @Inject constructor(
         items.joinToString("|") { item ->
             "${item.itemId}:${item.label}:${item.value}:${item.sourceNote}"
         }
+
+    private fun computeVaccinationFingerprint(snapshot: VaccinationDoseSnapshot): String =
+        snapshot.items.joinToString("|") { dose ->
+            "${dose.doseId}:${dose.name}:${dose.status.name}:${dose.atEpochMillis}:" +
+                "${dose.duplicateReviewPending}:${dose.hasCertificate}:${dose.version}"
+        }
+
+    suspend fun savePostVisitAttachment(
+        profileId: String,
+        visitId: String,
+        title: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): Result<MedicalDocument> = g3Result {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
+        accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.WRITE).getOrThrow()
+        if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) {
+            throw ContractError.Conflict(message = "Attachment must be between 1 byte and 10 MB")
+        }
+        val docId = "vnote-${UUID.randomUUID().toString().take(12)}"
+        val saved = documentRepository.addDocument(
+            NewDocument(
+                documentId = docId,
+                targetId = profileId,
+                scope = CareScope.VISITS_REPORTS,
+                type = DocumentType.VISIT_NOTE,
+                title = title.ifBlank { "Kết quả sau khám $visitId" },
+                mimeType = mimeType,
+            ),
+            content = { ByteArrayInputStream(bytes) },
+        ).getOrThrow()
+        documentRepository.link(saved.documentId, SourceRef(SourceType.VISIT, visitId)).getOrThrow()
+    }
 
     suspend fun readSavedDocumentBytes(documentId: String, revision: Long?): Result<ByteArray> =
         g3Result {

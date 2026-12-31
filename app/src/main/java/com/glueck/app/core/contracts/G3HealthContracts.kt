@@ -65,6 +65,7 @@ enum class ShortReportPurpose(
             CareScope.MEDICATION,
             CareScope.HEALTH_TRACKING,
             CareScope.CARE_TASKS_HANDOFF,
+            CareScope.VACCINATION,
         ),
     ),
 

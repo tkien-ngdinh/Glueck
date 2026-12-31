@@ -1,14 +1,20 @@
 package com.glueck.app.features.g3_tracking_chat.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.ReminderOccurrence
 import com.glueck.app.core.contracts.RenderedPdfReport
 import com.glueck.app.core.contracts.VisitSummaryProvider
+import com.glueck.app.features.g3_tracking_chat.data.VisitStatus
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3ReportFileStore
@@ -75,12 +81,22 @@ class VisitViewModel @Inject internal constructor(
     private val visitRepository: VisitRepository?,
     private val assembler: VisitReportAssembler?,
     private val fileStore: G3ReportFileStore?,
+    private val reminderScheduler: LocalReminderScheduler?,
+    @ApplicationContext private val appContext: Context?,
 ) : ViewModel() {
 
     constructor(
         visits: VisitSummaryProvider,
         timeline: HealthTimelineQuery,
-    ) : this(visits, timeline, null, null, null)
+    ) : this(visits, timeline, null, null, null, null, null)
+
+    internal constructor(
+        visits: VisitSummaryProvider,
+        timeline: HealthTimelineQuery,
+        visitRepository: VisitRepository?,
+        assembler: VisitReportAssembler?,
+        fileStore: G3ReportFileStore?,
+    ) : this(visits, timeline, visitRepository, assembler, fileStore, null, null)
 
     private val _state = MutableStateFlow<UiState<VisitPreview>>(UiState.Loading)
     internal val state = _state.asStateFlow()
@@ -194,6 +210,7 @@ class VisitViewModel @Inject internal constructor(
             )
             _busy.value = false
             res.onSuccess { created ->
+                syncVisitReminder(created)
                 request = req.copy(visitId = created.visitId)
                 _excludedItems.value = emptySet()
                 reload()
@@ -227,7 +244,8 @@ class VisitViewModel @Inject internal constructor(
                 ),
             )
             _busy.value = false
-            res.onSuccess {
+            res.onSuccess { updated ->
+                syncVisitReminder(updated)
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
@@ -401,11 +419,82 @@ class VisitViewModel @Inject internal constructor(
                 ),
             )
             _busy.value = false
-            res.onSuccess {
+            res.onSuccess { updated ->
+                syncVisitReminder(updated)
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
+        }
+    }
+
+    internal fun attachPostVisitNote(uri: Uri) {
+        val req = request ?: return
+        val repo = visitRepository ?: return
+        val reportAssembler = assembler ?: return
+        val visit = _bundle.value?.visit ?: return
+        val ctx = appContext ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            _statusMessage.value = null
+            val mime = ctx.contentResolver.getType(uri)?.lowercase().orEmpty().ifBlank { "image/jpeg" }
+            val bytes = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read attachment")
+            }.getOrElse {
+                _busy.value = false
+                _statusMessage.value = R.string.g3_visit_attach_error
+                return@launch
+            }
+            val res = reportAssembler.savePostVisitAttachment(
+                profileId = req.profileId,
+                visitId = visit.visitId,
+                title = "Kết quả khám · ${visit.title}",
+                mimeType = mime,
+                bytes = bytes,
+            ).mapCatching { doc ->
+                repo.recordVisitOutcome(
+                    profileId = req.profileId,
+                    visitId = visit.visitId,
+                    baseRevision = visit.revision,
+                    update = VisitPostRecordUpdate(
+                        postVisitSummary = visit.postVisitSummary?.takeIf { it.isNotBlank() } ?: "Đã đính tài liệu kết quả sau khám",
+                        prescriptionChanged = visit.prescriptionChanged,
+                        linkedNoteDocRef = DocumentRevisionRef(doc.documentId, doc.revision),
+                    ),
+                ).getOrThrow()
+            }
+            _busy.value = false
+            res.onSuccess {
+                _statusMessage.value = R.string.g3_visit_attach_saved
+                reload()
+            }.onFailure { error ->
+                _statusMessage.value = g3ErrorMessage(error)
+            }
+        }
+    }
+
+    private suspend fun syncVisitReminder(visit: VisitDetail) {
+        val scheduler = reminderScheduler ?: return
+        val scheduleId = "visit:${visit.profileId}:${visit.visitId}"
+        val occurrenceId = "visit-occ:${visit.visitId}"
+        if (visit.status == VisitStatus.CANCELLED || visit.status == VisitStatus.COMPLETED) {
+            scheduler.cancel(scheduleId, visit.revision, occurrenceId)
+            return
+        }
+        val triggerAt = (visit.scheduledAtEpochMillis - 2L * 60L * 60L * 1000L)
+            .coerceAtLeast(System.currentTimeMillis() + 60_000L)
+        if (visit.scheduledAtEpochMillis <= System.currentTimeMillis()) return
+        val occurrence = ReminderOccurrence(
+            occurrenceId = occurrenceId,
+            triggerAtEpochMillis = triggerAt,
+            expiresAtEpochMillis = visit.scheduledAtEpochMillis + 24L * 60L * 60L * 1000L,
+            sourceId = visit.visitId,
+        )
+        if (visit.revision <= 1L) {
+            scheduler.schedule(scheduleId, visit.revision, occurrence)
+        } else {
+            scheduler.update(scheduleId, visit.revision, occurrence)
         }
     }
 
