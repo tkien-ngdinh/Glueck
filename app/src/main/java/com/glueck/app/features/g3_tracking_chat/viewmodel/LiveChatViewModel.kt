@@ -134,7 +134,7 @@ class LiveChatViewModel @Inject internal constructor(
             repository.listChannels()
                 .onSuccess { snap ->
                     _pendingInvites.value = snap.pendingInvites
-                    _channels.value = if (snap.channels.isEmpty()) UiState.Empty else UiState.Success(snap.channels)
+                    _channels.value = UiState.Success(snap.channels)
                     val active = _activeChannelId.value
                     if (active != null && snap.channels.none { it.channelId == active }) {
                         // Channel was revoked or closed; wipe cache and close listener immediately.

@@ -21,14 +21,19 @@ internal fun channelItemAllowed(
     sentAtEpochMillis: Long?,
     nowEpochMillis: Long,
 ): Boolean {
-    if (membership.joinedAtEpochMillis !in 1..nowEpochMillis ||
+    // Note: `joinedAtEpochMillis` and `sentAtEpochMillis` are server-written timestamps. Allow a small
+    // tolerance for lagging device clocks so newly created/joined channels never falsely fail Forbidden.
+    val maxSkewMs = 60_000L
+    if (membership.joinedAtEpochMillis <= 0L ||
+        membership.joinedAtEpochMillis > nowEpochMillis + maxSkewMs ||
         membership.removedAtEpochMillis != null
     ) return false
     return when (action) {
         CareAction.READ -> when {
             item == null -> true
             sentAtEpochMillis == null -> item.createdByAccountId == membership.accountId
-            else -> sentAtEpochMillis in membership.joinedAtEpochMillis..nowEpochMillis
+            else -> sentAtEpochMillis >= membership.joinedAtEpochMillis &&
+                sentAtEpochMillis <= nowEpochMillis + maxSkewMs
         }
         CareAction.WRITE -> membership.role != ChannelMembershipRole.READER &&
             (item == null || item.createdByAccountId == membership.accountId || membership.role == ChannelMembershipRole.ADMIN)

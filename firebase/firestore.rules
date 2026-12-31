@@ -779,7 +779,10 @@ service cloud.firestore {
         && channel.get('closed', false) == false
         && member.role in ['READER', 'MEMBER', 'ADMIN']
         && member.joinedAtEpochMillis is int
-        && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
+        // Server-written only (`members` allows write: if false). Do not compare against `request.time`,
+        // because an already-open Android gRPC WatchStream keeps a stale `request.time` from before the
+        // channel was created, locking out the creator/joiner with PERMISSION_DENIED.
+        && member.joinedAtEpochMillis > 0
         && member.get('removedAtEpochMillis', null) == null
         && (channel.type != 'CARE_ENGAGEMENT' || channelEngagementAllows(channel, action));
     }

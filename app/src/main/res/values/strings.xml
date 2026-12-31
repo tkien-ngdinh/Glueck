@@ -2238,6 +2238,12 @@ trước khi chuyển ca.</string>
     <string name="g3_chat_no_recipient">Chưa có thành viên khác trong kênh.</string>
     <string name="g3_chat_recipient_missing_scope">Có thành viên trong kênh không đủ quyền xem tài liệu này. Hãy chọn đúng kênh.</string>
     <string name="g3_chat_no_profile_for_location">Kênh 1–1 này chưa gắn hồ sơ để chia sẻ vị trí (C24).</string>
+    <string name="g3_chat_composer_hint">Nhập tin nhắn…</string>
+    <string name="g3_chat_search_channels_hint">Tìm kênh hoặc tin đã tải…</string>
+    <string name="g3_chat_call_short">Gọi</string>
+    <string name="g3_chat_mic_short">Mic</string>
+    <string name="g3_chat_unread_count">%1$d chưa đọc</string>
+    <string name="g3_chat_read_all">Đã đọc</string>
     <string name="g3_call_status_completed">Đã hoàn tất</string>
     <string name="g3_call_status_missed">Cuộc gọi nhỡ</string>
     <string name="g3_call_status_rejected">Đã từ chối</string>

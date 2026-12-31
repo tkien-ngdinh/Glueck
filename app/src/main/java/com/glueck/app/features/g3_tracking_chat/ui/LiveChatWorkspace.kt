@@ -32,7 +32,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.viewinterop.AndroidView
+import com.glueck.app.core.designsystem.Amber700
+import com.glueck.app.core.designsystem.CreamTintDark
+import com.glueck.app.core.designsystem.CreamTintLight
+import com.glueck.app.core.designsystem.Cyan700
+import com.glueck.app.core.designsystem.MintTintDark
+import com.glueck.app.core.designsystem.MintTintLight
+import com.glueck.app.core.designsystem.Neutral0
+import com.glueck.app.core.designsystem.Neutral100
+import com.glueck.app.core.designsystem.Neutral200
+import com.glueck.app.core.designsystem.Neutral500
+import com.glueck.app.core.designsystem.Neutral800
+import com.glueck.app.core.designsystem.Teal100
+import com.glueck.app.core.designsystem.Teal250
+import com.glueck.app.core.designsystem.Teal950
 import android.widget.MediaController
 import android.widget.VideoView
 import android.net.Uri as AndroidUri
@@ -76,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -304,7 +322,14 @@ private fun ChannelListView(
     onRespondInvite: (String, Boolean) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf<ChannelType?>(null) }
+    var channelSearch by rememberSaveable { mutableStateOf("") }
     val spacing = GlueckTheme.spacing
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val mintPillBg = if (isDark) Teal950 else Teal100
+    val mintPillFg = if (isDark) Teal250 else Cyan700
+    val inputBg = if (isDark) Neutral800 else Neutral0
+    val chipUnselectedBg = if (isDark) Neutral800 else Neutral200.copy(alpha = 0.55f)
+    val inviteCardBg = if (isDark) MintTintDark else MintTintLight
 
     Column(
         Modifier
@@ -316,29 +341,91 @@ private fun ChannelListView(
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 48.dp, bordered = false, onClick = back)
-            Spacer(Modifier.width(8.dp))
+            GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 44.dp, bordered = false, onClick = back)
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.g3_chat_list_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text(stringResource(R.string.g3_chat_list_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
                 G3Note(stringResource(R.string.g3_chat_list_subtitle))
             }
-            GlueckButton(
-                text = stringResource(R.string.g3_chat_new_short),
-                onClick = onCreateClick,
-                enabled = !busy,
-                variant = GlueckButtonVariant.Secondary,
-            )
+            Surface(
+                onClick = { if (!busy) onCreateClick() },
+                shape = CircleShape,
+                color = mintPillBg,
+                modifier = Modifier.semantics { role = Role.Button },
+            ) {
+                Text(
+                    text = stringResource(R.string.g3_chat_new_short),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = mintPillFg,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
         }
 
+        // Rounded search input matching Figma 3378:1211
+        Surface(
+            color = inputBg,
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = if (isDark) 0.dp else 1.dp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = Neutral500, modifier = Modifier.size(18.dp))
+                Box(Modifier.weight(1f)) {
+                    if (channelSearch.isEmpty()) {
+                        Text(
+                            stringResource(R.string.g3_chat_search_channels_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = channelSearch,
+                        onValueChange = { channelSearch = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(Cyan700),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Borderless filled pill filter chips matching Figma 3378:1211
+        val chipItems = listOf(
+            null to R.string.g3_chat_filter_all,
+            ChannelType.FAMILY to R.string.g3_chat_type_family,
+            ChannelType.DIRECT_1ON1 to R.string.g3_chat_type_1on1,
+            ChannelType.CARE_ENGAGEMENT to R.string.g3_chat_type_care,
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text(stringResource(R.string.g3_chat_filter_all)) })
-            FilterChip(selected = filter == ChannelType.FAMILY, onClick = { filter = ChannelType.FAMILY }, label = { Text(stringResource(R.string.g3_chat_type_family)) })
-            FilterChip(selected = filter == ChannelType.DIRECT_1ON1, onClick = { filter = ChannelType.DIRECT_1ON1 }, label = { Text(stringResource(R.string.g3_chat_type_1on1)) })
-            FilterChip(selected = filter == ChannelType.CARE_ENGAGEMENT, onClick = { filter = ChannelType.CARE_ENGAGEMENT }, label = { Text(stringResource(R.string.g3_chat_type_care)) })
+            chipItems.forEach { (typeOpt, labelRes) ->
+                val selected = filter == typeOpt
+                Surface(
+                    onClick = { filter = typeOpt },
+                    shape = CircleShape,
+                    color = if (selected) Cyan700 else chipUnselectedBg,
+                    modifier = Modifier.semantics { role = Role.Button },
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) Neutral0 else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
         }
 
         errorMsg?.let {
@@ -352,14 +439,31 @@ private fun ChannelListView(
         ) {
             if (pendingInvites.isNotEmpty()) {
                 items(pendingInvites, key = { "inv-${it.channelId}" }) { inv ->
-                    GlueckCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlueckStatusBadge(stringResource(R.string.g3_chat_invite_pending), tone = GlueckBadgeTone.Warning)
-                            Text(inv.channelTitle, style = MaterialTheme.typography.titleSmall)
+                    Surface(
+                        color = inviteCardBg,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                stringResource(R.string.g3_chat_invite_pending),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = mintPillFg,
+                            )
+                            Text(inv.channelTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                             G3Note(stringResource(R.string.g3_chat_invite_hint))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlueckButton(stringResource(R.string.g3_chat_accept), { onRespondInvite(inv.channelId, true) }, enabled = !busy)
-                                GlueckButton(stringResource(R.string.g3_chat_decline), { onRespondInvite(inv.channelId, false) }, variant = GlueckButtonVariant.Secondary, enabled = !busy)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GlueckButton(stringResource(R.string.g3_chat_accept), { onRespondInvite(inv.channelId, true) }, enabled = !busy, modifier = Modifier.weight(1f))
+                                Surface(
+                                    onClick = { if (!busy) onRespondInvite(inv.channelId, false) },
+                                    shape = CircleShape,
+                                    color = if (isDark) Neutral800 else Neutral0,
+                                    modifier = Modifier.weight(1f).height(48.dp).semantics { role = Role.Button },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(stringResource(R.string.g3_chat_decline), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
                             }
                         }
                     }
@@ -367,7 +471,11 @@ private fun ChannelListView(
             }
             item {
                 UiStateHost(channelsState, onRefresh) { list ->
-                    val filtered = if (filter == null) list else list.filter { it.type == filter }
+                    val q = channelSearch.trim().lowercase()
+                    val filtered = list.filter { ch ->
+                        (filter == null || ch.type == filter) &&
+                            (q.isEmpty() || ch.title.lowercase().contains(q) || ch.lastMessagePreview.orEmpty().lowercase().contains(q))
+                    }
                     if (filtered.isEmpty()) {
                         G3Empty(stringResource(R.string.g3_chat_empty_channels))
                     } else {
@@ -378,15 +486,22 @@ private fun ChannelListView(
                                     ChannelType.DIRECT_1ON1 -> GlueckBadgeTone.Info
                                     ChannelType.CARE_ENGAGEMENT -> GlueckBadgeTone.Warning
                                 }
-                                GlueckCard(modifier = Modifier.fillMaxWidth().clickable { onOpenChannel(ch.channelId) }) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    color = if (isDark) Neutral800 else Neutral0,
+                                    shape = RoundedCornerShape(20.dp),
+                                    shadowElevation = if (isDark) 0.dp else 1.dp,
+                                    modifier = Modifier.fillMaxWidth().clickable { onOpenChannel(ch.channelId) },
+                                ) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             GlueckStatusBadge(channelTypeLabel(ch.type), tone = tone)
-                                            if (ch.unreadCount > 0) {
-                                                GlueckStatusBadge("${ch.unreadCount}", tone = GlueckBadgeTone.Danger)
-                                            }
+                                            Text(
+                                                text = if (ch.unreadCount > 0) stringResource(R.string.g3_chat_unread_count, ch.unreadCount) else stringResource(R.string.g3_chat_read_all),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (ch.unreadCount > 0) mintPillFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        Text(ch.title, style = MaterialTheme.typography.titleMedium)
+                                        Text(ch.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
                                         G3Note(ch.lastMessagePreview ?: stringResource(R.string.g3_chat_no_messages_yet))
                                     }
                                 }
@@ -462,6 +577,13 @@ private fun ChatRoomView(
     val listState = rememberLazyListState()
     val peerUids = channel.memberAccountIds.filter { it != currentUid }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val mintPillBg = if (isDark) Teal950 else Teal100
+    val mintPillFg = if (isDark) Teal250 else Cyan700
+    val composerPillBg = if (isDark) Neutral800 else Neutral100
+    val voiceRecordCd = stringResource(R.string.g3_chat_voice_record)
+    val sendCd = stringResource(R.string.g3_send)
+
     Column(
         Modifier
             .fillMaxSize()
@@ -469,40 +591,47 @@ private fun ChatRoomView(
             .statusBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            color = if (isDark) MaterialTheme.colorScheme.surface else Neutral0,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 48.dp, bordered = false, onClick = onBackToList)
-            Column(Modifier.weight(1f).clickable { onOpenMembers() }) {
-                Text(channel.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                G3Note("${channelTypeLabel(channel.type)} · ${channel.memberAccountIds.size}/6")
-            }
-            if (channel.muted) {
-                Icon(Icons.Outlined.NotificationsOff, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
-            }
-            Surface(
-                onClick = { showSearch = !showSearch },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.size(44.dp).semantics { role = Role.Button },
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.g3_chat_search), modifier = Modifier.size(20.dp))
+                GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 44.dp, bordered = false, onClick = onBackToList)
+                Column(Modifier.weight(1f).clickable { onOpenMembers() }) {
+                    Text(channel.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    G3Note("${channelTypeLabel(channel.type)} · ${channel.memberAccountIds.size}/6")
                 }
-            }
-            Spacer(Modifier.width(4.dp))
-            Box {
+                if (channel.muted) {
+                    Icon(Icons.Outlined.NotificationsOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
                 Surface(
-                    onClick = { showCallMenu = true },
+                    onClick = { showSearch = !showSearch },
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.size(44.dp).semantics { role = Role.Button },
+                    color = if (isDark) Neutral800 else Neutral100,
+                    modifier = Modifier.size(38.dp).semantics { role = Role.Button },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Call, contentDescription = stringResource(R.string.g3_voice_call), modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.g3_chat_search), modifier = Modifier.size(18.dp))
                     }
                 }
+                Box {
+                    Surface(
+                        onClick = { showCallMenu = true },
+                        shape = CircleShape,
+                        color = mintPillBg,
+                        modifier = Modifier.semantics { role = Role.Button },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g3_chat_call_short),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = mintPillFg,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
                 DropdownMenu(expanded = showCallMenu, onDismissRequest = { showCallMenu = false }) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.g3_voice_call)) },
@@ -527,6 +656,7 @@ private fun ChatRoomView(
                         onClick = { showCallMenu = false; onToggleMute() },
                     )
                 }
+            }
             }
         }
         pendingCallMedia?.let { media ->
@@ -650,80 +780,120 @@ private fun ChatRoomView(
             }
         }
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            color = if (isDark) MaterialTheme.colorScheme.surface else Neutral0,
+            shadowElevation = if (isDark) 0.dp else 2.dp,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Box {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box {
+                    Surface(
+                        onClick = { showAttachMenu = true },
+                        shape = CircleShape,
+                        color = composerPillBg,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.g3_chat_attach), modifier = Modifier.size(20.dp)) }
+                    }
+                    DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.g3_chat_pick_media)) },
+                            onClick = {
+                                showAttachMenu = false
+                                mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.g3_chat_attach_doc_ref)) },
+                            onClick = { showAttachMenu = false; onOpenDocRef() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.g3_share_location)) },
+                            onClick = { showAttachMenu = false; onShareLocation() },
+                        )
+                    }
+                }
                 Surface(
-                    onClick = { showAttachMenu = true },
+                    onClick = {
+                        if (voiceIsRecording) {
+                            onStopVoice()
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            onStartVoice()
+                        } else {
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.size(44.dp),
+                    color = if (voiceIsRecording) MaterialTheme.colorScheme.errorContainer else mintPillBg,
+                    modifier = Modifier.height(38.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.g3_chat_attach)) }
-                }
-                DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.g3_chat_pick_media)) },
-                        onClick = {
-                            showAttachMenu = false
-                            mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.g3_chat_attach_doc_ref)) },
-                        onClick = { showAttachMenu = false; onOpenDocRef() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.g3_share_location)) },
-                        onClick = { showAttachMenu = false; onShareLocation() },
-                    )
-                }
-            }
-            Surface(
-                onClick = {
-                    if (voiceIsRecording) {
-                        onStopVoice()
-                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        onStartVoice()
-                    } else {
-                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    Row(
+                        Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (voiceIsRecording) {
+                            Icon(Icons.Rounded.Stop, contentDescription = stringResource(R.string.g3_chat_voice_record), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        } else {
+                            Text(
+                                stringResource(R.string.g3_chat_mic_short),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = mintPillFg,
+                                modifier = Modifier.semantics { contentDescription = voiceRecordCd },
+                            )
+                        }
                     }
-                },
-                shape = CircleShape,
-                color = if (voiceIsRecording) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (voiceIsRecording) Icons.Rounded.Stop else Icons.Outlined.Mic,
-                        contentDescription = stringResource(R.string.g3_chat_voice_record),
-                        tint = if (voiceIsRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
                 }
-            }
-            Box(Modifier.weight(1f)) {
-                GlueckTextField(value = draft, onValueChange = { draft = it }, label = stringResource(R.string.g3_chat_hint))
-            }
-            Surface(
-                onClick = {
-                    if (draft.isNotBlank() && !busy) {
-                        onSendText(draft)
-                        draft = ""
+                // Sleek rounded pill input matching Figma 3378:1317 (no floating OutlinedTextField border)
+                Surface(
+                    color = composerPillBg,
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                stringResource(R.string.g3_chat_composer_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            maxLines = 4,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(Cyan700),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = stringResource(R.string.g3_send), tint = MaterialTheme.colorScheme.onPrimary)
+                }
+                Surface(
+                    onClick = {
+                        if (draft.isNotBlank() && !busy) {
+                            onSendText(draft)
+                            draft = ""
+                        }
+                    },
+                    shape = CircleShape,
+                    color = Cyan700,
+                    modifier = Modifier.height(38.dp).semantics { contentDescription = sendCd; role = Role.Button },
+                ) {
+                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.g3_send),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Neutral0,
+                        )
+                    }
                 }
             }
         }
@@ -744,11 +914,19 @@ private fun LiveMessageBubble(
     onStopAudio: () -> Unit,
     onOpenLocation: () -> Unit,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isFailed = message.deliveryStatus == OutboxDeliveryStatus.FAILED
     val bg = when {
-        message.deliveryStatus == OutboxDeliveryStatus.FAILED -> MaterialTheme.colorScheme.errorContainer
-        outgoing -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surface
+        isFailed -> if (isDark) CreamTintDark else CreamTintLight
+        outgoing -> if (isDark) Teal950 else Teal100
+        else -> if (isDark) Neutral800 else Neutral0
     }
+    val statusColor = when {
+        isFailed -> Amber700
+        outgoing -> if (isDark) Teal250 else Cyan700
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val quoteBg = if (isDark) MaterialTheme.colorScheme.background.copy(alpha = 0.55f) else Neutral0
     val align = if (outgoing) Alignment.End else Alignment.Start
     val timeText = remember(message.sentAtEpochMillis) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.sentAtEpochMillis))
@@ -757,14 +935,15 @@ private fun LiveMessageBubble(
     Column(Modifier.fillMaxWidth(), horizontalAlignment = align) {
         Surface(
             color = bg,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(0.84f).clickable { onReply() },
+            shape = RoundedCornerShape(20.dp),
+            shadowElevation = if (!isDark && !outgoing && !isFailed) 1.dp else 0.dp,
+            modifier = Modifier.fillMaxWidth(0.86f).clickable { onReply() },
         ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 quotedMessage?.let { quoted ->
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(10.dp),
+                        color = quoteBg,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -772,7 +951,7 @@ private fun LiveMessageBubble(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         )
                     }
                 }
@@ -833,10 +1012,14 @@ private fun LiveMessageBubble(
                         OutboxDeliveryStatus.FAILED -> stringResource(R.string.g3_chat_status_failed)
                         OutboxDeliveryStatus.SENT -> if (outgoing && readCount > 0) stringResource(R.string.g3_chat_read_by, readCount) else timeText
                     }
-                    Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (message.deliveryStatus == OutboxDeliveryStatus.FAILED) {
-                        TextButton(onClick = onRetry) { Text(stringResource(R.string.g3_chat_retry)) }
-                    }
+                    Text(statusText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = statusColor)
+                }
+                if (isFailed) {
+                    GlueckButton(
+                        text = stringResource(R.string.g3_chat_retry),
+                        onClick = onRetry,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

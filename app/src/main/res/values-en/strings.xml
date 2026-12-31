@@ -2240,6 +2240,12 @@ before shift transfer.</string>
     <string name="g3_chat_no_recipient">No other active member in this channel.</string>
     <string name="g3_chat_recipient_missing_scope">A channel member lacks permission to view this medical document. Choose another channel.</string>
     <string name="g3_chat_no_profile_for_location">This 1–1 channel is not linked to a profile for location sharing (C24).</string>
+    <string name="g3_chat_composer_hint">Write a message…</string>
+    <string name="g3_chat_search_channels_hint">Search channels or cached messages…</string>
+    <string name="g3_chat_call_short">Call</string>
+    <string name="g3_chat_mic_short">Mic</string>
+    <string name="g3_chat_unread_count">%1$d unread</string>
+    <string name="g3_chat_read_all">Read</string>
     <string name="g3_call_status_completed">Completed</string>
     <string name="g3_call_status_missed">Missed</string>
     <string name="g3_call_status_rejected">Declined</string>
