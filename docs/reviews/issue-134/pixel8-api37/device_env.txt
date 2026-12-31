@@ -1,0 +1,7 @@
+﻿manufacturer=Google
+model=sdk_gphone16k_x86_64
+product=sdk_gphone16k_x86_64
+android_version=17
+sdk=37
+Physical size: 1080x2400
+Physical density: 420

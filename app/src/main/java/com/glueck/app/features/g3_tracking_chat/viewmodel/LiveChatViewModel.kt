@@ -481,6 +481,7 @@ class LiveChatViewModel @Inject internal constructor(
     }
 
     fun stopAudioPlayback() = audio.stopPlayback()
+    fun stopAllAudio() = audio.stopAll()
     fun closeMediaPreview() {
         val oldPath = _mediaPreview.value?.tempFilePath
         _mediaPreview.value = null

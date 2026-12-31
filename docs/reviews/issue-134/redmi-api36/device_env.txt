@@ -1,0 +1,7 @@
+﻿manufacturer=Xiaomi
+model=23117RA68G
+product=emerald_global
+android_version=16
+sdk=36
+Physical size: 1080x2400
+Physical density: 440

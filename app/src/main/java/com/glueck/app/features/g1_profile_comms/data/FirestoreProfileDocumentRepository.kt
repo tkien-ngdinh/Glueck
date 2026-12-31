@@ -970,7 +970,12 @@ class FirebaseProfileDocumentRemote @Inject constructor(
     }
 
     override suspend fun readContent(document: MedicalDocument): ByteArray = call {
-        blobRef(document).getBytes(MAX_CONTENT_BYTES).await()
+        val maxBytes = if (document.scope == CareScope.CARE_CHAT && document.mimeType.equals("video/mp4", ignoreCase = true)) {
+            MAX_CHAT_VIDEO_BYTES
+        } else {
+            MAX_CONTENT_BYTES
+        }
+        blobRef(document).getBytes(maxBytes).await()
     }
 
     // region Mapping
@@ -1156,6 +1161,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
         const val INDEX = "document_index"
         const val FILES = "document_files"
         const val MAX_CONTENT_BYTES = 10L * 1024 * 1024
+        const val MAX_CHAT_VIDEO_BYTES = 20L * 1024 * 1024
         const val MAX_CAUSE_DEPTH = 6
     }
 }

@@ -25,6 +25,7 @@ import {
   type StorageBucketAdapter,
   type StorageObjectMetadata,
 } from "../g4_storage/storageCore";
+import { grantAllowsScopeAction, isGrantActiveNow, type GrantSnapshot } from "../g4_push/pushCore";
 
 function makeInMemoryChatStore() {
   const channels = new Map<string, ChannelMeta>();
@@ -395,5 +396,54 @@ describe("C25 chatCore (#134)", () => {
     assert.equal(publishedCall.message.callStatus, "ENDED");
     assert.equal(publishedCall.message.callEndReason, "COMPLETED");
     assert.equal(publishedCall.message.callMediaType, "VIDEO");
+  });
+
+  it("blocks engagement-scoped EXTERNAL_HELPER from creating unscoped FAMILY channel (#148 r2 Blocker 1)", async () => {
+    const now = 4_000_000;
+    const helperGrant: GrantSnapshot = {
+      status: "ACTIVE",
+      targetType: "PROFILE",
+      profileId: "p1",
+      ownerAccountId: "owner",
+      granteeAccountId: "helper-eng-a",
+      role: "EXTERNAL_HELPER",
+      engagementId: "eng-A",
+      scopes: { CARE_CHAT: ["READ", "WRITE"] },
+      effectiveFromMs: now - 10_000,
+      expiresAtMs: now + 60_000,
+    };
+    const { store } = makeInMemoryChatStore();
+    store.hasProfileScope = async (uid, profileId, scope, action, nowMs, engagementId) => {
+      if (uid === "owner" && profileId === "p1") return true;
+      if (uid !== "helper-eng-a") return false;
+      if (!isGrantActiveNow(helperGrant, profileId, "owner", uid, nowMs)) return false;
+      if (helperGrant.role === "EXTERNAL_HELPER" && !engagementId) return false;
+      return grantAllowsScopeAction(helperGrant, scope, action, engagementId ?? undefined);
+    };
+    store.getEngagement = async (pId, engId) =>
+      pId === "p1" && engId === "eng-A" ? { status: "ACTIVE", expiresAtEpochMillis: now + 60_000 } : null;
+
+    const deps = { store, now: () => now, newChannelId: () => "ch-hlp" };
+
+    // Must reject unscoped FAMILY channel creation (no engagementId)
+    await assert.rejects(
+      () =>
+        createChannelCore(deps, "helper-eng-a", {
+          type: "FAMILY",
+          title: "Kênh vĩnh viễn trái phép",
+          profileId: "p1",
+        }),
+      (e: unknown) => e instanceof ChatRouteError && e.statusCode === 403,
+    );
+
+    // Must still allow scoped CARE_ENGAGEMENT channel for eng-A
+    const scoped = await createChannelCore(deps, "helper-eng-a", {
+      type: "CARE_ENGAGEMENT",
+      title: "Đợt A",
+      profileId: "p1",
+      engagementId: "eng-A",
+    });
+    assert.equal(scoped.channel.type, "CARE_ENGAGEMENT");
+    assert.equal(scoped.channel.engagementId, "eng-A");
   });
 });

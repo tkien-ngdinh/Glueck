@@ -3,6 +3,7 @@ package com.glueck.app.features.g3_tracking_chat.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -164,8 +165,8 @@ internal fun UnifiedLiveChatRoute(
         }
     }
     DisposableEffect(Unit) {
-        // Stop active audio/recording on navigation away, while keeping activeChannelId so returning from S11/S24 lands right back in this room.
-        onDispose { vm.stopAudioPlayback() }
+        // Stop active playback and recording on navigation away, while keeping activeChannelId so returning from S11/S24 lands right back in this room.
+        onDispose { vm.stopAllAudio() }
     }
 
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
@@ -173,6 +174,11 @@ internal fun UnifiedLiveChatRoute(
     var showMembersDialog by rememberSaveable { mutableStateOf(false) }
 
     val activeChannel = (channelsState as? UiState.Success)?.data?.firstOrNull { it.channelId == activeChannelId }
+
+    BackHandler(enabled = activeChannel != null) {
+        vm.closeChannel(wipeCache = false)
+        vm.refreshChannels()
+    }
 
     if (activeChannelId == null || activeChannel == null) {
         ChannelListView(
@@ -343,23 +349,28 @@ private fun ChannelListView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 44.dp, bordered = false, onClick = back)
+            GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 48.dp, bordered = false, onClick = back)
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.g3_chat_list_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
                 G3Note(stringResource(R.string.g3_chat_list_subtitle))
             }
-            Surface(
-                onClick = { if (!busy) onCreateClick() },
-                shape = CircleShape,
-                color = mintPillBg,
-                modifier = Modifier.semantics { role = Role.Button },
+            Box(
+                modifier = Modifier
+                    .heightIn(min = spacing.minTouchTarget)
+                    .clickable(enabled = !busy, role = Role.Button) { onCreateClick() },
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stringResource(R.string.g3_chat_new_short),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = mintPillFg,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = mintPillBg,
+                ) {
+                    Text(
+                        text = stringResource(R.string.g3_chat_new_short),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = mintPillFg,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
             }
         }
 
@@ -412,18 +423,23 @@ private fun ChannelListView(
         ) {
             chipItems.forEach { (typeOpt, labelRes) ->
                 val selected = filter == typeOpt
-                Surface(
-                    onClick = { filter = typeOpt },
-                    shape = CircleShape,
-                    color = if (selected) Cyan700 else chipUnselectedBg,
-                    modifier = Modifier.semantics { role = Role.Button },
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = spacing.minTouchTarget)
+                        .clickable(role = Role.Button) { filter = typeOpt },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (selected) Neutral0 else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) Cyan700 else chipUnselectedBg,
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) Neutral0 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                    }
                 }
             }
         }
@@ -596,11 +612,11 @@ private fun ChatRoomView(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 44.dp, bordered = false, onClick = onBackToList)
+                GlueckCircleIconButton(R.drawable.ic_chevron_left, stringResource(R.string.nav_back), sizeDp = 48.dp, bordered = false, onClick = onBackToList)
                 Column(Modifier.weight(1f).clickable { onOpenMembers() }) {
                     Text(channel.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
                     G3Note("${channelTypeLabel(channel.type)} · ${channel.memberAccountIds.size}/6")
@@ -608,29 +624,40 @@ private fun ChatRoomView(
                 if (channel.muted) {
                     Icon(Icons.Outlined.NotificationsOff, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
-                Surface(
-                    onClick = { showSearch = !showSearch },
-                    shape = CircleShape,
-                    color = if (isDark) Neutral800 else Neutral100,
-                    modifier = Modifier.size(38.dp).semantics { role = Role.Button },
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(role = Role.Button) { showSearch = !showSearch },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.g3_chat_search), modifier = Modifier.size(18.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isDark) Neutral800 else Neutral100,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.g3_chat_search), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
                 Box {
-                    Surface(
-                        onClick = { showCallMenu = true },
-                        shape = CircleShape,
-                        color = mintPillBg,
-                        modifier = Modifier.semantics { role = Role.Button },
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { showCallMenu = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(R.string.g3_chat_call_short),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = mintPillFg,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = mintPillBg,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.g3_chat_call_short),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = mintPillFg,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 DropdownMenu(expanded = showCallMenu, onDismissRequest = { showCallMenu = false }) {
                     DropdownMenuItem(
@@ -789,18 +816,24 @@ private fun ChatRoomView(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box {
-                    Surface(
-                        onClick = { showAttachMenu = true },
-                        shape = CircleShape,
-                        color = composerPillBg,
-                        modifier = Modifier.size(38.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable(role = Role.Button) { showAttachMenu = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.g3_chat_attach), modifier = Modifier.size(20.dp)) }
+                        Surface(
+                            shape = CircleShape,
+                            color = composerPillBg,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.g3_chat_attach), modifier = Modifier.size(20.dp)) }
+                        }
                     }
                     DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
                         DropdownMenuItem(
@@ -820,34 +853,40 @@ private fun ChatRoomView(
                         )
                     }
                 }
-                Surface(
-                    onClick = {
-                        if (voiceIsRecording) {
-                            onStopVoice()
-                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            onStartVoice()
-                        } else {
-                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    shape = CircleShape,
-                    color = if (voiceIsRecording) MaterialTheme.colorScheme.errorContainer else mintPillBg,
-                    modifier = Modifier.height(38.dp),
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = voiceRecordCd; role = Role.Button }
+                        .clickable {
+                            if (voiceIsRecording) {
+                                onStopVoice()
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                onStartVoice()
+                            } else {
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = if (voiceIsRecording) MaterialTheme.colorScheme.errorContainer else mintPillBg,
+                        modifier = Modifier.height(38.dp),
                     ) {
-                        if (voiceIsRecording) {
-                            Icon(Icons.Rounded.Stop, contentDescription = stringResource(R.string.g3_chat_voice_record), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        } else {
-                            Text(
-                                stringResource(R.string.g3_chat_mic_short),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = mintPillFg,
-                                modifier = Modifier.semantics { contentDescription = voiceRecordCd },
-                            )
+                        Row(
+                            Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (voiceIsRecording) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            } else {
+                                Text(
+                                    stringResource(R.string.g3_chat_mic_short),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = mintPillFg,
+                                )
+                            }
                         }
                     }
                 }
@@ -855,9 +894,9 @@ private fun ChatRoomView(
                 Surface(
                     color = composerPillBg,
                     shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                 ) {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                         if (draft.isEmpty()) {
                             Text(
                                 stringResource(R.string.g3_chat_composer_hint),
@@ -876,23 +915,30 @@ private fun ChatRoomView(
                         )
                     }
                 }
-                Surface(
-                    onClick = {
-                        if (draft.isNotBlank() && !busy) {
-                            onSendText(draft)
-                            draft = ""
-                        }
-                    },
-                    shape = CircleShape,
-                    color = Cyan700,
-                    modifier = Modifier.height(38.dp).semantics { contentDescription = sendCd; role = Role.Button },
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = sendCd; role = Role.Button }
+                        .clickable {
+                            if (draft.isNotBlank() && !busy) {
+                                onSendText(draft)
+                                draft = ""
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(R.string.g3_send),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Neutral0,
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = Cyan700,
+                        modifier = Modifier.height(38.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(R.string.g3_send),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Neutral0,
+                            )
+                        }
                     }
                 }
             }

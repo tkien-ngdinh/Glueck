@@ -104,6 +104,8 @@ export function firestoreChatStore(): ChatStore {
       if (owner === uid) return true;
       const grant = await pushStore.getProfileGrant(profileId, uid);
       if (!isGrantActiveNow(grant, profileId, owner, uid, nowMs)) return false;
+      // Never allow an engagement-scoped EXTERNAL_HELPER to satisfy an unscoped check (e.g. FAMILY channel creation).
+      if (grant.role === "EXTERNAL_HELPER" && !engagementId) return false;
       return grantAllowsScopeAction(grant, scope, action, engagementId ?? undefined);
     },
 
