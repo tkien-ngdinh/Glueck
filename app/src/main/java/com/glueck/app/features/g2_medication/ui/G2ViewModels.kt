@@ -336,9 +336,9 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         historyJob?.cancel()
         historyState.value = null
     }
+    /** Bills waiting to be posted. Someone who may only view the cabinet has none to post, which is no error. */
     val purchases = load(repository.changes) {
-        if (access.demo) return@load null
-        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
+        if (access.demo || !access.mayWriteStock(householdId)) return@load null
         repository.purchaseDrafts(householdId).takeIf { it.isNotEmpty() }
     }
 

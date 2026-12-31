@@ -1,6 +1,6 @@
 # Nghiệm thu issue #131
 
-**Trạng thái:** chưa đủ để nghiệm thu. Dữ liệu, timeline và giao diện mở ảnh đã xong và có test. Còn thiếu máy thật và Cloud (QA-01, QA-04).
+**Trạng thái:** chưa đủ để nghiệm thu. Phần lớn QA-01 và QA-04 đã đạt trên máy thật với Cloud. Còn thiếu hóa đơn và kho (bị chặn quyền), kho trừ một lần, và nhắc sau khi khởi động lại.
 
 Ngày chạy: 31/12/2026.
 
@@ -19,7 +19,27 @@ Ngày chạy: 31/12/2026.
 ## Chưa có
 
 - **`Issue131InstrumentedTest`:** reviewer đã chạy đạt trên AVD API 34 với Firebase Emulator, tại commit `4e0f6ee`. Chưa chạy lại sau khi thêm phần ghi nợ ảnh hóa đơn. Ở `EMULATOR`, `storage.rules` chưa có đường dẫn chứng từ của gia đình nên ảnh không chép được và S05 mở bản gốc.
-- **QA-01, QA-04 trên máy thật với `FIREBASE`:** chưa chạy, cần điện thoại và `app/google-services.json`.
+- **Phần còn lại của QA-01, QA-04:** xem bảng dưới.
+
+## QA-01, QA-04 trên máy thật với `FIREBASE`
+
+@tkien-ngdinh chạy ngày 31/12/2026 tại commit `b6ed9dc`, trên Xiaomi 23117RA68G (Android 16) và máy ảo Pixel 8 (Android 17). Ảnh và log: [bình luận trên PR 147](https://github.com/tkien-ngdinh/Glueck/pull/147#issuecomment-8257136926).
+
+| Bước | Kết quả |
+| --- | --- |
+| QA-01 · 1. Đơn thuốc ở S03, tra DAV, lưu, xem ảnh | Đạt. Ảnh mẫu chọn từ thư viện, chưa bấm chụp bằng camera |
+| QA-01 · 2. Hóa đơn ở S03, nhập kho, xem ảnh ở S05 | **Chưa đạt**, bị chặn quyền `HOUSEHOLD_INVENTORY × WRITE`. Vì vậy bản chép hóa đơn cũng chưa kiểm |
+| QA-01 · 3. S17 xem ảnh đơn tái khám | Đạt |
+| QA-01 · 4. S21 mở chứng nhận tiêm | Đạt |
+| QA-01 · 5. Tắt hẳn app, mở lại, xem S01 | Đạt |
+| QA-01 · 6. Thu hồi quyền khi đang mở ảnh | Đạt tại `b6ed9dc`. Cách đóng ảnh đã đổi ở `c552e7b`, mới kiểm bằng unit test |
+| QA-04 · 1–2. Nhắc trong Doze | Đạt một phần. Chỉ ép được `light idle`; thông báo trễ 64 giây, đến sau khi thoát Doze |
+| QA-04 · 3. Khởi động lại máy rồi chờ nhắc | Chưa chạy |
+| QA-04 · 4. Hai máy cùng xác nhận | S01 có đúng một mục. **Chưa kiểm** kho chỉ trừ một lần, vì chưa có lô để gắn |
+
+## Vì sao kho bị chặn quyền
+
+`FirestoreAccessChecker` cần một grant `HOUSEHOLD__{id}__{uid}` cho mọi người, kể cả chủ kho. S02 tạo `households/{id}` nhưng không tạo grant cho chủ kho, và chỉ cấp `READ` cho người khác. Do đó trên Cloud chưa ai có `HOUSEHOLD_INVENTORY × WRITE` qua app, trong khi `docs/contracts/C02_access_checker.md` ghi `OWNER` có `READ`, `WRITE`. `firestore.rules` đã cho chủ kho ghi. Phần này thuộc G4.
 
 ## Lỗi cần chủ Rules xử lý
 
