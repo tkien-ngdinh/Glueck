@@ -92,6 +92,7 @@ import com.glueck.app.core.ui.GlueckTealIconBox
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.core.ui.glueckProfileHeroMesh
+import com.glueck.app.features.g5_experience_location.data.MIN_ARTICLE_SUMMARY_BODY_CHARS
 import com.glueck.app.features.g5_experience_location.model.ArticleAiSummary
 import com.glueck.app.features.g5_experience_location.model.ReadingTopic
 import com.glueck.app.features.g5_experience_location.model.TopicPreference
@@ -133,7 +134,9 @@ fun TrustedReadingRoute(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.clearConsentErrors()
+            } else if (event == Lifecycle.Event.ON_STOP) {
                 viewModel.stopSpeaking()
                 ttsSpeaker.stop()
             }
@@ -1212,7 +1215,7 @@ private fun ArticleAiSummaryCard(
                         TextButton(onClick = onOpenPrivacy) {
                             Text(text = stringResource(R.string.g5_s15_ai_open_privacy))
                         }
-                    } else if (article.body.length >= 80) {
+                    } else if (article.body.trim().length >= MIN_ARTICLE_SUMMARY_BODY_CHARS) {
                         TextButton(onClick = onSummarize) {
                             Text(text = stringResource(R.string.g5_s15_ai_summarize))
                         }

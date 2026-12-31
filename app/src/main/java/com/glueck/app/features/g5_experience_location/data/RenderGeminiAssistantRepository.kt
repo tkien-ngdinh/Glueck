@@ -19,6 +19,8 @@ import com.glueck.app.features.g5_experience_location.model.VietnameseAssistantR
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Live C14 Vietnamese Assistant repository backed by Glueck's Render Gemini AI Gateway (#133).
@@ -125,7 +127,7 @@ class RenderGeminiAssistantRepository internal constructor(
             dto = response.actionProposal,
             expectedProfileId = profileId,
             nowEpochMillis = clock(),
-            clinicalRiskDetected = isClinicalRisk,
+            clinicalRiskDetected = isClinicalRisk || response.safetyFiltered,
         )
 
         val finalText = buildSafeReplyText(
@@ -205,15 +207,18 @@ class RenderGeminiAssistantRepository internal constructor(
 
             AssistantActionKind.CHECK_CABINET_STOCK -> {
                 val householdId = profileRepository.profile(profileId).getOrNull()?.householdId
-                if (!householdId.isNullOrBlank()) {
-                    val access = accessChecker.checkAccess(
-                        actorId,
-                        householdId,
-                        CareScope.HOUSEHOLD_INVENTORY,
-                        CareAction.READ,
+                if (householdId.isNullOrBlank()) {
+                    return Result.failure(
+                        ContractError.Forbidden("Household ID is required to inspect cabinet stock"),
                     )
-                    if (access.isFailure) return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
                 }
+                val access = accessChecker.checkAccess(
+                    actorId,
+                    householdId,
+                    CareScope.HOUSEHOLD_INVENTORY,
+                    CareAction.READ,
+                )
+                if (access.isFailure) return Result.failure(access.exceptionOrNull() ?: ContractError.Forbidden())
                 Result.success(
                     if (isEn) "Verified access. Open Medicine cabinet (S05)."
                     else "Đã kiểm tra quyền. Hãy mở Kho thuốc gia đình (S05).",
@@ -240,41 +245,51 @@ class RenderGeminiAssistantRepository internal constructor(
         actorId: String,
         profileId: String,
         now: Long,
-    ): AssistantMinimalContext {
-        var activeMedCount: Int? = null
-        var upcomingWindow: String? = null
-        if (accessChecker.checkAccess(actorId, profileId, CareScope.MEDICATION, CareAction.READ).isSuccess) {
-            activeMedCount = medicationProvider.currentMedications(profileId).getOrNull()?.items?.size
-            val nextDue = medicationProvider.openIntakes(
-                profileId = profileId,
-                fromInclusiveEpochMillis = now - TWO_HOURS_MS,
-                untilExclusiveEpochMillis = now + TWELVE_HOURS_MS,
-            ).getOrNull()?.items?.minByOrNull { it.dueAtEpochMillis }
-            if (nextDue != null) {
-                upcomingWindow = if (nextDue.dueAtEpochMillis < now) "overdue" else "next_12h"
+    ): AssistantMinimalContext = coroutineScope {
+        val medDeferred = async {
+            var activeMedCount: Int? = null
+            var upcomingWindow: String? = null
+            if (accessChecker.checkAccess(actorId, profileId, CareScope.MEDICATION, CareAction.READ).isSuccess) {
+                activeMedCount = medicationProvider.currentMedications(profileId).getOrNull()?.items?.size
+                val nextDue = medicationProvider.openIntakes(
+                    profileId = profileId,
+                    fromInclusiveEpochMillis = now - TWO_HOURS_MS,
+                    untilExclusiveEpochMillis = now + TWELVE_HOURS_MS,
+                ).getOrNull()?.items?.minByOrNull { it.dueAtEpochMillis }
+                if (nextDue != null) {
+                    upcomingWindow = if (nextDue.dueAtEpochMillis < now) "overdue" else "next_12h"
+                }
+            }
+            activeMedCount to upcomingWindow
+        }
+
+        val cabinetDeferred = async {
+            val householdId = profileRepository.profile(profileId).getOrNull()?.householdId
+            if (!householdId.isNullOrBlank() &&
+                accessChecker.checkAccess(actorId, householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ).isSuccess
+            ) {
+                cabinetStockQuery.stock(householdId).getOrNull()?.items?.count {
+                    it.alert == CabinetStockAlert.LOW || it.alert == CabinetStockAlert.OUT_OF_STOCK
+                }
+            } else {
+                null
             }
         }
 
-        var lowStockCount: Int? = null
-        val householdId = profileRepository.profile(profileId).getOrNull()?.householdId
-        if (!householdId.isNullOrBlank() &&
-            accessChecker.checkAccess(actorId, householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ).isSuccess
-        ) {
-            lowStockCount = cabinetStockQuery.stock(householdId).getOrNull()?.items?.count {
-                it.alert == CabinetStockAlert.LOW || it.alert == CabinetStockAlert.OUT_OF_STOCK
+        val iceDeferred = async {
+            if (accessChecker.checkAccess(actorId, profileId, CareScope.EMERGENCY_CARD, CareAction.READ).isSuccess) {
+                emergencyCardRepository.loadEmergencyCard(actorId, profileId).isSuccess
+            } else {
+                null
             }
         }
 
-        var hasEmergencyCard: Boolean? = null
-        if (accessChecker.checkAccess(actorId, profileId, CareScope.EMERGENCY_CARD, CareAction.READ).isSuccess) {
-            hasEmergencyCard = emergencyCardRepository.loadEmergencyCard(actorId, profileId).isSuccess
-        }
-
-        return AssistantMinimalContext(
+        val (activeMedCount, upcomingWindow) = medDeferred.await()
+        AssistantMinimalContext(
             activeMedicationCount = activeMedCount,
             upcomingDoseWindow = upcomingWindow,
-            lowStockCount = lowStockCount,
-            hasEmergencyCard = hasEmergencyCard,
+            lowStockCount = cabinetDeferred.await(),
+            hasEmergencyCard = iceDeferred.await(),
         )
     }
 
@@ -285,7 +300,11 @@ class RenderGeminiAssistantRepository internal constructor(
         } else {
             "Lưu ý: Glueck không thay thế bác sĩ và không hỗ trợ đổi liều hay chẩn đoán; vui lòng trao đổi với nhân viên y tế."
         }
-        return if (rawReply.contains(notice)) rawReply else "$rawReply\n$notice"
+        return when {
+            rawReply.isBlank() -> notice
+            rawReply.contains(notice) -> rawReply
+            else -> "$rawReply\n$notice"
+        }
     }
 
     private companion object {

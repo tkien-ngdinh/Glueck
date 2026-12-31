@@ -115,6 +115,10 @@
         </receiver>
 
         <receiver
+            android:name=".features.g5_experience_location.widget.GlueckWidgetPinResultReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".core.notification.ReminderReceiver"
             android:exported="false" />
 

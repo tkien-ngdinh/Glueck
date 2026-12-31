@@ -177,4 +177,78 @@ class RenderAiGatewayClientTest {
         ).summarizeArticle(req).exceptionOrNull()
         assertTrue(fakeMode is ContractError.NotFound)
     }
+
+    @Test
+    fun treatsJsonNullStringFieldsAsEmptyInsteadOfLiteralNull() = runTest {
+        val summarizeTransport = FakeTransport(
+            ArrayDeque(
+                listOf(
+                    BackendHttpResponse(
+                        200,
+                        """
+                            {
+                              "ok": true,
+                              "articleId": "art-01",
+                              "version": "v1",
+                              "contentHash": null,
+                              "summary": "Tóm tắt sạch.",
+                              "isAiGenerated": true,
+                              "cached": false,
+                              "model": "gemini-2.5-flash",
+                              "generatedAtUtc": null
+                            }
+                        """.trimIndent(),
+                    ),
+                ),
+            ),
+        )
+        val sum = client(transport = summarizeTransport).summarizeArticle(
+            SummarizeArticleRequest("art-01", "Tiêu đề", "b".repeat(100), "v1", "vi", "Bộ Y tế"),
+        ).getOrThrow()
+        assertEquals("", sum.contentHash)
+        assertEquals("", sum.generatedAtUtc)
+
+        val assistantTransport = FakeTransport(
+            ArrayDeque(
+                listOf(
+                    BackendHttpResponse(
+                        200,
+                        """
+                            {
+                              "ok": true,
+                              "messageId": "msg-null-1",
+                              "profileId": "p1",
+                              "replyText": "Gợi ý lịch thuốc.",
+                              "safetyFiltered": false,
+                              "model": "gemini-2.5-flash",
+                              "generatedAtUtc": null,
+                              "actionProposal": {
+                                "actionId": "act-1",
+                                "requestId": "req-1",
+                                "profileId": "p1",
+                                "targetId": "p1",
+                                "kind": "VIEW_TODAY_SCHEDULE",
+                                "title": "Xem lịch",
+                                "summary": "Hôm nay",
+                                "detail": null,
+                                "targetScreen": "S13",
+                                "items": [{"title": "08:00", "subtitle": null, "trailing": null}],
+                                "requiresConfirmation": true,
+                                "expiresAtEpochMillis": 1800000600000
+                              }
+                            }
+                        """.trimIndent(),
+                    ),
+                ),
+            ),
+        )
+        val ask = client(transport = assistantTransport).requestAssistant(
+            AssistantGatewayRequest("p1", "Hôm nay có lịch gì?", "vi", true, AssistantMinimalContext()),
+        ).getOrThrow()
+        assertEquals("", ask.generatedAtUtc)
+        assertEquals("", ask.actionProposal?.detail)
+        val item = ask.actionProposal?.items?.single()
+        assertEquals("", item?.subtitle)
+        assertEquals("", item?.trailing)
+    }
 }

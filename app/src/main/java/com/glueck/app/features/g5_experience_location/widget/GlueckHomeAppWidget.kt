@@ -13,10 +13,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -59,6 +62,22 @@ interface WidgetGlanceEntryPoint {
     fun authRepository(): AuthRepository
     fun configStore(): WidgetConfigStore
     fun snapshotBuilder(): WidgetSnapshotBuilder
+    fun widgetCoordinator(): GlueckWidgetCoordinator
+    fun refreshScheduler(): WidgetRefreshScheduler
+}
+
+class RefreshWidgetActionCallback : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        val entry = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            WidgetWorkerEntryPoint::class.java,
+        )
+        runCatching { entry.widgetCoordinator().refreshAllWidgets() }
+    }
 }
 
 internal fun resolveRenderedWidgetSnapshot(
@@ -313,6 +332,13 @@ private fun CompactWidgetSurface(
                     modifier = GlanceModifier
                         .cornerRadius(999.dp)
                         .background(if (snapshot.isStale) WidgetColors.warnBg else WidgetColors.brandBg)
+                        .then(
+                            if (snapshot.isStale) {
+                                GlanceModifier.clickable(actionRunCallback<RefreshWidgetActionCallback>())
+                            } else {
+                                GlanceModifier
+                            },
+                        )
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
@@ -472,6 +498,7 @@ private fun WideWidgetSurface(
                     .fillMaxWidth()
                     .cornerRadius(10.dp)
                     .background(WidgetColors.warnBg)
+                    .clickable(actionRunCallback<RefreshWidgetActionCallback>())
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(

@@ -2,6 +2,7 @@ package com.glueck.app.features.g5_experience_location.widget
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import com.glueck.app.MainActivity
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.contracts.AccessChecker
@@ -30,6 +31,15 @@ data class WidgetVerifiedRoute(
     val routeArg: String?,
 )
 
+internal val WIDGET_ALLOWED_SCREENS: Set<ScreenId> = setOf(
+    ScreenId.S04,
+    ScreenId.S06,
+    ScreenId.S07,
+    ScreenId.S12,
+    ScreenId.S13,
+    ScreenId.S24,
+)
+
 fun openWidgetTargetIntent(
     context: Context,
     appWidgetId: Int,
@@ -38,6 +48,8 @@ fun openWidgetTargetIntent(
     accountId: String,
 ): Intent = Intent(context, MainActivity::class.java).apply {
     action = ACTION_OPEN_WIDGET_TARGET
+    // Distinct URI per (appWidgetId, screenId) prevents PendingIntent collision on Wide widget buttons.
+    data = "glueck://widget/$appWidgetId/${screenId.name}".toUri()
     `package` = context.packageName
     flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     putExtra(EXTRA_WIDGET_ID, appWidgetId)
@@ -51,6 +63,7 @@ fun Intent.openWidgetTarget(expectedPackage: String): PendingWidgetOpen? {
     if (`package` != null && `package` != expectedPackage) return null
     val screenName = getStringExtra(EXTRA_WIDGET_SCREEN_ID)?.takeIf { it.isNotBlank() } ?: return null
     val screenId = ScreenId.entries.firstOrNull { it.name == screenName } ?: return null
+    if (screenId !in WIDGET_ALLOWED_SCREENS) return null
     val profileId = getStringExtra(EXTRA_WIDGET_PROFILE_ID)?.takeIf { it.isNotBlank() } ?: return null
     val accountId = getStringExtra(EXTRA_WIDGET_ACCOUNT_ID)?.takeIf { it.isNotBlank() } ?: return null
     val widgetId = getIntExtra(EXTRA_WIDGET_ID, -1)
@@ -72,6 +85,7 @@ class WidgetDeepLinkVerifier @Inject constructor(
     private val accessChecker: AccessChecker,
 ) {
     suspend fun verify(pending: PendingWidgetOpen): WidgetVerifiedRoute? {
+        if (pending.screenId !in WIDGET_ALLOWED_SCREENS) return null
         val session = authRepository.currentSession.value
         if (!session.isSignedIn || session.uid.isBlank() || session.uid != pending.accountId) {
             return null

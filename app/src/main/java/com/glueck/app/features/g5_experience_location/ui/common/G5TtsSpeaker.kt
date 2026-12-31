@@ -30,13 +30,37 @@ class G5TtsSpeaker(
     var isAvailable: Boolean = false
         private set
 
+    private val focusLock = Any()
+
+    @Volatile
     private var activeFocusRequest: AudioFocusRequest? = null
+
+    @Volatile
     private var engine: TextToSpeech? = null
+
+    @Volatile
     private var currentUtteranceId: String? = null
+
+    @Volatile
+    private var initPendingSuccess: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun notifyFinished(utteranceId: String?) {
         mainHandler.post { onUtteranceFinished(utteranceId) }
+    }
+
+    private fun configureEngineLocale(tts: TextToSpeech) {
+        val targetLocale = preferredLocale()
+        val res = tts.setLanguage(targetLocale)
+        val supported = res != TextToSpeech.LANG_MISSING_DATA &&
+            res != TextToSpeech.LANG_NOT_SUPPORTED
+        if (!supported) {
+            val fallbackRes = tts.setLanguage(Locale.getDefault())
+            isAvailable = fallbackRes != TextToSpeech.LANG_MISSING_DATA &&
+                fallbackRes != TextToSpeech.LANG_NOT_SUPPORTED
+        } else {
+            isAvailable = true
+        }
     }
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
@@ -53,25 +77,24 @@ class G5TtsSpeaker(
     }
 
     init {
-        engine = TextToSpeech(appContext) { status ->
+        val tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val tts = engine ?: return@TextToSpeech
-                val targetLocale = preferredLocale()
-                val res = tts.setLanguage(targetLocale)
-                val supported = res != TextToSpeech.LANG_MISSING_DATA &&
-                    res != TextToSpeech.LANG_NOT_SUPPORTED
-                if (!supported) {
-                    val fallbackRes = tts.setLanguage(Locale.getDefault())
-                    isAvailable = fallbackRes != TextToSpeech.LANG_MISSING_DATA &&
-                        fallbackRes != TextToSpeech.LANG_NOT_SUPPORTED
+                val active = engine
+                if (active != null) {
+                    configureEngineLocale(active)
                 } else {
-                    isAvailable = true
+                    initPendingSuccess = true
                 }
             } else {
                 isAvailable = false
             }
-        }.also { tts ->
-            tts.setOnUtteranceProgressListener(
+        }
+        engine = tts
+        if (initPendingSuccess) {
+            initPendingSuccess = false
+            configureEngineLocale(tts)
+        }
+        tts.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
 
@@ -101,7 +124,6 @@ class G5TtsSpeaker(
                     }
                 },
             )
-        }
     }
 
     /** Returns true if speech playback started successfully. */
@@ -149,8 +171,9 @@ class G5TtsSpeaker(
         }
     }
 
-    private fun requestFocus(): Boolean {
+    private fun requestFocus(): Boolean = synchronized(focusLock) {
         val manager = audioManager ?: return true
+        abandonFocusLocked(manager)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
@@ -175,6 +198,12 @@ class G5TtsSpeaker(
 
     private fun abandonFocus() {
         val manager = audioManager ?: return
+        synchronized(focusLock) {
+            abandonFocusLocked(manager)
+        }
+    }
+
+    private fun abandonFocusLocked(manager: AudioManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             activeFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
             activeFocusRequest = null

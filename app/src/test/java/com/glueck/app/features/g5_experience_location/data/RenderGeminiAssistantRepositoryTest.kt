@@ -12,7 +12,6 @@ import com.glueck.app.core.contracts.CallDecision
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
-import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.HealthHistoryDraft
 import com.glueck.app.core.contracts.HealthHistoryEntry
 import com.glueck.app.core.contracts.MedicationOccurrence
@@ -45,6 +44,7 @@ class RenderGeminiAssistantRepositoryTest {
     private var gatewayCalls = 0
     private var consentResult: Result<Boolean> = Result.success(true)
     private var deniedScopes: Set<CareScope> = emptySet()
+    private var currentHouseholdId: String = "hh-1"
     private var nextGatewayResponse: Result<AssistantGatewayResponse> = Result.success(
         AssistantGatewayResponse(
             messageId = "msg-ai-1",
@@ -110,7 +110,7 @@ class RenderGeminiAssistantRepositoryTest {
     private val profileRepo = object : ProfileRepository {
         override suspend fun visibleProfiles(): Result<List<Profile>> = Result.success(emptyList())
         override suspend fun profile(profileId: String): Result<Profile> =
-            Result.success(Profile(profileId, "hh-1", "Minh Anh", 1960, 1L, "u1", now))
+            Result.success(Profile(profileId, currentHouseholdId, "Minh Anh", 1960, 1L, "u1", now))
         override suspend fun updateProfile(profileId: String, baseRevision: Long, update: ProfileUpdate) =
             Result.failure<Profile>(ContractError.Forbidden())
         override suspend fun healthHistory(profileId: String) = Result.success(emptyList<HealthHistoryEntry>())
@@ -192,6 +192,31 @@ class RenderGeminiAssistantRepositoryTest {
         assertFalse(riskyMsg.isAiGenerated)
         assertNull(riskyMsg.pendingAction)
         assertTrue(riskyMsg.safetyFiltered)
+        assertFalse(riskyMsg.text.startsWith("\n"))
+    }
+
+    @Test
+    fun backendSafetyFilteredStripsProposalAndBlankHouseholdForbidsCabinetAction() = runTest {
+        val validResponse = nextGatewayResponse.getOrThrow()
+        nextGatewayResponse = Result.success(validResponse.copy(safetyFiltered = true))
+
+        val filteredMsg = repo().ask("u1", "p1", "Hôm nay có việc gì cần xem?").getOrThrow()
+        assertTrue(filteredMsg.safetyFiltered)
+        assertNull(filteredMsg.pendingAction)
+
+        currentHouseholdId = "   "
+        val cabinetAction = AssistantPendingAction(
+            actionId = "act-cab-1",
+            kind = AssistantActionKind.CHECK_CABINET_STOCK,
+            title = "Mở tủ thuốc",
+            summary = "Kiểm tra tồn kho",
+            detail = "Chi tiết",
+            requestId = "req-cab-1",
+            profileId = "p1",
+            expiresAtEpochMillis = now + 60_000L,
+            requiresConfirmation = true,
+        )
+        assertTrue(repo().confirmAction("u1", "p1", cabinetAction).exceptionOrNull() is ContractError.Forbidden)
     }
 
     @Test

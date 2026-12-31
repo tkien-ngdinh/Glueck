@@ -128,6 +128,7 @@ class AssistantVoiceController(
         }
 
         override fun onError(error: Int) {
+            if (_state.value !is VoiceListenState.Listening) return
             val reason = when (error) {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceErrorReason.PERMISSION_DENIED
                 SpeechRecognizer.ERROR_NO_MATCH,

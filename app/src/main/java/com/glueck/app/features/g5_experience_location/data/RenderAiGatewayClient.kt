@@ -237,9 +237,9 @@ class RenderAiGatewayClient internal constructor(
     }
 
     private fun mapFailure(statusCode: Int, json: JSONObject?): Throwable {
-        val errorCode = json?.optString("error").orEmpty()
-        val contractError = json?.optString("contractError").orEmpty()
-        val message = json?.optString("message").orEmpty()
+        val errorCode = json?.optNonNullString("error").orEmpty()
+        val contractError = json?.optNonNullString("contractError").orEmpty()
+        val message = json?.optNonNullString("message").orEmpty()
             .ifBlank { "AI gateway error (HTTP $statusCode)" }
 
         if (statusCode == 422 && errorCode == "INSUFFICIENT_CONTENT") {
@@ -267,13 +267,13 @@ class RenderAiGatewayClient internal constructor(
         val proposalObj = json.optJSONObject("actionProposal")
         val proposal = proposalObj?.let(::parseProposal)
         return AssistantGatewayResponse(
-            messageId = json.optString("messageId").ifBlank { throw JSONException("Missing messageId") },
-            profileId = json.optString("profileId").ifBlank { throw JSONException("Missing profileId") },
-            replyText = json.optString("replyText").ifBlank { throw JSONException("Missing replyText") },
+            messageId = json.optNonNullString("messageId").ifBlank { throw JSONException("Missing messageId") },
+            profileId = json.optNonNullString("profileId").ifBlank { throw JSONException("Missing profileId") },
+            replyText = json.optNonNullString("replyText").ifBlank { throw JSONException("Missing replyText") },
             actionProposal = proposal,
             safetyFiltered = json.optBoolean("safetyFiltered", false),
-            model = json.optString("model", "gemini"),
-            generatedAtUtc = json.optString("generatedAtUtc", ""),
+            model = json.optNonNullString("model", "gemini"),
+            generatedAtUtc = json.optNonNullString("generatedAtUtc", ""),
         )
     }
 
@@ -283,28 +283,28 @@ class RenderAiGatewayClient internal constructor(
             if (itemsArray != null) {
                 for (i in 0 until itemsArray.length()) {
                     val itemObj = itemsArray.optJSONObject(i) ?: continue
-                    val title = itemObj.optString("title").trim()
+                    val title = itemObj.optNonNullString("title")
                     if (title.isEmpty()) continue
                     add(
                         AssistantActionItem(
                             title = title,
-                            subtitle = itemObj.optString("subtitle").trim(),
-                            trailing = itemObj.optString("trailing").trim(),
+                            subtitle = itemObj.optNonNullString("subtitle"),
+                            trailing = itemObj.optNonNullString("trailing"),
                         ),
                     )
                 }
             }
         }
         return AssistantProposalDto(
-            actionId = obj.optString("actionId").trim(),
-            requestId = obj.optString("requestId").trim(),
-            profileId = obj.optString("profileId").trim(),
-            targetId = obj.optString("targetId").trim(),
-            kind = obj.optString("kind").trim(),
-            title = obj.optString("title").trim(),
-            summary = obj.optString("summary").trim(),
-            detail = obj.optString("detail").trim(),
-            targetScreen = obj.optString("targetScreen").trim(),
+            actionId = obj.optNonNullString("actionId"),
+            requestId = obj.optNonNullString("requestId"),
+            profileId = obj.optNonNullString("profileId"),
+            targetId = obj.optNonNullString("targetId"),
+            kind = obj.optNonNullString("kind"),
+            title = obj.optNonNullString("title"),
+            summary = obj.optNonNullString("summary"),
+            detail = obj.optNonNullString("detail"),
+            targetScreen = obj.optNonNullString("targetScreen"),
             items = items,
             requiresConfirmation = obj.optBoolean("requiresConfirmation", false),
             expiresAtEpochMillis = obj.optLong("expiresAtEpochMillis", 0L),
@@ -313,19 +313,22 @@ class RenderAiGatewayClient internal constructor(
 
     private fun parseSummarizeResponse(json: JSONObject): SummarizeArticleResponse =
         SummarizeArticleResponse(
-            articleId = json.optString("articleId").trim().ifBlank {
+            articleId = json.optNonNullString("articleId").ifBlank {
                 throw JSONException("Missing articleId")
             },
-            version = json.optString("version").trim().ifBlank { "v1" },
-            contentHash = json.optString("contentHash").trim(),
-            summary = json.optString("summary").trim().ifBlank {
+            version = json.optNonNullString("version").ifBlank { "v1" },
+            contentHash = json.optNonNullString("contentHash"),
+            summary = json.optNonNullString("summary").ifBlank {
                 throw JSONException("Missing summary")
             },
             isAiGenerated = json.optBoolean("isAiGenerated", true),
             cached = json.optBoolean("cached", false),
-            model = json.optString("model", "gemini"),
-            generatedAtUtc = json.optString("generatedAtUtc", ""),
+            model = json.optNonNullString("model", "gemini"),
+            generatedAtUtc = json.optNonNullString("generatedAtUtc", ""),
         )
+
+    private fun JSONObject.optNonNullString(key: String, fallback: String = ""): String =
+        if (isNull(key)) fallback else optString(key, fallback).trim()
 
     private fun parseJsonOrNull(body: String): JSONObject? = try {
         JSONObject(body)

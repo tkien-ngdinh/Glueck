@@ -39,13 +39,13 @@ Xem [device_env.txt](visual-review/device_env.txt):
 | Hạng mục | Kết quả | Chi tiết |
 | --- | --- | --- |
 | `./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest` | **PASS** | `BUILD SUCCESSFUL` (`0` lỗi, **`0` cảnh báo compiler**) |
-| Unit tests (`:app:testDebugUnitTest`) | **PASS** | **`638/638`** (`77` suite, `0` fail, `0` error, `0` skip); riêng `g5_experience_location`: **`103/103`** |
+| Unit tests (`:app:testDebugUnitTest`) | **PASS** | **`641/641`** (`77` suite, `0` fail, `0` error, `0` skip); riêng `g5_experience_location`: **`106/106`** |
 | Lint (`:app:lintDebug`) | **PASS** | **`0` error** (toàn repo: `354` warning, `4` note; riêng `g5_experience_location`: `4` warning không chặn: `1` `AppBundleLocaleChanges`, `3` `UseKtx`) |
-| `G5RouteCaptureTest` (`S13`, `S14`, `S15`) | **PASS** | `OK (12 tests)` trong `50.91s` — **16 PNG** |
-| `G5RouteCaptureTest#acceptC15TrustedReadingFlows` | **PASS** | `OK (1 test)` trong `12.73s` — [c15_acceptance.log](c15_acceptance.log) |
-| `Issue133StatesCaptureTest` (`S14-CONSENT-OFF`, `S14-MEDICAL-REFUSAL`, `S15-AI-SUMMARY`, `C13-WIDGET-CONFIG`) | **PASS** | `OK (14 tests)` trong `89.30s` — **14 PNG** — [states_capture.log](states_capture.log) |
+| `G5RouteCaptureTest` (`S13`, `S14`, `S15`) | **PASS** | `OK (12 tests)` trong `50.91s` — **16 PNG** *(chạy trên AVD ở commit trước; lượt sửa review PR `#145` không có AVD đang bật)* |
+| `G5RouteCaptureTest#acceptC15TrustedReadingFlows` | **PASS** | `OK (1 test)` trong `12.73s` (`0cb3426`) — [c15_acceptance.log](c15_acceptance.log) |
+| `Issue133StatesCaptureTest` (`S14-CONSENT-OFF`, `S14-MEDICAL-REFUSAL`, `S15-AI-SUMMARY`, `C13-WIDGET-CONFIG`) | **PASS** | `OK (14 tests)` trong `89.30s` (`0cb3426`) — **14 PNG** — [states_capture.log](states_capture.log) |
 | `GlueckDatabaseMigrationTest` (Room v2 → v5) | **PASS** | `OK (1 test)` trong `0.206s` — [migration_test.log](migration_test.log) |
-| Security & copy grep | **PASS** | `0` hit cho `UnavailableVietnameseAssistantRepository`, `0` hit cho `GEMINI_API_KEY`, `0` dấu `·` trong `widget/`, `ui/assistant/`, `ui/reading/` |
+| Security & copy grep | **PASS** | `0` hit cho `UnavailableVietnameseAssistantRepository`, `UnavailableLocationShareContract`, `GEMINI_API_KEY`, `PrivacyConsentProvider {` (SAM), `0` dấu `·` trong `widget/`, `ui/assistant/`, `ui/reading/` |
 
 ### Lỗi thật phát hiện & sửa tận gốc khi chạy trên AVD
 
@@ -66,6 +66,13 @@ Xem [device_env.txt](visual-review/device_env.txt):
    - **C14 QA-06 (`RenderGeminiAssistantRepository.kt`):** từ chối cục bộ ngay lập tức (0 lượt gọi mạng, chạy được ngoại tuyến) khi phát hiện câu hỏi rủi ro lâm sàng; chỉ đặt `safetyFiltered` theo cờ phản hồi Render/QA-06 chứ không bật cho lỗi kỹ thuật như đề xuất hết hạn. Thêm test hồi quy trong `RenderGeminiAssistantRepositoryTest.kt`.
    - **Dọn dẹp (`WidgetConfigStore.kt`, `GlueckWidgetLifecycle.kt`):** chuyển 5 lời gọi `SharedPreferences.edit()` sang KTX `prefs.edit { ... }` (giảm cảnh báo `UseKtx` của G5 từ `8 → 3`) và cập nhật KDoc cũ.
    - **Giữ nguyên `GlueckApp.kt` (`forceEnterApp = target != null`):** tránh bỏ qua cổng xác minh email/hồ sơ trong `LaunchFlow.kt`; người dùng đã đăng nhập vẫn bỏ qua splash và chờ `NavHost` gắn xong trước khi điều hướng deep-link.
+6. **Xử lý review của `@doquynh1` trên PR `#145` (`pullrequestreview-6567566340`):**
+   - **C13 pin callback, unique URI & refresh (`GlueckWidgetConfigActivity.kt`, `GlueckHomeWidgetReceiver.kt`, `WidgetDeepLink.kt`, `GlueckHomeAppWidget.kt`, `AndroidManifest.xml`):** thêm `GlueckWidgetPinResultReceiver` (`exported="false"`) nhận `PendingIntent` `successCallback` từ `requestPinAppWidget` để lưu cấu hình + enqueue WorkManager + refresh ngay khi launcher trả `EXTRA_APPWIDGET_ID` mới; gắn URI `glueck://widget/$appWidgetId/${screenId.name}` chống đè `PendingIntent` giữa 2 nút Wide Widget; siết allowlist `WIDGET_ALLOWED_SCREENS` (`S04`, `S06`, `S07`, `S12`, `S13`, `S24`); gắn `RefreshWidgetActionCallback` cho banner stale (Wide & Compact) và override `onUpdate()` gọi `enqueueImmediateRefresh`.
+   - **Chống `"null"` trong JSON Render (`RenderAiGatewayClient.kt`):** thêm `JSONObject.optNonNullString(...)` dùng cho toàn bộ parser `/ai/assistant` và `/ai/summarize` kèm test hồi quy trong `RenderAiGatewayClientTest.kt`.
+   - **TTS/STT concurrency & lifecycle (`G5TtsSpeaker.kt`, `AssistantVoiceController.kt`):** chống `engine == null` nếu `OnInitListener` chạy đồng bộ, thêm `@Volatile` + `focusLock`, gọi `abandonFocusLocked` trước khi xin focus mới; bỏ qua `SpeechRecognizer.onError` khi không còn ở trạng thái `Listening`.
+   - **An toàn QA-06 & song song hóa (`RenderGeminiAssistantRepository.kt`):** truyền `clinicalRiskDetected = isClinicalRisk || response.safetyFiltered` vào `validateProposal`; `CHECK_CABINET_STOCK` từ chối `Forbidden` nếu `householdId` trống; sửa `buildSafeReplyText` không sinh `\n` đầu đoạn khi `rawReply` rỗng; chạy song song 3 nhánh `buildMinimalContext()` bằng `coroutineScope { async { ... } }`.
+   - **Hoàn thiện & dọn mã:** `voiceLanguageTag` theo `LocalConfiguration.current`, `TrustedReadingViewModel.requestAiSummary()` dùng `try/finally` + `clearConsentErrors()` khi `ON_RESUME`, dùng hằng `MIN_ARTICLE_SUMMARY_BODY_CHARS`, xóa file chết `UnavailableG5Sources.kt`, thêm test allowlist + `GlueckWidgetCoordinator.wipeAllWidgetsOnLogout()` trong `WidgetSnapshotBuilderTest.kt`.
+   - **Giữ nguyên `pushUpdateToAllWidgets()` khi `configs.isEmpty()` trong `GlueckWidgetCoordinator.refreshAllWidgets()`:** cần thiết để sau đăng xuất rồi đăng nhập lại, `GlueckHomeAppWidget.provideGlance()` chạy lại và chuyển widget từ `LOCKED_SIGNED_OUT` sang `NEEDS_CONFIG`.
 
 ---
 

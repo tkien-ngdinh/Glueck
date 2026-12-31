@@ -211,22 +211,34 @@ class TrustedReadingViewModel @Inject constructor(
         _summaryConsentMissingIds.update { it - id }
 
         viewModelScope.launch {
-            repository.summarizeArticle(article, language, forceRefresh)
-                .onSuccess { summary ->
-                    _aiSummaries.update { it + (id to summary) }
-                }
-                .onFailure { err ->
-                    val errRes = when (err) {
-                        is AiConsentRequiredException -> {
-                            _summaryConsentMissingIds.update { it + id }
-                            R.string.g5_s15_ai_consent_required
-                        }
-                        is InsufficientArticleContentException -> R.string.g5_s15_ai_insufficient_content
-                        else -> R.string.g5_s15_ai_fallback_notice
+            try {
+                repository.summarizeArticle(article, language, forceRefresh)
+                    .onSuccess { summary ->
+                        _aiSummaries.update { it + (id to summary) }
                     }
-                    _summaryErrorRes.update { it + (id to errRes) }
-                }
-            _summarizingIds.update { it - id }
+                    .onFailure { err ->
+                        val errRes = when (err) {
+                            is AiConsentRequiredException -> {
+                                _summaryConsentMissingIds.update { it + id }
+                                R.string.g5_s15_ai_consent_required
+                            }
+                            is InsufficientArticleContentException -> R.string.g5_s15_ai_insufficient_content
+                            else -> R.string.g5_s15_ai_fallback_notice
+                        }
+                        _summaryErrorRes.update { it + (id to errRes) }
+                    }
+            } finally {
+                _summarizingIds.update { it - id }
+            }
+        }
+    }
+
+    fun clearConsentErrors() {
+        val missing = _summaryConsentMissingIds.value
+        if (missing.isEmpty()) return
+        _summaryConsentMissingIds.value = emptySet()
+        _summaryErrorRes.update { current ->
+            current.filterValues { it != R.string.g5_s15_ai_consent_required }
         }
     }
 

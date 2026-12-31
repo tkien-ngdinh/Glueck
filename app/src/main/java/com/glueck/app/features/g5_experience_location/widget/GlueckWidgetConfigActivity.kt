@@ -1,5 +1,6 @@
 package com.glueck.app.features.g5_experience_location.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -88,6 +89,8 @@ import kotlinx.coroutines.launch
  *
  * Security invariant: lists ONLY profiles directly owned by the signed-in account.
  */
+private const val PIN_SUCCESS_REQUEST_CODE = 13301
+
 @AndroidEntryPoint
 class GlueckWidgetConfigActivity : ComponentActivity() {
 
@@ -185,7 +188,28 @@ class GlueckWidgetConfigActivity : ComponentActivity() {
                             val pinned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                                 awm.isRequestPinAppWidgetSupported
                             ) {
-                                awm.requestPinAppWidget(provider, null, null)
+                                val callbackIntent = GlueckWidgetPinResultReceiver.buildPinCallbackIntent(
+                                    context = context,
+                                    accountId = session.uid,
+                                    profileId = targetProfile.profileId,
+                                    profileDisplayName = targetProfile.displayName,
+                                    layoutStyle = layoutStyle,
+                                    hideSensitiveDetails = hideSensitive,
+                                    showEmergencyContactButton = showEmergency,
+                                )
+                                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        PendingIntent.FLAG_MUTABLE
+                                    } else {
+                                        0
+                                    }
+                                val successCallback = PendingIntent.getBroadcast(
+                                    context,
+                                    PIN_SUCCESS_REQUEST_CODE,
+                                    callbackIntent,
+                                    flags,
+                                )
+                                awm.requestPinAppWidget(provider, null, successCallback)
                             } else {
                                 false
                             }

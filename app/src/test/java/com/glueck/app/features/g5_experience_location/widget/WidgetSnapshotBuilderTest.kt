@@ -2,6 +2,7 @@ package com.glueck.app.features.g5_experience_location.widget
 
 import com.glueck.app.core.auth.AuthRepository
 import com.glueck.app.core.auth.CareRole
+import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.UserSession
 import com.glueck.app.core.contracts.AccessChangedEvent
 import com.glueck.app.core.contracts.AccessChecker
@@ -229,6 +230,62 @@ class WidgetSnapshotBuilderTest {
 
         val deniedRoute = verifier.verify(PendingWidgetOpen(42, ScreenId.S12, "p-owned", "u-owner"))
         assertEquals(ScreenId.S13, deniedRoute?.screenId)
+
+        val blockedSensitive = verifier.verify(PendingWidgetOpen(42, ScreenId.S16, "p-owned", "u-owner"))
+        assertNull(blockedSensitive)
+    }
+
+    @Test
+    fun coordinatorWipesOnLogoutAndStillPushesRefreshOnReLoginWithEmptyConfigs() = runTest {
+        val sessionFlow = MutableStateFlow(ownerSession)
+        val fakeAuth = object : AuthRepository {
+            override val currentSession: StateFlow<UserSession> = sessionFlow
+            override suspend fun signInDemo(role: CareRole) = Result.success(ownerSession)
+            override suspend fun signOut(): Result<Unit> = Result.success(Unit)
+            override suspend fun setActiveProfile(profileId: String): Result<Unit> = Result.success(Unit)
+            override suspend fun setActiveProfileFor(uid: String, profileId: String): Result<Unit> = Result.success(Unit)
+        }
+        val store = InMemoryWidgetConfigStore()
+        var pushCount = 0
+        var cancelCount = 0
+        val refresher = object : WidgetSurfaceRefresher {
+            override suspend fun pushUpdateToAllWidgets() {
+                pushCount++
+            }
+        }
+        val scheduler = object : WidgetRefreshScheduler {
+            override fun enqueueImmediate() = Unit
+            override fun enqueuePeriodic() = Unit
+            override fun cancelAll() {
+                cancelCount++
+            }
+        }
+        val coordinator = GlueckWidgetCoordinator(
+            authRepository = fakeAuth,
+            configStore = store,
+            snapshotBuilder = builder(),
+            surfaceRefresher = refresher,
+            scheduler = scheduler,
+            cleanupRegistry = SessionCleanupRegistry(),
+        )
+        store.saveConfiguration(
+            WidgetConfiguration(
+                appWidgetId = 99,
+                accountId = "u-owner",
+                profileId = "p-owned",
+                profileDisplayName = "Nguyễn Minh Anh",
+                layoutStyle = WidgetLayoutStyle.WIDE,
+            ),
+        )
+        coordinator.wipeAllWidgetsOnLogout()
+        assertEquals(1, cancelCount)
+        assertEquals(1, pushCount)
+        assertTrue(store.getAllConfigurations().isEmpty())
+
+        // Re-login with empty configs must still push update so Glance transitions to NEEDS_CONFIG.
+        sessionFlow.value = ownerSession
+        coordinator.refreshAllWidgets()
+        assertEquals(2, pushCount)
     }
 
     @Test

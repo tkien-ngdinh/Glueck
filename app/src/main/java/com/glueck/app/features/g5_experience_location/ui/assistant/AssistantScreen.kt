@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -121,9 +122,10 @@ fun AssistantRoute(
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val voiceLanguageTag = remember {
+    val voiceLanguageTag = remember(configuration) {
         val locale = AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault()
         if (locale.language.equals("en", ignoreCase = true)) "en-US" else "vi-VN"
     }
