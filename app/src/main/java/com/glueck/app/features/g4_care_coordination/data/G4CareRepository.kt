@@ -249,6 +249,47 @@ interface G4CareRepository {
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     ): Result<CareHandoffItem>
 
+    /** Sends an append-only handoff linked to structured real source IDs (C04/ContactAttempt/C07). */
+    suspend fun createAndSendHandoff(
+        profileId: String,
+        authorName: String,
+        summary: String,
+        sourceReference: String,
+        attachedSourceIds: List<String>,
+    ): Result<CareHandoffItem> = createAndSendHandoff(profileId, authorName, summary, sourceReference)
+
+    /** Observes append-only C09 contact attempts for [profileId]. */
+    fun observeContactAttempts(profileId: String): Flow<List<ContactAttemptItem>> = emptyFlow()
+
+    /** Records an append-only C09 contact attempt (distinguishing system call metadata vs user note). */
+    suspend fun recordContactAttempt(
+        profileId: String,
+        channel: ContactAttemptChannel,
+        outcome: ContactAttemptOutcome,
+        contactedName: String,
+        summary: String,
+        actorName: String,
+        isSystemMetadata: Boolean = false,
+    ): Result<ContactAttemptItem> =
+        Result.failure(ContractError.NotFound("Contact attempts not configured"))
+
+    /** Observes recorded C09-T06 overdue follow-up events for [profileId]. */
+    fun observeFollowUpEvents(profileId: String): Flow<List<FollowUpEventItem>> = emptyFlow()
+
+    /**
+     * Atomically records an idempotent C09-T06 overdue follow-up event keyed by [eventId].
+     * When [eventId] already exists, returns `newlyCreated = false` without writing a duplicate.
+     */
+    suspend fun recordTaskFollowUpEvent(
+        profileId: String,
+        taskId: String,
+        taskTitle: String,
+        assigneeName: String,
+        overdueMinutes: Long,
+        eventId: String,
+    ): Result<FollowUpRecordResult> =
+        Result.failure(ContractError.NotFound("Follow-up events not configured"))
+
     // S10 & C10 Support Engagements, Atomic Shift Lock & Community Events
     fun observeEngagements(
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
@@ -483,6 +524,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
 
     private val tasksFlow = MutableStateFlow(seedTasks())
     private val handoffsFlow = MutableStateFlow(seedHandoffs())
+    private val contactAttemptsFlow = MutableStateFlow(seedContactAttempts())
+    private val followUpEventsFlow = MutableStateFlow<List<FollowUpEventItem>>(emptyList())
     private val engagementsFlow = MutableStateFlow(seedEngagements())
     private val shiftsFlow = MutableStateFlow(seedShifts())
     private val supportEventsFlow = MutableStateFlow(seedSupportEvents())
@@ -549,6 +592,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         authorName: String,
         summary: String,
         sourceReference: String,
+    ): Result<CareHandoffItem> = createAndSendHandoff(
+        profileId = profileId,
+        authorName = authorName,
+        summary = summary,
+        sourceReference = sourceReference,
+        attachedSourceIds = emptyList(),
+    )
+
+    override suspend fun createAndSendHandoff(
+        profileId: String,
+        authorName: String,
+        summary: String,
+        sourceReference: String,
+        attachedSourceIds: List<String>,
     ): Result<CareHandoffItem> = mutex.withLock {
         val trimmedSummary = summary.trim()
         if (profileId.isBlank() || trimmedSummary.isEmpty()) {
@@ -559,11 +616,80 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             profileId = profileId,
             authorName = authorName,
             summary = trimmedSummary,
-            sourceReference = sourceReference.ifBlank { "C09-manual" },
+            sourceReference = sourceReference.ifBlank { "C09" },
             status = HandoffStatus.SENT,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            attachedSourceIds = attachedSourceIds.distinct(),
         )
         handoffsFlow.value = listOf(item) + handoffsFlow.value
         Result.success(item)
+    }
+
+    override fun observeContactAttempts(profileId: String): Flow<List<ContactAttemptItem>> =
+        contactAttemptsFlow.map { list -> list.filter { it.profileId == profileId } }
+
+    override suspend fun recordContactAttempt(
+        profileId: String,
+        channel: ContactAttemptChannel,
+        outcome: ContactAttemptOutcome,
+        contactedName: String,
+        summary: String,
+        actorName: String,
+        isSystemMetadata: Boolean,
+    ): Result<ContactAttemptItem> = mutex.withLock {
+        val trimmedSummary = summary.trim()
+        if (profileId.isBlank() || trimmedSummary.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Contact summary must not be blank"))
+        }
+        val now = System.currentTimeMillis()
+        val item = ContactAttemptItem(
+            attemptId = "contact-${idCounter.incrementAndGet()}",
+            profileId = profileId,
+            channel = channel,
+            outcome = outcome,
+            contactedName = contactedName.trim().ifBlank { "Người thân" },
+            summary = trimmedSummary.take(500),
+            actorName = actorName.trim().ifBlank { "Người chăm sóc" },
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+            isSystemMetadata = isSystemMetadata,
+        )
+        contactAttemptsFlow.value = listOf(item) + contactAttemptsFlow.value
+        Result.success(item)
+    }
+
+    override fun observeFollowUpEvents(profileId: String): Flow<List<FollowUpEventItem>> =
+        followUpEventsFlow.map { list -> list.filter { it.profileId == profileId } }
+
+    override suspend fun recordTaskFollowUpEvent(
+        profileId: String,
+        taskId: String,
+        taskTitle: String,
+        assigneeName: String,
+        overdueMinutes: Long,
+        eventId: String,
+    ): Result<FollowUpRecordResult> = mutex.withLock {
+        if (profileId.isBlank() || taskId.isBlank() || eventId.isBlank()) {
+            return@withLock Result.failure(ContractError.Forbidden("Invalid follow-up event parameters"))
+        }
+        val existing = followUpEventsFlow.value.firstOrNull {
+            it.profileId == profileId && it.eventId == eventId
+        }
+        if (existing != null) {
+            return@withLock Result.success(FollowUpRecordResult(event = existing, newlyCreated = false))
+        }
+        val created = FollowUpEventItem(
+            eventId = eventId,
+            profileId = profileId,
+            taskId = taskId,
+            taskTitle = taskTitle.trim(),
+            assigneeName = assigneeName.trim().ifBlank { "—" },
+            overdueMinutes = overdueMinutes.coerceAtLeast(0L),
+            triggeredByAccountId = FakeAccessChecker.ACTOR_OWNER,
+            createdAtEpochMillis = System.currentTimeMillis(),
+        )
+        followUpEventsFlow.value = listOf(created) + followUpEventsFlow.value
+        Result.success(FollowUpRecordResult(event = created, newlyCreated = true))
     }
 
     override suspend fun acknowledgeHandoff(
@@ -1498,6 +1624,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             scheduledTimeLabel = "20:00",
             sourceLabel = "C10 #01",
             status = CareTaskStatus.IN_PROGRESS,
+        ),
+    )
+
+    private fun seedContactAttempts(): List<ContactAttemptItem> = listOf(
+        ContactAttemptItem(
+            attemptId = "contact-01",
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            channel = ContactAttemptChannel.C11_CALL,
+            outcome = ContactAttemptOutcome.CONNECTED,
+            contactedName = "Chị Lan",
+            summary = "Trao đổi lịch tái khám và giấy tờ mang theo",
+            actorName = "Cô Mai",
+            recordedAtLabel = "09:10",
+            recordedAtEpochMillis = System.currentTimeMillis(),
+            isSystemMetadata = false,
         ),
     )
 

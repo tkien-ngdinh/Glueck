@@ -2176,4 +2176,34 @@ trước khi chuyển ca.</string>
     <string name="g1_s18_dial">Gọi điện thoại</string>
     <string name="g1_s18_location_denied">Chưa được cấp quyền vị trí. Yêu cầu vẫn gửi được mà không kèm vị trí.</string>
     <string name="g4_s02_audit_today">Hôm nay, %1$s</string>
+    <!-- T132 C09 source-backed handoff & overdue follow-up -->
+    <string name="g4_s09_btn_open_composer">Bàn giao ca</string>
+    <string name="g4_s09_hero_default_caregiver">Nhóm chăm sóc</string>
+    <string name="g4_s09_hero_dynamic_title">%1$s đang phụ trách (%2$d/%3$d việc xong)</string>
+    <string name="g4_s09_feed_empty">Chưa có hoạt động chăm sóc nào hôm nay.</string>
+    <string name="g4_s09_overdue_badge">Quá giờ · chưa phản hồi</string>
+    <string name="g4_s09_overdue_meta">Hạn %1$s · Phụ trách: %2$s · Trễ %3$d phút</string>
+    <string name="g4_s09_btn_escalate_followup">Nhắc đầu mối</string>
+    <string name="g4_s09_btn_escalated">Đã nhắc đầu mối</string>
+    <string name="g4_s09_overdue_hint">Gửi nhắc tức thời tới người trực</string>
+    <string name="g4_s09_composer_title">Soạn bàn giao</string>
+    <string name="g4_s09_composer_subtitle">Chọn nguồn dữ liệu thật (%1$d/%2$d đang chọn)</string>
+    <string name="g4_s09_no_sources_available">Chưa có nguồn C04/C07/Liên hệ nào được cấp quyền đọc.</string>
+    <string name="g4_s09_source_badge_readonly">Chỉ đọc</string>
+    <string name="g4_s09_source_badge_selected">Đã chọn</string>
+    <string name="g4_s09_source_badge_optional">Tùy chọn</string>
+    <string name="g4_s09_preview_title">Xem trước bàn giao</string>
+    <string name="g4_s09_badge_append_only">Chỉ bổ sung</string>
+    <string name="g4_s09_preview_source_pill">Nguồn: %1$s</string>
+    <string name="g4_s09_preview_empty">Chọn ít nhất một nguồn hoặc nhập ghi chú bàn giao bên dưới.</string>
+    <string name="g4_s09_composer_note_placeholder">Thêm ghi chú bàn giao (tùy chọn)...</string>
+    <string name="g4_s09_composer_immutable_footer">Sau khi gửi, nội dung gốc được khóa — chỉ cho phép ghi bổ sung.</string>
+    <string name="g4_s09_btn_choose_sources">Chọn nguồn thật &amp; xem trước</string>
+    <string name="g4_s09_contact_section_title">Nhật ký liên hệ chăm sóc</string>
+    <string name="g4_s09_contact_name_label">Người đã liên hệ</string>
+    <string name="g4_s09_contact_summary_label">Nội dung đã trao đổi</string>
+    <string name="g4_s09_btn_record_contact">Lưu nhật ký liên hệ</string>
+    <string name="g4_s09_msg_contact_recorded">Đã lưu nhật ký liên hệ mới.</string>
+    <string name="g4_s09_msg_followup_sent">Đã ghi sự kiện quá hạn và gửi nhắc tới đầu mối.</string>
+    <string name="g4_s09_msg_followup_already_sent">Đã gửi nhắc quá hạn cho việc này hôm nay.</string>
 </resources>

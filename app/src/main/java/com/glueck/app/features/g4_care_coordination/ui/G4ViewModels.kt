@@ -11,6 +11,20 @@ import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.MedicationSummaryProvider
+import com.glueck.app.core.contracts.SourceRef
+import com.glueck.app.core.contracts.SourceType
+import com.glueck.app.core.contracts.TimelineAdapter
+import com.glueck.app.core.contracts.TimelineEvent
+import com.glueck.app.features.g4_care_coordination.data.C09CareCoordinationLogic
+import com.glueck.app.features.g4_care_coordination.data.CareTaskStatus
+import com.glueck.app.features.g4_care_coordination.data.ContactAttemptChannel
+import com.glueck.app.features.g4_care_coordination.data.ContactAttemptItem
+import com.glueck.app.features.g4_care_coordination.data.ContactAttemptOutcome
+import com.glueck.app.features.g4_care_coordination.data.FollowUpEventItem
+import com.glueck.app.features.g4_care_coordination.data.HandoffSourceKind
+import com.glueck.app.features.g4_care_coordination.data.HandoffSourceOption
 import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
@@ -495,6 +509,12 @@ class S02AccessSharingViewModel internal constructor(
 // S09: Care Tasks & Append-Only Handoffs (C09)
 // ============================================================================
 
+data class S09OverdueTaskItem(
+    val task: CareTaskItem,
+    val overdueMinutes: Long,
+    val followUpNotified: Boolean,
+)
+
 data class S09UiState(
     val profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     val currentActorDisplayName: String = "",
@@ -510,16 +530,81 @@ data class S09UiState(
     val newEventDetail: String = "",
     val addendumDrafts: Map<String, String> = emptyMap(),
     val feedback: G4FeedbackMessage? = null,
-)
+    val contactAttempts: List<ContactAttemptItem> = emptyList(),
+    val followUpEvents: List<FollowUpEventItem> = emptyList(),
+    val overdueTasks: List<S09OverdueTaskItem> = emptyList(),
+    val availableHandoffSources: List<HandoffSourceOption> = emptyList(),
+    val selectedHandoffSourceIds: Set<String> = emptySet(),
+    val newContactName: String = "",
+    val newContactSummary: String = "",
+    val canWrite: Boolean = true,
+    val clockEpochMillis: Long = System.currentTimeMillis(),
+) {
+    /** Selected real sources in display order for live handoff preview. */
+    val selectedHandoffSources: List<HandoffSourceOption>
+        get() = availableHandoffSources.filter { it.sourceId in selectedHandoffSourceIds }
+
+    /** Computed preview `(sourceReference, previewBody)` shown before sending a handoff. */
+    val handoffPreview: Pair<String, String>
+        get() = C09CareCoordinationLogic.buildHandoffPreview(selectedHandoffSources, newHandoffSummary)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class S09CareTasksHandoffViewModel @Inject constructor(
+class S09CareTasksHandoffViewModel internal constructor(
     private val repository: G4CareRepository,
-    private val authRepository: AuthRepository,
+    private val authRepository: AuthRepository?,
     private val accessRepository: G4AccessManagementRepository,
+    private val accessChecker: AccessChecker?,
+    private val medicationSummaryProvider: MedicationSummaryProvider?,
+    private val healthTimelineQuery: HealthTimelineQuery?,
+    private val timelineAdapter: TimelineAdapter?,
+    private val backendPushDispatcher: GlueckBackendPushDispatcher?,
     savedStateHandle: SavedStateHandle,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository,
+        accessRepository: G4AccessManagementRepository,
+        accessChecker: AccessChecker,
+        medicationSummaryProvider: MedicationSummaryProvider,
+        healthTimelineQuery: HealthTimelineQuery,
+        timelineAdapter: TimelineAdapter,
+        backendPushDispatcher: GlueckBackendPushDispatcher,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        accessChecker = accessChecker,
+        medicationSummaryProvider = medicationSummaryProvider,
+        healthTimelineQuery = healthTimelineQuery,
+        timelineAdapter = timelineAdapter,
+        backendPushDispatcher = backendPushDispatcher,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
+
+    internal constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository,
+        accessRepository: G4AccessManagementRepository,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        accessChecker = null,
+        medicationSummaryProvider = null,
+        healthTimelineQuery = null,
+        timelineAdapter = null,
+        backendPushDispatcher = null,
+        savedStateHandle = savedStateHandle,
+        clock = System::currentTimeMillis,
+    )
 
     internal constructor(
         repository: G4CareRepository,
@@ -535,17 +620,19 @@ class S09CareTasksHandoffViewModel @Inject constructor(
     private val profileId: String =
         savedStateHandle.get<String>("profileId") ?: FakeAccessChecker.DEFAULT_PROFILE_ID
 
-    private val draftState = MutableStateFlow(S09UiState(profileId = profileId))
+    private val draftState = MutableStateFlow(S09UiState(profileId = profileId, clockEpochMillis = clock()))
+    private val externalSourcesState = MutableStateFlow<List<HandoffSourceOption>>(emptyList())
+    private val canWriteState = MutableStateFlow(true)
 
-    private val sessionKeyFlow = authRepository.currentSession
-        .map { if (it.isSignedIn) it.uid else "" }
+    private val sessionKeyFlow = (authRepository?.currentSession ?: MutableStateFlow(null))
+        .map { if (it?.isSignedIn == true) it.uid else "" }
         .distinctUntilChanged()
 
     private val tasksFlow = sessionKeyFlow.flatMapLatest {
         flow {
             draftState.update { it.copy(feedback = null) }
-            val session = authRepository.currentSession.value
-            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+            val session = authRepository?.currentSession?.value
+            if (session?.isSignedIn == true && session.defaultRole == CareRole.OWNER) {
                 accessRepository.ensureOwnerProfileExists(profileId)
             }
             emitAll(
@@ -559,8 +646,8 @@ class S09CareTasksHandoffViewModel @Inject constructor(
 
     private val handoffsFlow = sessionKeyFlow.flatMapLatest {
         flow {
-            val session = authRepository.currentSession.value
-            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+            val session = authRepository?.currentSession?.value
+            if (session?.isSignedIn == true && session.defaultRole == CareRole.OWNER) {
                 accessRepository.ensureOwnerProfileExists(profileId)
             }
             emitAll(
@@ -572,12 +659,20 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
+    private val contactAttemptsFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeContactAttempts(profileId).catch { emit(emptyList()) }
+    }
+
+    private val followUpEventsFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeFollowUpEvents(profileId).catch { emit(emptyList()) }
+    }
+
     private val activeHelperEngagementId = MutableStateFlow<String?>(null)
 
     private val supportEventsFlow = sessionKeyFlow.flatMapLatest { uid ->
         flow {
-            val session = authRepository.currentSession.value
-            if (session.isSignedIn && session.defaultRole == CareRole.OWNER) {
+            val session = authRepository?.currentSession?.value
+            if (session?.isSignedIn == true && session.defaultRole == CareRole.OWNER) {
                 accessRepository.ensureOwnerProfileExists(profileId)
             }
             val scopedEngagementId = resolveScopedEngagementId(uid)
@@ -587,6 +682,97 @@ class S09CareTasksHandoffViewModel @Inject constructor(
                     emit(emptyList())
                 },
             )
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            sessionKeyFlow.collect {
+                refreshPermissionsAndSources()
+            }
+        }
+    }
+
+    /** Refreshes write authorization and read-only cross-domain handoff sources (C04 + C07). */
+    fun refreshPermissionsAndSources() {
+        viewModelScope.launch {
+            val session = authRepository?.currentSession?.value
+            val actorId = if (authRepository == null) {
+                FakeAccessChecker.ACTOR_OWNER
+            } else {
+                session?.takeIf { it.isSignedIn }?.uid.orEmpty()
+            }
+            val writeAllowed = when {
+                session?.isSignedIn == true && session.defaultRole == CareRole.VIEW_ONLY -> false
+                accessChecker != null -> runCatching {
+                    accessChecker.checkAccess(
+                        actorId = actorId,
+                        profileId = profileId,
+                        scope = CareScope.CARE_TASKS_HANDOFF,
+                        action = CareAction.WRITE,
+                        engagementId = activeHelperEngagementId.value,
+                    ).isSuccess
+                }.getOrDefault(false)
+                else -> true
+            }
+            canWriteState.value = writeAllowed
+
+            val loaded = mutableListOf<HandoffSourceOption>()
+            val now = clock()
+            // 1. Read-only Medication C04 reference (never writes medication intake from C09)
+            medicationSummaryProvider?.let { provider ->
+                val meds = runCatching { provider.currentMedications(profileId).getOrNull() }.getOrNull()
+                val firstMed = meds?.items?.firstOrNull()
+                if (firstMed != null) {
+                    val strength = firstMed.product.strengthText?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                    val takenLabel = firstMed.lastRecordedIntake?.let { intake ->
+                        "${C09CareCoordinationLogic.formatHourMinute(intake.recordedAtEpochMillis)} · Đã xác nhận uống"
+                    } ?: (firstMed.doseText?.takeIf { it.isNotBlank() } ?: "Đang dùng theo hồ sơ C04")
+                    val refId = firstMed.lastRecordedIntake?.occurrenceId ?: firstMed.medicationId
+                    loaded += HandoffSourceOption(
+                        sourceId = "c04:${firstMed.medicationId}",
+                        kind = HandoffSourceKind.MEDICATION_C04,
+                        title = "Thuốc C04 (chỉ đọc)",
+                        subtitle = "${firstMed.product.displayName}$strength · $takenLabel",
+                        referenceCode = "C04 #$refId",
+                        readOnlyBadge = true,
+                    )
+                }
+            }
+            // 2. Read-only Health Summary C07 (last 48 hours)
+            healthTimelineQuery?.let { query ->
+                val snap = runCatching {
+                    query.healthTimeline(
+                        profileId = profileId,
+                        fromInclusiveEpochMillis = now - 48L * 3_600_000L,
+                        untilExclusiveEpochMillis = now + 3_600_000L,
+                    ).getOrNull()
+                }.getOrNull()
+                val latest = snap?.entries?.take(2).orEmpty()
+                if (latest.isNotEmpty()) {
+                    val summaryLine = latest.joinToString(" · ") { entry ->
+                        val unit = entry.unit?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                        "${entry.label} ${entry.recordedValue}$unit"
+                    }
+                    val revTag = snap?.revision?.let { "v$it" } ?: latest.first().source.sourceId.take(8)
+                    loaded += HandoffSourceOption(
+                        sourceId = "c07:${latest.first().source.sourceId}",
+                        kind = HandoffSourceKind.HEALTH_SUMMARY_C07,
+                        title = "Chỉ số sức khỏe C07",
+                        subtitle = "$summaryLine · ${C09CareCoordinationLogic.formatHourMinute(latest.first().occurredAtEpochMillis)}",
+                        referenceCode = "C07 #$revTag",
+                        readOnlyBadge = false,
+                    )
+                }
+            }
+            externalSourcesState.value = loaded
+            draftState.update { current ->
+                if (current.selectedHandoffSourceIds.isEmpty() && loaded.isNotEmpty()) {
+                    current.copy(selectedHandoffSourceIds = loaded.map { it.sourceId }.toSet())
+                } else {
+                    current
+                }
+            }
         }
     }
 
@@ -602,24 +788,74 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         return activeGrant?.engagementId
     }
 
-    val uiState: StateFlow<S09UiState> = combine(
+    private val coreStreamsFlow = combine(
         tasksFlow,
         handoffsFlow,
         supportEventsFlow,
-        authRepository.currentSession,
+        contactAttemptsFlow,
+        followUpEventsFlow,
+    ) { tasks, handoffs, supportEvents, contacts, followUps ->
+        S09StreamsBundle(tasks, handoffs, supportEvents, contacts, followUps)
+    }
+
+    private val metaStreamsFlow = combine(
+        externalSourcesState,
+        canWriteState,
+        authRepository?.currentSession ?: MutableStateFlow(null),
         draftState,
-    ) { tasks, handoffs, supportEvents, session, local ->
-        local.copy(
-            currentActorDisplayName = if (session.isSignedIn) session.displayName else "",
-            currentActorRole = if (session.isSignedIn) session.defaultRole else null,
-            tasks = tasks,
-            handoffs = handoffs,
-            supportEvents = supportEvents,
+    ) { extSources, canWrite, session, local ->
+        S09MetaBundle(extSources, canWrite, session, local)
+    }
+
+    val uiState: StateFlow<S09UiState> = combine(
+        coreStreamsFlow,
+        metaStreamsFlow,
+    ) { streams, meta ->
+        val now = clock()
+        val contactSources = streams.contacts.take(2).map { attempt ->
+            HandoffSourceOption(
+                sourceId = "contact:${attempt.attemptId}",
+                kind = HandoffSourceKind.CONTACT_ATTEMPT,
+                title = "Nhật ký liên hệ",
+                subtitle = "${attempt.contactedName} · ${attempt.recordedAtLabel} · ${attempt.summary}",
+                referenceCode = "Contact #${attempt.attemptId.takeLast(6)}",
+                readOnlyBadge = attempt.isSystemMetadata,
+            )
+        }
+        val combinedSources = buildList {
+            meta.externalSources.filter { it.kind == HandoffSourceKind.MEDICATION_C04 }.forEach(::add)
+            contactSources.forEach(::add)
+            meta.externalSources.filter { it.kind == HandoffSourceKind.HEALTH_SUMMARY_C07 }.forEach(::add)
+        }
+        val notifiedIds = streams.followUps.map { it.eventId }.toSet()
+        val overdue = streams.tasks.mapNotNull { task ->
+            val mins = C09CareCoordinationLogic.computeOverdueMinutes(task, now) ?: return@mapNotNull null
+            val expectedEventId = C09CareCoordinationLogic.buildFollowUpEventId(task.taskId, now)
+            S09OverdueTaskItem(
+                task = task,
+                overdueMinutes = mins,
+                followUpNotified = expectedEventId in notifiedIds,
+            )
+        }
+        val validSourceIds = combinedSources.map { it.sourceId }.toSet()
+        meta.local.copy(
+            currentActorDisplayName = if (meta.session?.isSignedIn == true) meta.session.displayName else "",
+            currentActorRole = if (meta.session?.isSignedIn == true) meta.session.defaultRole else null,
+            tasks = streams.tasks,
+            handoffs = streams.handoffs,
+            supportEvents = streams.supportEvents,
+            contactAttempts = streams.contacts,
+            followUpEvents = streams.followUps,
+            overdueTasks = overdue,
+            availableHandoffSources = combinedSources,
+            selectedHandoffSourceIds = meta.local.selectedHandoffSourceIds.intersect(validSourceIds),
+            canWrite = meta.canWrite,
+            clockEpochMillis = now,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = S09UiState(profileId = profileId),
+        initialValue = S09UiState(profileId = profileId, clockEpochMillis = clock()),
     )
 
     fun onNewTaskTitleChanged(value: String) =
@@ -634,13 +870,75 @@ class S09CareTasksHandoffViewModel @Inject constructor(
     fun onNewHandoffSummaryChanged(value: String) =
         draftState.update { it.copy(newHandoffSummary = value, feedback = null) }
 
+    fun onToggleHandoffSource(sourceId: String) =
+        draftState.update { current ->
+            val next = if (sourceId in current.selectedHandoffSourceIds) {
+                current.selectedHandoffSourceIds - sourceId
+            } else {
+                current.selectedHandoffSourceIds + sourceId
+            }
+            current.copy(selectedHandoffSourceIds = next, feedback = null)
+        }
+
+    fun onNewContactNameChanged(value: String) =
+        draftState.update { it.copy(newContactName = value, feedback = null) }
+
+    fun onNewContactSummaryChanged(value: String) =
+        draftState.update { it.copy(newContactSummary = value, feedback = null) }
+
     fun onAddendumDraftChanged(handoffId: String, value: String) =
         draftState.update {
             it.copy(addendumDrafts = it.addendumDrafts + (handoffId to value), feedback = null)
         }
 
+    /** Records an append-only C09 contact attempt and selects it for handoff reference. */
+    fun recordContactAttempt(
+        channel: ContactAttemptChannel = ContactAttemptChannel.PHONE_CALL,
+        outcome: ContactAttemptOutcome = ContactAttemptOutcome.CONNECTED,
+        actorName: String = resolvedActorName("Người chăm sóc"),
+    ) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val draft = draftState.value
+        if (draft.newContactSummary.trim().isEmpty()) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_err_blank_note, isError = true)) }
+            return
+        }
+        viewModelScope.launch {
+            repository.recordContactAttempt(
+                profileId = profileId,
+                channel = channel,
+                outcome = outcome,
+                contactedName = draft.newContactName,
+                summary = draft.newContactSummary,
+                actorName = actorName,
+                isSystemMetadata = false,
+            ).fold(
+                onSuccess = { attempt ->
+                    draftState.update {
+                        it.copy(
+                            newContactName = "",
+                            newContactSummary = "",
+                            selectedHandoffSourceIds = it.selectedHandoffSourceIds + "contact:${attempt.attemptId}",
+                            feedback = G4FeedbackMessage(R.string.g4_s09_msg_contact_recorded),
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
+        }
+    }
+
     /** Creates and assigns a new care task persisted in [repository]. */
     fun createTask() {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val draft = draftState.value
         if (draft.newTaskTitle.trim().isEmpty()) {
             draftState.update {
@@ -673,11 +971,22 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
-    fun advanceTask(taskId: String, actorName: String = resolvedActorName("Quỳnh")) {
+    fun advanceTask(taskId: String, actorName: String = resolvedActorName("Người chăm sóc")) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         viewModelScope.launch {
             repository.advanceTaskStatus(taskId, actorName, profileId).fold(
-                onSuccess = {
+                onSuccess = { updated ->
                     draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_task_updated)) }
+                    if (updated.status == CareTaskStatus.DONE) {
+                        publishCareTimelineBestEffort(
+                            sourceId = updated.taskId,
+                            sourceRevision = 2L,
+                            summary = "Hoàn thành việc chăm sóc: ${updated.title}",
+                        )
+                    }
                 },
                 onFailure = { error ->
                     draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -686,17 +995,85 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
-    fun sendNewHandoff(authorName: String = resolvedActorName("Quỳnh")) {
-        val summary = draftState.value.newHandoffSummary
+    /**
+     * Triggers an idempotent C09-T06 follow-up escalation for an overdue unresponded task and
+     * dispatches a Zero-PHI T02b push (`HELP_REQUEST_UNCLAIMED`) to the profile point-of-contact.
+     */
+    fun triggerTaskFollowUp(taskId: String) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val state = uiState.value
+        val overdueItem = state.overdueTasks.firstOrNull { it.task.taskId == taskId }
+            ?: state.tasks.firstOrNull { it.taskId == taskId }?.let { task ->
+                val mins = C09CareCoordinationLogic.computeOverdueMinutes(task, clock()) ?: return
+                S09OverdueTaskItem(task = task, overdueMinutes = mins, followUpNotified = false)
+            }
+            ?: return
+        val now = clock()
+        val eventId = C09CareCoordinationLogic.buildFollowUpEventId(overdueItem.task.taskId, now)
         viewModelScope.launch {
-            repository.createAndSendHandoff(profileId, authorName, summary, "C09").fold(
-                onSuccess = {
+            repository.recordTaskFollowUpEvent(
+                profileId = profileId,
+                taskId = overdueItem.task.taskId,
+                taskTitle = overdueItem.task.title,
+                assigneeName = overdueItem.task.assigneeName,
+                overdueMinutes = overdueItem.overdueMinutes,
+                eventId = eventId,
+            ).fold(
+                onSuccess = { recorded ->
+                    if (recorded.newlyCreated) {
+                        dispatchFollowUpPushBestEffort(recorded.event)
+                        draftState.update {
+                            it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_followup_sent))
+                        }
+                    } else {
+                        draftState.update {
+                            it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_followup_already_sent))
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
+                },
+            )
+        }
+    }
+
+    fun sendNewHandoff(authorName: String = resolvedActorName("Người chăm sóc")) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val currentUi = uiState.value
+        val selectedSources = currentUi.selectedHandoffSources
+        val (sourceRef, builtSummary) = C09CareCoordinationLogic.buildHandoffPreview(
+            selectedSources = selectedSources,
+            customNote = draftState.value.newHandoffSummary,
+        )
+        val finalSummary = builtSummary.ifBlank { draftState.value.newHandoffSummary.trim() }
+        val attachedIds = selectedSources.map { it.sourceId }
+        viewModelScope.launch {
+            repository.createAndSendHandoff(
+                profileId = profileId,
+                authorName = authorName,
+                summary = finalSummary,
+                sourceReference = sourceRef,
+                attachedSourceIds = attachedIds,
+            ).fold(
+                onSuccess = { created ->
                     draftState.update {
                         it.copy(
                             newHandoffSummary = "",
                             feedback = G4FeedbackMessage(R.string.g4_s09_msg_handoff_sent),
                         )
                     }
+                    publishCareTimelineBestEffort(
+                        sourceId = created.handoffId,
+                        sourceRevision = 1L,
+                        summary = "Bàn giao chăm sóc ($sourceRef): ${created.summary.take(120)}",
+                    )
                 },
                 onFailure = { error ->
                     draftState.update {
@@ -707,11 +1084,20 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
-    fun acknowledgeHandoff(handoffId: String, receiverName: String = resolvedActorName("Cô Mai")) {
+    fun acknowledgeHandoff(handoffId: String, receiverName: String = resolvedActorName("Người tiếp ca")) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         viewModelScope.launch {
             repository.acknowledgeHandoff(handoffId, receiverName, profileId).fold(
-                onSuccess = {
+                onSuccess = { acked ->
                     draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_s09_msg_handoff_ack)) }
+                    publishCareTimelineBestEffort(
+                        sourceId = acked.handoffId,
+                        sourceRevision = 2L,
+                        summary = "Đã xác nhận bàn giao bởi ${acked.acknowledgedBy ?: receiverName}",
+                    )
                 },
                 onFailure = { error ->
                     draftState.update { it.copy(feedback = mapG4ErrorFeedback(error)) }
@@ -721,7 +1107,11 @@ class S09CareTasksHandoffViewModel @Inject constructor(
     }
 
     /** Appends an immutable addendum line to an existing handoff without modifying original text. */
-    fun appendAddendum(handoffId: String, authorName: String = resolvedActorName("Quỳnh")) {
+    fun appendAddendum(handoffId: String, authorName: String = resolvedActorName("Người chăm sóc")) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val note = draftState.value.addendumDrafts[handoffId].orEmpty()
         viewModelScope.launch {
             repository.appendHandoffAddendum(handoffId, authorName, note, profileId).fold(
@@ -749,7 +1139,11 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         draftState.update { it.copy(newEventDetail = value, feedback = null) }
 
     /** Appends a C10 community/coordination event visible under C02 permissions. */
-    fun postCommunityEvent(actorName: String = resolvedActorName("Quỳnh")) {
+    fun postCommunityEvent(actorName: String = resolvedActorName("Người chăm sóc")) {
+        if (!canWriteState.value) {
+            draftState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val draft = draftState.value
         if (draft.newEventTitle.trim().isEmpty()) {
             draftState.update {
@@ -758,7 +1152,7 @@ class S09CareTasksHandoffViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val uid = authRepository.currentSession.value.uid
+            val uid = authRepository?.currentSession?.value?.uid.orEmpty()
             val scopedEngagementId = activeHelperEngagementId.value ?: resolveScopedEngagementId(uid)
             repository.postSupportEvent(
                 profileId = profileId,
@@ -784,10 +1178,82 @@ class S09CareTasksHandoffViewModel @Inject constructor(
         }
     }
 
-    private fun resolvedActorName(fallback: String): String {
-        val session = authRepository.currentSession.value
-        return if (session.isSignedIn && session.displayName.isNotBlank()) session.displayName else fallback
+    private suspend fun dispatchFollowUpPushBestEffort(event: FollowUpEventItem) {
+        val dispatcher = backendPushDispatcher ?: return
+        val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid.orEmpty()
+        val grants = runCatching { accessRepository.listGrants(profileId, "").getOrDefault(emptyList()) }
+            .getOrDefault(emptyList())
+        val recipients = buildSet {
+            grants.firstOrNull { it.profileId == profileId }?.ownerAccountId
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::add)
+            grants.forEach { grant ->
+                val active = grant.profileId == profileId && grant.status == GrantStatus.ACTIVE
+                val hasScope = CareScope.CARE_TASKS_HANDOFF in grant.scopes || CareScope.SUPPORT_SHIFTS in grant.scopes
+                if (active && hasScope && grant.granteeAccountId.isNotBlank()) {
+                    add(grant.granteeAccountId)
+                }
+            }
+            if (isEmpty()) add(FakeAccessChecker.ACTOR_OWNER)
+            if (size > 1 && sessionUid.isNotBlank()) remove(sessionUid)
+        }.take(20)
+        if (recipients.isEmpty()) return
+        runCatching {
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = recipients,
+                payload = PushEventPayload(
+                    eventId = event.eventId,
+                    type = PushEventType.HELP_REQUEST_UNCLAIMED,
+                    targetRouteId = event.taskId,
+                    genericTitleKey = PushGenericTitleKey.HELP_REQUEST,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                    engagementId = activeHelperEngagementId.value,
+                ),
+            )
+        }
     }
+
+    private suspend fun publishCareTimelineBestEffort(
+        sourceId: String,
+        sourceRevision: Long,
+        summary: String,
+    ) {
+        val adapter = timelineAdapter ?: return
+        runCatching {
+            adapter.publish(
+                TimelineEvent(
+                    targetId = profileId,
+                    scope = CareScope.CARE_TASKS_HANDOFF,
+                    source = SourceRef(SourceType.CARE_TASK, sourceId),
+                    sourceRevision = sourceRevision,
+                    timestampUtcEpochMillis = clock(),
+                    summary = summary.take(160),
+                    engagementId = activeHelperEngagementId.value,
+                ),
+            )
+        }
+    }
+
+    private fun resolvedActorName(fallback: String): String {
+        val session = authRepository?.currentSession?.value
+        return if (session?.isSignedIn == true && session.displayName.isNotBlank()) session.displayName else fallback
+    }
+
+    private data class S09StreamsBundle(
+        val tasks: List<CareTaskItem>,
+        val handoffs: List<CareHandoffItem>,
+        val supportEvents: List<SupportEventItem>,
+        val contacts: List<ContactAttemptItem>,
+        val followUps: List<FollowUpEventItem>,
+    )
+
+    private data class S09MetaBundle(
+        val externalSources: List<HandoffSourceOption>,
+        val canWrite: Boolean,
+        val session: com.glueck.app.core.auth.UserSession?,
+        val local: S09UiState,
+    )
 }
 
 // ============================================================================

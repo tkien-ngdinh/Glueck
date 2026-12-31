@@ -213,6 +213,10 @@ class FirestoreG4CareRepository @Inject constructor(
         )
     }
 
+    /**
+     * Atomically advances a C09 care task inside a Firestore transaction to prevent concurrent
+     * double-claim or stale transition races (#132).
+     */
     override suspend fun advanceTaskStatus(
         taskId: String,
         actorName: String,
@@ -223,32 +227,39 @@ class FirestoreG4CareRepository @Inject constructor(
             .document(profileId)
             .collection(COLLECTION_CARE_TASKS)
             .document(taskId)
-        val snap = ref.get(Source.SERVER).await()
-        if (!snap.exists()) {
-            throw ContractError.NotFound("Task not found: $taskId")
-        }
-        val existing = snap.toCareTaskItem(profileId)?.second
-            ?: throw ContractError.NotFound("Invalid task document: $taskId")
-        val nextStatus = when (existing.status) {
-            CareTaskStatus.PENDING -> CareTaskStatus.CLAIMED
-            CareTaskStatus.CLAIMED -> CareTaskStatus.IN_PROGRESS
-            CareTaskStatus.IN_PROGRESS -> CareTaskStatus.DONE
-            CareTaskStatus.DONE -> CareTaskStatus.DONE
-        }
-        val nextAssignee = if (existing.status == CareTaskStatus.PENDING) {
-            actorName.trim().ifBlank { existing.assigneeName }
-        } else {
-            existing.assigneeName
-        }
-
-        ref.update(
-            mapOf(
-                "status" to nextStatus.name,
-                "assigneeName" to nextAssignee,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
-        existing.copy(status = nextStatus, assigneeName = nextAssignee)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) {
+                throw ContractError.NotFound("Task not found: $taskId")
+            }
+            val existing = snap.toCareTaskItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid task document: $taskId")
+            if (existing.status == CareTaskStatus.DONE) {
+                return@runTransaction existing
+            }
+            val nextStatus = when (existing.status) {
+                CareTaskStatus.PENDING -> CareTaskStatus.CLAIMED
+                CareTaskStatus.CLAIMED -> CareTaskStatus.IN_PROGRESS
+                CareTaskStatus.IN_PROGRESS -> CareTaskStatus.DONE
+                CareTaskStatus.DONE -> CareTaskStatus.DONE
+            }
+            val nextAssignee = if (existing.status == CareTaskStatus.PENDING) {
+                actorName.trim().ifBlank { existing.assigneeName }
+            } else {
+                existing.assigneeName
+            }
+            val nextRevision = (snap.getLong("revision") ?: 1L) + 1L
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to nextStatus.name,
+                    "assigneeName" to nextAssignee,
+                    "revision" to nextRevision,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = nextStatus, assigneeName = nextAssignee)
+        }.await()
     }
 
     override suspend fun createAndSendHandoff(
@@ -256,6 +267,20 @@ class FirestoreG4CareRepository @Inject constructor(
         authorName: String,
         summary: String,
         sourceReference: String,
+    ): Result<CareHandoffItem> = createAndSendHandoff(
+        profileId = profileId,
+        authorName = authorName,
+        summary = summary,
+        sourceReference = sourceReference,
+        attachedSourceIds = emptyList(),
+    )
+
+    override suspend fun createAndSendHandoff(
+        profileId: String,
+        authorName: String,
+        summary: String,
+        sourceReference: String,
+        attachedSourceIds: List<String>,
     ): Result<CareHandoffItem> = runFirestoreOp {
         val uid = requireSignedInUid()
         val trimmedSummary = summary.trim()
@@ -265,6 +290,7 @@ class FirestoreG4CareRepository @Inject constructor(
         val handoffId = "handoff-${UUID.randomUUID()}"
         val resolvedAuthor = authorName.trim().ifBlank { uid }
         val resolvedSource = sourceReference.trim().ifBlank { "C09" }
+        val cleanSourceIds = attachedSourceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         firestore.collection(COLLECTION_PROFILES)
             .document(profileId)
@@ -278,6 +304,7 @@ class FirestoreG4CareRepository @Inject constructor(
                     "authorName" to resolvedAuthor,
                     "summary" to trimmedSummary,
                     "sourceReference" to resolvedSource,
+                    "attachedSourceIds" to cleanSourceIds,
                     "status" to HandoffStatus.SENT.name,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -292,9 +319,15 @@ class FirestoreG4CareRepository @Inject constructor(
             summary = trimmedSummary,
             sourceReference = resolvedSource,
             status = HandoffStatus.SENT,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            attachedSourceIds = cleanSourceIds,
         )
     }
 
+    /**
+     * Atomically acknowledges a C09 handoff inside a Firestore transaction.
+     * Idempotent: once acknowledged, subsequent calls preserve the first receiver (#132).
+     */
     override suspend fun acknowledgeHandoff(
         handoffId: String,
         receiverName: String,
@@ -305,23 +338,28 @@ class FirestoreG4CareRepository @Inject constructor(
             .document(profileId)
             .collection(COLLECTION_HANDOFFS)
             .document(handoffId)
-        val snap = ref.get(Source.SERVER).await()
-        if (!snap.exists()) {
-            throw ContractError.NotFound("Handoff not found: $handoffId")
-        }
-        val existing = snap.toCareHandoffItem(profileId)?.second
-            ?: throw ContractError.NotFound("Invalid handoff document: $handoffId")
         val resolvedReceiver = receiverName.trim().ifBlank { uid }
 
-        ref.update(
-            mapOf(
-                "status" to HandoffStatus.ACKNOWLEDGED.name,
-                "acknowledgedBy" to resolvedReceiver,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
-
-        existing.copy(status = HandoffStatus.ACKNOWLEDGED, acknowledgedBy = resolvedReceiver)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (!snap.exists()) {
+                throw ContractError.NotFound("Handoff not found: $handoffId")
+            }
+            val existing = snap.toCareHandoffItem(profileId)?.second
+                ?: throw ContractError.NotFound("Invalid handoff document: $handoffId")
+            if (existing.status == HandoffStatus.ACKNOWLEDGED && !existing.acknowledgedBy.isNullOrBlank()) {
+                return@runTransaction existing
+            }
+            tx.update(
+                ref,
+                mapOf(
+                    "status" to HandoffStatus.ACKNOWLEDGED.name,
+                    "acknowledgedBy" to resolvedReceiver,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            existing.copy(status = HandoffStatus.ACKNOWLEDGED, acknowledgedBy = resolvedReceiver)
+        }.await()
     }
 
     override suspend fun appendHandoffAddendum(
@@ -372,6 +410,203 @@ class FirestoreG4CareRepository @Inject constructor(
                 createdAtLabel = timeLabel,
             ),
         )
+    }
+
+    override fun observeContactAttempts(profileId: String): Flow<List<ContactAttemptItem>> = callbackFlow {
+        if (profileId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read contact attempts"))
+            return@callbackFlow
+        }
+        val reg = firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection("contact_attempts")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
+                val items = snapshot?.documents?.mapNotNull { doc ->
+                    val summary = doc.getString("summary")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val createdMs = doc.readEpochMillis("createdAt") ?: 0L
+                    val channel = runCatching {
+                        ContactAttemptChannel.valueOf(doc.getString("channel").orEmpty())
+                    }.getOrDefault(ContactAttemptChannel.PHONE_CALL)
+                    val outcome = runCatching {
+                        ContactAttemptOutcome.valueOf(doc.getString("outcome").orEmpty())
+                    }.getOrDefault(ContactAttemptOutcome.CONNECTED)
+                    createdMs to ContactAttemptItem(
+                        attemptId = doc.getString("attemptId") ?: doc.id,
+                        profileId = profileId,
+                        channel = channel,
+                        outcome = outcome,
+                        contactedName = doc.getString("contactedName").orEmpty().ifBlank { "Người thân" },
+                        summary = summary,
+                        actorName = doc.getString("actorName").orEmpty().ifBlank { "—" },
+                        recordedAtLabel = doc.getString("recordedAtLabel")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (createdMs > 0L) formatTimeLabel(createdMs) else "--:--",
+                        recordedAtEpochMillis = createdMs,
+                        isSystemMetadata = doc.getBoolean("isSystemMetadata") ?: false,
+                    )
+                }?.sortedByDescending { it.first }?.map { it.second }.orEmpty()
+                trySend(items)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun recordContactAttempt(
+        profileId: String,
+        channel: ContactAttemptChannel,
+        outcome: ContactAttemptOutcome,
+        contactedName: String,
+        summary: String,
+        actorName: String,
+        isSystemMetadata: Boolean,
+    ): Result<ContactAttemptItem> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        val trimmedSummary = summary.trim().take(500)
+        if (profileId.isBlank() || trimmedSummary.isEmpty()) {
+            throw ContractError.Forbidden("Profile ID and contact summary must not be blank")
+        }
+        val attemptId = "contact-${UUID.randomUUID()}"
+        val resolvedContacted = contactedName.trim().ifBlank { "Người thân" }
+        val resolvedActor = actorName.trim().ifBlank { currentActorDisplayName(uid) }
+        val timeLabel = currentTimeLabel()
+        firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection("contact_attempts")
+            .document(attemptId)
+            .set(
+                mapOf(
+                    "attemptId" to attemptId,
+                    "profileId" to profileId,
+                    "channel" to channel.name,
+                    "outcome" to outcome.name,
+                    "contactedName" to resolvedContacted,
+                    "summary" to trimmedSummary,
+                    "authorAccountId" to uid,
+                    "actorName" to resolvedActor,
+                    "recordedAtLabel" to timeLabel,
+                    "isSystemMetadata" to isSystemMetadata,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            .await()
+        ContactAttemptItem(
+            attemptId = attemptId,
+            profileId = profileId,
+            channel = channel,
+            outcome = outcome,
+            contactedName = resolvedContacted,
+            summary = trimmedSummary,
+            actorName = resolvedActor,
+            recordedAtLabel = timeLabel,
+            recordedAtEpochMillis = System.currentTimeMillis(),
+            isSystemMetadata = isSystemMetadata,
+        )
+    }
+
+    override fun observeFollowUpEvents(profileId: String): Flow<List<FollowUpEventItem>> = callbackFlow {
+        if (profileId.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) {
+            close(ContractError.Unauthenticated("Sign in required to read follow-up events"))
+            return@callbackFlow
+        }
+        val reg = firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection("follow_up_events")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(mapFirestoreError(error))
+                    return@addSnapshotListener
+                }
+                val list = snapshot?.documents?.mapNotNull { doc ->
+                    val taskId = doc.getString("taskId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val createdMs = doc.readEpochMillis("createdAt") ?: 0L
+                    createdMs to FollowUpEventItem(
+                        eventId = doc.getString("eventId") ?: doc.id,
+                        profileId = profileId,
+                        taskId = taskId,
+                        taskTitle = doc.getString("taskTitle").orEmpty(),
+                        assigneeName = doc.getString("assigneeName").orEmpty(),
+                        overdueMinutes = doc.getLong("overdueMinutes") ?: 0L,
+                        triggeredByAccountId = doc.getString("triggeredByAccountId").orEmpty(),
+                        createdAtEpochMillis = createdMs,
+                    )
+                }?.sortedByDescending { it.first }?.map { it.second }.orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun recordTaskFollowUpEvent(
+        profileId: String,
+        taskId: String,
+        taskTitle: String,
+        assigneeName: String,
+        overdueMinutes: Long,
+        eventId: String,
+    ): Result<FollowUpRecordResult> = runFirestoreOp {
+        val uid = requireSignedInUid()
+        if (profileId.isBlank() || taskId.isBlank() || eventId.isBlank()) {
+            throw ContractError.Forbidden("Invalid follow-up event parameters")
+        }
+        val ref = firestore.collection(COLLECTION_PROFILES)
+            .document(profileId)
+            .collection("follow_up_events")
+            .document(eventId)
+        firestore.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (snap.exists()) {
+                val existing = FollowUpEventItem(
+                    eventId = snap.getString("eventId") ?: eventId,
+                    profileId = profileId,
+                    taskId = snap.getString("taskId") ?: taskId,
+                    taskTitle = snap.getString("taskTitle") ?: taskTitle,
+                    assigneeName = snap.getString("assigneeName") ?: assigneeName,
+                    overdueMinutes = snap.getLong("overdueMinutes") ?: overdueMinutes,
+                    triggeredByAccountId = snap.getString("triggeredByAccountId") ?: uid,
+                    createdAtEpochMillis = snap.readEpochMillis("createdAt") ?: System.currentTimeMillis(),
+                )
+                return@runTransaction FollowUpRecordResult(event = existing, newlyCreated = false)
+            }
+            val safeOverdue = overdueMinutes.coerceAtLeast(0L)
+            tx.set(
+                ref,
+                mapOf(
+                    "eventId" to eventId,
+                    "profileId" to profileId,
+                    "taskId" to taskId,
+                    "taskTitle" to taskTitle.trim().take(160),
+                    "assigneeName" to assigneeName.trim().ifBlank { "—" },
+                    "overdueMinutes" to safeOverdue,
+                    "triggeredByAccountId" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            val created = FollowUpEventItem(
+                eventId = eventId,
+                profileId = profileId,
+                taskId = taskId,
+                taskTitle = taskTitle.trim().take(160),
+                assigneeName = assigneeName.trim().ifBlank { "—" },
+                overdueMinutes = safeOverdue,
+                triggeredByAccountId = uid,
+                createdAtEpochMillis = System.currentTimeMillis(),
+            )
+            FollowUpRecordResult(event = created, newlyCreated = true)
+        }.await()
     }
 
     // ========================================================================

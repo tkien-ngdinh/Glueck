@@ -1964,6 +1964,43 @@ service cloud.firestore {
         }
       }
 
+      // G4 C09 (#132): Append-only contact attempts & idempotent overdue follow-up events
+      match /contact_attempts/{attemptId} {
+        allow read: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
+        allow create: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.attemptId == attemptId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.authorAccountId == currentUid()
+          && request.resource.data.channel in ['C11_CALL', 'PHONE_CALL', 'IN_PERSON', 'MESSAGE']
+          && request.resource.data.outcome in ['CONNECTED', 'NO_ANSWER', 'LEFT_NOTE']
+          && request.resource.data.summary is string
+          && request.resource.data.summary.size() > 0
+          && request.resource.data.summary.size() <= 500
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /follow_up_events/{eventId} {
+        allow get: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ')
+          || (resource == null && hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'));
+        allow list: if isProfileOwner(profileId)
+          || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
+        allow create: if (isProfileOwner(profileId)
+            || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.eventId == eventId
+          && request.resource.data.profileId == profileId
+          && request.resource.data.taskId is string
+          && request.resource.data.taskId.size() > 0
+          && request.resource.data.triggeredByAccountId == currentUid()
+          && request.resource.data.overdueMinutes is int
+          && request.resource.data.overdueMinutes >= 0
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
       // G4 C10 (#109): Support engagements with strict OWNER_SIDE <-> HELPER_SIDE confirmation,
       // active-term preservation during re-proposals, optimistic revisioning & C02 isolation
       match /engagements/{engagementId} {
