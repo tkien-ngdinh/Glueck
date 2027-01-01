@@ -5,6 +5,14 @@ import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -198,39 +206,70 @@ fun S22SharedAssetsContent(
         }
     }
 
+    val ioScope = rememberCoroutineScope()
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview(),
-    ) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
-            onAttachConditionPhoto(out.toByteArray(), "image/jpeg")
+        contract = ActivityResultContracts.TakePicture(),
+    ) { captured ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (captured && file != null) {
+            ioScope.launch(Dispatchers.IO) {
+                val compressed = try {
+                    decodeAndScaleJpegFromFile(file, maxDimPx = 1600, quality = 82)
+                } finally {
+                    runCatching { file.delete() }
+                }
+                if (compressed != null && compressed.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        onAttachConditionPhoto(compressed, "image/jpeg")
+                    }
+                }
+            }
+        } else if (file != null) {
+            runCatching { file.delete() }
         }
+    }
+
+    val launchCameraCapture = {
+        runCatching {
+            val dir = File(context.cacheDir, "c03-capture").apply { mkdirs() }
+            val tempFile = File.createTempFile("c22_cond_", ".jpg", dir)
+            pendingCameraFile = tempFile
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.c03.photo", tempFile)
+            cameraLauncher.launch(uri)
+        }
+        Unit
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            val bytes = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val raw = stream.readBytes()
-                    if (raw.size > 1_200_000) {
-                        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                        if (decoded != null) {
-                            val out = ByteArrayOutputStream()
-                            decoded.compress(Bitmap.CompressFormat.JPEG, 78, out)
-                            out.toByteArray()
+            ioScope.launch(Dispatchers.IO) {
+                val detectedMime = context.contentResolver.getType(uri)?.lowercase()?.trim()
+                val allowedMimes = setOf("image/jpeg", "image/png", "image/webp")
+                val result = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val raw = stream.readBytes()
+                        if (raw.size > 1_200_000) {
+                            val compressed = decodeAndScaleJpegFromBytes(raw, maxDimPx = 1600, quality = 80)
+                            if (compressed != null) {
+                                compressed to "image/jpeg"
+                            } else {
+                                raw to (detectedMime?.takeIf { it in allowedMimes } ?: "image/jpeg")
+                            }
                         } else {
-                            raw
+                            raw to (detectedMime?.takeIf { it in allowedMimes } ?: "image/jpeg")
                         }
-                    } else {
-                        raw
+                    }
+                }.getOrNull()
+                if (result != null && result.first.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        onAttachConditionPhoto(result.first, result.second)
                     }
                 }
-            }.getOrNull()
-            if (bytes != null && bytes.isNotEmpty()) {
-                onAttachConditionPhoto(bytes, "image/jpeg")
             }
         }
     }
@@ -561,7 +600,7 @@ fun S22SharedAssetsContent(
                                     shape = RoundedCornerShape(16.dp),
                                     color = if (isDark) MintTintDark else Teal50,
                                     border = BorderStroke(1.dp, if (isDark) Teal300.copy(alpha = 0.45f) else Cyan700.copy(alpha = 0.35f)),
-                                    onClick = { cameraLauncher.launch(null) },
+                                    onClick = { launchCameraCapture() },
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp),
@@ -714,12 +753,10 @@ fun S22SharedAssetsContent(
                                     ) {
                                         Box(modifier = Modifier.fillMaxSize()) {
                                             if (photoBytes != null) {
-                                                val bmp = remember(photoBytes) {
-                                                    BitmapFactory.decodeByteArray(photoBytes, 0, photoBytes.size)
-                                                }
+                                                val bmp = rememberDecodedImageBitmap(photoBytes, maxDimPx = 360)
                                                 if (bmp != null) {
                                                     Image(
-                                                        bitmap = bmp.asImageBitmap(),
+                                                        bitmap = bmp,
                                                         contentDescription = phaseLabel,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize(),
@@ -780,7 +817,7 @@ fun S22SharedAssetsContent(
                             }
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Color(0xFF0E1B1D),
+                                color = extended.heroGradientStart,
                                 border = BorderStroke(1.dp, Teal300.copy(alpha = 0.4f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -828,16 +865,14 @@ fun S22SharedAssetsContent(
                                             .fillMaxWidth()
                                             .height(148.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0xFF142A2E))
+                                            .background(extended.heroGradientStart.copy(alpha = 0.85f))
                                             .clickable { zoomScale = if (zoomScale > 1.1f) 1f else 1.5f },
                                     ) {
                                         if (expandedBytes != null) {
-                                            val bmp = remember(expandedBytes) {
-                                                BitmapFactory.decodeByteArray(expandedBytes, 0, expandedBytes.size)
-                                            }
+                                            val bmp = rememberDecodedImageBitmap(expandedBytes, maxDimPx = 1600)
                                             if (bmp != null) {
                                                 Image(
-                                                    bitmap = bmp.asImageBitmap(),
+                                                    bitmap = bmp,
                                                     contentDescription = phaseTitle,
                                                     contentScale = ContentScale.Fit,
                                                     modifier = Modifier
@@ -864,7 +899,7 @@ fun S22SharedAssetsContent(
                                                 .padding(8.dp),
                                         ) {
                                             Text(
-                                                text = if (zoomScale > 1.1f) "1.5x · Rõ" else "1.0x",
+                                                text = stringResource(if (zoomScale > 1.1f) R.string.g4_c22_zoom_clear else R.string.g4_c22_zoom_normal),
                                                 style = GlueckTextStyles.label12Medium.scaledForEasyMode(),
                                                 color = Color.White,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -896,6 +931,7 @@ fun S22SharedAssetsContent(
                                         onQrChanged(selectedAsset.qrCode)
                                         onCheckInQr()
                                     },
+                                    enabled = !state.isUploadingPhoto,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("s22_confirm_checkin_btn"),
@@ -1475,4 +1511,79 @@ private fun PreviewS22Easy() {
     GlueckTheme(darkTheme = false, easyMode = true) {
         S22SharedAssetsContent(previewS22State(), {}, {}, {}, {}, {}, {}, { _, _, _ -> })
     }
+}
+
+
+@Composable
+private fun rememberDecodedImageBitmap(
+    bytes: ByteArray?,
+    maxDimPx: Int,
+): ImageBitmap? {
+    val state = produceState<ImageBitmap?>(initialValue = null, key1 = bytes, key2 = maxDimPx) {
+        value = if (bytes == null || bytes.isEmpty()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                decodeDownsampledBitmap(bytes, maxDimPx)?.asImageBitmap()
+            }
+        }
+    }
+    return state.value
+}
+
+private fun decodeDownsampledBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}.getOrNull()
+
+private fun decodeAndScaleJpegFromFile(file: File, maxDimPx: Int, quality: Int): ByteArray? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+    val decoded = BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: return@runCatching null
+    scaleAndCompressBitmapToJpeg(decoded, maxDimPx, quality)
+}.getOrNull()
+
+private fun decodeAndScaleJpegFromBytes(raw: ByteArray, maxDimPx: Int, quality: Int): ByteArray? = runCatching {
+    val decoded = decodeDownsampledBitmap(raw, maxDimPx) ?: return@runCatching null
+    scaleAndCompressBitmapToJpeg(decoded, maxDimPx, quality)
+}.getOrNull()
+
+private fun scaleAndCompressBitmapToJpeg(source: Bitmap, maxDimPx: Int, quality: Int): ByteArray {
+    val maxSide = maxOf(source.width, source.height)
+    val scaled = if (maxSide > maxDimPx && maxSide > 0) {
+        val ratio = maxDimPx.toFloat() / maxSide.toFloat()
+        Bitmap.createScaledBitmap(
+            source,
+            (source.width * ratio).toInt().coerceAtLeast(1),
+            (source.height * ratio).toInt().coerceAtLeast(1),
+            true,
+        )
+    } else {
+        source
+    }
+    return try {
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        out.toByteArray()
+    } finally {
+        if (scaled !== source) scaled.recycle()
+        source.recycle()
+    }
+}
+
+private fun computeInSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
+    if (width <= 0 || height <= 0 || maxDimPx <= 0) return 1
+    var sample = 1
+    val maxSide = maxOf(width, height)
+    while (maxSide / (sample * 2) >= maxDimPx) {
+        sample *= 2
+    }
+    return sample
 }

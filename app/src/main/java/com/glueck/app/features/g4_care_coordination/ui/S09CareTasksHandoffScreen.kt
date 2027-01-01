@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -719,6 +721,7 @@ fun S09CareTasksHandoffContent(
                 onDetailChanged = onNewEventDetailChanged,
                 onPostEvent = onPostCommunityEvent,
                 wrapInCard = true,
+                canWrite = state.canWrite,
             )
         }
 
@@ -854,6 +857,14 @@ private fun S09HandoffSourceComposerSheetBody(
     val (sourceRef, previewBody) = state.handoffPreview
     val selectedCount = state.selectedHandoffSources.size
     val totalCount = state.availableHandoffSources.size
+    var selectedFilter by remember { mutableStateOf<HandoffSourceKind?>(null) }
+    val visibleSources = remember(state.availableHandoffSources, selectedFilter) {
+        if (selectedFilter == null) {
+            state.availableHandoffSources
+        } else {
+            state.availableHandoffSources.filter { it.kind == selectedFilter }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -897,20 +908,47 @@ private fun S09HandoffSourceComposerSheetBody(
             }
         }
 
-        if (state.availableHandoffSources.isEmpty()) {
+        // Source filter tabs matching Figma S09 · HANDOFF SOURCE PICKER · C09
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val filterOptions = listOf(
+                null to R.string.g4_s09_filter_all,
+                HandoffSourceKind.MEDICATION_C04 to R.string.g4_s09_filter_med,
+                HandoffSourceKind.CONTACT_ATTEMPT to R.string.g4_s09_filter_contact,
+                HandoffSourceKind.HEALTH_SUMMARY_C07 to R.string.g4_s09_filter_health,
+            )
+            filterOptions.forEach { (kind, labelRes) ->
+                val isSelectedTab = selectedFilter == kind
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSelectedTab) MaterialTheme.colorScheme.primary else extended.raisedSurface,
+                    border = if (isSelectedTab) null else BorderStroke(1.dp, extended.cardBorder),
+                    onClick = { selectedFilter = kind },
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                        color = if (isSelectedTab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        if (visibleSources.isEmpty()) {
             Text(
                 text = stringResource(R.string.g4_s09_no_sources_available),
                 style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                 color = extended.textMuted,
             )
         } else {
-            state.availableHandoffSources.forEach { source ->
+            visibleSources.forEach { source ->
                 val selected = source.sourceId in state.selectedHandoffSourceIds
-                val cardBg = when {
-                    selected && isDark -> Color(0xFF102A2C)
-                    selected -> Color(0xFFECF8F6)
-                    else -> extended.raisedSurface
-                }
+                val cardBg = if (selected) extended.brandSoft else extended.raisedSurface
                 val cardBorder = if (selected) {
                     BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                 } else {

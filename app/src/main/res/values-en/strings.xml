@@ -1333,11 +1333,9 @@ confirmation</string>
     <string name="g4_figma_s22_title">Borrow Asset</string>
     <string name="g4_figma_s22_subtitle">Scan when checking out or returning</string>
     <string name="g4_figma_s22_detail_pill">Handoff details</string>
-    <string name="g4_figma_s22_code_default">TB-018</string>
     <string name="g4_figma_s22_code_sub">Care asset · custody</string>
     <string name="g4_figma_s22_row_code">Asset code</string>
     <string name="g4_figma_s22_row_record">Borrow record</string>
-    <string name="g4_figma_s22_record_default">Slip M-2612-18</string>
     <string name="g4_figma_s22_row_status">Status</string>
     <string name="g4_figma_s22_status_waiting">Waiting confirmation</string>
     <string name="g4_figma_s22_btn_scan">Scan code</string>
@@ -1353,7 +1351,6 @@ confirmation</string>
     <string name="g4_figma_s23_handoff_time_label">Handoff time</string>
     <string name="g4_figma_s23_handoff_day">Today</string>
     <string name="g4_figma_s23_note_placeholder">Handoff note</string>
-    <string name="g4_figma_s23_info_title">Minh Anh\'s Profile</string>
     <string name="g4_figma_s23_info_sub">Recipient must confirm
 before shift transfer.</string>
     <string name="g4_figma_s23_view_shift">View shift</string>
@@ -2253,4 +2250,12 @@ before shift transfer.</string>
     <string name="g4_c23_preview_block3_incoming_note">Incoming helper (%1$s) receives shift-window call access.</string>
     <string name="g4_c23_btn_back_short">Back</string>
     <string name="g4_c23_btn_confirm_handover">Confirm handover</string>
+    <string name="g4_c23_msg_replaced_access_warning">Shift replaced, but C02 access sync did not complete. Profile owner should verify Access Sharing.</string>
+    <!-- T132 S09 source filter tabs & S22 zoom badges -->
+    <string name="g4_s09_filter_all">All</string>
+    <string name="g4_s09_filter_med">Meds C04</string>
+    <string name="g4_s09_filter_contact">Contact</string>
+    <string name="g4_s09_filter_health">Vitals C07</string>
+    <string name="g4_c22_zoom_clear">1.5x · Clear</string>
+    <string name="g4_c22_zoom_normal">1.0x</string>
 </resources>

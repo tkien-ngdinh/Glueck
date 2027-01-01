@@ -1331,11 +1331,9 @@ xác nhận</string>
     <string name="g4_figma_s22_title">Mượn thiết bị</string>
     <string name="g4_figma_s22_subtitle">Quét khi nhận hoặc trả thiết bị</string>
     <string name="g4_figma_s22_detail_pill">Chi tiết bàn giao</string>
-    <string name="g4_figma_s22_code_default">TB-018</string>
     <string name="g4_figma_s22_code_sub">Thiết bị chăm sóc · bàn giao</string>
     <string name="g4_figma_s22_row_code">Mã thiết bị</string>
     <string name="g4_figma_s22_row_record">Hồ sơ mượn</string>
-    <string name="g4_figma_s22_record_default">Phiếu M-2612-18</string>
     <string name="g4_figma_s22_row_status">Tình trạng</string>
     <string name="g4_figma_s22_status_waiting">Chờ xác nhận nhận</string>
     <string name="g4_figma_s22_btn_scan">Quét mã</string>
@@ -1351,7 +1349,6 @@ xác nhận</string>
     <string name="g4_figma_s23_handoff_time_label">Giờ bàn giao</string>
     <string name="g4_figma_s23_handoff_day">Hôm nay</string>
     <string name="g4_figma_s23_note_placeholder">Ghi chú bàn giao</string>
-    <string name="g4_figma_s23_info_title">Hồ sơ Minh Anh</string>
     <string name="g4_figma_s23_info_sub">Người nhận cần xác nhận
 trước khi chuyển ca.</string>
     <string name="g4_figma_s23_view_shift">Xem ca</string>
@@ -2251,4 +2248,12 @@ trước khi chuyển ca.</string>
     <string name="g4_c23_preview_block3_incoming_note">Người nhận mới (%1$s) nhận quyền gọi trong ca.</string>
     <string name="g4_c23_btn_back_short">Quay lại</string>
     <string name="g4_c23_btn_confirm_handover">Xác nhận chuyển giao</string>
+    <string name="g4_c23_msg_replaced_access_warning">Đã chuyển ca nhưng chưa đồng bộ quyền C02 cho người thay. Chủ hồ sơ vui lòng kiểm tra mục Chia sẻ quyền.</string>
+    <!-- T132 S09 source filter tabs & S22 zoom badges -->
+    <string name="g4_s09_filter_all">Tất cả</string>
+    <string name="g4_s09_filter_med">Thuốc C04</string>
+    <string name="g4_s09_filter_contact">Liên hệ</string>
+    <string name="g4_s09_filter_health">Chỉ số C07</string>
+    <string name="g4_c22_zoom_clear">1.5x · Rõ</string>
+    <string name="g4_c22_zoom_normal">1.0x</string>
 </resources>

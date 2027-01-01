@@ -284,6 +284,7 @@ fun G4CommunityEventsBoard(
     onDetailChanged: (String) -> Unit,
     onPostEvent: () -> Unit,
     wrapInCard: Boolean,
+    canWrite: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val extended = GlueckTheme.colors
@@ -298,21 +299,23 @@ fun G4CommunityEventsBoard(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            G4FilledInputBox(
-                value = titleInput,
-                onValueChange = onTitleChanged,
-                placeholder = stringResource(R.string.g4_c10_event_title_label),
-            )
-            G4FilledInputBox(
-                value = detailInput,
-                onValueChange = onDetailChanged,
-                placeholder = stringResource(R.string.g4_c10_event_detail_label),
-                singleLine = false,
-            )
-            G4TealOutlinedPillButton(
-                text = stringResource(R.string.g4_c10_btn_post_event),
-                onClick = onPostEvent,
-            )
+            if (canWrite) {
+                G4FilledInputBox(
+                    value = titleInput,
+                    onValueChange = onTitleChanged,
+                    placeholder = stringResource(R.string.g4_c10_event_title_label),
+                )
+                G4FilledInputBox(
+                    value = detailInput,
+                    onValueChange = onDetailChanged,
+                    placeholder = stringResource(R.string.g4_c10_event_detail_label),
+                    singleLine = false,
+                )
+                G4TealOutlinedPillButton(
+                    text = stringResource(R.string.g4_c10_btn_post_event),
+                    onClick = onPostEvent,
+                )
+            }
             if (events.isEmpty()) {
                 Text(
                     text = stringResource(R.string.g4_c10_events_empty),

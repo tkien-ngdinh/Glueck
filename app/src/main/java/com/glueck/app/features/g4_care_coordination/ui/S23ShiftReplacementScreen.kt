@@ -344,7 +344,7 @@ fun S23ShiftReplacementContent(
                     }
                 }
 
-                // Shift #18 Summary + Handoff Note Card matching Figma
+                // Shift Summary + Handoff Note Card matching Figma
                 Surface(
                     shape = RoundedCornerShape(26.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -769,7 +769,7 @@ private fun S23ReplacementDetailView(
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isDark) Color(0xFF0E2628) else Color(0xFFEAF7F5),
+                        color = extended.brandSoft,
                         border = BorderStroke(1.dp, accentTeal.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
