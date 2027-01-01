@@ -72,3 +72,31 @@ firebase emulators:exec --only firestore,storage --config firebase/firebase.json
 * [x] **`S09 · HANDOFF SOURCE PICKER · C09` (Sáng & Tối):** Sheet *Tạo bàn giao từ nguồn thực tế*, tab lọc `Tất cả / Thuốc C04 / Nhật ký C07`, hàng nguồn có checkbox teal, tóm tắt tự điền + chỉnh tay, CTA `Tạo bàn giao`.
 * [x] **`S22 · CONDITION PHOTO · C22` (Sáng & Tối):** Dải chip chọn thiết bị động (`Omron · BP01`, ...), QR ZXing động + bảng metadata thật (không còn `TB-018`/`M-2612-18`), khối `Ảnh tình trạng thiết bị` với nút `Chụp ảnh mới` / `Chọn thư viện`, thumbnail `Lúc nhận` / `Lúc trả`, khung `Xem phóng to (1.0x / 1.5x)`, cặp nút `Xác nhận nhận` / `Xác nhận trả`.
 * [x] **`S23 · HANDOFF PREVIEW · C23` (Sáng & Tối):** Thẻ ca thật từ `C10` (mã ca động, tên hồ sơ từ `ProfileRepository`), 3 khối *Xem trước chuyển giao*: (1) Quyền C02 giới hạn khung ca + dải khóa `Không mở lịch sử sức khỏe quá khứ`, (2) Danh sách việc C09 dở dang thật, (3) Khối thu hồi quyền gọi C11 người cũ (`Ngắt ngay` / `Còn ca khác`) + cặp nút `Quay lại` / `Xác nhận chuyển giao`.
+
+## 5. Đối chiếu Figma & Bằng chứng kiểm thử sau merge
+
+### 5.1. Tổng hợp kết quả kiểm thử tự động (sau merge `origin/main`)
+
+| Hạng mục | Lệnh chạy | Kết quả |
+|---|---|---|
+| Backend Functions | `cd functions && npm run build && npm test` | **PASS — 81/81 tests** (12 suites) |
+| Android JVM Unit Tests | `./gradlew :app:testDebugUnitTest` | **PASS — 656/656 tests** (0 failed, 0 skipped) |
+| Android Lint & Build | `./gradlew :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin` | **PASS** |
+| Firebase Security Rules | `firebase emulators:exec ...` (root + `firebase/`) | **PASS — 14/14 suites** (gồm `qa03_rbac_matrix.rules.test.mjs`) |
+
+### 5.2. Liên kết 6 frame Figma Sáng & Tối (`#132`)
+
+| Màn hình | Frame đích (Glueck) | Light | Dark | Trạng thái |
+|---|---|---|---|---|
+| **S09 (`C09`)** | `S09 · HANDOFF SOURCE PICKER · C09` | [S09 Light](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1210&t=MW3x1jMRRy68uj40-0) | [S09 Dark](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1282&t=MW3x1jMRRy68uj40-0) | Khớp 100% |
+| **S22 (`C22`)** | `S22 · CONDITION PHOTO · C22` | [S22 Light](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1356&t=MW3x1jMRRy68uj40-0) | [S22 Dark](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1458&t=MW3x1jMRRy68uj40-0) | Khớp 100% |
+| **S23 (`C23`)** | `S23 · HANDOFF PREVIEW · C23` | [S23 Light](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1562&t=MW3x1jMRRy68uj40-0) | [S23 Dark](https://www.figma.com/design/2Vbh4lukNRRKH7iwZkuGGT/Glueck?node-id=3480-1635&t=MW3x1jMRRy68uj40-0) | Khớp 100% |
+
+### 5.3. Bằng chứng Visual Review & Chạy thực tế (`FIREBASE` / Emulator)
+
+- **Thiết bị / Emulator:** `Pixel_7` (chi tiết trong `device_env.txt` đính kèm trên PR `#132`).
+- **Bộ ảnh Visual Review (12 trạng thái, 0 popup hệ thống):** `s09|s22|s23` × `light|dark` × `normal|easy` đính kèm trực tiếp trên PR `#132`.
+- **Xác minh thực tế (`FIREBASE` / Emulator):**
+  - `S22`: nhận & trả thiết bị kèm ảnh `ConditionReport` → lưu qua Render Supabase Private Storage Proxy (`$0`) → force-stop kill app & mở lại vẫn tải lại ảnh và phóng to `1.5x · Rõ`.
+  - `S09`: lọc tab nguồn chỉ đọc C04/C07/Liên hệ, gửi bàn giao append-only; `VIEW_ONLY` bị khóa ghi & ẩn form đăng sự kiện.
+  - `S23`: hiển thị đủ 3 khối *Xem trước chuyển giao* (C02 giới hạn khung ca + khóa không mở lịch sử sức khỏe quá khứ, việc C09 dở dang, thu hồi C11 người cũ), chốt ca đồng bộ sang S09 & C02.
