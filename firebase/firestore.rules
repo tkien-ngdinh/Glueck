@@ -1970,11 +1970,23 @@ service cloud.firestore {
           || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
         allow create: if (isProfileOwner(profileId)
             || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.keys().hasOnly([
+            'attemptId', 'profileId', 'channel', 'outcome', 'contactedName',
+            'summary', 'authorAccountId', 'actorName', 'recordedAtLabel',
+            'isSystemMetadata', 'createdAt'
+          ])
           && request.resource.data.attemptId == attemptId
           && request.resource.data.profileId == profileId
           && request.resource.data.authorAccountId == currentUid()
           && request.resource.data.channel in ['C11_CALL', 'PHONE_CALL', 'IN_PERSON', 'MESSAGE']
           && request.resource.data.outcome in ['CONNECTED', 'NO_ANSWER', 'LEFT_NOTE']
+          && request.resource.data.contactedName is string
+          && request.resource.data.contactedName.size() <= 120
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() <= 120
+          && request.resource.data.recordedAtLabel is string
+          && request.resource.data.recordedAtLabel.size() <= 32
+          && request.resource.data.isSystemMetadata == false
           && request.resource.data.summary is string
           && request.resource.data.summary.size() > 0
           && request.resource.data.summary.size() <= 500
@@ -1990,10 +2002,18 @@ service cloud.firestore {
           || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'READ');
         allow create: if (isProfileOwner(profileId)
             || hasProfileScopeAction(profileId, 'CARE_TASKS_HANDOFF', 'WRITE'))
+          && request.resource.data.keys().hasOnly([
+            'eventId', 'profileId', 'taskId', 'taskTitle', 'assigneeName',
+            'overdueMinutes', 'triggeredByAccountId', 'createdAt'
+          ])
           && request.resource.data.eventId == eventId
           && request.resource.data.profileId == profileId
           && request.resource.data.taskId is string
           && request.resource.data.taskId.size() > 0
+          && request.resource.data.taskTitle is string
+          && request.resource.data.taskTitle.size() <= 160
+          && request.resource.data.assigneeName is string
+          && request.resource.data.assigneeName.size() <= 120
           && request.resource.data.triggeredByAccountId == currentUid()
           && request.resource.data.overdueMinutes is int
           && request.resource.data.overdueMinutes >= 0

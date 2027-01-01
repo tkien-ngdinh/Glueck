@@ -11,7 +11,7 @@
 
 | Khối | Thành phần chính | Bất biến & tích hợp liên gói |
 |---|---|---|
-| **Khối 1 · C09 (`S09`)** | `C09CareCoordinationLogic`, `G4CareRepository`, `FirestoreG4CareRepository`, `S09CareTasksHandoffViewModel`, `S09CareTasksHandoffScreen`, `firestore.rules` | Firestore Transaction tạo/chuyển trạng thái việc, ghi nhận `contact_attempts` & `follow_up_events` **append-only** (chống trùng theo `dedupeKey`), nháp bàn giao đọc nguồn **chỉ đọc** từ `MedicationSummaryProvider` (C04) & `HealthTimelineQuery` (C07), đẩy push Zero-PHI `T02b` khi việc quá hạn, đồng bộ `TimelineAdapter(SourceType.CARE_TASK)` và khóa ghi với `VIEW_ONLY`. |
+| **Khối 1 · C09 (`S09`)** | `C09CareCoordinationLogic`, `G4CareRepository`, `FirestoreG4CareRepository`, `S09CareTasksHandoffViewModel`, `S09CareTasksHandoffScreen`, `firestore.rules` | Firestore Transaction tạo/chuyển trạng thái việc, ghi nhận `contact_attempts` & `follow_up_events` **append-only** (chống trùng bằng document ID xác định `eventId` dạng `c09-fu-<taskId>-<utcDay>`), nháp bàn giao đọc nguồn **chỉ đọc** từ `MedicationSummaryProvider` (C04) & `HealthTimelineQuery` (C07), đẩy push Zero-PHI `T02b` khi việc quá hạn, đồng bộ `TimelineAdapter(SourceType.CARE_TASK)` và khóa ghi với `VIEW_ONLY`. |
 | **Khối 2 · C22 (`S22`)** | `C22ConditionPhotoLogic`, `G4FakeModels`, `G4CareRepository`, `FirestoreG4CareRepository`, `S22SharedAssetsViewModel`, `S22SharedAssetsScreen` | Gỡ toàn bộ chuỗi hardcode (`TB-018`, `M-2612-18`), chọn thiết bị động sinh mã QR ZXing thật, chụp/chọn/phóng to ảnh `ConditionReport` lúc nhận & lúc trả qua `DocumentRepository(CareScope.SHARED_ASSETS, DocumentType.ASSET_CONDITION_PHOTO)` (Render Supabase Private Storage Proxy `$0`), lưu kèm trên Firestore Transaction và đồng bộ `TimelineAdapter(SourceType.ASSET_HANDOVER)`. |
 | **Khối 3 · C23 (`S23`)** | `C23ShiftReplacementLogic`, `AccessManagementRepository`, `G4CareRepository`, `FirestoreG4CareRepository`, `S23ShiftReplacementViewModel`, `S23ShiftReplacementScreen` | Đọc ca thật từ `C10` & tên hồ sơ từ `ProfileRepository`, hiển thị 3 khối `Xem trước chuyển giao` (C02 giới hạn khung ca + khóa *Không mở lịch sử sức khỏe quá khứ*, việc C09 dở dang, thu hồi C11 người cũ), cấp grant C02 theo khung giờ ca (tuyệt đối loại trừ `PROFILE_CORE`, `HEALTH_TRACKING`, `VISITS_REPORTS`...), thu hồi `CallPolicy` + gọi `C10ClosureBackendClient.revokeEngagementCalls` + bắn push `CALL_REVOKED` khi người cũ không còn ca khác, tạo bàn giao C09 và publish `TimelineAdapter`. |
 | **Khối 4 · QA-03** | `firebase/tests/qa03_rbac_matrix.rules.test.mjs`, `Qa03RbacMatrixTest.kt`, `docs/qa/QA-03_rbac_matrix.md` | Kiểm thử tự động toàn diện ma trận **5 vai trò** + `HOUSEHOLD_ONLY` + `STRANGER` + `UNAUTH` ở cả tầng Firestore Security Rules Emulator lẫn tầng Android `AccessChecker` & ViewModels (`S09`, `S22`, `S23`). |
@@ -26,7 +26,7 @@ Ký hiệu: **R** = Read, **W** = Write/Create/Update (theo rule append-only), *
 |---|---|---|---|---|---|---|---|
 | `profile_grants` (tạo/sửa/thu hồi) | **R / M** | R (bản thân) | R (bản thân) | R (bản thân) | R (bản thân) | R (bản thân) | **—** |
 | `call_policies` (C11 độc lập) | **R / M** | R (tham gia) | R (tham gia) | R (theo `engagementId`) | **—** | **—** | **—** |
-| `access_audits` (Zero-PHI bất biến) | **R** (cấm W/D) | **—** | **—** | **—** | **—** | **—** | **—** |
+| `access_audits` (Zero-PHI bất biến) | **R / Create** (cấm U/D) | **—** | **—** | **—** | **—** | **—** | **—** |
 | `profiles/{id}/care_tasks` (C09) | **R / W** (cấm D) | **R / W** | **R / W** | **R / W** (hết hạn → **—**) | **R** (cấm W) | **—** | **—** |
 | `profiles/{id}/handoffs` + `addendums` | **R / W** (append-only) | **R / W** | **R / W** | **R / W** | **R** (cấm W) | **—** | **—** |
 | `profiles/{id}/contact_attempts` | **R / W** (cấm U/D) | **R / W** | **R / W** | **R / W** | **R** (cấm W) | **—** | **—** |
@@ -52,7 +52,7 @@ Ký hiệu: **R** = Read, **W** = Write/Create/Update (theo rule append-only), *
 
 # 2. Firebase Emulator Security Rules (toàn bộ 14/14 suite, bao gồm qa03_rbac_matrix.rules.test.mjs)
 firebase emulators:exec --only firestore,storage --config firebase/firebase.json --project glueck-app-60a0d \
-  'for f in firebase/tests/*.test.mjs; do node --test "$f" || exit 1; done'
+  'cd firebase && for f in tests/*.test.mjs; do node --test "$f" || exit 1; done'
 
 ```
 
@@ -62,7 +62,7 @@ firebase emulators:exec --only firestore,storage --config firebase/firebase.json
 | `C22ConditionPhotoTest` | Biên MIME/size 5 MB, ảnh `ConditionReport` lúc nhận & trả qua `DocumentRepository(SHARED_ASSETS)`, nạp lại sau kill/reopen, rollback lỗi mạng, `VIEW_ONLY` | PASS |
 | `C23IntegrationTest` | Khung ca ngày & qua đêm, khóa lịch sử sức khỏe quá khứ, đồng bộ C02/C09/C11/Timeline, giữ C11 khi còn ca khác, `VIEW_ONLY` | PASS |
 | `Qa03RbacMatrixTest` | Ma trận 5 vai trò trên `FakeAccessChecker` + `S09`/`S22`/`S23` ViewModels + đóng đợt thu hồi tức thì | PASS |
-| `qa03_rbac_matrix.rules.test.mjs` | Ma trận 5 vai trò + cô lập hộ gia đình + append-only + TTL hết hạn + thu hồi 1 phần/toàn phần trên Emulator | PASS |
+| `qa03_rbac_matrix.rules.test.mjs` | Ma trận 5 vai trò (C02, C09, C22, C23 `shift_replacements`) + 4 field mới + cô lập hộ gia đình + schema fail-closed + TTL hết hạn + thu hồi 1 phần/toàn phần | PASS |
 | Toàn bộ 13 bộ Rules hiện hữu (`c01`, `c02_c09`, `c06_c02_c09`, `c10`, `c22_c23`, `calls`, `firestore`, `g2`, `help`, `push`, `storage`, `t129`, `user_directory`) | Không regression toàn dự án | PASS |
 
 ---
