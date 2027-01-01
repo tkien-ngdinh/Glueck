@@ -491,7 +491,13 @@ internal class VisitReportAssembler @Inject constructor(
 
         val safeVisit = bundle.visit.visitId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val docId = "c06-visit-$safeVisit-${generatedAtEpochMillis / 1000L}".take(100)
-        val title = "Báo cáo khám ${bundle.visit.title} (${formatUtcDate(generatedAtEpochMillis)})"
+        val cleanTitle = bundle.visit.title.trim()
+        val dateLabel = formatUtcDate(generatedAtEpochMillis)
+        val title = when {
+            cleanTitle.startsWith("Báo cáo", ignoreCase = true) -> "$cleanTitle ($dateLabel)"
+            cleanTitle.startsWith("Khám", ignoreCase = true) -> "Báo cáo $cleanTitle ($dateLabel)"
+            else -> "Báo cáo khám $cleanTitle ($dateLabel)"
+        }
 
         val savedDoc = documentRepository.addDocument(
             NewDocument(

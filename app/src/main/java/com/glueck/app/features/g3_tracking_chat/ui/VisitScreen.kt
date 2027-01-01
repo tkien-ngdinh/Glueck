@@ -334,6 +334,9 @@ internal fun VisitRoute(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(stringResource(R.string.g3_visit_help)) },
             text = { G3Note(stringResource(R.string.g3_visit_private_excluded)) },
             confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text(stringResource(R.string.action_close)) } },
@@ -348,6 +351,9 @@ internal fun VisitRoute(
         val labels = missingScopes.map { stringResource(it.labelRes) }.joinToString(", ")
         AlertDialog(
             onDismissRequest = { if (!busy) vm.dismissPartialExportPrompt() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(stringResource(R.string.g3_visit_partial_title)) },
             text = { Text(stringResource(R.string.g3_visit_partial_body, labels)) },
             confirmButton = {
@@ -717,6 +723,9 @@ private fun VisitReportOptionsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.g3_report_options)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             visits.forEach { visit -> TextButton(onClick = { onSelectVisit(visit.visitId) }) { Text((if (visit.visitId == selectedVisitId) "✓  " else "") + visit.title) } }
@@ -1018,6 +1027,9 @@ private fun CreateVisitDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.g3_visit_new)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -1058,6 +1070,9 @@ private fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(pdf.title) },
         text = {
             val rendered = pages

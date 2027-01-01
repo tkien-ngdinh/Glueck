@@ -1,8 +1,13 @@
-<!doctype html><html lang='vi'><meta charset='utf-8'><title>Issue #134 Visual Review</title>
-<body style='background:#18181b;color:#e4e4e7;font-family:sans-serif;padding:24px'>
-<h1>PR #148 (Issue #134) · Figma vs Pixel_8 (API 37, 1080x2400, 420 dpi)</h1>
-<h2>Figma 3378:1211 vs Pixel_8 API 37 — mean ΔRGB=22.7, &gt;15: 20.6%</h2>
-<img src='s25_list_light_diff.png' style='max-width:100%;height:auto;border:1px solid #3f3f46;border-radius:8px'/>
-<h2>Figma 3378:1317 vs Pixel_8 API 37 — mean ΔRGB=17.4, &gt;15: 17.6%</h2>
-<img src='s25_chat_reply_light_diff.png' style='max-width:100%;height:auto;border:1px solid #3f3f46;border-radius:8px'/>
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Issue #134 Visual Review Diff (Round 3)</title>
+<style>body{font-family:system-ui,sans-serif;background:#f8fafc;color:#101828;padding:24px}section{margin-bottom:32px}</style>
+</head>
+<body>
+<h1>Issue #134 / PR #148 — Visual Diff vs Team Figma (2062:2413 / 2062:2596 &amp; G3_board)</h1>
+<p>Device: Google Pixel 8 AVD (<code>sdk_gphone16k_x86_64</code>, Android 17 / API 37, 1080×2400, 420 dpi)</p>
+<section><h2>S25 Chat Light vs 2062:2413</h2><p>mean |ΔRGB|: <b>29.9</b> · pixels &gt;15: <b>22.4%</b></p><img src="s25_chat_light_2062_diff.png" style="max-width:100%;border:1px solid #d0d5dd;border-radius:8px"></section>
+<section><h2>S25 Chat Dark vs 2062:2596</h2><p>mean |ΔRGB|: <b>29.8</b> · pixels &gt;15: <b>25.4%</b></p><img src="s25_chat_dark_2062_diff.png" style="max-width:100%;border:1px solid #d0d5dd;border-radius:8px"></section>
+<section><h2>S06 Visit Light vs G3_board</h2><p>mean |ΔRGB|: <b>23.1</b> · pixels &gt;15: <b>15.2%</b></p><img src="s06_visit_light_2062_diff.png" style="max-width:100%;border:1px solid #d0d5dd;border-radius:8px"></section>
+<section><h2>S06 Visit Dark vs G3_board</h2><p>mean |ΔRGB|: <b>13.4</b> · pixels &gt;15: <b>14.6%</b></p><img src="s06_visit_dark_2062_diff.png" style="max-width:100%;border:1px solid #d0d5dd;border-radius:8px"></section>
 </body></html>

@@ -122,7 +122,8 @@ class LiveChatViewModel @Inject internal constructor(
     private var cursorJob: Job? = null
     private var accessWatchJob: Job? = null
     private var callJob: Job? = null
-    private var loadedLimit: Long = 100L
+    private val _loadedLimit = MutableStateFlow(100L)
+    internal val loadedLimit: StateFlow<Long> = _loadedLimit.asStateFlow()
     private val lastReportedReadTs = mutableMapOf<String, Long>()
 
     val currentAccountId: String
@@ -153,13 +154,13 @@ class LiveChatViewModel @Inject internal constructor(
         _searchQuery.value = ""
         _searchResults.value = emptyList()
         _errorMessage.value = null
-        loadedLimit = 100L
+        _loadedLimit.value = 100L
         subscribeChannel(channelId)
     }
 
     fun loadMoreHistory() {
         val channelId = _activeChannelId.value ?: return
-        loadedLimit += 100L
+        _loadedLimit.value += 100L
         subscribeChannel(channelId)
     }
 
@@ -183,7 +184,7 @@ class LiveChatViewModel @Inject internal constructor(
         cursorJob?.cancel()
         accessWatchJob?.cancel()
         messageJob = viewModelScope.launch {
-            repository.observeMessages(channelId, loadedLimit).collect { state ->
+            repository.observeMessages(channelId, _loadedLimit.value).collect { state ->
                 _messages.value = state
                 if (state is UiState.Success) {
                     val sentMessages = state.data.filter { it.deliveryStatus == com.glueck.app.features.g3_tracking_chat.data.OutboxDeliveryStatus.SENT }
