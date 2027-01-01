@@ -176,7 +176,7 @@ Giới hạn đã biết:
 - Hóa đơn chưa nhập vào lô (`PurchaseDraft`) chưa có nút xem ảnh, vì Figma chưa có frame cho trạng thái đó.
 - S01 chỉ đọc timeline của hồ sơ. Sự kiện hóa đơn nằm ở timeline gia đình nên chưa hiện trên S01.
 - Bản chép hóa đơn chưa chạy trọn luồng ở cả `EMULATOR` lẫn `FIREBASE`. Ở `EMULATOR`, bytes nằm trên Firebase Storage và `storage.rules` chưa mở `households/{id}/document_files`, nên không lưu được. Ở `FIREBASE`, bytes đi qua Render lên Supabase (`RenderSupabaseDocumentRemote`), không qua `storage.rules`; `firestore.rules` và máy chủ đều cho người có `HOUSEHOLD_INVENTORY × WRITE` lưu, `READ` xem.
-- Trên Cloud, S02 chưa cấp được `HOUSEHOLD_INVENTORY × WRITE` cho ai, kể cả chủ kho, nên chưa lưu được hóa đơn vào kho. Xem `docs/qa/issue131_acceptance.md`.
+- Trên Cloud, S02 chưa cấp được `HOUSEHOLD_INVENTORY × WRITE` cho ai, kể cả chủ kho, nên phải tạo grant bằng tay mới lưu được hóa đơn vào kho. Xem `docs/qa/issue131_acceptance.md`.
 - Khi chưa có bản chép, người lưu hóa đơn chỉ mở được bản gốc nếu đang chọn đúng hồ sơ đã quét.
 
 ### Vòng đời C21 từ #74
