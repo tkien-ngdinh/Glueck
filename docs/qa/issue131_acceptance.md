@@ -40,6 +40,8 @@ Ngày chạy: 31/12/2026 và 01/01/2027.
 | QA-04 · 3. Khởi động lại máy rồi chờ nhắc | **Chưa đạt** (đợt 2), cần chạy lại. Xem mục dưới |
 | QA-04 · 4. Hai máy cùng xác nhận | Đạt. S01 có đúng một mục (đợt 1). Tồn kho 20 → 18, lịch sử lô ở cả hai máy chỉ có một lần trừ (đợt 2) |
 
+Sau đợt 2, code G2 có ba sửa nhỏ, mới kiểm bằng test tự động và build, chưa chạy lại trên thiết bị: S04 nhận số lô hiện trên kho, số ít tiếng Anh, và S21 không hiện lỗi chuyển trang hai lần.
+
 ## Nhắc sau khi khởi động lại
 
 Đợt 2 đặt nhắc lúc 15:05, khởi động lại lúc khoảng 15:00. Sau đó không có thông báo và không còn alarm của app.
@@ -58,6 +60,17 @@ Chạy lại: bật Tự khởi chạy, đặt nhắc sau ít nhất 15 phút, k
 ## Lỗi cần chủ Rules xử lý
 
 Người chăm sóc chỉ có `MEDICATION × READ/CONFIRM_INTAKE` ghi nhận được lượt uống nhưng không gỡ được mục timeline sau khi sửa. Firestore báo vượt trần 1.000 biểu thức ở `update` của `profiles/{id}/timeline`. S01 vì vậy vẫn hiện lượt đã sửa là đã uống.
+
+Nguyên nhân: `update` kiểm quyền hai lần, cho mục cũ rồi cho mục mới. Khi phạm vi và đợt hỗ trợ không đổi thì hai lần cho cùng kết quả. Cách sửa đề xuất cho chủ Rules, thay dòng kiểm quyền mục mới:
+
+```
+&& profileTimelineAccess(profileId, resource.data, 'WRITE')
+&& ((request.resource.data.scope == resource.data.scope
+      && request.resource.data.engagementId == resource.data.engagementId)
+    || profileTimelineAccess(profileId, request.resource.data, 'WRITE'));
+```
+
+Đã thử trên Firestore Emulator với bản sao của Rules, chưa sửa trong `firebase/`: người chỉ có `READ` + `CONFIRM_INTAKE` gỡ và ghi lại được; chuyển mục sang phạm vi không có quyền hoặc chỉ có `READ` thì vẫn bị từ chối; `firestore.rules.test.mjs` 20/20 và `g2.rules.test.mjs` 36/36.
 
 ## Chạy lại test trên máy ảo
 

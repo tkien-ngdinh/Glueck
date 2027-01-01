@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -156,7 +157,7 @@ internal fun TransitionReviewPage(
                 }
                 missing > 0 -> {
                     Gap(16)
-                    StockNote(stringResource(R.string.g2_s17_missing, missing), stringResource(R.string.g2_s17_missing_body))
+                    StockNote(pluralStringResource(R.plurals.g2_s17_missing, missing, missing), stringResource(R.string.g2_s17_missing_body))
                 }
                 else -> {
                     Gap(16)
@@ -302,9 +303,9 @@ private fun TransitionPreviewPage(
     val created = drafts.flatMap { (line, draft) -> line.newTimes(draft).map { line.product.label() to it } }
     val kept = drafts.filter { (_, draft) -> draft.kind == ChangeKind.KEEP }
         .flatMap { (line, _) -> line.doses.map { it.occurrence.product.label() to it.occurrence.dueAtEpochMillis } }
-    listOf(R.string.g2_s17_will_cancel to replaced, R.string.g2_s17_will_create to created, R.string.g2_s17_will_keep to kept)
+    listOf(R.plurals.g2_s17_will_cancel to replaced, R.plurals.g2_s17_will_create to created, R.plurals.g2_s17_will_keep to kept)
         .filter { (_, rows) -> rows.isNotEmpty() }.forEach { (title, rows) ->
-            FieldLabel(stringResource(title, rows.size))
+            FieldLabel(pluralStringResource(title, rows.size, rows.size))
             TransitionList(rows.map { (name, at) -> name to g2DateTime(at) })
             Gap(16)
         }

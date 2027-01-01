@@ -545,7 +545,7 @@ private fun LotCard(lots: List<StockLot>, selected: StockLot?, number: NumberFor
                     FrameText(stringResource(R.string.g2_stock_more, lots.size - LISTED_LOTS), style = frameText(13, FontWeight.Bold, -0.4f), color = figmaLabel, maxLines = 1)
                 }
                 FrameText(
-                    stringResource(R.string.g2_stock_all_lots, lots.size), Modifier.weight(1f), style = frameText(15, FontWeight.SemiBold, -0.38f),
+                    pluralStringResource(R.plurals.g2_stock_all_lots, lots.size, lots.size), Modifier.weight(1f), style = frameText(15, FontWeight.SemiBold, -0.38f),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = unitColor)

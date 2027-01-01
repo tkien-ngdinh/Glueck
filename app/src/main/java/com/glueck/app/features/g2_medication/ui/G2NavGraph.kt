@@ -283,7 +283,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val work by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val paper by viewModel.paper.state.collectAsStateWithLifecycle()
-        val action = work.copy(errorRes = work.errorRes ?: paper?.error?.g2ErrorRes())
+        // Once a page is open the dialog shows its own error.
+        val action = work.copy(errorRes = work.errorRes ?: paper?.takeIf { it.image == null }?.error?.g2ErrorRes())
         var vaxTab by rememberSaveable { mutableStateOf(0) }
         var vaxSearching by rememberSaveable { mutableStateOf(false) }
         var vaxQuery by rememberSaveable { mutableStateOf("") }

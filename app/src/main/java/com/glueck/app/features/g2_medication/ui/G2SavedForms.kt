@@ -63,7 +63,7 @@ internal fun ScheduleFromPrescription(schedule: DaySchedule, action: G2ActionSta
             G2Field(R.string.g2_enter_dose, dose) { dose = it }
             G2Detail(stringResource(R.string.g2_stock_link_optional))
             G2Field(R.string.g2_household_id, household) { household = it }
-            G2Field(R.string.g2_enter_lot, lot) { lot = it }
+            G2Field(R.string.g2_enter_batch_code, lot) { lot = it }
             G2Field(R.string.g2_enter_stock_amount, quantity) { quantity = it }
             G2Field(R.string.g2_enter_stock_unit, unit) { unit = it }
             val amount = parseG2Quantity(quantity)

@@ -113,6 +113,8 @@ C04 ghi Firestore trước rồi đối soát với T02a theo version đã lưu.
 
 C05 giữ thuốc từ đúng dòng `PurchaseDraft`. Người dùng xác nhận số lô trên bao bì, lượng dương, đơn vị và hạn dùng. Mã lô nội bộ vẫn là `lot-{requestId}` để gửi lại không cộng tồn. `batchCode` là trường mới trên lô. Bản ghi và lệnh cũ có thể thiếu trường này. Hạn dùng lấy cuối ngày được chọn theo múi giờ lịch. Nhập liệu chấp nhận dấu phẩy hoặc dấu chấm làm dấu thập phân, với tối đa sáu chữ số lẻ. Firestore Rules kiểm số dư bằng số nguyên theo đơn vị kho đã chọn.
 
+Khi đặt lịch ở S04, người dùng nhập số lô hiện trên S05. App tìm lô còn hạn, đúng thuốc và đúng đơn vị trong kho đó rồi lưu ID lô; không có lô khớp thì báo rõ và không đặt lịch. ID lô nhập trực tiếp vẫn dùng được.
+
 Khi xác nhận một lượt, transaction kiểm version và ràng buộc bút toán theo occurrence. Nếu thiếu quyền kho, lô hoặc đơn vị chưa khớp, lô hết hạn hay hết tồn thì lần uống hợp lệ vẫn được lưu. S04 hiện `PENDING` hoặc `UNLINKED` để thông báo chờ đối soát. Quyền kho chỉ thấy bản ghi kho và bút toán theo mã lô. Ghi nhận và người xác nhận nằm ở hồ sơ. Mỗi bút toán đi cùng biến động số dư trong một commit, với quyền `HOUSEHOLD_INVENTORY × READ/WRITE` khi ghi xuất từ lần uống. Commit đồng thời tạo bản ghi `households/{householdId}/g2_intake_postings/{movementId}` với `profileId` và `occurrenceId`. Rules dùng liên kết này để xác minh occurrence chuyển sang `RECORDED` trong cùng commit. Client không được đọc bản ghi liên kết, kể cả người có quyền kho.
 
 ### Sửa lần uống ghi nhầm và số ngày tồn (#126)

@@ -10,6 +10,7 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.MedicationProduct
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
@@ -20,6 +21,7 @@ import com.glueck.app.features.g2_medication.data.G2Repository
 import com.glueck.app.features.g2_medication.data.G2PendingWrites
 import com.glueck.app.features.g2_medication.data.G2WriteCommand
 import com.glueck.app.features.g2_medication.data.G2WriteKind
+import com.glueck.app.features.g2_medication.data.sameProduct
 import com.glueck.app.features.g2_medication.data.vaccinationSource
 import com.glueck.app.features.g2_medication.data.SavedPrescription
 import com.glueck.app.features.g2_medication.data.StockLot
@@ -186,9 +188,9 @@ internal abstract class G2WritingViewModel(
 internal class MedicationTodayViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val access: G2Access,
-    repository: G2Repository,
+    private val repository: G2Repository,
     scheduler: LocalReminderScheduler,
-    writes: G2PendingWrites,
+    private val writes: G2PendingWrites,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
     setOf(G2WriteKind.SCHEDULE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.CORRECTION)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
@@ -212,8 +214,19 @@ internal class MedicationTodayViewModel @Inject constructor(
         else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo, returnsStock, data.earlier)
     }
 
-    fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) =
-        submit(G2WriteCommand.Schedule(prescriptionId, dueAt, doseText.trim().ifBlank { null }, allocation))
+    /** The lot in [allocation] may be the batch number printed on the package, which is what S05 shows. */
+    fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) {
+        val product = (screen.value as? UiState.Success)?.data?.prescriptions?.find { it.id == prescriptionId }?.product
+        execute(
+            G2WriteKind.SCHEDULE.name,
+            errorRes = { if (it is NoMatchingLot) R.string.g2_stock_link_no_match else it.g2ErrorRes() },
+        ) {
+            val session = access.session.value
+            val linked = allocation?.let { it.copy(lotId = linkedLot(repository.lots(it.householdId), it, product).lotId) }
+            access.requireCurrentSession(session)
+            writes.submit(profileId, G2WriteCommand.Schedule(prescriptionId, dueAt, doseText.trim().ifBlank { null }, linked))
+        }
+    }
 
     fun reviseSchedule(occurrenceId: String, version: Long, at: Long?, doseText: String?) =
         submit(G2WriteCommand.ScheduleChange(occurrenceId, version, at, doseText?.trim()?.ifBlank { null }))
@@ -229,6 +242,15 @@ internal class MedicationTodayViewModel @Inject constructor(
 
     fun snooze(occurrenceId: String, version: Long) = submit(G2WriteCommand.Intake(occurrenceId, version, snooze = true))
 }
+
+private class NoMatchingLot : Exception()
+
+/** Of two purchases from one batch, links one that covers the dose; the order is stable so that a repeated save stays the same command. */
+private fun linkedLot(lots: List<StockLot>, wanted: IntakeAllocation, product: MedicationProduct?): StockLot = lots
+    .filter { it.lotId == wanted.lotId || it.batchCode?.trim().equals(wanted.lotId, ignoreCase = true) }
+    .filter { product != null && sameProduct(it.product, product) && it.unit == wanted.unit && it.expiresAtEpochMillis > System.currentTimeMillis() }
+    .minWithOrNull(compareBy({ it.lotId != wanted.lotId }, { it.quantity < wanted.quantity }, { it.lotId }))
+    ?: throw NoMatchingLot()
 
 /** Who may run C05 commands on this screen; [recipientProfileId] is the active profile an issue goes to. */
 internal data class StockActions(val mayWrite: Boolean, val recipientProfileId: String?)

@@ -67,6 +67,10 @@ import com.glueck.app.features.g2_medication.data.G2Access
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.ImportKind
 import com.glueck.app.features.g2_medication.data.IntakeCorrection
+import com.glueck.app.features.g2_medication.data.StockLot
+import com.glueck.app.features.g2_medication.data.IntakeAllocation
+import com.glueck.app.features.g2_medication.data.ScheduleInput
+import com.glueck.app.features.g2_medication.data.G2Today
 import com.glueck.app.features.g2_medication.data.StockPosting
 import com.glueck.app.features.g2_medication.data.StockReversal
 import com.glueck.app.features.g2_medication.data.SNOOZE_MILLIS
@@ -220,6 +224,41 @@ class G2ViewModelTest {
         saved.reload()
         runCurrent()
         assertEquals(setOf(dose.occurrenceId), saved.screen.value.data().returnsStock)
+    }
+
+    /** Seen on a real device (#131): S05 shows the batch number, but S04 only took the internal lot ID. */
+    @Test
+    fun aScheduleLinksTheLotByTheBatchNumberShownInTheCabinet() = runVmTest {
+        owner()
+        val product = MedicationProduct("Mẫu", "500 mg", null, null)
+        val good = StockLot("lot-photo-1", "s", product, BigDecimal(20), "tablet", Long.MAX_VALUE, "LOT-131A")
+        val lots = listOf(
+            good, good.copy(lotId = "lot-photo-0", quantity = BigDecimal.ONE),
+            good.copy(lotId = "lot-old", batchCode = "OLD", expiresAtEpochMillis = 1),
+            good.copy(lotId = "lot-other", batchCode = "OTHER", product = product.copy(displayName = "Khác")),
+        )
+        val saved = mutableListOf<IntakeAllocation?>()
+        val stocked = object : G2Repository by repository() {
+            override suspend fun today(profileId: String) =
+                G2Today(emptyList(), listOf(SavedPrescription("rx", product, now)))
+            override suspend fun lots(householdId: String) = lots
+            override suspend fun createIntake(profileId: String, input: ScheduleInput) { saved += input.allocation }
+        }
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val today = MedicationTodayViewModel(profileState, realMode, stocked, scheduler, writes(realMode, stocked)).track()
+        runCurrent()
+        fun link(lot: String, unit: String = "tablet"): Int? {
+            today.createSchedule("rx", now + 3_600_000, "", IntakeAllocation(DEMO_HOUSEHOLD_ID, lot, BigDecimal(2), unit))
+            runCurrent()
+            return today.action.value.errorRes
+        }
+
+        assertNull(link("lot-131a"))
+        assertNull(link("lot-photo-0"))
+        assertEquals(listOf("lot-photo-1", "lot-photo-0"), saved.map { it?.lotId })
+        listOf("LOT-131B", "OLD", "OTHER").forEach { assertEquals(R.string.g2_stock_link_no_match, link(it)) }
+        assertEquals(R.string.g2_stock_link_no_match, link("LOT-131A", "box"))
+        assertEquals(2, saved.size)
     }
 
     @Test
