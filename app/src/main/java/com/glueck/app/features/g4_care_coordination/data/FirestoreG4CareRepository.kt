@@ -2836,6 +2836,20 @@ class FirestoreG4CareRepository @Inject constructor(
         candidateId: String,
         expectedRevision: Long,
         profileId: String,
+    ): Result<ShiftReplacementItem> = confirmReplacement(
+        requestId = requestId,
+        candidateId = candidateId,
+        expectedRevision = expectedRevision,
+        profileId = profileId,
+        pendingTaskTitles = emptyList(),
+    )
+
+    override suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+        pendingTaskTitles: List<String>,
     ): Result<ShiftReplacementItem> = runFirestoreOp {
         val uid = requireSignedInUid()
         val actorName = currentActorDisplayName(uid)
@@ -2928,14 +2942,20 @@ class FirestoreG4CareRepository @Inject constructor(
             )
         }.await()
 
-        // Sync append-only C23 shift handover log into S09 handoffs; report warning explicitly if caller lacks CARE_TASKS_HANDOFF.
-        val noteSuffix = confirmed.handoffNote.takeIf { it.isNotBlank() }?.let { " Ghi chú: $it" }.orEmpty()
-        val summary = "Chuyển giao ca ${confirmed.shiftTimeLabel} từ ${confirmed.originalHelperName} sang ${confirmed.confirmedReplacementName}.$noteSuffix"
+        // Sync append-only C23 shift handover log (with unfinished C09 tasks) into S09 handoffs.
+        val summary = C23ShiftReplacementLogic.buildReplacementHandoffSummary(
+            shiftTimeLabel = confirmed.shiftTimeLabel,
+            originalHelperName = confirmed.originalHelperName,
+            replacementHelperName = confirmed.confirmedReplacementName.orEmpty(),
+            handoffNote = confirmed.handoffNote,
+            pendingTaskTitles = pendingTaskTitles,
+        )
         val handoffResult = createAndSendHandoff(
             profileId = profileId,
             authorName = actorName,
             summary = summary,
             sourceReference = "C23 · ${confirmed.shiftId}",
+            attachedSourceIds = listOf("c23:${confirmed.requestId}"),
         )
 
         confirmed.copy(handoffSyncWarning = handoffResult.isFailure)

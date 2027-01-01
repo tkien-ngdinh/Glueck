@@ -522,6 +522,15 @@ interface G4CareRepository {
         profileId: String,
     ): Result<ShiftReplacementItem> = confirmReplacement(requestId, candidateId, expectedRevision)
 
+    /** Confirms shift replacement and generates a C09 handoff including unfinished [pendingTaskTitles]. */
+    suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+        pendingTaskTitles: List<String>,
+    ): Result<ShiftReplacementItem> = confirmReplacement(requestId, candidateId, expectedRevision, profileId)
+
     suspend fun markReplacementUnfilled(
         requestId: String,
         profileId: String,
@@ -1609,6 +1618,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         requestId: String,
         candidateId: String,
         expectedRevision: Long,
+    ): Result<ShiftReplacementItem> = confirmReplacement(
+        requestId = requestId,
+        candidateId = candidateId,
+        expectedRevision = expectedRevision,
+        profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        pendingTaskTitles = emptyList(),
+    )
+
+    override suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+        pendingTaskTitles: List<String>,
     ): Result<ShiftReplacementItem> = mutex.withLock {
         val current = replacementsFlow.value
         val existing = current.firstOrNull { it.requestId == requestId }
@@ -1651,6 +1674,31 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
                 shift
             }
         }
+
+        // Automatically generate an append-only C09 handoff including unfinished C09 tasks (#132)
+        val effectiveTasks = pendingTaskTitles.ifEmpty {
+            tasksFlow.value
+                .filter { it.profileId == existing.profileId && it.status != CareTaskStatus.DONE }
+                .map { it.title }
+        }
+        val handoffSummary = C23ShiftReplacementLogic.buildReplacementHandoffSummary(
+            shiftTimeLabel = updated.shiftTimeLabel,
+            originalHelperName = updated.originalHelperName,
+            replacementHelperName = candidate.displayName,
+            handoffNote = updated.handoffNote,
+            pendingTaskTitles = effectiveTasks,
+        )
+        val generatedHandoff = CareHandoffItem(
+            handoffId = "handoff-${idCounter.incrementAndGet()}",
+            profileId = existing.profileId,
+            authorName = "Chủ hồ sơ",
+            summary = handoffSummary,
+            sourceReference = "C23 · ${updated.shiftId}",
+            status = HandoffStatus.SENT,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            attachedSourceIds = listOf("c23:${updated.requestId}"),
+        )
+        handoffsFlow.value = listOf(generatedHandoff) + handoffsFlow.value
         Result.success(updated)
     }
 

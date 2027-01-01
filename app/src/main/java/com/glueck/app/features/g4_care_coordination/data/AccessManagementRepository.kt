@@ -304,7 +304,30 @@ interface G4AccessManagementRepository {
         profileId: String,
         householdId: String = "",
     ): Result<List<AccessAuditEntry>> = Result.success(emptyList())
+
+    /**
+     * Synchronizes C02 grants and decoupled C11 call policies upon C23 shift replacement (#132):
+     * - Grants shift-bounded access (excluding historical health scopes) to [newHelperUid].
+     * - Optionally revokes [oldHelperUid]'s C11 call policy when they hold no remaining shifts.
+     */
+    suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> = Result.success(C23AccessSyncSummary())
 }
+
+/** Result of synchronizing C02 grants and C11 call policies after a C23 shift handover. */
+data class C23AccessSyncSummary(
+    val grantSynced: Boolean = false,
+    val newHelperCallPolicyGranted: Boolean = false,
+    val oldHelperCallPolicyRevoked: Boolean = false,
+)
 
 /**
  * In-memory [G4AccessManagementRepository] delegating to [FakeAccessChecker] for DataSourceMode.FAKE.
@@ -559,6 +582,96 @@ class FakeG4AccessManagementRepository @Inject constructor(
             ),
         )
         return Result.success(Unit)
+    }
+
+    override suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> {
+        if (profileId.isBlank() || newHelperUid.isBlank()) {
+            return Result.success(C23AccessSyncSummary())
+        }
+        val scopes = C23ShiftReplacementLogic.buildShiftScopedGrants(includeMedicationConfirm)
+        val newCallPolicy = CallPolicy(
+            policyId = "call-c23-${UUID.randomUUID()}",
+            allowedAudio = true,
+            allowedVideo = true,
+            canInitiate = true,
+            canReceive = true,
+            effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+            expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+            engagementId = engagementId,
+            isRevoked = false,
+        )
+        val grant = ProfileGrant(
+            grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, newHelperUid),
+            profileId = profileId,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            granteeAccountId = newHelperUid,
+            role = CareRole.EXTERNAL_HELPER,
+            purpose = "Quyền thay ca giới hạn trong khung giờ (C23)",
+            scopes = scopes,
+            callPolicy = newCallPolicy,
+            engagementId = engagementId,
+            status = GrantStatus.ACTIVE,
+            effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+            expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+            revision = 1L,
+            updatedAtEpochMillis = nextAuditTimestamp(),
+        )
+        fakeAccessChecker.upsertGrant(grant, AccessChangeReason.GRANTED)
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                actorId = FakeAccessChecker.ACTOR_OWNER,
+                targetType = "PROFILE",
+                targetId = profileId,
+                subjectAccountId = newHelperUid,
+                engagementId = engagementId,
+                action = AccessAuditAction.GRANT_UPDATED,
+                scopes = scopes.keys.map { it.name },
+                occurredAtEpochMillis = nextAuditTimestamp(),
+            ),
+        )
+
+        var oldRevoked = false
+        if (revokeOldHelperCallPolicy && !oldHelperUid.isNullOrBlank() && oldHelperUid != newHelperUid) {
+            fakeAccessChecker.revokeCallPolicy(
+                callerAccountId = oldHelperUid,
+                calleeAccountId = FakeAccessChecker.ACTOR_OWNER,
+                profileId = profileId,
+            )
+            oldRevoked = true
+            auditLog.add(
+                0,
+                AccessAuditEntry(
+                    auditId = "audit-fake-${UUID.randomUUID()}",
+                    ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                    actorId = FakeAccessChecker.ACTOR_OWNER,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = oldHelperUid,
+                    engagementId = engagementId,
+                    action = AccessAuditAction.CALL_POLICY_REVOKED,
+                    occurredAtEpochMillis = nextAuditTimestamp(),
+                ),
+            )
+        }
+        return Result.success(
+            C23AccessSyncSummary(
+                grantSynced = true,
+                newHelperCallPolicyGranted = true,
+                oldHelperCallPolicyRevoked = oldRevoked,
+            ),
+        )
     }
 
     private fun nextAuditTimestamp(candidate: Long = System.currentTimeMillis()): Long {
@@ -914,6 +1027,103 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
             }
         }
         return resolvedEngagementId
+    }
+
+    override suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> = runStoreOp {
+        val uid = requireSignedInUid()
+        if (profileId.isBlank() || newHelperUid.isBlank()) {
+            return@runStoreOp C23AccessSyncSummary()
+        }
+        // Only the profile owner can mutate profile_grants and call_policies under Firestore Rules.
+        val isOwner = store.runTransaction { tx ->
+            tx.getTarget("profiles", profileId)?.ownerAccountId == uid
+        }
+        if (!isOwner) {
+            return@runStoreOp C23AccessSyncSummary()
+        }
+
+        val scopes = C23ShiftReplacementLogic.buildShiftScopedGrants(includeMedicationConfirm)
+        val cleanEng = engagementId?.trim()?.takeIf { it.isNotEmpty() }
+        var grantSynced = false
+        var newCallGranted = false
+        if (newHelperUid != uid) {
+            upsertGrantTransactionally(
+                targetType = GrantTargetType.PROFILE,
+                targetId = profileId,
+                ownerUid = uid,
+                granteeUid = newHelperUid,
+                role = CareRole.EXTERNAL_HELPER,
+                purpose = "Quyền thay ca giới hạn trong khung giờ (C23)",
+                scopes = scopes,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = cleanEng,
+            )
+            grantSynced = true
+            store.upsertCallPolicyWithEngagement(
+                profileId = profileId,
+                ownerUid = uid,
+                granteeUid = newHelperUid,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = cleanEng,
+            )
+            newCallGranted = true
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-${UUID.randomUUID()}",
+                    ownerAccountId = uid,
+                    actorId = uid,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = newHelperUid,
+                    engagementId = cleanEng,
+                    action = AccessAuditAction.GRANT_UPDATED,
+                    scopes = scopes.keys.map { it.name },
+                    occurredAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+
+        var oldCallRevoked = false
+        if (revokeOldHelperCallPolicy &&
+            !oldHelperUid.isNullOrBlank() &&
+            oldHelperUid != newHelperUid &&
+            oldHelperUid != uid
+        ) {
+            store.revokeCallPolicyIfExists(
+                profileId = profileId,
+                ownerUid = uid,
+                granteeUid = oldHelperUid,
+            )
+            oldCallRevoked = true
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-${UUID.randomUUID()}",
+                    ownerAccountId = uid,
+                    actorId = uid,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = oldHelperUid,
+                    engagementId = cleanEng,
+                    action = AccessAuditAction.CALL_POLICY_REVOKED,
+                    occurredAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+
+        C23AccessSyncSummary(
+            grantSynced = grantSynced,
+            newHelperCallPolicyGranted = newCallGranted,
+            oldHelperCallPolicyRevoked = oldCallRevoked,
+        )
     }
 
     private fun requireSignedInUid(): String {

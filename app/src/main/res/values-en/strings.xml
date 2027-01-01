@@ -2231,4 +2231,26 @@ before shift transfer.</string>
     <string name="g4_c22_msg_photo_attached">Equipment condition photo attached.</string>
     <string name="g4_c22_err_photo_invalid">Photo is invalid or exceeds the 5 MB limit.</string>
     <string name="g4_c22_err_photo_upload">Failed to upload condition photo. Please retry.</string>
+    <!-- T132 C23 handoff preview (C02 shift-bounded / C09 tasks / C11 call revoke) -->
+    <string name="g4_c23_profile_fallback">Care profile</string>
+    <string name="g4_c23_profile_line">Profile: %1$s</string>
+    <string name="g4_c23_giver_short">Handing off: %1$s</string>
+    <string name="g4_c23_receiver_short">Incoming: %1$s</string>
+    <string name="g4_c23_preview_section_title">Handover preview</string>
+    <string name="g4_c23_preview_block1_title">1. Shift-bounded C02 access</string>
+    <string name="g4_c23_scope_chip_med">Medication (confirm intake)</string>
+    <string name="g4_c23_scope_chip_handoff">Care tasks &amp; handoff</string>
+    <string name="g4_c23_no_history_banner">Does not open past health history</string>
+    <string name="g4_c23_preview_block2_title">2. Open C09 tasks bundled into handoff (%1$d)</string>
+    <string name="g4_c23_preview_tasks_empty">No unfinished C09 tasks pending transfer.</string>
+    <string name="g4_c23_preview_task_sub">%1$s · Pending</string>
+    <string name="g4_c23_preview_block2_footer">Automatically creates an append-only handoff record on S09.</string>
+    <string name="g4_c23_preview_block3_title">3. Revoke outgoing C11 call access</string>
+    <string name="g4_c23_call_revoke_now_badge">Disconnect now</string>
+    <string name="g4_c23_call_keep_other_shifts_badge">Has other shifts</string>
+    <string name="g4_c23_preview_block3_revoke_desc">Revokes C11 call permission for %1$s upon confirmation and disconnects active shift calls.</string>
+    <string name="g4_c23_preview_block3_keep_desc">%1$s still holds other shifts in this engagement, so C11 call access stays active for them.</string>
+    <string name="g4_c23_preview_block3_incoming_note">Incoming helper (%1$s) receives shift-window call access.</string>
+    <string name="g4_c23_btn_back_short">Back</string>
+    <string name="g4_c23_btn_confirm_handover">Confirm handover</string>
 </resources>

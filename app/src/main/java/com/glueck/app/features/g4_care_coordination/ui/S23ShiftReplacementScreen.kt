@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +81,8 @@ import com.glueck.app.core.ui.GlueckCircleIconButton
 import com.glueck.app.core.ui.GlueckStatusBadge
 import com.glueck.app.core.ui.glueckBrandMarkMesh
 import com.glueck.app.core.ui.glueckPageBackground
+import com.glueck.app.features.g4_care_coordination.data.C23ShiftReplacementLogic
+import com.glueck.app.features.g4_care_coordination.data.CareTaskItem
 import com.glueck.app.features.g4_care_coordination.data.ReplacementCandidate
 import com.glueck.app.features.g4_care_coordination.data.ReplacementStatus
 import com.glueck.app.features.g4_care_coordination.data.ShiftReplacementItem
@@ -478,7 +482,7 @@ fun S23ShiftReplacementContent(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.g4_figma_s23_info_title),
+                                text = state.profileDisplayName.ifBlank { stringResource(R.string.g4_c23_profile_fallback) },
                                 style = GlueckTextStyles.title15SemiBold.scaledForEasyMode(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -516,15 +520,20 @@ fun S23ShiftReplacementContent(
                 }
             } else if (req != null) {
                 // ============================================================
-                // Tabs "Ca trực" & "Lịch sử" — Figma S23 · DETAIL · C23 (Sáng/Tối)
+                // Tabs "Ca trực" & "Lịch sử" — Figma S23 · HANDOFF PREVIEW · C23 (Sáng/Tối)
                 // ============================================================
                 S23ReplacementDetailView(
                     req = req,
+                    profileDisplayName = state.profileDisplayName.ifBlank { stringResource(R.string.g4_c23_profile_fallback) },
+                    pendingTasks = state.pendingTasks,
+                    includesMedicationScope = state.includesMedicationConfirmScope,
+                    revokeOldHelperCalls = !state.oldHelperHasOtherClaimedShifts,
                     onRecordOffer = onRecordOffer,
                     onAccept = { candId -> onConfirmReplace(candId, req.revision) },
                     onDecline = onDeclineOffer,
                     onMarkUnfilled = onMarkUnfilled,
                     onCancel = onCancel,
+                    onBackToReplaceTab = { selectedTopMode = 1 },
                     canAcceptOfferForCandidate = { cand -> state.canAcceptAsCandidate(cand) },
                     canConfirmOffer = state.canConfirmCandidateOffer,
                     canDeclineOffer = state.canDeclineCandidateOffer,
@@ -582,11 +591,16 @@ fun S23ShiftReplacementContent(
 @Composable
 private fun S23ReplacementDetailView(
     req: ShiftReplacementItem,
+    profileDisplayName: String,
+    pendingTasks: List<CareTaskItem>,
+    includesMedicationScope: Boolean,
+    revokeOldHelperCalls: Boolean,
     onRecordOffer: (String) -> Unit,
     onAccept: (String) -> Unit,
     onDecline: (String) -> Unit,
     onMarkUnfilled: () -> Unit,
     onCancel: () -> Unit,
+    onBackToReplaceTab: () -> Unit = {},
     canAcceptOfferForCandidate: (ReplacementCandidate) -> Boolean = { true },
     canConfirmOffer: Boolean = true,
     canDeclineOffer: Boolean = true,
@@ -610,16 +624,24 @@ private fun S23ReplacementDetailView(
         ReplacementStatus.CANCELED -> R.string.g4_c23_status_canceled to GlueckBadgeTone.Danger
     }
 
-    // Card 1: Shift replacement summary & synced S09 handoff note
+    val incomingCandidate = req.candidates.firstOrNull { it.offered && !it.hasOverlapConflict }
+    val receiverLabel = req.confirmedReplacementName
+        ?: incomingCandidate?.displayName
+        ?: req.candidates.firstOrNull { !it.hasOverlapConflict }?.displayName
+        ?: "—"
+
+    // Card 1: Real C10 shift summary & synced S09 handoff note matching Figma S23 · HANDOFF PREVIEW · C23
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         border = cardBorder,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("s23_real_shift_card"),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -627,7 +649,7 @@ private fun S23ReplacementDetailView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = req.shiftTimeLabel,
+                    text = C23ShiftReplacementLogic.formatShiftHeaderCode(req),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
@@ -638,10 +660,30 @@ private fun S23ReplacementDetailView(
                 )
             }
             Text(
-                text = stringResource(R.string.g4_c23_giver_meta, req.originalHelperName, req.reason),
+                text = req.shiftTimeLabel,
                 style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
-                color = extended.textMuted,
+                color = MaterialTheme.colorScheme.onSurface,
             )
+            Text(
+                text = stringResource(R.string.g4_c23_profile_line, profileDisplayName),
+                style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                color = accentTeal,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.g4_c23_giver_short, req.originalHelperName),
+                    style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                    color = extended.textMuted,
+                )
+                Text(
+                    text = stringResource(R.string.g4_c23_receiver_short, receiverLabel),
+                    style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             if (!req.confirmedReplacementName.isNullOrBlank()) {
                 Text(
                     text = stringResource(R.string.g4_s23_confirmed_by, req.confirmedReplacementName),
@@ -668,6 +710,227 @@ private fun S23ReplacementDetailView(
                         text = req.handoffNote.ifBlank { stringResource(R.string.g4_c23_handoff_sync_empty) },
                         style = GlueckTextStyles.body13Regular.scaledForEasyMode(),
                         color = if (req.handoffNote.isBlank()) extended.textMuted else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+
+    // Card 1B: 3-Block Handoff Preview (C02 shift-bounded / C09 unfinished tasks / C11 old call revoke)
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = cardBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("s23_handoff_preview_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.g4_c23_preview_section_title),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            // 1. Shift-bounded C02 grant preview (no historical health scopes)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = subRowBg,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_c23_preview_block1_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (includesMedicationScope) {
+                            GlueckStatusBadge(
+                                text = stringResource(R.string.g4_c23_scope_chip_med),
+                                tone = GlueckBadgeTone.Neutral,
+                            )
+                        }
+                        GlueckStatusBadge(
+                            text = stringResource(R.string.g4_c23_scope_chip_handoff),
+                            tone = GlueckBadgeTone.Neutral,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isDark) Color(0xFF0E2628) else Color(0xFFEAF7F5),
+                        border = BorderStroke(1.dp, accentTeal.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = accentTeal,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.g4_c23_no_history_banner),
+                                style = GlueckTextStyles.label12Medium.copy(fontWeight = FontWeight.SemiBold).scaledForEasyMode(),
+                                color = accentTeal,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Real unfinished C09 tasks that will be bundled into the new handoff
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = subRowBg,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.g4_c23_preview_block2_title, pendingTasks.size),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (pendingTasks.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.g4_c23_preview_tasks_empty),
+                            style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                            color = extended.textMuted,
+                        )
+                    } else {
+                        pendingTasks.take(4).forEach { task ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = task.title,
+                                        style = GlueckTextStyles.label13SemiBold.scaledForEasyMode(),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.g4_c23_preview_task_sub, task.scheduledTimeLabel),
+                                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                                        color = extended.textMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.g4_c23_preview_block2_footer),
+                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                        color = extended.textMuted,
+                    )
+                }
+            }
+
+            // 3. C11 call policy revocation preview for departing helper
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (revokeOldHelperCalls) extended.dangerContainer else subRowBg,
+                border = if (revokeOldHelperCalls) BorderStroke(1.dp, extended.danger.copy(alpha = 0.35f)) else null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.g4_c23_preview_block3_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (revokeOldHelperCalls) extended.onDangerContainer else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlueckStatusBadge(
+                            text = stringResource(
+                                if (revokeOldHelperCalls) {
+                                    R.string.g4_c23_call_revoke_now_badge
+                                } else {
+                                    R.string.g4_c23_call_keep_other_shifts_badge
+                                },
+                            ),
+                            tone = if (revokeOldHelperCalls) GlueckBadgeTone.Danger else GlueckBadgeTone.Info,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            if (revokeOldHelperCalls) {
+                                R.string.g4_c23_preview_block3_revoke_desc
+                            } else {
+                                R.string.g4_c23_preview_block3_keep_desc
+                            },
+                            req.originalHelperName,
+                        ),
+                        style = GlueckTextStyles.body12Regular.scaledForEasyMode(),
+                        color = if (revokeOldHelperCalls) extended.onDangerContainer.copy(alpha = 0.9f) else extended.textMuted,
+                    )
+                    Text(
+                        text = stringResource(R.string.g4_c23_preview_block3_incoming_note, receiverLabel),
+                        style = GlueckTextStyles.label12Medium.scaledForEasyMode(),
+                        color = accentTeal,
+                    )
+                }
+            }
+
+            if (!isFinalized && incomingCandidate != null && canConfirmOffer) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, extended.cardBorder),
+                        onClick = onBackToReplaceTab,
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .heightIn(min = spacing.minTouchTarget),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.g4_c23_btn_back_short),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    G4TealPrimaryPillButton(
+                        text = stringResource(R.string.g4_c23_btn_confirm_handover),
+                        onClick = { onAccept(incomingCandidate.candidateId) },
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .testTag("s23_confirm_handover_btn"),
                     )
                 }
             }

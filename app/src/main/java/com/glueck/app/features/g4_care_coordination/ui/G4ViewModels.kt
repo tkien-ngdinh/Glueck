@@ -11,6 +11,12 @@ import com.glueck.app.core.auth.FakeAuthRepository
 import com.glueck.app.core.auth.SessionCleanupRegistry
 import com.glueck.app.core.auth.CareRole
 import com.glueck.app.core.contracts.AccessChecker
+import com.glueck.app.core.contracts.ProfileRepository
+import kotlinx.coroutines.flow.flowOf
+import com.glueck.app.features.g4_care_coordination.data.C23AccessSyncSummary
+import com.glueck.app.features.g4_care_coordination.data.C23ShiftReplacementLogic
+import com.glueck.app.features.g4_care_coordination.data.ShiftStatus
+import com.glueck.app.features.g4_care_coordination.data.C10ClosureBackendClient
 import com.glueck.app.core.contracts.DocumentContentSource
 import com.glueck.app.core.contracts.DocumentRepository
 import com.glueck.app.core.contracts.DocumentType
@@ -2713,7 +2719,7 @@ class S22SharedAssetsViewModel internal constructor(
 }
 
 // ============================================================================
-// S23: Shift Replacement (C23)
+// S23: Shift Replacement (C23 · Synced with C10, C02, C09, C11 & Timeline)
 // ============================================================================
 
 data class S23UiState(
@@ -2722,12 +2728,18 @@ data class S23UiState(
     val selectedCandidateId: String? = null,
     val currentAccountUid: String? = null,
     val isProfileOwner: Boolean = true,
+    val canWrite: Boolean = true,
+    val profileDisplayName: String = "",
+    val pendingTasks: List<CareTaskItem> = emptyList(),
+    val oldHelperHasOtherClaimedShifts: Boolean = false,
+    val lastAccessSync: C23AccessSyncSummary? = null,
     val handoffNoteInput: String = "",
     val feedback: G4FeedbackMessage? = null,
 ) {
     /** True when the signed-in user is the profile owner or original requester allowed to manage the request. */
     val canManageReplacement: Boolean
         get() {
+            if (!canWrite) return false
             val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
             val req = replacement ?: return false
             return isProfileOwner || req.createdByAccountId == uid
@@ -2736,6 +2748,7 @@ data class S23UiState(
     /** True when the signed-in user may confirm the currently offered candidate (never self-confirm). */
     val canConfirmCandidateOffer: Boolean
         get() {
+            if (!canWrite) return false
             val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
             val req = replacement ?: return false
             return canManageReplacement && req.offeredCandidateUid != uid
@@ -2744,6 +2757,7 @@ data class S23UiState(
     /** True when the signed-in user may decline/withdraw the pending offer (requester/owner or offered candidate). */
     val canDeclineCandidateOffer: Boolean
         get() {
+            if (!canWrite) return false
             val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
             val req = replacement ?: return false
             return canManageReplacement || req.offeredCandidateUid == uid
@@ -2751,7 +2765,7 @@ data class S23UiState(
 
     /** True when the signed-in user may record an acceptance offer for [candidate]. */
     fun canAcceptAsCandidate(candidate: ReplacementCandidate): Boolean {
-        if (candidate.hasOverlapConflict || candidate.offered) return false
+        if (!canWrite || candidate.hasOverlapConflict || candidate.offered) return false
         val uid = currentAccountUid?.takeIf { it.isNotBlank() } ?: return true
         val req = replacement ?: return false
         return candidate.accountId == uid &&
@@ -2776,6 +2790,7 @@ data class S23UiState(
     /** True when the primary CTA can send an invitation or record an offer for [selectedCandidate]. */
     val canSubmitReplacementOffer: Boolean
         get() {
+            if (!canWrite) return false
             val req = replacement ?: return false
             if (req.status == ReplacementStatus.REPLACED || req.status == ReplacementStatus.CANCELED) {
                 return false
@@ -2783,6 +2798,10 @@ data class S23UiState(
             val candidate = selectedCandidate ?: return false
             return !candidate.hasOverlapConflict && !candidate.offered
         }
+
+    /** True when the replacement includes medication intake confirmation in its shift-scoped C02 grant. */
+    val includesMedicationConfirmScope: Boolean
+        get() = replacement?.scopePreview?.let { C23ShiftReplacementLogic.scopeSummaryIncludesMedication(it) } == true
 }
 
 @HiltViewModel
@@ -2790,6 +2809,10 @@ class S23ShiftReplacementViewModel internal constructor(
     private val repository: G4CareRepository,
     private val authRepository: AuthRepository?,
     private val accessRepository: G4AccessManagementRepository?,
+    private val accessChecker: AccessChecker?,
+    private val profileRepository: ProfileRepository?,
+    private val timelineAdapter: TimelineAdapter?,
+    private val closureBackendClient: C10ClosureBackendClient?,
     private val backendPushDispatcher: GlueckBackendPushDispatcher?,
     savedStateHandle: SavedStateHandle,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -2800,15 +2823,43 @@ class S23ShiftReplacementViewModel internal constructor(
         repository: G4CareRepository,
         authRepository: AuthRepository,
         accessRepository: G4AccessManagementRepository,
+        accessChecker: AccessChecker,
+        profileRepository: ProfileRepository,
+        timelineAdapter: TimelineAdapter,
+        closureBackendClient: C10ClosureBackendClient,
         backendPushDispatcher: GlueckBackendPushDispatcher,
         savedStateHandle: SavedStateHandle,
     ) : this(
         repository = repository,
         authRepository = authRepository,
         accessRepository = accessRepository,
+        accessChecker = accessChecker,
+        profileRepository = profileRepository,
+        timelineAdapter = timelineAdapter,
+        closureBackendClient = closureBackendClient,
         backendPushDispatcher = backendPushDispatcher,
         savedStateHandle = savedStateHandle,
         clock = System::currentTimeMillis,
+    )
+
+    internal constructor(
+        repository: G4CareRepository,
+        authRepository: AuthRepository?,
+        accessRepository: G4AccessManagementRepository?,
+        backendPushDispatcher: GlueckBackendPushDispatcher?,
+        savedStateHandle: SavedStateHandle,
+        clock: () -> Long = System::currentTimeMillis,
+    ) : this(
+        repository = repository,
+        authRepository = authRepository,
+        accessRepository = accessRepository,
+        accessChecker = null,
+        profileRepository = null,
+        timelineAdapter = null,
+        closureBackendClient = null,
+        backendPushDispatcher = backendPushDispatcher,
+        savedStateHandle = savedStateHandle,
+        clock = clock,
     )
 
     constructor(
@@ -2818,6 +2869,10 @@ class S23ShiftReplacementViewModel internal constructor(
         repository = repository,
         authRepository = null,
         accessRepository = null,
+        accessChecker = null,
+        profileRepository = null,
+        timelineAdapter = null,
+        closureBackendClient = null,
         backendPushDispatcher = null,
         savedStateHandle = savedStateHandle,
         clock = System::currentTimeMillis,
@@ -2855,34 +2910,98 @@ class S23ShiftReplacementViewModel internal constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val isProfileOwnerFlow = sessionKeyFlow.flatMapLatest { uid ->
-        flow {
-            val owner = if (authRepository == null || uid.isBlank()) true else repository.isProfileOwner(profileId)
-            emit(owner)
+    private val pendingTasksFlow = sessionKeyFlow.flatMapLatest {
+        repository.observeTasks(profileId)
+            .map { tasks -> tasks.filter { it.status != CareTaskStatus.DONE } }
+            .catch { emit(emptyList()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val engagementShiftsFlow = activeReplacementFlow.flatMapLatest { req ->
+        val engId = req?.engagementId?.takeIf { it.isNotBlank() }
+        if (engId == null) {
+            flowOf(emptyList())
+        } else {
+            repository.observeShifts(engId, profileId).catch { emit(emptyList()) }
         }
     }
 
-    val uiState: StateFlow<S23UiState> = combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val actorMetaFlow = sessionKeyFlow.flatMapLatest { uid ->
+        flow {
+            val owner = if (authRepository == null || uid.isBlank()) true else repository.isProfileOwner(profileId)
+            val session = authRepository?.currentSession?.value
+            val actorId = if (authRepository == null) {
+                FakeAccessChecker.ACTOR_OWNER
+            } else {
+                session?.takeIf { it.isSignedIn }?.uid.orEmpty()
+            }
+            val scopedEng = resolveScopedEngagementId(uid)
+            val canWrite = when {
+                session?.isSignedIn == true && session.defaultRole == CareRole.VIEW_ONLY -> false
+                authRepository != null && owner -> true
+                accessChecker != null -> runCatching {
+                    accessChecker.checkAccess(
+                        actorId = actorId,
+                        profileId = profileId,
+                        scope = CareScope.SUPPORT_SHIFTS,
+                        action = CareAction.WRITE,
+                        engagementId = scopedEng,
+                    ).isSuccess
+                }.getOrDefault(false)
+                else -> true
+            }
+            val profileName = profileRepository?.let { repo ->
+                runCatching { repo.profile(profileId).getOrNull()?.displayName }.getOrNull()
+            }.orEmpty()
+            emit(S23ActorMeta(uid = uid, isOwner = owner, canWrite = canWrite, profileName = profileName))
+        }
+    }
+
+    private val coreDataFlow = combine(
         activeReplacementFlow,
         replacementsFlow,
-        sessionKeyFlow,
-        isProfileOwnerFlow,
+        pendingTasksFlow,
+        engagementShiftsFlow,
+    ) { directReplacement, allReplacements, pendingTasks, engShifts ->
+        S23CoreBundle(directReplacement, allReplacements, pendingTasks, engShifts)
+    }
+
+    val uiState: StateFlow<S23UiState> = combine(
+        coreDataFlow,
+        actorMetaFlow,
         localState,
-    ) { directReplacement, allReplacements, uid, isOwner, local ->
-        // Never silently jump to an unrelated replacement when an explicit requestId is missing.
-        val replacement = directReplacement
+    ) { core, meta, local ->
+        val replacement = core.directReplacement
         val matchingExisting = local.selectedCandidateId?.takeIf { id ->
             replacement?.candidates?.any { it.candidateId == id } == true
         }
         val effectiveCandidateId = matchingExisting
             ?: replacement?.candidates?.firstOrNull { !it.hasOverlapConflict }?.candidateId
             ?: replacement?.candidates?.firstOrNull()?.candidateId
+
+        val oldUid = replacement?.originalHelperUid?.takeIf { it.isNotBlank() }
+        val oldName = replacement?.originalHelperName.orEmpty()
+        val hasOtherClaimedShifts = replacement != null && core.engagementShifts.any { shift ->
+            if (shift.shiftId == replacement.shiftId || shift.status != ShiftStatus.CLAIMED) {
+                false
+            } else if (oldUid != null && !shift.assignedHelperUid.isNullOrBlank()) {
+                shift.assignedHelperUid == oldUid
+            } else {
+                oldName.isNotBlank() && shift.assignedHelperName.equals(oldName, ignoreCase = true)
+            }
+        }
+
         local.copy(
             replacement = replacement,
-            replacements = allReplacements,
+            replacements = core.allReplacements,
             selectedCandidateId = effectiveCandidateId,
-            currentAccountUid = uid.ifBlank { null },
-            isProfileOwner = isOwner,
+            currentAccountUid = meta.uid.ifBlank { null },
+            isProfileOwner = meta.isOwner,
+            canWrite = meta.canWrite,
+            profileDisplayName = meta.profileName,
+            pendingTasks = core.pendingTasks,
+            oldHelperHasOtherClaimedShifts = hasOtherClaimedShifts,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -2925,6 +3044,10 @@ class S23ShiftReplacementViewModel internal constructor(
      */
     fun sendReplacementOfferForSelected() {
         val state = uiState.value
+        if (!state.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val req = state.replacement
         if (req == null) {
             localState.update {
@@ -2986,6 +3109,10 @@ class S23ShiftReplacementViewModel internal constructor(
     }
 
     fun recordCandidateOffer(candidateId: String, handoffNote: String = "") {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
             repository.recordCandidateOffer(activeReqId, candidateId, handoffNote, profileId).fold(
@@ -3018,6 +3145,10 @@ class S23ShiftReplacementViewModel internal constructor(
 
     /** Declines a candidate's replacement offer and notifies the counterpart via T02b. */
     fun declineCandidateOffer(candidateId: String) {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
             repository.declineCandidateOffer(activeReqId, candidateId, profileId).fold(
@@ -3039,17 +3170,81 @@ class S23ShiftReplacementViewModel internal constructor(
         }
     }
 
+    /**
+     * Atomically confirms a C23 shift replacement, generates a C09 handoff with unfinished tasks,
+     * grants shift-bounded C02 access (no historical health scopes) to the incoming helper,
+     * revokes the departing helper's C11 call policy when no other shifts remain, and publishes to Timeline.
+     */
     fun confirmReplacement(candidateId: String, expectedRevision: Long) {
-        val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
+        val currentState = uiState.value
+        if (!currentState.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
+        val activeReqId = currentState.replacement?.requestId ?: selectedRequestId.value
+        val pendingTitles = currentState.pendingTasks.map { it.title }
+        val revokeOldCallPolicy = !currentState.oldHelperHasOtherClaimedShifts
+
         viewModelScope.launch {
-            repository.confirmReplacement(activeReqId, candidateId, expectedRevision, profileId).fold(
+            repository.confirmReplacement(
+                requestId = activeReqId,
+                candidateId = candidateId,
+                expectedRevision = expectedRevision,
+                profileId = profileId,
+                pendingTaskTitles = pendingTitles,
+            ).fold(
                 onSuccess = { updated ->
+                    val newHelperUid = updated.confirmedReplacementUid
+                        ?.takeIf { it.isNotBlank() }
+                        ?: updated.candidates.firstOrNull { it.candidateId == candidateId }?.accountId.orEmpty()
+                    val oldHelperUid = updated.originalHelperUid.takeIf { it.isNotBlank() }
+                    val (windowStart, windowEnd) = C23ShiftReplacementLogic.computeShiftWindowEpochMillis(
+                        dayLabel = updated.shiftDayLabel,
+                        startHour = updated.shiftStartHour,
+                        endHour = updated.shiftEndHour,
+                        fallbackNowMillis = clock(),
+                    )
+                    val syncSummary = if (accessRepository != null && newHelperUid.isNotBlank()) {
+                        accessRepository.syncShiftReplacementAccess(
+                            profileId = profileId,
+                            engagementId = updated.engagementId,
+                            oldHelperUid = oldHelperUid,
+                            newHelperUid = newHelperUid,
+                            shiftEffectiveFromEpochMillis = windowStart,
+                            shiftExpiresAtEpochMillis = windowEnd,
+                            includeMedicationConfirm = C23ShiftReplacementLogic.scopeSummaryIncludesMedication(updated.scopePreview),
+                            revokeOldHelperCallPolicy = revokeOldCallPolicy,
+                        ).getOrNull()
+                    } else {
+                        null
+                    }
+
+                    // Disconnect departing helper's C11 calls if they have no remaining shifts in this engagement
+                    if (revokeOldCallPolicy && !oldHelperUid.isNullOrBlank() && oldHelperUid != newHelperUid) {
+                        val engId = updated.engagementId?.takeIf { it.isNotBlank() }
+                        if (engId != null) {
+                            runCatching { closureBackendClient?.revokeEngagementCalls(profileId, engId) }
+                        }
+                        dispatchCallRevokedPushBestEffort(
+                            oldHelperUid = oldHelperUid,
+                            requestId = updated.requestId,
+                            engagementId = updated.engagementId,
+                        )
+                    }
+
+                    publishReplacementTimelineBestEffort(updated)
+
                     val feedbackMsg = if (updated.handoffSyncWarning) {
                         G4FeedbackMessage(R.string.g4_c23_msg_replaced_handoff_warning, isError = true)
                     } else {
                         G4FeedbackMessage(R.string.g4_s23_msg_replaced)
                     }
-                    localState.update { it.copy(feedback = feedbackMsg) }
+                    localState.update {
+                        it.copy(
+                            lastAccessSync = syncSummary,
+                            feedback = feedbackMsg,
+                        )
+                    }
                     notifyShiftReplacementPush(
                         eventType = PushEventType.SYNC_HINT,
                         titleKey = PushGenericTitleKey.SYNC_HINT,
@@ -3071,6 +3266,10 @@ class S23ShiftReplacementViewModel internal constructor(
     }
 
     fun markUnfilled() {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
             repository.markReplacementUnfilled(activeReqId, profileId).fold(
@@ -3093,6 +3292,10 @@ class S23ShiftReplacementViewModel internal constructor(
     }
 
     fun cancelReplacement() {
+        if (!uiState.value.canWrite) {
+            localState.update { it.copy(feedback = G4FeedbackMessage(R.string.g4_common_err_forbidden, isError = true)) }
+            return
+        }
         val activeReqId = uiState.value.replacement?.requestId ?: selectedRequestId.value
         viewModelScope.launch {
             repository.cancelReplacement(activeReqId, profileId).fold(
@@ -3110,6 +3313,48 @@ class S23ShiftReplacementViewModel internal constructor(
                         it.copy(feedback = G4FeedbackMessage(R.string.g4_common_not_found, isError = true))
                     }
                 },
+            )
+        }
+    }
+
+    private suspend fun publishReplacementTimelineBestEffort(updated: ShiftReplacementItem) {
+        val adapter = timelineAdapter ?: return
+        val replacementName = updated.confirmedReplacementName.orEmpty().ifBlank { "Người hỗ trợ mới" }
+        runCatching {
+            adapter.publish(
+                TimelineEvent(
+                    targetId = profileId,
+                    scope = CareScope.CARE_TASKS_HANDOFF,
+                    source = SourceRef(SourceType.CARE_TASK, "c23-${updated.requestId}"),
+                    sourceRevision = updated.revision,
+                    timestampUtcEpochMillis = clock(),
+                    summary = "Thay ca ${updated.shiftTimeLabel}: ${updated.originalHelperName} → $replacementName".take(160),
+                    engagementId = updated.engagementId,
+                ),
+            )
+        }
+    }
+
+    private suspend fun dispatchCallRevokedPushBestEffort(
+        oldHelperUid: String,
+        requestId: String,
+        engagementId: String?,
+    ) {
+        val dispatcher = backendPushDispatcher ?: return
+        val sessionUid = authRepository?.currentSession?.value?.takeIf { it.isSignedIn }?.uid
+        if (oldHelperUid == sessionUid) return
+        runCatching {
+            dispatcher.dispatchPushEvent(
+                recipientAccountIds = listOf(oldHelperUid),
+                payload = PushEventPayload(
+                    eventId = "evt-c23-callrev-${requestId}-${UUID.randomUUID()}",
+                    type = PushEventType.CALL_REVOKED,
+                    targetRouteId = requestId,
+                    genericTitleKey = PushGenericTitleKey.CALL_REVOKED,
+                    occurredAtEpochMillis = clock(),
+                    profileId = profileId,
+                    engagementId = engagementId,
+                ),
             )
         }
     }
@@ -3161,4 +3406,18 @@ class S23ShiftReplacementViewModel internal constructor(
             )
         }
     }
+
+    private data class S23ActorMeta(
+        val uid: String,
+        val isOwner: Boolean,
+        val canWrite: Boolean,
+        val profileName: String,
+    )
+
+    private data class S23CoreBundle(
+        val directReplacement: ShiftReplacementItem?,
+        val allReplacements: List<ShiftReplacementItem>,
+        val pendingTasks: List<CareTaskItem>,
+        val engagementShifts: List<SupportShiftItem>,
+    )
 }

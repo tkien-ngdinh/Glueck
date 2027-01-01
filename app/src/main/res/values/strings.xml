@@ -2229,4 +2229,26 @@ trước khi chuyển ca.</string>
     <string name="g4_c22_msg_photo_attached">Đã đính ảnh tình trạng thiết bị.</string>
     <string name="g4_c22_err_photo_invalid">Ảnh không hợp lệ hoặc vượt quá giới hạn 5 MB.</string>
     <string name="g4_c22_err_photo_upload">Không thể tải ảnh tình trạng lên hệ thống lưu trữ. Vui lòng thử lại.</string>
+    <!-- T132 C23 handoff preview (C02 shift-bounded / C09 tasks / C11 call revoke) -->
+    <string name="g4_c23_profile_fallback">Hồ sơ chăm sóc</string>
+    <string name="g4_c23_profile_line">Hồ sơ: %1$s</string>
+    <string name="g4_c23_giver_short">Người giao: %1$s</string>
+    <string name="g4_c23_receiver_short">Người nhận: %1$s</string>
+    <string name="g4_c23_preview_section_title">Xem trước chuyển giao</string>
+    <string name="g4_c23_preview_block1_title">1. Quyền C02 giới hạn trong khung ca</string>
+    <string name="g4_c23_scope_chip_med">Thuốc (xác nhận liều)</string>
+    <string name="g4_c23_scope_chip_handoff">Việc chăm sóc &amp; bàn giao</string>
+    <string name="g4_c23_no_history_banner">Không mở lịch sử sức khỏe quá khứ</string>
+    <string name="g4_c23_preview_block2_title">2. Việc C09 dở dang sẽ tạo bàn giao (%1$d)</string>
+    <string name="g4_c23_preview_tasks_empty">Không có việc C09 dở dang nào cần chuyển tiếp.</string>
+    <string name="g4_c23_preview_task_sub">%1$s · Chưa hoàn tất</string>
+    <string name="g4_c23_preview_block2_footer">Tự động tạo bản bàn giao mới sang mục Bàn giao.</string>
+    <string name="g4_c23_preview_block3_title">3. Thu hồi quyền gọi C11 người cũ</string>
+    <string name="g4_c23_call_revoke_now_badge">Ngắt ngay</string>
+    <string name="g4_c23_call_keep_other_shifts_badge">Còn ca khác</string>
+    <string name="g4_c23_preview_block3_revoke_desc">Thu hồi quyền gọi C11 của %1$s ngay khi chốt ca. Phiên gọi đang mở liên quan ca này sẽ tự ngắt.</string>
+    <string name="g4_c23_preview_block3_keep_desc">%1$s vẫn còn ca hỗ trợ khác trong đợt này nên giữ quyền gọi C11 cho các ca còn lại.</string>
+    <string name="g4_c23_preview_block3_incoming_note">Người nhận mới (%1$s) nhận quyền gọi trong ca.</string>
+    <string name="g4_c23_btn_back_short">Quay lại</string>
+    <string name="g4_c23_btn_confirm_handover">Xác nhận chuyển giao</string>
 </resources>
