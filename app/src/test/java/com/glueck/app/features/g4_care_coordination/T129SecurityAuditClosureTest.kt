@@ -177,6 +177,7 @@ class T129SecurityAuditClosureTest {
             override suspend fun revokeEngagementCalls(
                 profileId: String,
                 engagementId: String,
+                targetAccountId: String?,
             ): EngagementCallRevokeSummary {
                 attempt++
                 return if (attempt == 1) {

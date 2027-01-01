@@ -81,6 +81,7 @@ object C23ShiftReplacementLogic {
             val day = parts[2].toIntOrNull()
             if (year != null && month != null && day != null && month in 1..12 && day in 1..31 && startHour in 0..23) {
                 val cal = Calendar.getInstance(timeZone).apply {
+                    clear()
                     set(Calendar.YEAR, year)
                     set(Calendar.MONTH, month - 1)
                     set(Calendar.DAY_OF_MONTH, day)

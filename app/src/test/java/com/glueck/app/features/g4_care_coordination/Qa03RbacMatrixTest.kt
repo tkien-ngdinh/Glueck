@@ -211,9 +211,12 @@ class Qa03RbacMatrixTest {
             job.cancel()
         }
 
-        // S22: OWNER (household SHARED_ASSETS:WRITE) -> canWrite=true; VIEW_ONLY -> canWrite=false
+        // S22: all 5 CareRoles — only household OWNER has SHARED_ASSETS:WRITE; profile-only roles are isolated (canWrite=false)
         for ((actorId, expectedWrite) in listOf(
             FakeAccessChecker.ACTOR_OWNER to true,
+            FakeAccessChecker.ACTOR_CARE_RECIPIENT to false,
+            FakeAccessChecker.ACTOR_FAMILY_CAREGIVER to false,
+            FakeAccessChecker.ACTOR_EXTERNAL_HELPER to false,
             FakeAccessChecker.ACTOR_VIEW_ONLY to false,
         )) {
             val repo = FakeG4CareRepository()
@@ -240,9 +243,11 @@ class Qa03RbacMatrixTest {
             job.cancel()
         }
 
-        // S23: OWNER & EXTERNAL_HELPER (scoped) -> canWrite=true; VIEW_ONLY -> canWrite=false
+        // S23: all 5 CareRoles — OWNER & scoped EXTERNAL_HELPER have SUPPORT_SHIFTS:WRITE; others denied
         for ((actorId, engId, expectedWrite) in listOf(
             Triple(FakeAccessChecker.ACTOR_OWNER, null, true),
+            Triple(FakeAccessChecker.ACTOR_CARE_RECIPIENT, null, false),
+            Triple(FakeAccessChecker.ACTOR_FAMILY_CAREGIVER, null, false),
             Triple(FakeAccessChecker.ACTOR_EXTERNAL_HELPER, FakeAccessChecker.DEFAULT_ENGAGEMENT_ID, true),
             Triple(FakeAccessChecker.ACTOR_VIEW_ONLY, null, false),
         )) {

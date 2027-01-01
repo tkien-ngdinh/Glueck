@@ -176,10 +176,14 @@ class C23IntegrationTest {
         ).getOrThrow()
         repo.recordCandidateOffer(createdReq.requestId, "cand-new", "Nhớ đo huyết áp lúc 15:30", FakeAccessChecker.DEFAULT_PROFILE_ID).getOrThrow()
 
-        val revokedEngagements = mutableListOf<Pair<String, String>>()
+        val revokedEngagements = mutableListOf<Triple<String, String, String?>>()
         val closureClient = object : C10ClosureBackendClient {
-            override suspend fun revokeEngagementCalls(profileId: String, engagementId: String): EngagementCallRevokeSummary {
-                revokedEngagements += profileId to engagementId
+            override suspend fun revokeEngagementCalls(
+                profileId: String,
+                engagementId: String,
+                targetAccountId: String?,
+            ): EngagementCallRevokeSummary {
+                revokedEngagements += Triple(profileId, engagementId, targetAccountId)
                 return EngagementCallRevokeSummary(contacted = true, revokedCallIds = listOf("call-live-1"))
             }
         }
@@ -255,6 +259,7 @@ class C23IntegrationTest {
             ).isFailure,
         )
         assertEquals(1, revokedEngagements.size)
+        assertEquals(oldHelperUid, revokedEngagements.first().third)
         assertTrue(pushPayloads.any { it.contains("\"eventType\":\"CALL_REVOKED\"") && it.contains(oldHelperUid) })
 
         // 3. C09 append-only handoff generated including unfinished tasks
@@ -306,7 +311,11 @@ class C23IntegrationTest {
 
         var revokeCallsCount = 0
         val closureClient = object : C10ClosureBackendClient {
-            override suspend fun revokeEngagementCalls(profileId: String, engagementId: String): EngagementCallRevokeSummary {
+            override suspend fun revokeEngagementCalls(
+                profileId: String,
+                engagementId: String,
+                targetAccountId: String?,
+            ): EngagementCallRevokeSummary {
                 revokeCallsCount++
                 return EngagementCallRevokeSummary(contacted = true)
             }

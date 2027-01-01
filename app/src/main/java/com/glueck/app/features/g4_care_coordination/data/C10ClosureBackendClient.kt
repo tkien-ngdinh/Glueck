@@ -43,10 +43,14 @@ data class EngagementClosureSideEffectState(
  * C10-T06 RTC disconnect hook calling `POST /calls/revoke-engagement` on the zero-Blaze Render backend (#129).
  */
 interface C10ClosureBackendClient {
-    /** Requests immediate termination of active C11 calls tied to ([profileId], [engagementId]). */
+    /**
+     * Requests immediate termination of active C11 calls tied to ([profileId], [engagementId]).
+     * When [targetAccountId] is non-null (C23 shift handover), only calls involving that account are ended.
+     */
     suspend fun revokeEngagementCalls(
         profileId: String,
         engagementId: String,
+        targetAccountId: String? = null,
     ): EngagementCallRevokeSummary
 }
 
@@ -60,6 +64,7 @@ class RenderC10ClosureBackendClient @Inject constructor(
     override suspend fun revokeEngagementCalls(
         profileId: String,
         engagementId: String,
+        targetAccountId: String?,
     ): EngagementCallRevokeSummary {
         if (mode == DataSourceMode.FAKE) {
             return EngagementCallRevokeSummary(contacted = true)
@@ -83,6 +88,9 @@ class RenderC10ClosureBackendClient @Inject constructor(
         val payload = JSONObject()
             .put("profileId", profileId.trim())
             .put("engagementId", engagementId.trim())
+            .apply {
+                targetAccountId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("targetAccountId", it) }
+            }
             .toString()
 
         return runCatching {
@@ -126,6 +134,7 @@ object NoOpC10ClosureBackendClient : C10ClosureBackendClient {
     override suspend fun revokeEngagementCalls(
         profileId: String,
         engagementId: String,
+        targetAccountId: String?,
     ): EngagementCallRevokeSummary = EngagementCallRevokeSummary(contacted = true)
 }
 
