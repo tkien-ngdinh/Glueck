@@ -362,6 +362,61 @@ class FirestoreG4AccessManagementRepositoryTest {
     }
 
     @Test
+    fun `syncShiftReplacementAccess does not extend TTL of timed historical health scopes`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val newHelperUid = "uid-timed-helper"
+        val grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, newHelperUid)
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        store.putGrantSnapshot(
+            ProfileGrant(
+                grantId = grantId,
+                profileId = profileId,
+                ownerAccountId = owner.uid,
+                granteeAccountId = newHelperUid,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "Timed grant with health history expiring soon",
+                scopes = mapOf(
+                    CareScope.PROFILE_CORE to setOf(CareAction.READ),
+                    CareScope.HEALTH_TRACKING to setOf(CareAction.READ),
+                    CareScope.VISITS_REPORTS to setOf(CareAction.READ),
+                ),
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = BASE_NOW - 10 * ONE_DAY_MILLIS,
+                expiresAtEpochMillis = BASE_NOW + 1_800_000L,
+                revision = 3L,
+                updatedAtEpochMillis = BASE_NOW - 5 * ONE_DAY_MILLIS,
+            ),
+        )
+
+        val shiftStart = BASE_NOW + 3_600_000L
+        val shiftEnd = BASE_NOW + 4 * 3_600_000L
+        val result = repo.syncShiftReplacementAccess(
+            profileId = profileId,
+            engagementId = "eng-shift-new",
+            oldHelperUid = "uid-old-helper",
+            newHelperUid = newHelperUid,
+            shiftEffectiveFromEpochMillis = shiftStart,
+            shiftExpiresAtEpochMillis = shiftEnd,
+            includeMedicationConfirm = true,
+            revokeOldHelperCallPolicy = false,
+        )
+
+        assertTrue(result.isSuccess)
+        val updated = store.readGrantSnapshot(grantId)
+        assertNotNull(updated)
+        assertEquals(CareRole.FAMILY_CAREGIVER, updated!!.role)
+        assertEquals(shiftEnd, updated.expiresAtEpochMillis)
+        assertTrue(updated.engagementId == null)
+        assertFalse(CareScope.PROFILE_CORE in updated.scopes)
+        assertFalse(CareScope.HEALTH_TRACKING in updated.scopes)
+        assertFalse(CareScope.VISITS_REPORTS in updated.scopes)
+        assertTrue(CareScope.CARE_TASKS_HANDOFF in updated.scopes)
+        assertTrue(CareScope.SUPPORT_SHIFTS in updated.scopes)
+        assertTrue(CareScope.MEDICATION in updated.scopes)
+    }
+
+    @Test
     fun `syncShiftReplacementAccess preserves active unexpired family grant and unbounded call policy`() = runTest {
         val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
         val profileId = "profile-self-001"

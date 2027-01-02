@@ -270,6 +270,107 @@ class C22ConditionPhotoTest {
         job.cancel()
     }
 
+
+    @Test
+    fun `selectAsset and QR switch clear staged condition photo and note`() = runTest {
+        val repo = FakeG4CareRepository()
+        val docRepo = InMemoryDocumentRepository()
+        val vm = registerVm(
+            S22SharedAssetsViewModel(
+                repository = repo,
+                authRepository = null,
+                accessRepository = null,
+                accessChecker = FakeAccessChecker(),
+                documentRepository = docRepo,
+                timelineAdapter = RecordingTimelineAdapter(mutableListOf()),
+                backendPushDispatcher = null,
+                savedStateHandle = SavedStateHandle(mapOf("householdId" to FakeAccessChecker.DEFAULT_HOUSEHOLD_ID)),
+            ),
+        )
+        val job = launch { vm.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val assets = vm.uiState.value.assets
+        assertTrue(assets.size >= 2)
+        val assetA = assets[0]
+        val assetB = assets[1]
+
+        vm.selectAsset(assetA.assetId)
+        vm.attachPendingConditionPhoto(byteArrayOf(1, 2, 3, 4), "image/jpeg")
+        vm.onConditionNoteChanged("Note for A")
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.pendingPhotoBytes != null)
+        assertEquals("Note for A", vm.uiState.value.conditionNoteInput)
+
+        // Switching chip to B must clear A's staged photo and note
+        vm.selectAsset(assetB.assetId)
+        testScheduler.advanceUntilIdle()
+        assertEquals(assetB.assetId, vm.uiState.value.selectedAsset?.assetId)
+        assertTrue(vm.uiState.value.pendingPhotoBytes == null)
+        assertEquals("", vm.uiState.value.conditionNoteInput)
+
+        // Switching via QR input to A must also clear B's staged photo and note
+        vm.attachPendingConditionPhoto(byteArrayOf(5, 6, 7, 8), "image/jpeg")
+        vm.onConditionNoteChanged("Note for B")
+        testScheduler.advanceUntilIdle()
+        vm.onQrInputChanged(assetA.qrCode)
+        testScheduler.advanceUntilIdle()
+        assertEquals(assetA.assetId, vm.uiState.value.selectedAsset?.assetId)
+        assertTrue(vm.uiState.value.pendingPhotoBytes == null)
+        assertEquals("", vm.uiState.value.conditionNoteInput)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `returnByQr rejects asset not IN_USE before uploading photo and repo returns Conflict`() = runTest {
+        val repo = FakeG4CareRepository()
+        val docRepo = InMemoryDocumentRepository()
+        val vm = registerVm(
+            S22SharedAssetsViewModel(
+                repository = repo,
+                authRepository = null,
+                accessRepository = null,
+                accessChecker = FakeAccessChecker(),
+                documentRepository = docRepo,
+                timelineAdapter = RecordingTimelineAdapter(mutableListOf()),
+                backendPushDispatcher = null,
+                savedStateHandle = SavedStateHandle(mapOf("householdId" to FakeAccessChecker.DEFAULT_HOUSEHOLD_ID)),
+            ),
+        )
+        val job = launch { vm.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val available = vm.uiState.value.assets.first { it.status == CareAssetStatus.AVAILABLE }
+        val initialReportCount = available.conditionReports.size
+        vm.selectAsset(available.assetId)
+        vm.attachPendingConditionPhoto(byteArrayOf(9, 8, 7, 6), "image/jpeg")
+        vm.onConditionNoteChanged("Phantom return")
+        testScheduler.advanceUntilIdle()
+
+        vm.returnByQr(qrCode = available.qrCode)
+        testScheduler.advanceUntilIdle()
+
+        // Must fail before uploading photo or appending a phantom RETURN report
+        assertTrue(docRepo.storedDocs.isEmpty())
+        assertTrue(vm.uiState.value.feedback?.isError == true)
+        val after = vm.uiState.value.assets.first { it.assetId == available.assetId }
+        assertEquals(CareAssetStatus.AVAILABLE, after.status)
+        assertEquals(initialReportCount, after.conditionReports.size)
+
+        // Repository layer also enforces IN_USE directly
+        val repoResult = repo.returnAssetByQr(
+            qrCode = available.qrCode,
+            conditionNote = "Direct repo return",
+            needsCheck = false,
+            outOfService = false,
+        )
+        assertTrue(repoResult.isFailure)
+        assertTrue(repoResult.exceptionOrNull() is ContractError.Conflict)
+
+        job.cancel()
+    }
+
     private class InMemoryDocumentRepository(
         private var failNextUpload: Boolean = false,
     ) : DocumentRepository {

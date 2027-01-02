@@ -1028,9 +1028,16 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 } else {
                     role
                 }
+                val extendsTimedGrant = existing.expiresAtEpochMillis != null &&
+                    (expiresAtEpochMillis == null || expiresAtEpochMillis > existing.expiresAtEpochMillis)
                 val effectiveScopes = if (preserveStrongerExisting && isActiveExisting) {
                     buildMap<CareScope, Set<CareAction>> {
-                        existing.scopes.forEach { (k, v) -> put(k, v) }
+                        existing.scopes.forEach { (k, v) ->
+                            // Never extend TTL of timed historical health scopes beyond their original expiry.
+                            if (!extendsTimedGrant || k !in C23ShiftReplacementLogic.FORBIDDEN_HISTORICAL_SCOPES) {
+                                put(k, v)
+                            }
+                        }
                         scopes.forEach { (k, v) -> put(k, (get(k).orEmpty() + v)) }
                     }
                 } else {
@@ -1470,7 +1477,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                 .whereEqualTo(FIELD_CALLER_ID, actorUid),
         )
         for (query in queries) {
-            val snap = runCatching { query.get(Source.SERVER).await() }.getOrNull() ?: continue
+            val snap = query.get(Source.SERVER).await()
             for (doc in snap.documents) {
                 val caller = doc.getString(FIELD_CALLER_ID) ?: continue
                 result[caller] = CallPolicy(

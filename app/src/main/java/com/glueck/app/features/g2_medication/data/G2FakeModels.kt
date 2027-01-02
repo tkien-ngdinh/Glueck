@@ -41,7 +41,12 @@ internal data class StockLot(
     val location: String? = null,
     /** Low stock threshold in the lot unit, if the household has set one. */
     val minQuantity: BigDecimal? = null,
-)
+) {
+    /** The C03 bill this lot was posted from; C05 names the lot after it. */
+    val purchaseId: String? get() = lotId.takeIf { it.startsWith(LOT_ID_PREFIX) }?.removePrefix(LOT_ID_PREFIX)
+}
+
+internal const val LOT_ID_PREFIX = "lot-"
 
 internal data class StockAllocation(val householdId: String, val lotId: String, val quantity: BigDecimal)
 

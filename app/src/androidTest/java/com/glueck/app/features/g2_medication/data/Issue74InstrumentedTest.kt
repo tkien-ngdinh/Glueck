@@ -343,7 +343,7 @@ class Issue74InstrumentedTest {
     private suspend fun importer(profile: String) = withContext(Dispatchers.Main) {
         MedicationImportViewModel(
             SavedStateHandle(mapOf("profileId" to profile)), entry.access(), entry.pendingWrites(),
-            entry.dav(), entry.ocr(), entry.cameraFiles(),
+            entry.dav(), entry.ocr(), entry.cameraFiles(), entry.viewer(),
         )
     }
 
@@ -499,7 +499,7 @@ class Issue74InstrumentedTest {
             }
             val store = entry.store()
             val repo = FirestoreG2Repository(store, G2SavedReminders(failing, androidScheduler::scope),
-                entry.access(), G2Clock())
+                entry.access(), G2Clock(), entry.timeline(), entry.receiptCopies())
             val product = MedicationProduct("Synthetic schedule", null, null, null)
             store.saveImport(MedicationImport("rx-edit", profile, ImportKind.PRESCRIPTION, product, null, null, false))
             val id = "schedule-edit-" + UUID.randomUUID()
@@ -843,7 +843,7 @@ class Issue74InstrumentedTest {
             val open = awaitVisibleBounds(context.getString(R.string.g2_open_certificate), context.packageName)
             shellOutput("input tap ${open.centerX()} ${open.centerY()}")
             compose.waitUntil(timeoutMillis = 15_000L) {
-                compose.onAllNodes(hasText(context.getString(R.string.g2_open_certificate))).fetchSemanticsNodes().size >= 2
+                compose.onAllNodes(hasText(context.getString(R.string.g2_paper_certificate))).fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeBy(600L)
             compose.waitForIdle()

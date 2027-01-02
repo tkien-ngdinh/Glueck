@@ -113,6 +113,8 @@ C04 ghi Firestore trước rồi đối soát với T02a theo version đã lưu.
 
 C05 giữ thuốc từ đúng dòng `PurchaseDraft`. Người dùng xác nhận số lô trên bao bì, lượng dương, đơn vị và hạn dùng. Mã lô nội bộ vẫn là `lot-{requestId}` để gửi lại không cộng tồn. `batchCode` là trường mới trên lô. Bản ghi và lệnh cũ có thể thiếu trường này. Hạn dùng lấy cuối ngày được chọn theo múi giờ lịch. Nhập liệu chấp nhận dấu phẩy hoặc dấu chấm làm dấu thập phân, với tối đa sáu chữ số lẻ. Firestore Rules kiểm số dư bằng số nguyên theo đơn vị kho đã chọn.
 
+Khi đặt lịch ở S04, người dùng nhập số lô hiện trên S05. App tìm lô còn hạn, đúng thuốc và đúng đơn vị trong kho đó rồi lưu ID lô; không có lô khớp thì báo rõ và không đặt lịch. ID lô nhập trực tiếp vẫn dùng được.
+
 Khi xác nhận một lượt, transaction kiểm version và ràng buộc bút toán theo occurrence. Nếu thiếu quyền kho, lô hoặc đơn vị chưa khớp, lô hết hạn hay hết tồn thì lần uống hợp lệ vẫn được lưu. S04 hiện `PENDING` hoặc `UNLINKED` để thông báo chờ đối soát. Quyền kho chỉ thấy bản ghi kho và bút toán theo mã lô. Ghi nhận và người xác nhận nằm ở hồ sơ. Mỗi bút toán đi cùng biến động số dư trong một commit, với quyền `HOUSEHOLD_INVENTORY × READ/WRITE` khi ghi xuất từ lần uống. Commit đồng thời tạo bản ghi `households/{householdId}/g2_intake_postings/{movementId}` với `profileId` và `occurrenceId`. Rules dùng liên kết này để xác minh occurrence chuyển sang `RECORDED` trong cùng commit. Client không được đọc bản ghi liên kết, kể cả người có quyền kho.
 
 ### Sửa lần uống ghi nhầm và số ngày tồn (#126)
@@ -140,6 +142,44 @@ Giới hạn đã biết:
 Xác nhận lại sau khi sửa tạo bút toán `movement-{occurrenceId}-v{version mới}`. Lần xác nhận đầu giữ `movement-{occurrenceId}`.
 
 Số ngày tồn C05 chỉ tính các lượt đã lưu của hồ sơ đang chọn, và nhãn trên S05 ghi rõ phạm vi này. Lô dùng chung cho nhiều hồ sơ sẽ hết sớm hơn. App không cộng lịch của hồ sơ khác vì quyền kho không cho đọc lịch uống. Cách tính bắt đầu từ đầu ngày hôm nay, theo đúng thứ tự giờ. Không suy ra lịch lặp và không quy đổi đơn vị. Lượt sau hạn dùng của lô không được tính là đủ thuốc. Thiếu liên kết lô, khác đơn vị, không có lượt nào hoặc không có quyền đọc lịch đều trả "Chưa đủ dữ liệu quy đổi". Kết quả đánh dấu riêng trường hợp lịch kết thúc trước khi hết lô.
+
+### Chứng từ nguồn và timeline C01 (#131)
+
+**Mở chứng từ.** S03, S05, S17 và S21 dùng chung `EvidenceViewer`. Mỗi lần mở, kể cả đổi trang PDF, đều kiểm C02 `READ` rồi đọc bytes qua `DocumentRepository.openContent(...)` ở đúng revision đã ghim. Tài liệu phải khớp hồ sơ/gia đình, scope, loại và liên kết `SourceRef`, nếu không thì trả `Forbidden`. Quyền và phiên được kiểm lại sau khi tải xong. Khi có tín hiệu quyền thay đổi, G2 kiểm lại `READ` của đúng chứng từ đang mở: mất quyền hoặc đổi phiên thì đóng, còn quyền hoặc C02 tạm thời không trả lời thì giữ. Khi chuyển trang, trang cũ còn hiện đến lúc đọc xong trang mới. Lỗi tạm thời khi chuyển trang được báo ngay trong hộp thoại và trang cũ vẫn giữ; mất quyền hoặc tài liệu đã xóa thì đóng. `CertificateRenderer` là interface, bind trong `G2ReminderDiModule`.
+
+| Màn | Chứng từ | Nơi lưu |
+| --- | --- | --- |
+| S03 | Ảnh của dòng vừa lưu | Hồ sơ, `MEDICATION` |
+| S05 | Ảnh hóa đơn của lô, tìm theo `STOCK_RECEIPT\|{purchaseId}` | Gia đình, `HOUSEHOLD_INVENTORY` |
+| S17 | Ảnh đơn của từng dòng trong `TransitionReview.sources` | Hồ sơ, `MEDICATION` |
+| S21 | Chứng nhận tiêm | Hồ sơ, `VACCINATION` |
+
+Ảnh hóa đơn gốc vẫn nằm trong hồ sơ và được bản xác nhận ghim lại. Sau khi hóa đơn đã lưu, G2 chép thêm một bản `g2-receipt-{evidenceRequestId hoặc requestId}` sang gia đình để thành viên có quyền kho mở được từ S05. Việc chép chạy nền nên không giữ lệnh, và chép lỗi không làm hỏng lệnh: G2 ghi nợ trên máy (chỉ gồm ID) rồi chép lại từ ảnh gốc ở lần tải S05 kế tiếp của tài khoản đã lưu hóa đơn, cho tới khi gia đình có ảnh. Mỗi lần chép phải tải cả ảnh gốc, nên sau mỗi lần lỗi, lần kế tiếp của ảnh đó phải chờ 30 giây, rồi gấp đôi, tối đa 6 giờ. Thời gian chờ tính lại khi mở lại app. Khi không có bản này, S05 dùng bản gốc nếu người xem đọc được `MEDICATION` của hồ sơ đang mở.
+
+**Timeline.** `FirestoreG2Repository` gọi `TimelineAdapter` sau khi giao dịch đã commit:
+
+| Luồng | Nguồn, đích | Revision | Gỡ khỏi timeline |
+| --- | --- | --- | --- |
+| C03 xác nhận đơn | `PRESCRIPTION`, hồ sơ | 1 | Không |
+| C03 xác nhận hóa đơn | `STOCK_RECEIPT`, gia đình | 1 | Không |
+| C04 ghi nhận uống | `MEDICATION_INTAKE`, hồ sơ | Version của lượt | Khi sửa ghi nhầm |
+| C17 áp dụng đơn mới | `PRESCRIPTION` với ID `cs-…`, hồ sơ | 1 | Không |
+| C21 mũi đã tiêm | `VACCINATION`, hồ sơ | Version của bản ghi | Khi gộp trùng hoặc hủy |
+
+- Lịch hẹn tiêm chưa hoàn thành và lượt uống chưa ghi nhận không lên timeline.
+- Tóm tắt hóa đơn không nêu hồ sơ, vì mọi người có quyền kho đều đọc được.
+- C01 không có `SourceType` cho ChangeSet, nên C17 dùng `PRESCRIPTION`.
+- Lỗi timeline không làm lệnh thất bại. Lời gọi quá 5 giây bị bỏ dở. Mục chưa gửi được ghi nợ trên máy (chỉ có ID) và gửi lại khi S04, S05 hoặc S21 tải lại. Khi gửi lại, G2 đọc bản ghi hiện tại nên không gửi trạng thái cũ. `Conflict` có `serverRevision` nghĩa là timeline đã có bản bằng hoặc mới hơn nên không gửi lại. `Conflict` không có `serverRevision` là dữ liệu gửi sai, vẫn giữ trong sổ nợ.
+- Bản ghi có từ trước #131 không được đưa lên timeline, vì đơn và mũi tiêm cũ không lưu người ghi.
+
+Giới hạn đã biết:
+
+- Người chỉ có `CONFIRM_INTAKE` (không có `WRITE`) chưa gỡ hoặc ghi lại được mục timeline của lượt đã sửa: Rules vượt trần 1.000 biểu thức khi cập nhật `profiles/{id}/timeline`. S01 vẫn hiện "Đã ghi nhận uống" cho lượt đó. Lệnh sửa và tồn kho vẫn đúng. Mục này được ghi nợ và tự gửi lại khi Rules được sửa.
+- Hóa đơn chưa nhập vào lô (`PurchaseDraft`) chưa có nút xem ảnh, vì Figma chưa có frame cho trạng thái đó.
+- S01 chỉ đọc timeline của hồ sơ. Sự kiện hóa đơn nằm ở timeline gia đình nên chưa hiện trên S01.
+- Bản chép hóa đơn chưa chạy trọn luồng ở cả `EMULATOR` lẫn `FIREBASE`. Ở `EMULATOR`, bytes nằm trên Firebase Storage và `storage.rules` chưa mở `households/{id}/document_files`, nên không lưu được. Ở `FIREBASE`, bytes đi qua Render lên Supabase (`RenderSupabaseDocumentRemote`), không qua `storage.rules`; `firestore.rules` và máy chủ đều cho người có `HOUSEHOLD_INVENTORY × WRITE` lưu, `READ` xem.
+- Trên Cloud, S02 chưa cấp được `HOUSEHOLD_INVENTORY × WRITE` cho ai, kể cả chủ kho, nên phải tạo grant bằng tay mới lưu được hóa đơn vào kho. Xem `docs/qa/issue131_acceptance.md`.
+- Khi chưa có bản chép, người lưu hóa đơn chỉ mở được bản gốc nếu đang chọn đúng hồ sơ đã quét.
 
 ### Vòng đời C21 từ #74
 

@@ -2355,10 +2355,33 @@ class S22SharedAssetsViewModel internal constructor(
 
     /** Selects the active shared care asset displayed on S22 (drives dynamic QR & ConditionReport). */
     fun selectAsset(assetId: String) {
-        localState.update { it.copy(selectedAssetId = assetId, feedback = null) }
+        localState.update { current ->
+            val switching = current.selectedAssetId != null && current.selectedAssetId != assetId
+            current.copy(
+                selectedAssetId = assetId,
+                conditionNoteInput = if (switching) "" else current.conditionNoteInput,
+                pendingPhotoBytes = if (switching) null else current.pendingPhotoBytes,
+                feedback = null,
+            )
+        }
     }
 
-    fun onQrInputChanged(value: String) = localState.update { it.copy(qrInput = value, feedback = null) }
+    fun onQrInputChanged(value: String) {
+        val trimmed = value.trim()
+        val matched = uiState.value.assets.firstOrNull { it.qrCode.equals(trimmed, ignoreCase = true) }
+        localState.update { current ->
+            val switchingAsset = matched != null &&
+                current.selectedAssetId != null &&
+                matched.assetId != current.selectedAssetId
+            current.copy(
+                qrInput = value,
+                selectedAssetId = if (switchingAsset) matched!!.assetId else current.selectedAssetId,
+                conditionNoteInput = if (switchingAsset) "" else current.conditionNoteInput,
+                pendingPhotoBytes = if (switchingAsset) null else current.pendingPhotoBytes,
+                feedback = null,
+            )
+        }
+    }
     fun onConditionNoteChanged(value: String) = localState.update { it.copy(conditionNoteInput = value) }
 
     /** Stages a validated condition photo (from camera or gallery) to be uploaded on check-in/return. */
@@ -2636,11 +2659,19 @@ class S22SharedAssetsViewModel internal constructor(
         val stagedBytes = localState.value.pendingPhotoBytes
         val stagedMime = localState.value.pendingPhotoMimeType
         val matchedAsset = uiState.value.assets.firstOrNull { it.qrCode.equals(effectiveQr, ignoreCase = true) }
+        if (matchedAsset != null && matchedAsset.status != CareAssetStatus.IN_USE) {
+            localState.update {
+                it.copy(feedback = G4FeedbackMessage(R.string.g4_s22_err_not_in_use, isError = true))
+            }
+            return
+        }
 
         viewModelScope.launch {
             var uploadedDocId: String? = null
             var uploadedSha: String? = null
-            if (stagedBytes != null && documentRepository != null && matchedAsset != null) {
+            if (stagedBytes != null && documentRepository != null && matchedAsset != null &&
+                matchedAsset.status == CareAssetStatus.IN_USE
+            ) {
                 localState.update { it.copy(isUploadingPhoto = true) }
                 val upload = try {
                     uploadConditionPhoto(matchedAsset, ConditionReportPhase.RETURN, stagedBytes, stagedMime)
@@ -2685,9 +2716,14 @@ class S22SharedAssetsViewModel internal constructor(
                         summary = "Trả thiết bị ${updated.name} (${updated.status.name})",
                     )
                 },
-                onFailure = {
+                onFailure = { err ->
+                    val res = when (err) {
+                        is ContractError.NotFound -> R.string.g4_s22_err_qr_not_found
+                        is ContractError.Conflict -> R.string.g4_s22_err_not_in_use
+                        else -> R.string.g4_s22_err_unavailable
+                    }
                     localState.update {
-                        it.copy(feedback = G4FeedbackMessage(R.string.g4_s22_err_qr_not_found, isError = true))
+                        it.copy(feedback = G4FeedbackMessage(res, isError = true))
                     }
                 },
             )

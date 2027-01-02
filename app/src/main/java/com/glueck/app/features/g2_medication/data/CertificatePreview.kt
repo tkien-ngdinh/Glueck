@@ -17,9 +17,14 @@ import kotlinx.coroutines.withContext
 
 internal data class CertificatePreview(val bitmap: Bitmap, val page: Int, val pageCount: Int)
 
-internal class CertificateRenderer @Inject constructor(@ApplicationContext context: Context) {
+/** Decodes one page of a C01 image or PDF for S03, S05, S17 and S21. */
+internal fun interface CertificateRenderer {
+    suspend fun render(input: EvidenceInput, page: Int): CertificatePreview
+}
+
+internal class AndroidCertificateRenderer @Inject constructor(@ApplicationContext context: Context) : CertificateRenderer {
     private val cacheDirectory = context.cacheDir
-    suspend fun render(input: EvidenceInput, page: Int): CertificatePreview = withContext(Dispatchers.IO) {
+    override suspend fun render(input: EvidenceInput, page: Int): CertificatePreview = withContext(Dispatchers.IO) {
         when {
             input.mimeType.startsWith("image/") -> {
                 val image = decodeEvidenceImage(input) ?: throw ContractError.Conflict()

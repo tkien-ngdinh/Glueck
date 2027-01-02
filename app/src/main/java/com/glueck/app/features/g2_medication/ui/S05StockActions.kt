@@ -104,6 +104,7 @@ import com.glueck.app.features.g1_profile_comms.ui.common.figmaLabel
 import com.glueck.app.features.g1_profile_comms.ui.common.isDarkTheme
 import com.glueck.app.features.g1_profile_comms.ui.common.sparkleMesh
 import com.glueck.app.features.g1_profile_comms.ui.common.warmMesh
+import com.glueck.app.features.g2_medication.data.EvidenceSource
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovementRecord
@@ -544,7 +545,7 @@ private fun LotCard(lots: List<StockLot>, selected: StockLot?, number: NumberFor
                     FrameText(stringResource(R.string.g2_stock_more, lots.size - LISTED_LOTS), style = frameText(13, FontWeight.Bold, -0.4f), color = figmaLabel, maxLines = 1)
                 }
                 FrameText(
-                    stringResource(R.string.g2_stock_all_lots, lots.size), Modifier.weight(1f), style = frameText(15, FontWeight.SemiBold, -0.38f),
+                    pluralStringResource(R.plurals.g2_stock_all_lots, lots.size, lots.size), Modifier.weight(1f), style = frameText(15, FontWeight.SemiBold, -0.38f),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = unitColor)
@@ -601,6 +602,8 @@ internal fun StockLotPage(
     supply: String,
     callbacks: StockCallbacks?,
     onMode: (StockMode) -> Unit,
+    receipt: EvidenceSource? = null,
+    paper: PaperActions? = null,
     dismiss: () -> Unit,
 ) {
     val unit = lot.unitLabel()
@@ -633,6 +636,10 @@ internal fun StockLotPage(
                 recorded(lot.minQuantity?.let { stringResource(R.string.g2_stock_amount, number.format(it), unit) }),
             )
             LotFact(stringResource(R.string.g2_stock_unit), unit)
+        }
+        if (receipt != null && paper != null) {
+            Gap(16)
+            PaperCard(listOf(PaperRow(stringResource(receipt.type.paperTitle()), stringResource(R.string.g2_paper_receipt_note), receipt)), paper)
         }
     }
 }

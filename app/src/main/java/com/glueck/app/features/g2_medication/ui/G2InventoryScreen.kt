@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +74,7 @@ import com.glueck.app.features.g2_medication.data.NEAR_EXPIRY_MILLIS
 import com.glueck.app.features.g2_medication.data.StockAlert
 import com.glueck.app.features.g2_medication.data.StockAlertKind
 import com.glueck.app.features.g2_medication.data.stockAlerts
+import com.glueck.app.features.g2_medication.data.EvidenceSource
 import com.glueck.app.features.g2_medication.data.StockLot
 import com.glueck.app.features.g2_medication.data.StockMovement
 import com.glueck.app.features.g2_medication.data.SupplyEstimate
@@ -127,6 +129,8 @@ internal fun HouseholdInventoryContent(
     history: StockHistory? = null,
     onCloseHistory: () -> Unit = {},
     supply: UiState<Map<String, SupplyEstimate>> = UiState.Empty,
+    receipts: Map<String, EvidenceSource> = emptyMap(),
+    paper: PaperActions? = null,
 ) {
     val number = NumberFormat.getNumberInstance(g2Locale()).apply { maximumFractionDigits = 6 }
     val states = lots.associate { it.lotId to it.state(now) }
@@ -176,7 +180,11 @@ internal fun HouseholdInventoryContent(
     }
     lots.firstOrNull { it.lotId == opened }?.let { lot ->
         val (badge, tone) = states.getValue(lot.lotId).badge()
-        StockLotPage(lot, badge, tone, number, supplyText(supply, lot.lotId), stock, { startAction?.invoke(it, lot.lotId) }) { opened = null }
+        StockLotPage(lot, badge, tone, number, supplyText(supply, lot.lotId), stock, { startAction?.invoke(it, lot.lotId) },
+            receipt = lot.purchaseId?.let(receipts::get), paper = paper) {
+            paper?.close?.invoke()
+            opened = null
+        }
     }
     val chosen = mode
     if (stock != null && chosen != null && lots.isNotEmpty()) {
@@ -211,7 +219,7 @@ private fun S05Hero(count: Int, onAddLot: (() -> Unit)?, stock: StockCallbacks?,
     Box(Modifier.fillMaxWidth().heightIn(min = 204.5.dp).clip(shape).stockMesh().border(1.dp, Color.White.copy(alpha = 0.2f), shape)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 21.6.dp, bottom = 22.dp)) {
             FrameText(stringResource(R.string.g2_s05_household), style = frameText(13, FontWeight.Normal, -0.53f), color = Teal125)
-            FrameText(stringResource(R.string.g2_s05_lots_count, count), style = frameText(40, FontWeight.Medium, -1.63f), color = Color.White)
+            FrameText(pluralStringResource(R.plurals.g2_s05_lots_count, count, count), style = frameText(40, FontWeight.Medium, -1.63f), color = Color.White)
             Spacer(Modifier.height(22.9.dp))
             // "Nhập lô" opens S03; the other four open the C05 pages when the route allows them, else stay inert.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -271,9 +279,9 @@ private fun S05Overview(states: List<LotState>, movement: StockMovement?, alerts
         } else {
             val valid = states.count { it == LotState.VALID }
             FrameStats(
-                FrameStat(stringResource(R.string.g2_s05_valid_lots), stringResource(R.string.g2_s05_lots_count, valid), null,
-                    stringResource(R.string.g2_s05_of_total, states.size)),
-                FrameStat(stringResource(R.string.g2_s05_attention_lots), stringResource(R.string.g2_s05_lots_count, states.size - valid), null,
+                FrameStat(stringResource(R.string.g2_s05_valid_lots), pluralStringResource(R.plurals.g2_s05_lots_count, valid, valid), null,
+                    pluralStringResource(R.plurals.g2_s05_of_total, states.size, states.size)),
+                FrameStat(stringResource(R.string.g2_s05_attention_lots), pluralStringResource(R.plurals.g2_s05_lots_count, states.size - valid, states.size - valid), null,
                     stringResource(R.string.g2_s05_attention_note)),
                 valueSize = 30, height = 120.dp,
             )

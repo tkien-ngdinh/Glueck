@@ -942,7 +942,7 @@ fun S22SharedAssetsContent(
                                         onQrChanged(selectedAsset.qrCode)
                                         onReturnGood()
                                     },
-                                    enabled = !state.isUploadingPhoto,
+                                    enabled = !state.isUploadingPhoto && selectedAsset.status == CareAssetStatus.IN_USE,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("s22_confirm_return_btn"),
