@@ -568,6 +568,16 @@ class VisitViewModel @Inject internal constructor(
             }
 
         request = VisitRequest(profileId, targetVisit.visitId)
+        val scheduleId = "visit:${targetVisit.profileId}:${targetVisit.visitId}"
+        val occurrenceId = "visit-occ:${targetVisit.visitId}"
+        val scheduler = reminderScheduler
+        _reminderScheduled.value = if (scheduler != null) {
+            scheduler.scheduledReminders.value.any {
+                it.scheduleId == scheduleId && it.reminder.occurrenceId == occurrenceId
+            }
+        } else {
+            false
+        }
         val bundleResult = reportAssembler.buildBundle(
             profileId = profileId,
             visit = targetVisit,

@@ -1,10 +1,12 @@
 package com.glueck.app.features.g3_tracking_chat.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.TimeZone
 
 class ChatIssue134Test {
     @Test
@@ -35,5 +37,21 @@ class ChatIssue134Test {
     fun migration4To5_targetsExpectedVersionRange() {
         assertEquals(4, G3_TRACKING_MIGRATION_4_5.startVersion)
         assertEquals(5, G3_TRACKING_MIGRATION_4_5.endVersion)
+    }
+
+    @Test
+    fun localDayKey_separatesVietnamMidnightFromPreviousEvening() {
+        val prevTz = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"))
+            // 2027-01-01 23:30 ICT (16:30 UTC) vs 2027-01-02 01:00 ICT (18:00 UTC)
+            val beforeMidnight = java.time.Instant.parse("2027-01-01T16:30:00Z").toEpochMilli()
+            val afterMidnight = java.time.Instant.parse("2027-01-01T18:00:00Z").toEpochMilli()
+            val keyBefore = com.glueck.app.features.g3_tracking_chat.ui.localDayKey(beforeMidnight)
+            val keyAfter = com.glueck.app.features.g3_tracking_chat.ui.localDayKey(afterMidnight)
+            assertNotEquals(keyBefore, keyAfter)
+        } finally {
+            TimeZone.setDefault(prevTz)
+        }
     }
 }

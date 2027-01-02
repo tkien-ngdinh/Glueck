@@ -685,6 +685,9 @@ class ShortReportAndVisitPdfTest {
 
     @Test
     fun assemblerAndVm_distinguishUnavailableSourcesFromEmptyRestrictPeriodKeepDraftOnErrorAndListPendingChecklist() = runTest(dispatcher) {
+        val prevLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("vi"))
+        try {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
         val failingProfileRepo = object : ProfileRepository by profileDocs {
             override suspend fun profile(profileId: String): Result<Profile> =
@@ -751,6 +754,9 @@ class ShortReportAndVisitPdfTest {
         assertTrue(text.contains("Đã chuẩn bị="))
         assertTrue(text.contains("Cần hoàn tất (chưa xong)="))
         assertTrue(text.contains("Cảnh báo: Nguồn chưa tải được"))
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+        }
     }
 
     @Test
@@ -777,6 +783,38 @@ class ShortReportAndVisitPdfTest {
             assertFalse(f2.exists())
         } finally {
             tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun toShortReportRequest_usesEnglishLabelsInEnglishLocale() = runTest(dispatcher) {
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            auth.signInDemo(CareRole.OWNER).getOrThrow()
+            val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+            val bundle = assembler.buildBundle(
+                profileId = G3_DEMO_PROFILE,
+                visit = visit,
+                periodDays = 14,
+                selectedScopes = setOf(VisitDataScope.PROFILE_CORE, VisitDataScope.VACCINATION),
+                selectedHealthGroups = VisitGroup.entries.toSet(),
+                excludedItemIds = emptySet(),
+            ).getOrThrow()
+
+            val req = assembler.toShortReportRequest(bundle, now)
+            assertTrue(req.title.startsWith("Visit Preparation Report"))
+            assertTrue(req.subtitle.orEmpty().startsWith("Profile:"))
+            assertTrue(req.disclaimerText.orEmpty().contains("Private Notes (C16)"))
+            assertEquals("1. Visit Details & Preparation", req.sections.first().heading)
+            assertTrue(req.sections.first().lines.any { it.label == "Visit" })
+            assertTrue(req.sections.first().lines.any { it.label == "Date" })
+            assertTrue(req.sections.drop(1).all { it.emptyPlaceholder == "No data or excluded by user." })
+            // No leftover Vietnamese strings in report metadata/headings (profile displayName is user data)
+            assertFalse(req.title.contains("Báo cáo"))
+            assertFalse(req.subtitle.orEmpty().startsWith("Hồ sơ:"))
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
         }
     }
 }

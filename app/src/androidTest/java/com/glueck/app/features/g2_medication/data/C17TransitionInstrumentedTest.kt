@@ -95,7 +95,7 @@ class C17TransitionInstrumentedTest {
             tap(hasText(text(R.string.screen_s17_title)))
             waitFor(hasText("Cefixime 200mg", substring = true))
             compose.onNode(hasText(text(R.string.g2_s17_apply_unavailable))).assertDoesNotExist()
-            compose.onNode(hasText(text(R.string.g2_s17_missing, 2))).assertExists()
+            compose.onNode(hasText(plural(R.plurals.g2_s17_missing, 2))).assertExists()
             compose.onNode(hasText(text(R.string.g2_s17_stock_short))).assertExists()
             save("1-compare")
 
@@ -111,12 +111,12 @@ class C17TransitionInstrumentedTest {
             save("3-add")
             tap(hasText(text(R.string.g2_s17_confirm_line)))
 
-            compose.onNode(hasText(text(R.string.g2_s17_missing, 2))).assertDoesNotExist()
+            compose.onNode(hasText(plural(R.plurals.g2_s17_missing, 2))).assertDoesNotExist()
             tap(hasText(text(R.string.g2_s17_apply)))
             waitFor(hasText(text(R.string.g2_s17_preview)))
-            compose.onNode(hasText(text(R.string.g2_s17_will_cancel, 3))).assertExists()
-            compose.onNode(hasText(text(R.string.g2_s17_will_create, 3))).assertExists()
-            compose.onNode(hasText(text(R.string.g2_s17_will_keep, 2))).assertExists()
+            compose.onNode(hasText(plural(R.plurals.g2_s17_will_cancel, 3))).assertExists()
+            compose.onNode(hasText(plural(R.plurals.g2_s17_will_create, 3))).assertExists()
+            compose.onNode(hasText(plural(R.plurals.g2_s17_will_keep, 2))).assertExists()
             save("4-preview")
             tap(hasText(text(R.string.g2_s17_apply)))
             waitFor(hasText(text(R.string.g2_s17_open_schedule)))
@@ -336,6 +336,8 @@ class C17TransitionInstrumentedTest {
         compose.waitUntil(30_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
     private fun text(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private fun plural(id: Int, count: Int) = compose.activity.resources.getQuantityString(id, count, count)
 
     private fun save(name: String) {
         compose.waitForIdle()

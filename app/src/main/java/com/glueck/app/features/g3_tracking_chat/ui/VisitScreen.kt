@@ -248,11 +248,7 @@ internal fun VisitRoute(
                                 )
                                 PostVisitOutcomeCard(
                                     visit = currentBundle.visit,
-                                    reminderActive = reminderScheduled ?: (
-                                        currentBundle.visit.status != VisitStatus.CANCELLED &&
-                                            currentBundle.visit.status != VisitStatus.COMPLETED &&
-                                            currentBundle.visit.scheduledAtEpochMillis > System.currentTimeMillis()
-                                    ),
+                                    reminderActive = reminderScheduled ?: false,
                                     busy = busy,
                                     onSaveOutcome = vm::savePostVisitRecord,
                                     onAttachNote = vm::attachPostVisitNote,

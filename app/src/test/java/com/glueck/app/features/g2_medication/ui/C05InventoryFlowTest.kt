@@ -10,6 +10,7 @@ import com.glueck.app.core.contracts.CareAction
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.GrantStatus
+import com.glueck.app.core.contracts.MedicationProduct
 import com.glueck.app.core.contracts.ProfileGrant
 import com.glueck.app.core.data.DataSourceMode
 import com.glueck.app.core.ui.UiState
@@ -18,6 +19,7 @@ import com.glueck.app.features.g1_profile_comms.data.FakeProfileDocumentStore
 import com.glueck.app.features.g2_medication.data.DEMO_HOUSEHOLD_ID
 import com.glueck.app.features.g2_medication.data.DEMO_LOT_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
 import com.glueck.app.features.g2_medication.data.FakeG2DataSource
 import com.glueck.app.features.g2_medication.data.FakeG2MedicationReadApi
 import com.glueck.app.features.g2_medication.data.FakeG2Repository
@@ -28,8 +30,10 @@ import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.G2PendingStore
 import com.glueck.app.features.g2_medication.data.G2PendingWrite
 import com.glueck.app.features.g2_medication.data.G2PendingWrites
+import com.glueck.app.features.g2_medication.data.G2Repository
 import com.glueck.app.features.g2_medication.data.G2WriteKind
 import com.glueck.app.features.g2_medication.data.G2WriteScope
+import com.glueck.app.features.g2_medication.data.PurchaseDraft
 import com.glueck.app.features.g2_medication.data.StockChange
 import com.glueck.app.features.g2_medication.data.StockChangeType
 import com.glueck.app.features.g2_medication.data.demoMedicationFixtures
@@ -174,6 +178,23 @@ class C05InventoryFlowTest {
         assertEquals(BigDecimal(3), lot(viewModel).quantity)
     }
 
+    /** Seen on a real device (#131): a member with READ only was told that access was denied. */
+    @Test fun aMemberWhoMayOnlyViewTheCabinetSeesNoErrorAndNoBillToPost() = runFlow {
+        auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val draft = PurchaseDraft("bill", MedicationProduct("Mẫu", null, null, null))
+        val withBill = object : G2Repository by repository {
+            override suspend fun purchaseDrafts(householdId: String) = listOf(draft)
+        }
+        val realMode = G2Access(DataSourceMode.EMULATOR, auth, checker)
+        val viewer = inventory(realMode, withBill)
+        runCurrent()
+        assertEquals(UiState.Empty, viewer.purchases.value)
+
+        owner()
+        runCurrent()
+        assertEquals(listOf(draft), viewer.purchases.value.data())
+    }
+
     /** Signs in the demo owner and adds a C02 household WRITE grant on top of the seeded READ. */
     private suspend fun owner() {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
@@ -187,8 +208,9 @@ class C05InventoryFlowTest {
         ))
     }
 
-    private fun inventory() = HouseholdInventoryViewModel(
+    private fun inventory(access: G2Access = this.access, repository: G2Repository = this.repository) = HouseholdInventoryViewModel(
         SavedStateHandle(mapOf("householdId" to DEMO_HOUSEHOLD_ID)), access, repository, writes(), G2Clock { now },
+        evidence, EvidenceViewer(access, evidence) { _, _ -> error("No page is opened in this test") },
     ).also { viewModels += it }
 
     private fun lot(viewModel: HouseholdInventoryViewModel) = viewModel.screen.value.data().single { it.lotId == DEMO_LOT_ID }

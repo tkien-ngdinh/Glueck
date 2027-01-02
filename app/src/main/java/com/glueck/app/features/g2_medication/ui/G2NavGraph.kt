@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
-import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.ui.UiState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -83,6 +82,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val screen by viewModel.screen.collectAsStateWithLifecycle()
         val form by viewModel.form.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
+        val paper by viewModel.paper.state.collectAsStateWithLifecycle()
         val ready = (screen as? UiState.Success)?.data == true
         FigmaPage {
             if (!ready) {
@@ -118,7 +118,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                         pickerFailed = viewModel::pickerFailed,
                         save = viewModel::save,
                         reset = viewModel::reset,
-                    ), awaitingRetry = (pending as? UiState.Success)?.data == true, onBack = back)
+                    ), awaitingRetry = (pending as? UiState.Success)?.data == true, paper = viewModel.paper.actions(paper), onBack = back)
+                    PaperDialog(paper, viewModel.paper::page, viewModel.paper::close)
                 }
             }
         }
@@ -207,6 +208,8 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val stockActions by viewModel.stockActions.collectAsStateWithLifecycle()
         val supply by viewModel.supply.collectAsStateWithLifecycle()
         val stockHistory by viewModel.history.collectAsStateWithLifecycle()
+        val receipts by viewModel.receipts.collectAsStateWithLifecycle()
+        val paper by viewModel.paper.state.collectAsStateWithLifecycle()
         val home = hiltViewModel<G2HomeViewModel>()
         val inventoryDemo = home.demo
         val stockCallbacks = (stockActions as? UiState.Success)?.data?.let { allowed ->
@@ -232,7 +235,10 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     history = stockHistory,
                     onCloseHistory = viewModel::closeHistory,
                     supply = supply,
+                    receipts = (receipts as? UiState.Success)?.data.orEmpty(),
+                    paper = viewModel.paper.actions(paper),
                 )
+                PaperDialog(paper, viewModel.paper::page, viewModel.paper::close)
             }
             action.errorRes?.let { G2Feedback(it, error = true) }
             (purchases as? UiState.Error)?.messageResId?.let { G2Feedback(it, error = true) }
@@ -247,6 +253,7 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val action by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
         val drafts by viewModel.drafts.collectAsStateWithLifecycle()
+        val paper by viewModel.paper.state.collectAsStateWithLifecycle()
         val data = (screen as? UiState.Success)?.data
         val review = data?.review
         if (review != null) {
@@ -257,7 +264,9 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
                     openSchedule = { navController.navigateToScreen(today, it) },
                 ),
                 onBack = back,
+                paper = viewModel.paper.actions(paper),
             ) { G2RetryPending(pending, action.busyId != null, viewModel::retryPending) }
+            PaperDialog(paper, viewModel.paper::page, viewModel.paper::close)
         } else {
             TransitionPage(back, data?.demo) {
                 G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
@@ -271,9 +280,11 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
         val focusedId by entry.savedStateHandle.getStateFlow<String?>("reminderOccurrence", null).collectAsStateWithLifecycle()
         val viewModel = hiltViewModel<VaccinationLogViewModel>()
         val screen by viewModel.screen.collectAsStateWithLifecycle()
-        val action by viewModel.action.collectAsStateWithLifecycle()
+        val work by viewModel.action.collectAsStateWithLifecycle()
         val pending by viewModel.pending.collectAsStateWithLifecycle()
-        val preview by viewModel.preview.collectAsStateWithLifecycle()
+        val paper by viewModel.paper.state.collectAsStateWithLifecycle()
+        // Once a page is open the dialog shows its own error.
+        val action = work.copy(errorRes = work.errorRes ?: paper?.takeIf { it.image == null }?.error?.g2ErrorRes())
         var vaxTab by rememberSaveable { mutableStateOf(0) }
         var vaxSearching by rememberSaveable { mutableStateOf(false) }
         var vaxQuery by rememberSaveable { mutableStateOf("") }
@@ -287,26 +298,17 @@ fun NavGraphBuilder.g2MedicationGraph(navController: NavController) {
             remindersDegraded = vaxData?.demo == true && vaxData.log.planned.isNotEmpty(), onBell = { vaxBell = !vaxBell },
         ) {
             G2Content(screen, R.string.g2_empty_vax, viewModel::reload) { data ->
-                var open by remember { mutableStateOf<Pair<String, DocumentRevisionRef>?>(null) }
-                val openCertificate: (String, DocumentRevisionRef) -> Unit = { id, ref ->
-                    open = id to ref
-                    viewModel.openCertificate(id, ref)
-                }
                 if (data.demo) {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
-                    VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, openCertificate)
+                    VaccinationFigmaContent(data, action, vaxTab, { vaxTab = it }, vaxQuery, viewModel::attach, viewModel::retryAttachment, viewModel::openCertificate)
                 } else {
                     S04ReminderPermissions(inexact = false, expanded = vaxBell, showReady = true)
                     G2RetryPending(pending, action.busyId != null, viewModel::retryPending)
                     if (data.reminderError) G2SecondaryButton(R.string.action_retry, viewModel::reload)
-                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, openCertificate, viewModel::change,
+                    SavedVaccinations(data, action, focusedId, viewModel::add, viewModel::remind, viewModel::openCertificate, viewModel::change,
                         viewModel::review)
                 }
-                preview?.let { image ->
-                    CertificateDialog(image, viewModel::closeCertificate) { page ->
-                        open?.let { (id, ref) -> viewModel.openCertificate(id, ref, page) }
-                    }
-                }
+                PaperDialog(paper, viewModel.paper::page, viewModel.paper::close)
             }
         }
     }

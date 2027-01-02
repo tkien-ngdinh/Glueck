@@ -27,6 +27,10 @@ internal interface Issue74EntryPoint {
     fun cameraFiles(): C03CameraFiles
     fun evidence(): G2Evidence
     fun renderer(): CertificateRenderer
+    fun viewer(): EvidenceViewer
+    fun timeline(): G2Timeline
+    fun receiptCopies(): G2ReceiptCopies
+    fun timelineAdapter(): com.glueck.app.core.contracts.TimelineAdapter
     fun reminders(): G2SavedReminders
     fun scheduler(): AndroidLocalReminderScheduler
     fun reminderSessions(): G2ReminderSessions

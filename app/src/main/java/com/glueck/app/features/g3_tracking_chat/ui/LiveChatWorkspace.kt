@@ -127,7 +127,6 @@ import com.glueck.app.core.ui.UiStateHost
 import com.glueck.app.core.ui.glueckPageBackground
 import com.glueck.app.features.g3_tracking_chat.data.ChannelType
 import com.glueck.app.features.g3_tracking_chat.data.ChatMediaDraft
-import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3Target
 import com.glueck.app.features.g3_tracking_chat.data.LiveChannelInvite
 import com.glueck.app.features.g3_tracking_chat.data.LiveChannelSummary
@@ -137,6 +136,7 @@ import com.glueck.app.features.g3_tracking_chat.data.OutboxDeliveryStatus
 import com.glueck.app.features.g3_tracking_chat.viewmodel.LiveChatViewModel
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -185,6 +185,12 @@ internal fun UnifiedLiveChatRoute(
     var showMembersDialog by rememberSaveable { mutableStateOf(false) }
 
     val activeChannel = (channelsState as? UiState.Success)?.data?.firstOrNull { it.channelId == activeChannelId }
+    val knownPeerUids = remember(channelsState, target.accountId) {
+        (channelsState as? UiState.Success)?.data.orEmpty()
+            .flatMap { it.memberAccountIds }
+            .filter { it.isNotBlank() && it != target.accountId }
+            .distinct()
+    }
 
     BackHandler(enabled = activeChannel != null) {
         vm.closeChannel(wipeCache = false)
@@ -232,6 +238,7 @@ internal fun UnifiedLiveChatRoute(
             onSendStaged = vm::sendStagedMedia,
             onRetryOutbox = vm::retryOutbox,
             onOpenMedia = vm::openMediaMessage,
+            onOpenDocumentRef = vm::openDocumentRef,
             onStopAudio = vm::stopAudioPlayback,
             onShareLocation = { vm.shareLocation(activeChannel) },
             onOpenLocation = onOpenLocationS24,
@@ -244,6 +251,7 @@ internal fun UnifiedLiveChatRoute(
 
     if (showCreateDialog) {
         CreateChannelDialog(
+            knownPeerUids = knownPeerUids,
             busy = busy,
             onDismiss = { showCreateDialog = false },
             onCreate = { type, title, engagementId, inviteCsv ->
@@ -268,6 +276,7 @@ internal fun UnifiedLiveChatRoute(
     if (showMembersDialog && activeChannel != null) {
         ChannelMembersDialog(
             channel = activeChannel,
+            knownPeerUids = knownPeerUids.filter { it !in activeChannel.memberAccountIds },
             busy = busy,
             onDismiss = { showMembersDialog = false },
             onInvite = { uid -> vm.inviteMember(activeChannel.channelId, uid) },
@@ -766,6 +775,7 @@ private fun ChatRoomView(
     onSendStaged: (String) -> Unit,
     onRetryOutbox: (String) -> Unit,
     onOpenMedia: (LiveChatMessage) -> Unit,
+    onOpenDocumentRef: (LiveChatMessage) -> Unit,
     onStopAudio: () -> Unit,
     onShareLocation: () -> Unit,
     onOpenLocation: (String) -> Unit,
@@ -810,7 +820,7 @@ private fun ChatRoomView(
         emptyList()
     }
     val dayGroups = remember(displayList) {
-        displayList.groupBy { it.sentAtEpochMillis / DAY_MILLIS }
+        displayList.groupBy { localDayKey(it.sentAtEpochMillis) }
     }
     val byId = remember(successMessages) { successMessages.orEmpty().associateBy { it.messageId } }
     val showLoadOlder = successMessages != null && successMessages.size >= loadedLimit && searchQuery.isBlank()
@@ -1033,12 +1043,13 @@ private fun ChatRoomView(
             } else {
                 dayGroups.forEach { (dayKey, dayMessages) ->
                     item(key = "day-$dayKey") {
-                        val todayKey = System.currentTimeMillis() / DAY_MILLIS
+                        val todayKey = localDayKey(System.currentTimeMillis())
+                        val sampleTs = dayMessages.first().sentAtEpochMillis
                         val label = if (dayKey == todayKey) {
                             stringResource(R.string.g3_chat_today)
                         } else {
-                            remember(dayKey) {
-                                SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(dayKey * DAY_MILLIS))
+                            remember(dayKey, sampleTs) {
+                                SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(sampleTs))
                             }
                         }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1075,6 +1086,7 @@ private fun ChatRoomView(
                             onReply = { onReply(msg) },
                             onRetry = { onRetryOutbox(msg.clientMessageId) },
                             onOpenMedia = { onOpenMedia(msg) },
+                            onOpenDocumentRef = { onOpenDocumentRef(msg) },
                             onStopAudio = onStopAudio,
                             onOpenLocation = { msg.locationShareId?.let(onOpenLocation) },
                         )
@@ -1418,6 +1430,7 @@ private fun LiveMessageBubble(
     onReply: () -> Unit,
     onRetry: () -> Unit,
     onOpenMedia: () -> Unit,
+    onOpenDocumentRef: () -> Unit,
     onStopAudio: () -> Unit,
     onOpenLocation: () -> Unit,
 ) {
@@ -1609,6 +1622,20 @@ private fun LiveMessageBubble(
                                 color = bubbleInk,
                             )
                         }
+                        if (message.type == LiveChatMessageType.DOCUMENT_REF && !message.sourceId.isNullOrBlank()) {
+                            Surface(
+                                onClick = onOpenDocumentRef,
+                                shape = CircleShape,
+                                color = quoteBg,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.g3_chat_doc_open),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = bubbleInk,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
                     }
                     LiveChatMessageType.TEXT -> Unit
                 }
@@ -1686,6 +1713,7 @@ private fun channelTypeLabel(type: ChannelType): String = stringResource(
 
 @Composable
 private fun CreateChannelDialog(
+    knownPeerUids: List<String>,
     busy: Boolean,
     onDismiss: () -> Unit,
     onCreate: (ChannelType, String, String?, String) -> Unit,
@@ -1713,6 +1741,22 @@ private fun CreateChannelDialog(
                     GlueckTextField(engagementId, { engagementId = it }, stringResource(R.string.g3_chat_engagement_id))
                 }
                 GlueckTextField(inviteCsv, { inviteCsv = it }, stringResource(R.string.g3_chat_invite_uids))
+                if (knownPeerUids.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        knownPeerUids.forEach { uid ->
+                            val selected = inviteCsv.split(",", " ").map { it.trim() }.contains(uid)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val items = inviteCsv.split(",", " ").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                                    if (uid in items) items.remove(uid) else items.add(uid)
+                                    inviteCsv = items.joinToString(", ")
+                                },
+                                label = { Text(uid.take(12)) },
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1773,6 +1817,7 @@ private fun AttachDocRefDialog(
 @Composable
 private fun ChannelMembersDialog(
     channel: LiveChannelSummary,
+    knownPeerUids: List<String>,
     busy: Boolean,
     onDismiss: () -> Unit,
     onInvite: (String) -> Unit,
@@ -1791,6 +1836,17 @@ private fun ChannelMembersDialog(
                 channel.memberAccountIds.forEach { uid -> Text("• $uid", style = MaterialTheme.typography.bodySmall) }
                 if (channel.type != ChannelType.DIRECT_1ON1 && channel.memberAccountIds.size < 6) {
                     GlueckTextField(inviteUid, { inviteUid = it }, stringResource(R.string.g3_chat_invite_uids))
+                    if (knownPeerUids.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            knownPeerUids.forEach { uid ->
+                                FilterChip(
+                                    selected = inviteUid == uid,
+                                    onClick = { inviteUid = uid },
+                                    label = { Text(uid.take(12)) },
+                                )
+                            }
+                        }
+                    }
                     GlueckButton(stringResource(R.string.g3_chat_invite_send), { onInvite(inviteUid); inviteUid = "" }, enabled = inviteUid.isNotBlank() && !busy)
                 }
                 GlueckButton(stringResource(if (channel.muted) R.string.g3_chat_unmute else R.string.g3_chat_mute), onToggleMute, variant = GlueckButtonVariant.Secondary)
@@ -1799,4 +1855,10 @@ private fun ChannelMembersDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
+}
+
+internal fun localDayKey(epochMillis: Long): Int {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = epochMillis
+    return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
 }

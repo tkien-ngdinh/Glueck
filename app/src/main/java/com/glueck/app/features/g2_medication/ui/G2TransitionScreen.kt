@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -134,7 +135,7 @@ internal fun TransitionBody(
         val ring = if (dark) Cyan600.copy(alpha = 0.18f) else Indigo25
         RingBadge(R.drawable.ic_binoculars, { warmMesh() }, size = 72.dp, iconSize = 30.2.dp, cornerRadius = 23.dp, inner = ring)
         Gap(15)
-        FrameText(stringResource(R.string.g2_s17_changes, changed), Modifier.semantics { heading() }, style = frameText(40, FontWeight.Bold, -1.89f),
+        FrameText(pluralStringResource(R.plurals.g2_s17_changes, changed, changed), Modifier.semantics { heading() }, style = frameText(40, FontWeight.Bold, -1.89f),
             color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Spacer(Modifier.height(2.3.dp))
         FrameText(stringResource(R.string.g2_s17_subtitle), style = frameText(15, FontWeight.Normal, -0.3f), color = GlueckTheme.colors.textMuted, textAlign = TextAlign.Center)

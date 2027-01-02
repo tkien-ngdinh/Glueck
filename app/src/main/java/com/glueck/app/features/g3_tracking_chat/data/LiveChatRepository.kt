@@ -439,6 +439,11 @@ internal class LiveChatRepository @Inject constructor(
         dispatchOutboxRow(row)
     }
 
+    suspend fun openDocumentMeta(documentId: String): Result<com.glueck.app.core.contracts.MedicalDocument> = g3Result {
+        requireAccountId()
+        documents.document(documentId).getOrThrow()
+    }
+
     suspend fun downloadMediaBytes(documentId: String): Result<ByteArray> = g3Result {
         requireAccountId()
         documents.openContent(documentId).getOrThrow().use { stream ->
@@ -524,10 +529,17 @@ internal class LiveChatRepository @Inject constructor(
             }
             published
         } catch (t: Throwable) {
-            // Never resurrect sensitive outbox rows after permission revocation or auth loss.
-            val isRevoked = t is ContractError.Forbidden || t is ContractError.Unauthenticated || t is ContractError.Expired
+            // Only wipe the channel cache & outbox on auth loss or verified channel membership revocation.
+            // Message-level 403s (e.g. invalid DOCUMENT_REF/TASK_REF ID or missing source scope) must only fail that single row.
+            val isAuthLost = t is ContractError.Unauthenticated || t is ContractError.Expired
+            val isChannelRevoked = if (t is ContractError.Forbidden) {
+                runCatching { !channelAccess.canAccess(row.channelId, row.accountId, CareAction.READ, null) }
+                    .getOrDefault(false)
+            } else {
+                false
+            }
             withContext(io) {
-                if (isRevoked) {
+                if (isAuthLost || isChannelRevoked) {
                     database.chat().clearCachedChannel(row.accountId, row.channelId)
                     database.chat().clearOutboxForChannel(row.accountId, row.channelId)
                     if (row.localMediaPath != null) runCatching { File(row.localMediaPath).delete() }

@@ -10,6 +10,7 @@ import com.glueck.app.core.contracts.ContractError
 import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.MedicationProduct
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g2_medication.data.DEMO_CHANGE_SET_ID
 import com.glueck.app.features.g2_medication.data.DEMO_PROFILE_ID
@@ -20,6 +21,7 @@ import com.glueck.app.features.g2_medication.data.G2Repository
 import com.glueck.app.features.g2_medication.data.G2PendingWrites
 import com.glueck.app.features.g2_medication.data.G2WriteCommand
 import com.glueck.app.features.g2_medication.data.G2WriteKind
+import com.glueck.app.features.g2_medication.data.sameProduct
 import com.glueck.app.features.g2_medication.data.vaccinationSource
 import com.glueck.app.features.g2_medication.data.SavedPrescription
 import com.glueck.app.features.g2_medication.data.StockLot
@@ -39,8 +41,9 @@ import com.glueck.app.features.g2_medication.data.VaccinationDuplicate
 import com.glueck.app.features.g2_medication.data.G2Evidence
 import com.glueck.app.features.g2_medication.data.VaccinationDraft
 import com.glueck.app.features.g2_medication.data.SavedVaccination
-import com.glueck.app.features.g2_medication.data.CertificatePreview
-import com.glueck.app.features.g2_medication.data.CertificateRenderer
+import com.glueck.app.features.g2_medication.data.EvidenceSource
+import com.glueck.app.features.g2_medication.data.EvidenceViewer
+import com.glueck.app.features.g2_medication.data.vaccinationEvidence
 import com.glueck.app.features.g2_medication.data.demoChangeSet
 import com.glueck.app.features.g2_medication.data.G2Clock
 import com.glueck.app.features.g2_medication.data.LineDraft
@@ -185,9 +188,9 @@ internal abstract class G2WritingViewModel(
 internal class MedicationTodayViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val access: G2Access,
-    repository: G2Repository,
+    private val repository: G2Repository,
     scheduler: LocalReminderScheduler,
-    writes: G2PendingWrites,
+    private val writes: G2PendingWrites,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
     setOf(G2WriteKind.SCHEDULE, G2WriteKind.SCHEDULE_CHANGE, G2WriteKind.CONFIRM, G2WriteKind.SNOOZE, G2WriteKind.CORRECTION)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
@@ -211,8 +214,19 @@ internal class MedicationTodayViewModel @Inject constructor(
         else DaySchedule(data.rows, mayConfirm, data.prescriptions, maySchedule, data.reminderError, access.demo, returnsStock, data.earlier)
     }
 
-    fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) =
-        submit(G2WriteCommand.Schedule(prescriptionId, dueAt, doseText.trim().ifBlank { null }, allocation))
+    /** The lot in [allocation] may be the batch number printed on the package, which is what S05 shows. */
+    fun createSchedule(prescriptionId: String, dueAt: Long, doseText: String, allocation: IntakeAllocation?) {
+        val product = (screen.value as? UiState.Success)?.data?.prescriptions?.find { it.id == prescriptionId }?.product
+        execute(
+            G2WriteKind.SCHEDULE.name,
+            errorRes = { if (it is NoMatchingLot) R.string.g2_stock_link_no_match else it.g2ErrorRes() },
+        ) {
+            val session = access.session.value
+            val linked = allocation?.let { it.copy(lotId = linkedLot(repository.lots(it.householdId), it, product).lotId) }
+            access.requireCurrentSession(session)
+            writes.submit(profileId, G2WriteCommand.Schedule(prescriptionId, dueAt, doseText.trim().ifBlank { null }, linked))
+        }
+    }
 
     fun reviseSchedule(occurrenceId: String, version: Long, at: Long?, doseText: String?) =
         submit(G2WriteCommand.ScheduleChange(occurrenceId, version, at, doseText?.trim()?.ifBlank { null }))
@@ -229,6 +243,15 @@ internal class MedicationTodayViewModel @Inject constructor(
     fun snooze(occurrenceId: String, version: Long) = submit(G2WriteCommand.Intake(occurrenceId, version, snooze = true))
 }
 
+private class NoMatchingLot : Exception()
+
+/** Of two purchases from one batch, links one that covers the dose; the order is stable so that a repeated save stays the same command. */
+private fun linkedLot(lots: List<StockLot>, wanted: IntakeAllocation, product: MedicationProduct?): StockLot = lots
+    .filter { it.lotId == wanted.lotId || it.batchCode?.trim().equals(wanted.lotId, ignoreCase = true) }
+    .filter { product != null && sameProduct(it.product, product) && it.unit == wanted.unit && it.expiresAtEpochMillis > System.currentTimeMillis() }
+    .minWithOrNull(compareBy({ it.lotId != wanted.lotId }, { it.quantity < wanted.quantity }, { it.lotId }))
+    ?: throw NoMatchingLot()
+
 /** Who may run C05 commands on this screen; [recipientProfileId] is the active profile an issue goes to. */
 internal data class StockActions(val mayWrite: Boolean, val recipientProfileId: String?)
 
@@ -241,6 +264,8 @@ internal class HouseholdInventoryViewModel @Inject constructor(
     private val repository: G2Repository,
     private val writes: G2PendingWrites,
     private val clock: G2Clock,
+    private val evidence: G2Evidence,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("householdId").orEmpty(),
     setOf(G2WriteKind.PURCHASE, G2WriteKind.STOCK_CHANGE)) {
     private val householdId = savedState.get<String>("householdId").orEmpty()
@@ -275,6 +300,14 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         val now = clock.now()
         lots.associate { it.lotId to estimateSupply(it, planned, now) }
     }
+    /** Bill photos by purchase ID, for the lots and the drafts of this cabinet. */
+    val receipts: StateFlow<UiState<Map<String, EvidenceSource>>> = load(repository.changes) {
+        val session = access.session.value
+        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.READ)
+        evidence.receipts(householdId, session.activeProfileId).also { access.requireCurrentSession(session) }
+    }
+    val paper = viewer.session(viewModelScope)
+
     private val historyState = MutableStateFlow<StockHistory?>(null)
     val history = historyState.asStateFlow()
     private var historyJob: Job? = null
@@ -325,9 +358,9 @@ internal class HouseholdInventoryViewModel @Inject constructor(
         historyJob?.cancel()
         historyState.value = null
     }
+    /** Bills waiting to be posted. Someone who may only view the cabinet has none to post, which is no error. */
     val purchases = load(repository.changes) {
-        if (access.demo) return@load null
-        access.require(householdId, CareScope.HOUSEHOLD_INVENTORY, CareAction.WRITE)
+        if (access.demo || !access.mayWriteStock(householdId)) return@load null
         repository.purchaseDrafts(householdId).takeIf { it.isNotEmpty() }
     }
 
@@ -352,10 +385,14 @@ internal class PrescriptionTransitionViewModel @Inject constructor(
     repository: G2Repository,
     private val writes: G2PendingWrites,
     private val clock: G2Clock,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, { access.session.value.activeProfileId.orEmpty() }, setOf(G2WriteKind.TRANSITION)) {
     val demo = access.demo
     private val changeSetId = savedState.get<String>("changeSetId").orEmpty()
     private val decisions = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
+
+    /** The photo of the follow-up prescription, opened beside the comparison (C17-T02). */
+    val paper = viewer.session(viewModelScope)
 
     /** Decisions of the user by [draftKey]; lines without one show the suggestion of the diff. */
     val drafts = decisions.asStateFlow()
@@ -417,18 +454,15 @@ internal data class VaccinationScreenData(
 internal class VaccinationLogViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val access: G2Access,
-    private val evidence: G2Evidence,
     private val repository: G2Repository,
     private val writes: G2PendingWrites,
-    private val renderer: CertificateRenderer? = null,
+    viewer: EvidenceViewer,
 ) : G2WritingViewModel(access, writes, savedState.get<String>("profileId").orEmpty(),
     setOf(G2WriteKind.VACCINATION, G2WriteKind.VACCINATION_REMINDER, G2WriteKind.VACCINATION_CHANGE,
         G2WriteKind.VACCINATION_REVIEW)) {
     private val profileId = savedState.get<String>("profileId").orEmpty()
     private var pendingCertificate: PendingCertificate? = null
-    private val image = MutableStateFlow<CertificatePreview?>(null)
-    val preview = image.asStateFlow()
-    private var previewJob: Job? = null
+    val paper = viewer.session(viewModelScope)
 
     val screen = load(repository.changes) {
         val session = access.session.value
@@ -446,7 +480,6 @@ internal class VaccinationLogViewModel @Inject constructor(
         viewModelScope.launch {
             var owningSession = access.session.value
             access.updates.collectLatest {
-                closeCertificate()
                 val current = access.session.value
                 if (current !== owningSession ||
                     g2Result { access.require(profileId, CareScope.VACCINATION, CareAction.WRITE) }.isFailure
@@ -473,28 +506,7 @@ internal class VaccinationLogViewModel @Inject constructor(
     fun review(pair: VaccinationDuplicate, merge: Boolean) =
         submit(G2WriteCommand.VaccinationReview(pair.duplicate.draft.id, pair.duplicate.version, pair.primary.draft.id, merge))
 
-    fun openCertificate(id: String, ref: DocumentRevisionRef, page: Int = 0) {
-        val decoder = renderer ?: return
-        closeCertificate()
-        previewJob = viewModelScope.launch {
-            val session = access.session.value
-            val result = g2Result {
-                access.require(profileId, CareScope.VACCINATION, CareAction.READ)
-                val input = evidence.certificate(profileId, vaccinationSource(id), ref)
-                val rendered = decoder.render(input, page)
-                access.require(profileId, CareScope.VACCINATION, CareAction.READ)
-                access.requireCurrentSession(session)
-                rendered
-            }
-            image.value = result.getOrNull()
-            result.exceptionOrNull()?.let(::actionError)
-        }
-    }
-
-    fun closeCertificate() {
-        previewJob?.cancel()
-        image.value = null
-    }
+    fun openCertificate(id: String, ref: DocumentRevisionRef) = paper.open(vaccinationEvidence(profileId, id, ref))
 
     fun attach(recordId: String, input: EvidenceInput) {
         if (!access.demo || action.value.busyId != null) return

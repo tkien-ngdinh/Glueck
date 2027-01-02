@@ -136,7 +136,7 @@ internal fun S04ScheduleSections(
         FrameCard(padding = PaddingValues(start = 10.dp, end = 10.dp, top = 21.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FrameTitle(stringResource(R.string.showcase_s04_next_up), GlueckTheme.colors.sectionAccentNext)
-                FrameText(stringResource(R.string.g2_s04_count, open.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
+                FrameText(pluralStringResource(R.plurals.g2_s04_count, open.size, open.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
             }
             Gap(11)
             S04Rows(open.sortedBy { it.occurrence.dueAtEpochMillis }, true, currentTime, schedule.demo, onSelectOccurrence)
@@ -169,7 +169,7 @@ internal fun S04ScheduleSections(
         FrameCard(padding = PaddingValues(start = 10.dp, end = 10.dp, top = 21.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FrameTitle(pluralStringResource(R.plurals.g2_s04_earlier, EARLIER_DAYS, EARLIER_DAYS), GlueckTheme.colors.sectionAccentPast)
-                FrameText(stringResource(R.string.g2_s04_count, earlier.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
+                FrameText(pluralStringResource(R.plurals.g2_s04_count, earlier.size, earlier.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted, maxLines = 1)
             }
             Gap(11)
             S04Rows(earlier, false, currentTime, schedule.demo, onSelectOccurrence)

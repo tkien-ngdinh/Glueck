@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,10 +83,10 @@ internal fun VaccinationFigmaContent(
             val week = sample?.takeIf { monthKey == null }
             FrameStats(
                 FrameStat(stringResource(R.string.g2_s21_saved), records.size.toString(),
-                    week?.let { FrameTrend(stringResource(R.string.g2_s21_doses, it.newEvidence), up = true) },
+                    week?.let { FrameTrend(pluralStringResource(R.plurals.g2_s21_doses, it.newEvidence, it.newEvidence), up = true) },
                     if (week != null) stringResource(R.string.g2_s21_new_evidence) else stringResource(R.string.g2_s21_with_certificate, withEvidence)),
                 FrameStat(stringResource(R.string.g2_s21_reminders), planned.size.toString(),
-                    week?.let { FrameTrend(stringResource(R.string.g2_s21_doses, it.fewerReminders), up = false) },
+                    week?.let { FrameTrend(pluralStringResource(R.plurals.g2_s21_doses, it.fewerReminders, it.fewerReminders), up = false) },
                     stringResource(if (week != null) R.string.g2_s21_this_week else R.string.g2_s21_upcoming_sub)),
                 valueSize = 34,
             )
@@ -105,7 +106,7 @@ internal fun VaccinationFigmaContent(
             val shown = allPlanned.filter { it.matches() }.sortedBy { it.date ?: Long.MAX_VALUE }
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FrameTitle(stringResource(R.string.g2_s21_upcoming), GlueckTheme.colors.sectionAccentNext)
-                FrameText(stringResource(R.string.g2_s21_count, shown.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted)
+                FrameText(pluralStringResource(R.plurals.g2_s21_count, shown.size, shown.size), style = frameText(13, FontWeight.Normal, -0.49f), color = GlueckTheme.colors.textMuted)
             }
             Gap(11)
             VaccinationList(shown) { entry ->
@@ -147,7 +148,7 @@ internal fun VaccinationFigmaContent(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 G2Detail(stringResource(R.string.g2_s21_progress_sub, withEvidence, records.size))
-                G2Detail(stringResource(R.string.g2_s21_count, planned.size) + " " + stringResource(R.string.g2_s21_upcoming_sub))
+                G2Detail(pluralStringResource(R.plurals.g2_s21_count, planned.size, planned.size) + " " + stringResource(R.string.g2_s21_upcoming_sub))
             }
         },
         confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.g2_back)) } },

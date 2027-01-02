@@ -1,8 +1,10 @@
 package com.glueck.app.features.g3_tracking_chat.viewmodel
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
@@ -16,6 +18,7 @@ import com.glueck.app.core.contracts.CallStatus
 import com.glueck.app.core.contracts.CareScope
 import com.glueck.app.core.contracts.CreateCallRequest
 import com.glueck.app.core.contracts.CreateLocationShareRequest
+import com.glueck.app.core.contracts.CurrentLocationProvider
 import com.glueck.app.core.contracts.LocationShareCardRef
 import com.glueck.app.core.contracts.LocationShareContract
 import com.glueck.app.core.contracts.LocationShareMode
@@ -71,6 +74,7 @@ class LiveChatViewModel @Inject internal constructor(
     private val repository: LiveChatRepository,
     private val calls: CallLauncher,
     private val locations: LocationShareContract,
+    private val currentLocation: CurrentLocationProvider,
     private val audio: ChatAudioController,
 ) : ViewModel() {
 
@@ -481,6 +485,30 @@ class LiveChatViewModel @Inject internal constructor(
         }
     }
 
+    internal fun openDocumentRef(msg: LiveChatMessage) {
+        val docId = msg.sourceId?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            _errorMessage.value = null
+            val meta = repository.openDocumentMeta(docId).getOrElse {
+                _errorMessage.value = mapChatError(it)
+                _busy.value = false
+                return@launch
+            }
+            repository.downloadMediaBytes(docId)
+                .onSuccess { bytes ->
+                    _mediaPreview.value = MediaPreviewState(
+                        documentId = docId,
+                        title = msg.text?.takeIf { it.isNotBlank() } ?: meta.title,
+                        mimeType = meta.mimeType,
+                        bytes = bytes,
+                    )
+                }
+                .onFailure { _errorMessage.value = mapChatError(it) }
+            _busy.value = false
+        }
+    }
+
     fun stopAudioPlayback() = audio.stopPlayback()
     fun stopAllAudio() = audio.stopAll()
     fun closeMediaPreview() {
@@ -488,6 +516,11 @@ class LiveChatViewModel @Inject internal constructor(
         _mediaPreview.value = null
         if (oldPath != null) runCatching { File(oldPath).delete() }
     }
+
+    @SuppressLint("HardwareIds")
+    private fun deviceShareId(): String =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            ?.takeIf { it.isNotBlank() } ?: "android-${currentAccountId.take(12).ifBlank { "device" }}"
 
     internal fun shareLocation(channel: LiveChannelSummary) {
         val profileId = channel.profileId
@@ -503,15 +536,22 @@ class LiveChatViewModel @Inject internal constructor(
         viewModelScope.launch {
             _busy.value = true
             _errorMessage.value = null
+            val point = currentLocation.currentPoint()
+            if (point == null) {
+                _errorMessage.value = R.string.g3_chat_location_unavailable
+                _busy.value = false
+                return@launch
+            }
             locations.createSession(
                 CreateLocationShareRequest(
                     actorId = currentAccountId,
                     profileId = profileId,
-                    deviceId = "android-live",
+                    deviceId = deviceShareId(),
                     mode = LocationShareMode.SNAPSHOT,
                     ttl = LocationShareTtl.MINUTES_15,
                     channelId = channel.channelId,
                     viewerAccountIds = viewers,
+                    initialPoint = point,
                     requestId = "loc-${UUID.randomUUID()}",
                 ),
             ).onSuccess { session ->
