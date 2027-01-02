@@ -193,6 +193,8 @@ class C09IntegrationTest {
         assertTrue(medSource.readOnlyBadge)
         assertTrue(medSource.subtitle.contains("Metformin"))
 
+        assertTrue(state.selectedHandoffSources.isEmpty())
+        state.availableHandoffSources.forEach { vm.onToggleHandoffSource(it.sourceId) }
         vm.onNewHandoffSummaryChanged("Tinh thần tỉnh táo")
         vm.sendNewHandoff(authorName = "Chị Lan")
 

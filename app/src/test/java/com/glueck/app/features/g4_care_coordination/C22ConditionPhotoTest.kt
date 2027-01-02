@@ -371,6 +371,86 @@ class C22ConditionPhotoTest {
         job.cancel()
     }
 
+
+    @Test
+    fun `attaching photo without clicking chip clears on switch and scan ignores mismatched asset photo`() = runTest {
+        val repo = FakeG4CareRepository()
+        val docRepo = InMemoryDocumentRepository()
+        val vm = registerVm(
+            S22SharedAssetsViewModel(
+                repository = repo,
+                authRepository = null,
+                accessRepository = null,
+                accessChecker = FakeAccessChecker(),
+                documentRepository = docRepo,
+                timelineAdapter = RecordingTimelineAdapter(mutableListOf()),
+                backendPushDispatcher = null,
+                savedStateHandle = SavedStateHandle(mapOf("householdId" to FakeAccessChecker.DEFAULT_HOUSEHOLD_ID)),
+            ),
+        )
+        val job = launch { vm.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val assets = vm.uiState.value.assets
+        assertTrue(assets.size >= 2)
+        val defaultShown = vm.uiState.value.selectedAsset!!
+        val other = assets.first { it.assetId != defaultShown.assetId }
+
+        // Case A: never clicked any chip yet -> attach photo/note to default shown asset -> switch to other
+        vm.attachPendingConditionPhoto(byteArrayOf(1, 2, 3, 4), "image/jpeg")
+        vm.onConditionNoteChanged("note-of-shown")
+        testScheduler.advanceUntilIdle()
+        vm.selectAsset(other.assetId)
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.pendingPhotoBytes == null)
+        assertEquals("", vm.uiState.value.conditionNoteInput)
+
+        // Case B: attach photo/note to `other` -> scan `defaultShown` QR via handleScannedOrManualCode
+        vm.attachPendingConditionPhoto(byteArrayOf(5, 6, 7, 8), "image/jpeg")
+        vm.onConditionNoteChanged("note-of-other")
+        testScheduler.advanceUntilIdle()
+        vm.handleScannedOrManualCode(defaultShown.qrCode)
+        testScheduler.advanceUntilIdle()
+
+        val targetAfter = vm.uiState.value.assets.first { it.assetId == defaultShown.assetId }
+        assertTrue(targetAfter.conditionReports.none { it.conditionNote == "note-of-other" })
+        assertTrue(docRepo.storedDocs.isEmpty())
+
+        job.cancel()
+    }
+
+    @Test
+    fun `reportBroken allows AVAILABLE asset while normal return still rejects it`() = runTest {
+        val repo = FakeG4CareRepository()
+        val docRepo = InMemoryDocumentRepository()
+        val vm = registerVm(
+            S22SharedAssetsViewModel(
+                repository = repo,
+                authRepository = null,
+                accessRepository = null,
+                accessChecker = FakeAccessChecker(),
+                documentRepository = docRepo,
+                timelineAdapter = RecordingTimelineAdapter(mutableListOf()),
+                backendPushDispatcher = null,
+                savedStateHandle = SavedStateHandle(mapOf("householdId" to FakeAccessChecker.DEFAULT_HOUSEHOLD_ID)),
+            ),
+        )
+        val job = launch { vm.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val available = vm.uiState.value.assets.first { it.status == CareAssetStatus.AVAILABLE }
+        vm.selectAsset(available.assetId)
+        vm.onConditionNoteChanged("Broken screen in storage")
+        vm.returnByQr(qrCode = available.qrCode, outOfService = true)
+        testScheduler.advanceUntilIdle()
+
+        val after = vm.uiState.value.assets.first { it.assetId == available.assetId }
+        assertEquals(CareAssetStatus.OUT_OF_SERVICE, after.status)
+        assertTrue(after.conditionReports.any { it.conditionNote == "Broken screen in storage" })
+
+        job.cancel()
+    }
+
     private class InMemoryDocumentRepository(
         private var failNextUpload: Boolean = false,
     ) : DocumentRepository {

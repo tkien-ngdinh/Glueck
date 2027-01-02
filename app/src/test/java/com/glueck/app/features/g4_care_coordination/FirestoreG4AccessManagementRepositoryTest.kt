@@ -403,17 +403,14 @@ class FirestoreG4AccessManagementRepositoryTest {
         )
 
         assertTrue(result.isSuccess)
+        assertFalse(result.getOrThrow().grantSynced)
         val updated = store.readGrantSnapshot(grantId)
         assertNotNull(updated)
         assertEquals(CareRole.FAMILY_CAREGIVER, updated!!.role)
-        assertEquals(shiftEnd, updated.expiresAtEpochMillis)
-        assertTrue(updated.engagementId == null)
-        assertFalse(CareScope.PROFILE_CORE in updated.scopes)
-        assertFalse(CareScope.HEALTH_TRACKING in updated.scopes)
-        assertFalse(CareScope.VISITS_REPORTS in updated.scopes)
-        assertTrue(CareScope.CARE_TASKS_HANDOFF in updated.scopes)
-        assertTrue(CareScope.SUPPORT_SHIFTS in updated.scopes)
-        assertTrue(CareScope.MEDICATION in updated.scopes)
+        assertEquals(BASE_NOW + 1_800_000L, updated.expiresAtEpochMillis)
+        assertTrue(CareScope.PROFILE_CORE in updated.scopes)
+        assertTrue(CareScope.HEALTH_TRACKING in updated.scopes)
+        assertTrue(CareScope.VISITS_REPORTS in updated.scopes)
     }
 
     @Test

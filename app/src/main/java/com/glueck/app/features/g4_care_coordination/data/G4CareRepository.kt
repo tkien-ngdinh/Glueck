@@ -1548,7 +1548,12 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         val current = assetsFlow.value
         val existing = current.firstOrNull { it.qrCode.equals(trimmed, ignoreCase = true) }
             ?: return@withLock Result.failure(ContractError.NotFound("Unknown QR code: $trimmed"))
-        if (existing.status != CareAssetStatus.IN_USE) {
+        val canReturnOrReport = if (outOfService) {
+            existing.status == CareAssetStatus.IN_USE || existing.status == CareAssetStatus.AVAILABLE
+        } else {
+            existing.status == CareAssetStatus.IN_USE
+        }
+        if (!canReturnOrReport) {
             return@withLock Result.failure(
                 ContractError.Conflict(message = "Asset ${existing.assetId} is not IN_USE (${existing.status})"),
             )

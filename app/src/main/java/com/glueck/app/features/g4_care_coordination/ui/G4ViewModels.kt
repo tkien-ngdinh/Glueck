@@ -802,13 +802,7 @@ class S09CareTasksHandoffViewModel internal constructor(
             }
             canWriteState.value = writeAllowed
             externalSourcesState.value = loaded
-            draftState.update { current ->
-                if (current.selectedHandoffSourceIds.isEmpty() && loaded.isNotEmpty()) {
-                    current.copy(selectedHandoffSourceIds = loaded.map { it.sourceId }.toSet())
-                } else {
-                    current
-                }
-            }
+            // Do not auto-select C04/C07 sources; user must explicitly review & pick them in the preview sheet.
         }
     }
 
@@ -2149,6 +2143,7 @@ data class S22UiState(
     val qrInput: String = "",
     val conditionNoteInput: String = "",
     val pendingPhotoBytes: ByteArray? = null,
+    val pendingPhotoAssetId: String? = null,
     val pendingPhotoMimeType: String = "image/jpeg",
     val isUploadingPhoto: Boolean = false,
     val loadedPhotos: Map<String, ByteArray> = emptyMap(),
@@ -2355,12 +2350,16 @@ class S22SharedAssetsViewModel internal constructor(
 
     /** Selects the active shared care asset displayed on S22 (drives dynamic QR & ConditionReport). */
     fun selectAsset(assetId: String) {
+        val shownAssetId = uiState.value.selectedAsset?.assetId
         localState.update { current ->
-            val switching = current.selectedAssetId != null && current.selectedAssetId != assetId
+            val activeId = current.selectedAssetId ?: shownAssetId
+            val switching = (activeId != null && activeId != assetId) ||
+                (current.pendingPhotoAssetId != null && current.pendingPhotoAssetId != assetId)
             current.copy(
                 selectedAssetId = assetId,
                 conditionNoteInput = if (switching) "" else current.conditionNoteInput,
                 pendingPhotoBytes = if (switching) null else current.pendingPhotoBytes,
+                pendingPhotoAssetId = if (switching) null else current.pendingPhotoAssetId,
                 feedback = null,
             )
         }
@@ -2369,15 +2368,19 @@ class S22SharedAssetsViewModel internal constructor(
     fun onQrInputChanged(value: String) {
         val trimmed = value.trim()
         val matched = uiState.value.assets.firstOrNull { it.qrCode.equals(trimmed, ignoreCase = true) }
+        val shownAssetId = uiState.value.selectedAsset?.assetId
         localState.update { current ->
-            val switchingAsset = matched != null &&
-                current.selectedAssetId != null &&
-                matched.assetId != current.selectedAssetId
+            val activeId = current.selectedAssetId ?: shownAssetId
+            val switchingAsset = matched != null && (
+                (activeId != null && matched.assetId != activeId) ||
+                    (current.pendingPhotoAssetId != null && current.pendingPhotoAssetId != matched.assetId)
+                )
             current.copy(
                 qrInput = value,
                 selectedAssetId = if (switchingAsset) matched!!.assetId else current.selectedAssetId,
                 conditionNoteInput = if (switchingAsset) "" else current.conditionNoteInput,
                 pendingPhotoBytes = if (switchingAsset) null else current.pendingPhotoBytes,
+                pendingPhotoAssetId = if (switchingAsset) null else current.pendingPhotoAssetId,
                 feedback = null,
             )
         }
@@ -2396,6 +2399,7 @@ class S22SharedAssetsViewModel internal constructor(
                 localState.update {
                     it.copy(
                         pendingPhotoBytes = bytes,
+                        pendingPhotoAssetId = uiState.value.selectedAsset?.assetId,
                         pendingPhotoMimeType = cleanMime,
                         feedback = G4FeedbackMessage(R.string.g4_c22_msg_photo_attached),
                     )
@@ -2411,7 +2415,7 @@ class S22SharedAssetsViewModel internal constructor(
 
     /** Clears the staged condition photo before submission. */
     fun clearPendingConditionPhoto() {
-        localState.update { it.copy(pendingPhotoBytes = null) }
+        localState.update { it.copy(pendingPhotoBytes = null, pendingPhotoAssetId = null) }
     }
 
     /**
@@ -2470,7 +2474,7 @@ class S22SharedAssetsViewModel internal constructor(
             -> pairDeviceByQr(rawCode)
 
             is C22ScannedCode.AssetCode -> {
-                localState.update { it.copy(qrInput = parsed.qrCode) }
+                onQrInputChanged(parsed.qrCode)
                 checkInByQr(qrCode = parsed.qrCode, borrowerName = resolvedActorName("Thành viên"))
             }
 
@@ -2576,10 +2580,12 @@ class S22SharedAssetsViewModel internal constructor(
         }
         if (localState.value.isUploadingPhoto) return
         val effectiveQr = qrCode.trim()
-        val note = localState.value.conditionNoteInput
-        val stagedBytes = localState.value.pendingPhotoBytes
-        val stagedMime = localState.value.pendingPhotoMimeType
         val matchedAsset = uiState.value.assets.firstOrNull { it.qrCode.equals(effectiveQr, ignoreCase = true) }
+        val stagedOwnerId = localState.value.pendingPhotoAssetId
+        val matchesTarget = matchedAsset != null && (stagedOwnerId == null || stagedOwnerId == matchedAsset.assetId)
+        val note = if (matchesTarget) localState.value.conditionNoteInput else ""
+        val stagedBytes = if (matchesTarget) localState.value.pendingPhotoBytes else null
+        val stagedMime = localState.value.pendingPhotoMimeType
 
         viewModelScope.launch {
             var uploadedDocId: String? = null
@@ -2622,6 +2628,7 @@ class S22SharedAssetsViewModel internal constructor(
                             qrInput = "",
                             conditionNoteInput = "",
                             pendingPhotoBytes = null,
+                            pendingPhotoAssetId = null,
                             loadedPhotos = nextCache,
                             feedback = G4FeedbackMessage(R.string.g4_s22_msg_checked_in),
                         )
@@ -2655,11 +2662,18 @@ class S22SharedAssetsViewModel internal constructor(
         }
         if (localState.value.isUploadingPhoto) return
         val effectiveQr = qrCode.trim()
-        val note = localState.value.conditionNoteInput
-        val stagedBytes = localState.value.pendingPhotoBytes
-        val stagedMime = localState.value.pendingPhotoMimeType
         val matchedAsset = uiState.value.assets.firstOrNull { it.qrCode.equals(effectiveQr, ignoreCase = true) }
-        if (matchedAsset != null && matchedAsset.status != CareAssetStatus.IN_USE) {
+        val stagedOwnerId = localState.value.pendingPhotoAssetId
+        val matchesTarget = matchedAsset != null && (stagedOwnerId == null || stagedOwnerId == matchedAsset.assetId)
+        val note = if (matchesTarget) localState.value.conditionNoteInput else ""
+        val stagedBytes = if (matchesTarget) localState.value.pendingPhotoBytes else null
+        val stagedMime = localState.value.pendingPhotoMimeType
+        val allowedStatus = matchedAsset == null || if (outOfService) {
+            matchedAsset.status == CareAssetStatus.IN_USE || matchedAsset.status == CareAssetStatus.AVAILABLE
+        } else {
+            matchedAsset.status == CareAssetStatus.IN_USE
+        }
+        if (!allowedStatus) {
             localState.update {
                 it.copy(feedback = G4FeedbackMessage(R.string.g4_s22_err_not_in_use, isError = true))
             }
@@ -2669,9 +2683,7 @@ class S22SharedAssetsViewModel internal constructor(
         viewModelScope.launch {
             var uploadedDocId: String? = null
             var uploadedSha: String? = null
-            if (stagedBytes != null && documentRepository != null && matchedAsset != null &&
-                matchedAsset.status == CareAssetStatus.IN_USE
-            ) {
+            if (stagedBytes != null && documentRepository != null && matchedAsset != null) {
                 localState.update { it.copy(isUploadingPhoto = true) }
                 val upload = try {
                     uploadConditionPhoto(matchedAsset, ConditionReportPhase.RETURN, stagedBytes, stagedMime)
@@ -2706,6 +2718,7 @@ class S22SharedAssetsViewModel internal constructor(
                             qrInput = "",
                             conditionNoteInput = "",
                             pendingPhotoBytes = null,
+                            pendingPhotoAssetId = null,
                             loadedPhotos = nextCache,
                             feedback = G4FeedbackMessage(R.string.g4_s22_msg_returned),
                         )

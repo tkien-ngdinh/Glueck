@@ -623,7 +623,7 @@ fun S09CareTasksHandoffContent(
                         )
                         GlueckButton(
                             text = stringResource(R.string.g4_s09_btn_send_handoff),
-                            onClick = onSendHandoff,
+                            onClick = { showHandoffComposerSheet = true },
                             leadingIcon = Icons.AutoMirrored.Rounded.Send,
                             modifier = Modifier.fillMaxWidth(),
                         )

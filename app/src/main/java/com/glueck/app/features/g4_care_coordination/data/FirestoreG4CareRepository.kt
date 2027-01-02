@@ -1915,7 +1915,12 @@ class FirestoreG4CareRepository @Inject constructor(
             val snap = tx.get(assetDocRef)
             val existing = snap.toCareAssetItem(householdId)
                 ?: throw ContractError.NotFound("Asset not found")
-            if (existing.status != CareAssetStatus.IN_USE) {
+            val canReturnOrReport = if (outOfService) {
+                existing.status == CareAssetStatus.IN_USE || existing.status == CareAssetStatus.AVAILABLE
+            } else {
+                existing.status == CareAssetStatus.IN_USE
+            }
+            if (!canReturnOrReport) {
                 throw ContractError.Conflict(message = "Asset ${existing.assetId} is not IN_USE (${existing.status})")
             }
             val nextStatus = when {

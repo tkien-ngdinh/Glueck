@@ -991,6 +991,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         effectiveFromEpochMillis: Long? = null,
         preserveStrongerExisting: Boolean = false,
         verifiedServerNowEpochMillis: Long? = null,
+        onPreservedWithoutUpdate: (() -> Unit)? = null,
     ): String? {
         val docId = GrantTargetType.buildGrantDocId(targetType, targetId, granteeUid)
         var resolvedEngagementId: String? = engagementId?.trim()?.takeIf { it.isNotEmpty() }
@@ -1028,16 +1029,19 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 } else {
                     role
                 }
+                val hasTimedHistoricalScopes = existing.expiresAtEpochMillis != null &&
+                    existing.scopes.keys.any { it in C23ShiftReplacementLogic.FORBIDDEN_HISTORICAL_SCOPES }
                 val extendsTimedGrant = existing.expiresAtEpochMillis != null &&
                     (expiresAtEpochMillis == null || expiresAtEpochMillis > existing.expiresAtEpochMillis)
+                if (preserveStrongerExisting && isActiveExisting && hasTimedHistoricalScopes && extendsTimedGrant) {
+                    // Never strip active family permissions or extend TTL of timed historical scopes; leave untouched for S02 review.
+                    onPreservedWithoutUpdate?.invoke()
+                    resolvedEngagementId = existing.engagementId
+                    return@runTransaction
+                }
                 val effectiveScopes = if (preserveStrongerExisting && isActiveExisting) {
                     buildMap<CareScope, Set<CareAction>> {
-                        existing.scopes.forEach { (k, v) ->
-                            // Never extend TTL of timed historical health scopes beyond their original expiry.
-                            if (!extendsTimedGrant || k !in C23ShiftReplacementLogic.FORBIDDEN_HISTORICAL_SCOPES) {
-                                put(k, v)
-                            }
-                        }
+                        existing.scopes.forEach { (k, v) -> put(k, v) }
                         scopes.forEach { (k, v) -> put(k, (get(k).orEmpty() + v)) }
                     }
                 } else {
@@ -1117,6 +1121,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 ?: throw ContractError.Network(
                     "Unable to verify server time before synchronizing shift replacement access",
                 )
+            var skippedDueToTimedHistorical = false
             upsertGrantTransactionally(
                 targetType = GrantTargetType.PROFILE,
                 targetId = profileId,
@@ -1130,8 +1135,9 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
                 preserveStrongerExisting = true,
                 verifiedServerNowEpochMillis = verifiedServerNow,
+                onPreservedWithoutUpdate = { skippedDueToTimedHistorical = true },
             )
-            grantSynced = true
+            grantSynced = !skippedDueToTimedHistorical
             val existingCallPolicy = store.loadCallPoliciesByCaller(profileId, uid)[newHelperUid]
             val mergedCallWindow = mergeShiftCallPolicyWindow(
                 existing = existingCallPolicy,
@@ -1149,7 +1155,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 effectiveFromEpochMillis = mergedCallWindow.effectiveFromEpochMillis,
             )
             newCallGranted = true
-            store.appendAccessAudit(
+            if (grantSynced) store.appendAccessAudit(
                 AccessAuditEntry(
                     auditId = "audit-${UUID.randomUUID()}",
                     ownerAccountId = uid,
