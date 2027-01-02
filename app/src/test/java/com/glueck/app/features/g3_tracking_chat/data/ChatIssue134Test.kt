@@ -98,6 +98,7 @@ class ChatIssue134Test {
         assertEquals(point, req.initialPoint)
         assertEquals("android-id-xyz", req.deviceId)
         assertEquals(setOf("acc-2"), req.viewerAccountIds)
+        assertTrue(req.restrictViewers)
 
         val fallback = com.glueck.app.features.g3_tracking_chat.viewmodel.buildChatLocationShareRequest(
             actorId = "acc-1",

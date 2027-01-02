@@ -1154,5 +1154,22 @@ describe("G5 C12 Emergency Card & C15 Care Articles (#106)", () => {
     );
     // Delete is forbidden
     await assertFails(deleteDoc(sessionRef(ownerDb)));
+
+    // Restricted viewer session blocks unselected readers from self-registering even if count < 3
+    const restrictedRef = (db) => doc(db, "profiles", "profile-loc", "location_sessions", "loc-restricted-1");
+    await assertSucceeds(
+      setDoc(restrictedRef(ownerDb), {
+        ...baseSession,
+        shareId: "loc-restricted-1",
+        viewerAccountIds: ["uid-v1"],
+        restrictViewers: true,
+      })
+    );
+    await assertFails(
+      updateDoc(restrictedRef(viewer3Db), {
+        viewerAccountIds: arrayUnion("uid-v3"),
+        updatedAt: serverTimestamp(),
+      })
+    );
   });
 });

@@ -212,7 +212,7 @@ class LiveChatViewModel @Inject internal constructor(
                         .mapNotNull { it.locationShareId }
                         .distinct()
                     if (shareIds.isNotEmpty()) {
-                        refreshLocationCards(shareIds)
+                        refreshLocationCards(shareIds, channelProfileId(channelId))
                     }
                 }
             }
@@ -588,19 +588,30 @@ class LiveChatViewModel @Inject internal constructor(
                 ),
             ).onSuccess { session ->
                 repository.sendLocationCard(channel.channelId, "loc-${UUID.randomUUID()}", session.shareId)
-                    .onSuccess { refreshLocationCards(listOf(session.shareId)) }
+                    .onSuccess { refreshLocationCards(listOf(session.shareId), profileId) }
                     .onFailure { _errorMessage.value = mapChatError(it) }
             }.onFailure { _errorMessage.value = mapChatError(it) }
             _busy.value = false
         }
     }
 
-    private fun refreshLocationCards(shareIds: List<String>) {
+    private fun channelProfileId(channelId: String?): String? {
+        if (channelId.isNullOrBlank()) return null
+        val list = (_channels.value as? UiState.Success)?.data ?: return null
+        return list.firstOrNull { it.channelId == channelId }?.profileId
+    }
+
+    private fun refreshLocationCards(shareIds: List<String>, profileId: String? = null) {
         viewModelScope.launch {
             val uid = currentAccountId
             if (uid.isBlank()) return@launch
             val now = System.currentTimeMillis()
-            val visible = locations.getVisibleSessions(actorId = uid, nowEpochMillis = now)
+            val resolvedProfileId = profileId ?: channelProfileId(_activeChannelId.value)
+            val visible = locations.getVisibleSessions(
+                actorId = uid,
+                profileId = resolvedProfileId,
+                nowEpochMillis = now,
+            )
                 .getOrNull()
                 .orEmpty()
                 .filter { it.status == LocationShareStatus.ACTIVE && it.expiresAtEpochMillis > now }
@@ -753,4 +764,5 @@ internal fun buildChatLocationShareRequest(
     viewerAccountIds = viewerAccountIds,
     initialPoint = initialPoint,
     requestId = requestId,
+    restrictViewers = true,
 )

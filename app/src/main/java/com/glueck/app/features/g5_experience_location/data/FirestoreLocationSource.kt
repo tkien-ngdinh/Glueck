@@ -34,6 +34,7 @@ data class RemoteLocationSession(
     val session: LocationShareSession,
     val viewerAccountIds: Set<String> = emptySet(),
     val requestId: String? = null,
+    val restrictViewers: Boolean = false,
 )
 
 interface LocationShareRemoteGateway {
@@ -98,6 +99,7 @@ class FirestoreLocationShareRemoteGateway @Inject constructor(
             FIELD_LAST_SEQUENCE to s.lastSequence,
             FIELD_LATEST_POINT to s.latestPoint?.toFirestoreMap(),
             FIELD_VIEWER_ACCOUNT_IDS to remote.viewerAccountIds.toList(),
+            FIELD_RESTRICT_VIEWERS to remote.restrictViewers,
             FIELD_REQUEST_ID to remote.requestId,
             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
         )
@@ -223,6 +225,7 @@ class FirestoreLocationShareRemoteGateway @Inject constructor(
             ),
             viewerAccountIds = viewers,
             requestId = getString(FIELD_REQUEST_ID),
+            restrictViewers = getBoolean(FIELD_RESTRICT_VIEWERS) ?: false,
         )
     }
 
@@ -267,6 +270,7 @@ class FirestoreLocationShareRemoteGateway @Inject constructor(
         const val FIELD_LAST_SEQUENCE = "lastSequence"
         const val FIELD_LATEST_POINT = "latestPoint"
         const val FIELD_VIEWER_ACCOUNT_IDS = "viewerAccountIds"
+        const val FIELD_RESTRICT_VIEWERS = "restrictViewers"
         const val FIELD_REQUEST_ID = "requestId"
         const val FIELD_UPDATED_AT = "updatedAt"
     }
@@ -398,6 +402,7 @@ class FirestoreLocationSource internal constructor(
             session = session,
             viewerAccountIds = initialViewers,
             requestId = normalizedReqId,
+            restrictViewers = request.restrictViewers,
         )
         gateway.createSession(remote).getOrElse { return Result.failure(it) }
         shareProfileIndex[shareId] = request.profileId
@@ -571,7 +576,9 @@ class FirestoreLocationSource internal constructor(
 
                 if (refreshed.status == LocationShareStatus.ACTIVE && actorId != refreshed.ownerAccountId) {
                     if (actorId !in remote.viewerAccountIds) {
-                        if (remote.viewerAccountIds.size >= LocationShareContract.MAX_CONCURRENT_VIEWING_SESSIONS) {
+                        if (remote.restrictViewers ||
+                            remote.viewerAccountIds.size >= LocationShareContract.MAX_CONCURRENT_VIEWING_SESSIONS
+                        ) {
                             continue
                         }
                         val registered = gateway.addViewer(pid, refreshed.shareId, actorId)

@@ -279,4 +279,31 @@ class FirestoreLocationSourceTest {
         val okView = source.getVisibleSessions("viewer-1", "profile-1").getOrThrow()
         assertEquals(1, okView.first().viewerCount)
     }
+
+    @Test
+    fun restrictedViewerSessionBlocksUnselectedReaders() = runTest {
+        val gateway = InMemoryLocationGateway()
+        val source = FirestoreLocationSource(accessChecker, gateway) { nowMillis }
+
+        source.createSession(
+            CreateLocationShareRequest(
+                actorId = "owner-1",
+                profileId = "profile-1",
+                deviceId = "dev-1",
+                mode = LocationShareMode.SNAPSHOT,
+                ttl = LocationShareTtl.MINUTES_15,
+                viewerAccountIds = setOf("viewer-1", "viewer-2"),
+                initialPoint = LocationPoint(10.76, 106.66, 8f, nowMillis, sequence = 1L),
+                restrictViewers = true,
+            ),
+        ).getOrThrow()
+
+        // Selected viewer can see it; unselected reader with LOCATION_SHARING READ is excluded & not auto-added
+        val allowed = source.getVisibleSessions("viewer-1", "profile-1").getOrThrow()
+        assertEquals(1, allowed.size)
+
+        val excluded = source.getVisibleSessions("viewer-3", "profile-1").getOrThrow()
+        assertTrue(excluded.isEmpty())
+        assertEquals(setOf("viewer-1", "viewer-2"), gateway.store.values.first().viewerAccountIds)
+    }
 }

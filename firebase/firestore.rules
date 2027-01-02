@@ -2367,10 +2367,11 @@ service cloud.firestore {
             && (request.resource.data.status == 'ACTIVE'
                 || !('latestPoint' in request.resource.data)
                 || request.resource.data.latestPoint == null))
-          // 2) Viewer with READ registers themselves on an ACTIVE session (max 3 viewers)
+          // 2) Viewer with READ registers themselves on an unrestricted ACTIVE session (max 3 viewers)
           || ((isProfileOwner(profileId)
               || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'READ'))
             && resource.data.status == 'ACTIVE'
+            && resource.data.get('restrictViewers', false) == false
             && resource.data.expiresAt > request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerAccountIds', 'updatedAt'])
             && request.resource.data.viewerAccountIds is list
