@@ -41,6 +41,7 @@ class FakeLocationShareContract internal constructor(
     private data class StoredSession(
         val session: LocationShareSession,
         val viewerAccountIds: MutableSet<String>,
+        val restrictViewers: Boolean = false,
     )
 
     private data class RequestKey(
@@ -130,7 +131,11 @@ class FakeLocationShareContract internal constructor(
             viewerCount = initialViewers.size,
             isEmergencySos = request.isEmergencySos,
         )
-        sessionsById[shareId] = StoredSession(session = session, viewerAccountIds = initialViewers)
+        sessionsById[shareId] = StoredSession(
+            session = session,
+            viewerAccountIds = initialViewers,
+            restrictViewers = request.restrictViewers,
+        )
         requestKey?.let { shareIdByRequestId[it] = shareId }
         return Result.success(session)
     }
@@ -310,7 +315,9 @@ class FakeLocationShareContract internal constructor(
 
             if (session.status == LocationShareStatus.ACTIVE && actorId != session.ownerAccountId) {
                 if (actorId !in stored.viewerAccountIds) {
-                    if (stored.viewerAccountIds.size >= LocationShareContract.MAX_CONCURRENT_VIEWING_SESSIONS) {
+                    if (stored.restrictViewers ||
+                        stored.viewerAccountIds.size >= LocationShareContract.MAX_CONCURRENT_VIEWING_SESSIONS
+                    ) {
                         continue
                     }
                     stored.viewerAccountIds.add(actorId)

@@ -19,16 +19,18 @@ internal fun channelItemAllowed(
     action: CareAction,
     item: ChannelItemRef?,
     sentAtEpochMillis: Long?,
-    nowEpochMillis: Long,
+    @Suppress("UNUSED_PARAMETER") nowEpochMillis: Long,
 ): Boolean {
-    if (membership.joinedAtEpochMillis !in 1..nowEpochMillis ||
-        membership.removedAtEpochMillis != null
-    ) return false
+    // `joinedAtEpochMillis` and `sentAtEpochMillis` are server-written only (`allow write: if false`
+    // in Firestore rules). Do not compare them against the client's local wall clock: phones/emulators
+    // that lag behind NTP UTC (e.g. >2 min drift observed on Pixel_8 vs Render) would falsely fail
+    // Forbidden on channels they just created or joined.
+    if (membership.joinedAtEpochMillis <= 0L || membership.removedAtEpochMillis != null) return false
     return when (action) {
         CareAction.READ -> when {
             item == null -> true
             sentAtEpochMillis == null -> item.createdByAccountId == membership.accountId
-            else -> sentAtEpochMillis in membership.joinedAtEpochMillis..nowEpochMillis
+            else -> sentAtEpochMillis >= membership.joinedAtEpochMillis
         }
         CareAction.WRITE -> membership.role != ChannelMembershipRole.READER &&
             (item == null || item.createdByAccountId == membership.accountId || membership.role == ChannelMembershipRole.ADMIN)

@@ -21,6 +21,7 @@ internal enum class VisitDataScope(
     MEDICATION(R.string.g3_scope_medications, CareScope.MEDICATION),
     HEALTH_TRACKING(R.string.g3_scope_health_logs, CareScope.HEALTH_TRACKING),
     CARE_TASKS_HANDOFF(R.string.g3_scope_care_handoff, CareScope.CARE_TASKS_HANDOFF),
+    VACCINATION(R.string.g3_scope_vaccination, CareScope.VACCINATION),
 }
 
 internal data class VisitChecklistItem(

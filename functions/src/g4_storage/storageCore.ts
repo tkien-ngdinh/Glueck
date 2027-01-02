@@ -16,7 +16,10 @@
 import { createHash, randomUUID } from "crypto";
 
 export const MAX_STORAGE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB raw file
-export const MAX_STORAGE_UPLOAD_BODY_BYTES = 16 * 1024 * 1024; // ~13.3 MB base64 + JSON envelope
+export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB chat image (C25 spec)
+export const MAX_CHAT_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB short video <=30s (C25 spec)
+export const MAX_CHAT_VOICE_BYTES = 5 * 1024 * 1024; // 5 MB voice note <=60s (C25 spec)
+export const MAX_STORAGE_UPLOAD_BODY_BYTES = 28 * 1024 * 1024; // ~26.7 MB base64 + JSON envelope for 20 MB video
 export const DEFAULT_SIGNED_URL_TTL_SECONDS = 120;
 export const MAX_SIGNED_URL_TTL_SECONDS = 300;
 
@@ -46,7 +49,18 @@ export const ALLOWED_STORAGE_MIME_TYPES = [
   "image/heic",
   "application/pdf",
   "text/plain",
+  "video/mp4",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/aac",
 ] as const;
+
+export const CHAT_ONLY_MIME_TYPES = new Set<string>([
+  "video/mp4",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/aac",
+]);
 
 export type StorageTargetType = "PROFILE" | "HOUSEHOLD" | "CHANNEL";
 export type StorageAction = "READ" | "WRITE" | "DELETE";
@@ -102,6 +116,11 @@ export interface StorageObjectMetadata {
   updatedAtEpochMillis: number;
 }
 
+export interface PublishedSourceSnapshot {
+  createdByAccountId: string;
+  sentAtEpochMillis: number;
+}
+
 export interface StorageAuthStore {
   getProfileOwner(profileId: string): Promise<string | null>;
   getHouseholdOwner(householdId: string): Promise<string | null>;
@@ -113,6 +132,7 @@ export interface StorageAuthStore {
   isPairedDeviceActive(householdId: string, deviceId: string): Promise<boolean>;
   getChannelMeta(channelId: string): Promise<ChannelMetaSnapshot | null>;
   getChannelMember(channelId: string, accountId: string): Promise<ChannelMemberSnapshot | null>;
+  getPublishedSource?(channelId: string, sourceKey: string): Promise<PublishedSourceSnapshot | null>;
   getEngagementStatus?(profileId: string, engagementId: string): Promise<string | null>;
   getObjectMetadata(objectId: string): Promise<StorageObjectMetadata | null>;
   /** Atomically creates metadata only if the objectId does not already exist; returns false if taken. */
@@ -459,18 +479,27 @@ export interface StorageDeleteResult {
   deleted: boolean;
 }
 
-function decodeValidatedBase64(raw: string): Buffer {
+function maxBytesForUpload(targetType: StorageTargetType, mimeType: string): number {
+  if (targetType === "CHANNEL") {
+    if (mimeType === "video/mp4") return MAX_CHAT_VIDEO_BYTES;
+    if (mimeType.startsWith("audio/")) return MAX_CHAT_VOICE_BYTES;
+    if (mimeType.startsWith("image/")) return MAX_CHAT_IMAGE_BYTES;
+  }
+  return MAX_STORAGE_FILE_BYTES;
+}
+
+function decodeValidatedBase64(raw: string, maxBytes: number = MAX_STORAGE_FILE_BYTES): Buffer {
   const compact = raw.replace(/\s+/g, "");
   if (!compact || compact.length % 4 !== 0 || !BASE64_REGEX.test(compact)) {
     throw new StorageRouteError(400, "INVALID_PAYLOAD", "InvalidInput", "contentBase64 is not valid base64.");
   }
   const bytes = Buffer.from(compact, "base64");
-  if (bytes.length === 0 || bytes.length > MAX_STORAGE_FILE_BYTES) {
+  if (bytes.length === 0 || bytes.length > maxBytes) {
     throw new StorageRouteError(
       400,
       "INVALID_PAYLOAD",
       "InvalidInput",
-      `File size must be between 1 byte and ${MAX_STORAGE_FILE_BYTES} bytes.`,
+      `File size must be between 1 byte and ${maxBytes} bytes.`,
     );
   }
   return bytes;
@@ -509,9 +538,17 @@ export async function uploadStorageObjectCore(
   if (!(ALLOWED_STORAGE_MIME_TYPES as readonly string[]).includes(mimeType)) {
     throw new StorageRouteError(400, "UNSUPPORTED_MEDIA_TYPE", "InvalidInput", "Unsupported mimeType.");
   }
+  if (CHAT_ONLY_MIME_TYPES.has(mimeType) && targetTypeRaw !== "CHANNEL") {
+    throw new StorageRouteError(
+      400,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "InvalidInput",
+      "Video and audio uploads are only supported for CARE_CHAT channels.",
+    );
+  }
 
   const contentBase64 = typeof rawBody.contentBase64 === "string" ? rawBody.contentBase64 : "";
-  const bytes = decodeValidatedBase64(contentBase64);
+  const bytes = decodeValidatedBase64(contentBase64, maxBytesForUpload(targetTypeRaw, mimeType));
 
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const expectedSha = typeof rawBody.expectedSha256 === "string" ? rawBody.expectedSha256.trim().toLowerCase() : "";
@@ -667,6 +704,18 @@ export async function uploadStorageObjectCore(
   };
 }
 
+const C01_OBJECT_ID_REGEX = /^c01\.([A-Za-z0-9_-]{1,100})@\d+(?:\.r\d+)?$/;
+
+/**
+ * Extracts the authoritative C01 documentId from a Render Supabase `objectId`.
+ * `RenderSupabaseDocumentRemote` encodes revisions as `c01.{documentId}@{revision}` (or `.r1`/`.r2`),
+ * whereas `care_chat_channels/{channelId}/published_sources` stores keys as `DOCUMENT:{documentId}`.
+ */
+export function extractChatDocumentIdFromObjectId(objectId: string): string {
+  const match = C01_OBJECT_ID_REGEX.exec(objectId);
+  return match ? match[1] : objectId;
+}
+
 export async function downloadStorageObjectCore(
   deps: StorageCoreDeps,
   actorUid: string,
@@ -689,6 +738,22 @@ export async function downloadStorageObjectCore(
   }
 
   // Always authorize against the authoritative stored metadata, never client-supplied target/scope.
+  // #146 parity fix: for CARE_CHAT attachments downloaded by someone other than the uploader,
+  // verify against care_chat_channels/{channelId}/published_sources/DOCUMENT:{objectId} (mirroring
+  // firestore.rules channelDocumentSent) instead of metadata createdAtEpochMillis.
+  let channelSentAtMs: number | null = meta.createdAtEpochMillis;
+  if (meta.targetType === "CHANNEL" && meta.uploadedByUid !== actorUid) {
+    if (deps.store.getPublishedSource) {
+      const docId = extractChatDocumentIdFromObjectId(meta.objectId);
+      const published = await deps.store.getPublishedSource(meta.targetId, `DOCUMENT:${docId}`);
+      channelSentAtMs =
+        published && published.createdByAccountId === meta.uploadedByUid
+          ? published.sentAtEpochMillis
+          : null;
+    } else {
+      channelSentAtMs = null;
+    }
+  }
   await authorizeStorageAccess(
     deps.store,
     actorUid,
@@ -699,7 +764,7 @@ export async function downloadStorageObjectCore(
     meta.engagementId,
     meta.uploadedByUid,
     nowMs,
-    meta.createdAtEpochMillis,
+    channelSentAtMs,
   );
 
   if (modeRaw === "proxy") {

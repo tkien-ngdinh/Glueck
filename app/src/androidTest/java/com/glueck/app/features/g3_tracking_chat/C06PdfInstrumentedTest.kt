@@ -57,6 +57,26 @@ class C06PdfInstrumentedTest {
         val careProvider = FakeCareHandoffSummaryProvider(auth, access)
         val encoder = AndroidPdfByteEncoder()
         val renderer = G3ShortReportRenderer(auth, access, encoder, Dispatchers.IO)
+        val vaccinationQuery = object : com.glueck.app.core.contracts.VaccinationScheduleQuery {
+            override suspend fun doses(profileId: String) = Result.success(
+                com.glueck.app.core.contracts.VaccinationDoseSnapshot(
+                    profileId = profileId,
+                    items = listOf(
+                        com.glueck.app.core.contracts.VaccinationDose(
+                            doseId = "dose-1",
+                            name = "Cúm mùa",
+                            status = com.glueck.app.core.contracts.VaccinationDoseStatus.COMPLETED,
+                            appointmentAtEpochMillis = null,
+                            performedAtEpochMillis = now - 86_400_000L,
+                            lotText = "LOT-A1",
+                            hasCertificate = true,
+                            duplicateReviewPending = false,
+                            version = 1L,
+                        ),
+                    ),
+                ),
+            )
+        }
         val assembler = VisitReportAssembler(
             authRepository = auth,
             accessChecker = access,
@@ -68,6 +88,7 @@ class C06PdfInstrumentedTest {
             timelineAdapter = profileDocs,
             shortReportRenderer = renderer,
             visitRepository = visitRepo,
+            vaccinationQuery = vaccinationQuery,
             ioDispatcher = Dispatchers.IO,
         )
 

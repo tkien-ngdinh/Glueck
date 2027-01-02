@@ -87,6 +87,27 @@ class ShortReportAndVisitPdfTest {
         }
         EncodedPdfResult(text.toByteArray(StandardCharsets.UTF_8), pageCount = 1)
     }
+    private val vaccinationQuery = object : com.glueck.app.core.contracts.VaccinationScheduleQuery {
+        override suspend fun doses(profileId: String): Result<com.glueck.app.core.contracts.VaccinationDoseSnapshot> =
+            Result.success(
+                com.glueck.app.core.contracts.VaccinationDoseSnapshot(
+                    profileId = profileId,
+                    items = listOf(
+                        com.glueck.app.core.contracts.VaccinationDose(
+                            doseId = "dose-1",
+                            name = "Cúm mùa",
+                            status = com.glueck.app.core.contracts.VaccinationDoseStatus.COMPLETED,
+                            appointmentAtEpochMillis = null,
+                            performedAtEpochMillis = now - DAY_MILLIS,
+                            lotText = "LOT-A1",
+                            hasCertificate = true,
+                            duplicateReviewPending = false,
+                            version = 1L,
+                        ),
+                    ),
+                ),
+            )
+    }
     private val renderer = G3ShortReportRenderer(auth, access, encoder, dispatcher)
     private val assembler = VisitReportAssembler(
         authRepository = auth,
@@ -99,6 +120,7 @@ class ShortReportAndVisitPdfTest {
         timelineAdapter = profileDocs,
         shortReportRenderer = renderer,
         visitRepository = visitRepo,
+        vaccinationQuery = vaccinationQuery,
         ioDispatcher = dispatcher,
     )
 
@@ -493,7 +515,7 @@ class ShortReportAndVisitPdfTest {
         val racingRenderer = G3ShortReportRenderer(auth, access, racingEncoder, dispatcher)
         val racingAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            profileDocs, profileDocs, racingRenderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, racingRenderer, visitRepo, vaccinationQuery, dispatcher,
         )
 
         val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
@@ -527,7 +549,7 @@ class ShortReportAndVisitPdfTest {
         }
         val staleAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            profileDocs, profileDocs, mutatingRenderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, mutatingRenderer, visitRepo, vaccinationQuery, dispatcher,
         )
         val staleErr = staleAssembler.exportAndSavePdf(freshBundle, now + 2000L).exceptionOrNull()
         assertTrue(staleErr is ContractError.Conflict)
@@ -571,7 +593,7 @@ class ShortReportAndVisitPdfTest {
 
         val dynamicAssembler = VisitReportAssembler(
             auth, access, profileDocs, mutatingMedProvider, mutatingTimeline, mutatingCare,
-            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, renderer, visitRepo, vaccinationQuery, dispatcher,
         )
 
         // 1. C01 HealthHistory modified after buildBundle
@@ -628,7 +650,7 @@ class ShortReportAndVisitPdfTest {
 
         val flakyAssembler = VisitReportAssembler(
             auth, access, profileDocs, medicationApi, healthReadApi, careHandoffProvider,
-            flakyDocs, profileDocs, renderer, flakyVisits, dispatcher,
+            flakyDocs, profileDocs, renderer, flakyVisits, vaccinationQuery, dispatcher,
         )
         val vm = VisitViewModel(flakyVisits, healthReadApi, flakyVisits, flakyAssembler, null)
         vm.open(G3_DEMO_PROFILE, "visit-01")
@@ -663,6 +685,9 @@ class ShortReportAndVisitPdfTest {
 
     @Test
     fun assemblerAndVm_distinguishUnavailableSourcesFromEmptyRestrictPeriodKeepDraftOnErrorAndListPendingChecklist() = runTest(dispatcher) {
+        val prevLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("vi"))
+        try {
         auth.signInDemo(CareRole.OWNER).getOrThrow()
         val failingProfileRepo = object : ProfileRepository by profileDocs {
             override suspend fun profile(profileId: String): Result<Profile> =
@@ -674,7 +699,7 @@ class ShortReportAndVisitPdfTest {
         }
         val partialAssembler = VisitReportAssembler(
             auth, access, failingProfileRepo, medicationApi, failingTimeline, careHandoffProvider,
-            profileDocs, profileDocs, renderer, visitRepo, dispatcher,
+            profileDocs, profileDocs, renderer, visitRepo, vaccinationQuery, dispatcher,
         )
         val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
 
@@ -729,6 +754,9 @@ class ShortReportAndVisitPdfTest {
         assertTrue(text.contains("Đã chuẩn bị="))
         assertTrue(text.contains("Cần hoàn tất (chưa xong)="))
         assertTrue(text.contains("Cảnh báo: Nguồn chưa tải được"))
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+        }
     }
 
     @Test
@@ -755,6 +783,43 @@ class ShortReportAndVisitPdfTest {
             assertFalse(f2.exists())
         } finally {
             tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun toShortReportRequest_usesEnglishLabelsInEnglishLocale() = runTest(dispatcher) {
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            auth.signInDemo(CareRole.OWNER).getOrThrow()
+            val visit = visitRepo.getVisit(G3_DEMO_PROFILE, "visit-01").getOrThrow()
+            val bundle = assembler.buildBundle(
+                profileId = G3_DEMO_PROFILE,
+                visit = visit,
+                periodDays = 14,
+                selectedScopes = setOf(VisitDataScope.PROFILE_CORE, VisitDataScope.VACCINATION),
+                selectedHealthGroups = VisitGroup.entries.toSet(),
+                excludedItemIds = emptySet(),
+            ).getOrThrow()
+
+            val req = assembler.toShortReportRequest(bundle, now)
+            assertTrue(req.title.startsWith("Visit Preparation Report"))
+            assertTrue(req.subtitle.orEmpty().startsWith("Profile:"))
+            assertTrue(req.disclaimerText.orEmpty().contains("Private Notes (C16)"))
+            assertEquals("1. Visit Details & Preparation", req.sections.first().heading)
+            assertTrue(req.sections.first().lines.any { it.label == "Visit" })
+            assertTrue(req.sections.first().lines.any { it.label == "Date" })
+            assertTrue(req.sections.drop(1).all { it.emptyPlaceholder == "No data or excluded by user." })
+            // No leftover Vietnamese strings in report metadata/headings (profile displayName is user data)
+            assertFalse(req.title.contains("Báo cáo"))
+            assertFalse(req.subtitle.orEmpty().startsWith("Hồ sơ:"))
+            val allLines = req.sections.flatMap { it.lines }
+            assertTrue(allLines.any { it.label == "Profile name" })
+            assertFalse(allLines.any { it.label == "Họ tên hồ sơ" })
+            assertFalse(allLines.any { it.value.contains("Năm sinh") })
+            assertFalse(allLines.any { it.value.contains("Chưa ghi hướng dẫn liều") })
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
         }
     }
 }

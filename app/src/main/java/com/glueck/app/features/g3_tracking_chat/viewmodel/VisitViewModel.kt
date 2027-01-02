@@ -1,14 +1,20 @@
 package com.glueck.app.features.g3_tracking_chat.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.glueck.app.R
 import com.glueck.app.core.contracts.ContractError
+import com.glueck.app.core.contracts.DocumentRevisionRef
 import com.glueck.app.core.contracts.HealthTimelineQuery
+import com.glueck.app.core.contracts.LocalReminderScheduler
 import com.glueck.app.core.contracts.MedicalDocument
+import com.glueck.app.core.contracts.ReminderOccurrence
 import com.glueck.app.core.contracts.RenderedPdfReport
 import com.glueck.app.core.contracts.VisitSummaryProvider
+import com.glueck.app.features.g3_tracking_chat.data.VisitStatus
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.glueck.app.core.ui.UiState
 import com.glueck.app.features.g3_tracking_chat.data.DAY_MILLIS
 import com.glueck.app.features.g3_tracking_chat.data.G3ReportFileStore
@@ -29,10 +35,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class VisitRequest(val profileId: String, val visitId: String)
 
@@ -75,12 +83,22 @@ class VisitViewModel @Inject internal constructor(
     private val visitRepository: VisitRepository?,
     private val assembler: VisitReportAssembler?,
     private val fileStore: G3ReportFileStore?,
+    private val reminderScheduler: LocalReminderScheduler?,
+    @ApplicationContext private val appContext: Context?,
 ) : ViewModel() {
 
     constructor(
         visits: VisitSummaryProvider,
         timeline: HealthTimelineQuery,
-    ) : this(visits, timeline, null, null, null)
+    ) : this(visits, timeline, null, null, null, null, null)
+
+    internal constructor(
+        visits: VisitSummaryProvider,
+        timeline: HealthTimelineQuery,
+        visitRepository: VisitRepository?,
+        assembler: VisitReportAssembler?,
+        fileStore: G3ReportFileStore?,
+    ) : this(visits, timeline, visitRepository, assembler, fileStore, null, null)
 
     private val _state = MutableStateFlow<UiState<VisitPreview>>(UiState.Loading)
     internal val state = _state.asStateFlow()
@@ -123,6 +141,9 @@ class VisitViewModel @Inject internal constructor(
 
     private val _unavailableConfirmScopes = MutableStateFlow<List<VisitDataScope>?>(null)
     internal val unavailableConfirmScopes = _unavailableConfirmScopes.asStateFlow()
+
+    private val _reminderScheduled = MutableStateFlow<Boolean?>(null)
+    internal val reminderScheduled = _reminderScheduled.asStateFlow()
 
     private var request: VisitRequest? = null
     private var loadJob: Job? = null
@@ -194,6 +215,7 @@ class VisitViewModel @Inject internal constructor(
             )
             _busy.value = false
             res.onSuccess { created ->
+                syncVisitReminder(created)
                 request = req.copy(visitId = created.visitId)
                 _excludedItems.value = emptySet()
                 reload()
@@ -227,7 +249,8 @@ class VisitViewModel @Inject internal constructor(
                 ),
             )
             _busy.value = false
-            res.onSuccess {
+            res.onSuccess { updated ->
+                syncVisitReminder(updated)
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
@@ -401,12 +424,92 @@ class VisitViewModel @Inject internal constructor(
                 ),
             )
             _busy.value = false
-            res.onSuccess {
+            res.onSuccess { updated ->
+                syncVisitReminder(updated)
                 reload()
             }.onFailure { error ->
                 _statusMessage.value = g3ErrorMessage(error)
             }
         }
+    }
+
+    internal fun attachPostVisitNote(uri: Uri) {
+        val req = request ?: return
+        val repo = visitRepository ?: return
+        val reportAssembler = assembler ?: return
+        val visit = _bundle.value?.visit ?: return
+        val ctx = appContext ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            _statusMessage.value = null
+            val mime = ctx.contentResolver.getType(uri)?.lowercase().orEmpty().ifBlank { "image/jpeg" }
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read attachment")
+                }
+            }.getOrElse {
+                _busy.value = false
+                _statusMessage.value = R.string.g3_visit_attach_error
+                return@launch
+            }
+            val noteTitle = ctx.getString(R.string.g3_visit_note_default_title, visit.title)
+            val defaultSummary = ctx.getString(R.string.g3_visit_note_default_summary)
+            val res = reportAssembler.savePostVisitAttachment(
+                profileId = req.profileId,
+                visitId = visit.visitId,
+                title = noteTitle,
+                mimeType = mime,
+                bytes = bytes,
+            ).mapCatching { doc ->
+                repo.recordVisitOutcome(
+                    profileId = req.profileId,
+                    visitId = visit.visitId,
+                    baseRevision = visit.revision,
+                    update = VisitPostRecordUpdate(
+                        postVisitSummary = visit.postVisitSummary?.takeIf { it.isNotBlank() } ?: defaultSummary,
+                        prescriptionChanged = visit.prescriptionChanged,
+                        linkedNoteDocRef = DocumentRevisionRef(doc.documentId, doc.revision),
+                    ),
+                ).getOrThrow()
+            }
+            _busy.value = false
+            res.onSuccess {
+                _statusMessage.value = R.string.g3_visit_attach_saved
+                reload()
+            }.onFailure { error ->
+                _statusMessage.value = g3ErrorMessage(error)
+            }
+        }
+    }
+
+    private suspend fun syncVisitReminder(visit: VisitDetail) {
+        val scheduler = reminderScheduler ?: return
+        val scheduleId = "visit:${visit.profileId}:${visit.visitId}"
+        val occurrenceId = "visit-occ:${visit.visitId}"
+        // Always cancel stale reminders when a visit is cancelled, completed, or moved into the past.
+        if (visit.status == VisitStatus.CANCELLED ||
+            visit.status == VisitStatus.COMPLETED ||
+            visit.scheduledAtEpochMillis <= System.currentTimeMillis()
+        ) {
+            scheduler.cancel(scheduleId, visit.revision, occurrenceId)
+            _reminderScheduled.value = false
+            return
+        }
+        val triggerAt = (visit.scheduledAtEpochMillis - 2L * 60L * 60L * 1000L)
+            .coerceAtLeast(System.currentTimeMillis() + 60_000L)
+        val occurrence = ReminderOccurrence(
+            occurrenceId = occurrenceId,
+            triggerAtEpochMillis = triggerAt,
+            expiresAtEpochMillis = visit.scheduledAtEpochMillis + 24L * 60L * 60L * 1000L,
+            sourceId = visit.visitId,
+        )
+        val result = if (visit.revision <= 1L) {
+            scheduler.schedule(scheduleId, visit.revision, occurrence)
+        } else {
+            scheduler.update(scheduleId, visit.revision, occurrence)
+        }
+        _reminderScheduled.value = result.isSuccess
     }
 
     internal fun reload() {
@@ -465,6 +568,16 @@ class VisitViewModel @Inject internal constructor(
             }
 
         request = VisitRequest(profileId, targetVisit.visitId)
+        val scheduleId = "visit:${targetVisit.profileId}:${targetVisit.visitId}"
+        val occurrenceId = "visit-occ:${targetVisit.visitId}"
+        val scheduler = reminderScheduler
+        _reminderScheduled.value = if (scheduler != null) {
+            scheduler.scheduledReminders.value.any {
+                it.scheduleId == scheduleId && it.reminder.occurrenceId == occurrenceId
+            }
+        } else {
+            false
+        }
         val bundleResult = reportAssembler.buildBundle(
             profileId = profileId,
             visit = targetVisit,

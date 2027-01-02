@@ -31,6 +31,9 @@ import com.glueck.app.core.contracts.SourceRef
 import com.glueck.app.core.contracts.SourceType
 import com.glueck.app.core.contracts.TimelineAdapter
 import com.glueck.app.core.contracts.TimelineEvent
+import com.glueck.app.core.contracts.VaccinationDoseSnapshot
+import com.glueck.app.core.contracts.VaccinationScheduleQuery
+import java.util.UUID
 import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,6 +58,7 @@ internal data class VisitSourceSnapshot(
     val medicationFingerprint: String? = null,
     val healthTimelineFingerprint: String? = null,
     val careHandoffFingerprint: String? = null,
+    val vaccinationFingerprint: String? = null,
 )
 
 internal class VisitPdfLinkFailedException(
@@ -132,6 +136,7 @@ internal class VisitReportAssembler @Inject constructor(
     private val timelineAdapter: TimelineAdapter,
     private val shortReportRenderer: ShortReportRenderer,
     private val visitRepository: VisitRepository,
+    private val vaccinationQuery: VaccinationScheduleQuery,
     @G3IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     suspend fun buildBundle(
@@ -164,6 +169,7 @@ internal class VisitReportAssembler @Inject constructor(
         var medFingerprint: String? = null
         var healthFingerprint: String? = null
         var careFingerprint: String? = null
+        var vaccinationFingerprint: String? = null
         val scopeStates = mutableListOf<VisitScopeState>()
         var timelineEntries: List<HealthTimelineEntry> = emptyList()
 
@@ -206,7 +212,8 @@ internal class VisitReportAssembler @Inject constructor(
                 medFingerprint = meds?.let(::computeMedicationFingerprint)
                 val items = meds?.items.orEmpty().map { med ->
                     val strength = med.product.strengthText?.let { " $it" }.orEmpty()
-                    val dose = med.doseText ?: "Chưa ghi hướng dẫn liều"
+                    val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+                    val dose = med.doseText ?: if (isEnglish) "Dose instructions not recorded" else "Chưa ghi hướng dẫn liều"
                     val id = "med:${med.medicationId}"
                     ScopedReportItem(
                         itemId = id,
@@ -292,6 +299,51 @@ internal class VisitReportAssembler @Inject constructor(
             scopeStates += VisitScopeState(VisitDataScope.CARE_TASKS_HANDOFF, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
         }
 
+        // 5. VACCINATION (C21 doses via VaccinationScheduleQuery)
+        if (VisitDataScope.VACCINATION in selectedScopes) {
+            val perm = accessChecker.checkAccess(session.uid, profileId, CareScope.VACCINATION, CareAction.READ)
+            if (perm.isFailure) {
+                scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = true, status = ScopeLoadStatus.DENIED, items = emptyList())
+            } else {
+                val vacResult = vaccinationQuery.doses(profileId)
+                val vacSnapshot = vacResult.getOrNull()
+                vaccinationFingerprint = vacSnapshot?.let(::computeVaccinationFingerprint)
+                val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+                val items = vacSnapshot?.items.orEmpty()
+                    .filter { dose ->
+                        val ts = dose.atEpochMillis
+                        ts == null || ts in from..until
+                    }
+                    .map { dose ->
+                        val id = "vac:${dose.doseId}"
+                        val dayPart = dose.atEpochMillis?.let(::formatUtcDate)
+                            ?: if (isEnglish) "Date TBD" else "Chưa chốt ngày"
+                        val dupPart = if (dose.duplicateReviewPending) {
+                            if (isEnglish) " · Duplicate review pending" else " · Chờ rà trùng"
+                        } else ""
+                        val certPart = if (dose.hasCertificate) {
+                            if (isEnglish) " · Certificate attached" else " · Có chứng từ"
+                        } else ""
+                        ScopedReportItem(
+                            itemId = id,
+                            scope = VisitDataScope.VACCINATION,
+                            label = dose.name,
+                            value = "${dose.status.name} · $dayPart$dupPart$certPart",
+                            sourceNote = "C21 · ${dose.lotText ?: dose.doseId}",
+                            excluded = id in excludedItemIds,
+                        )
+                    }
+                val status = when {
+                    vacResult.isFailure || vacSnapshot == null -> ScopeLoadStatus.UNAVAILABLE
+                    items.isEmpty() -> ScopeLoadStatus.EMPTY
+                    else -> ScopeLoadStatus.LOADED
+                }
+                scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = true, status = status, items = items)
+            }
+        } else {
+            scopeStates += VisitScopeState(VisitDataScope.VACCINATION, selected = false, status = ScopeLoadStatus.EMPTY, items = emptyList())
+        }
+
         // Existing saved PDF & visit note documents linked to this visit (fail loudly on real repo error)
         val savedDocs = documentRepository.documents(
             DocumentQuery(
@@ -319,6 +371,7 @@ internal class VisitReportAssembler @Inject constructor(
                 medicationFingerprint = medFingerprint,
                 healthTimelineFingerprint = healthFingerprint,
                 careHandoffFingerprint = careFingerprint,
+                vaccinationFingerprint = vaccinationFingerprint,
             ),
         )
     }
@@ -327,37 +380,43 @@ internal class VisitReportAssembler @Inject constructor(
         val visit = bundle.visit
         val sections = mutableListOf<ShortReportSection>()
 
+        val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+
         // Always include visit header/preparation/questions under VISITS_REPORTS scope
         val visitLines = buildList {
-            add(ShortReportLine("Lần khám", visit.title, "C06 · ${visit.visitId}", CareScope.VISITS_REPORTS))
-            add(ShortReportLine("Ngày hẹn", formatUtcDate(visit.scheduledAtEpochMillis), sourceScope = CareScope.VISITS_REPORTS))
+            add(ShortReportLine(if (isEnglish) "Visit" else "Lần khám", visit.title, "C06 · ${visit.visitId}", CareScope.VISITS_REPORTS))
+            add(ShortReportLine(if (isEnglish) "Date" else "Ngày hẹn", formatUtcDate(visit.scheduledAtEpochMillis), sourceScope = CareScope.VISITS_REPORTS))
             visit.companionName?.let {
-                add(ShortReportLine("Người đi cùng", it, sourceScope = CareScope.VISITS_REPORTS))
+                add(ShortReportLine(if (isEnglish) "Companion" else "Người đi cùng", it, sourceScope = CareScope.VISITS_REPORTS))
             }
             add(
                 ShortReportLine(
-                    "Khoảng dữ liệu",
-                    "${formatUtcDate(bundle.fromEpochMillis)} đến ${formatUtcDate(bundle.untilEpochMillis - DAY_MILLIS)}",
+                    if (isEnglish) "Data range" else "Khoảng dữ liệu",
+                    if (isEnglish) {
+                        "${formatUtcDate(bundle.fromEpochMillis)} to ${formatUtcDate(bundle.untilEpochMillis - DAY_MILLIS)}"
+                    } else {
+                        "${formatUtcDate(bundle.fromEpochMillis)} đến ${formatUtcDate(bundle.untilEpochMillis - DAY_MILLIS)}"
+                    },
                     sourceScope = CareScope.VISITS_REPORTS,
                 ),
             )
             val checkedItems = visit.checklist.filter { it.checked }.map { it.label }
             val pendingItems = visit.checklist.filterNot { it.checked }.map { it.label }
             if (checkedItems.isNotEmpty()) {
-                add(ShortReportLine("Đã chuẩn bị", checkedItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
+                add(ShortReportLine(if (isEnglish) "Prepared" else "Đã chuẩn bị", checkedItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
             }
             if (pendingItems.isNotEmpty()) {
-                add(ShortReportLine("Cần hoàn tất (chưa xong)", pendingItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
+                add(ShortReportLine(if (isEnglish) "Pending" else "Cần hoàn tất (chưa xong)", pendingItems.joinToString("; "), sourceScope = CareScope.VISITS_REPORTS))
             }
             visit.questions.forEachIndexed { index, q ->
-                add(ShortReportLine("Câu hỏi ${index + 1}", q, sourceScope = CareScope.VISITS_REPORTS))
+                add(ShortReportLine(if (isEnglish) "Question ${index + 1}" else "Câu hỏi ${index + 1}", q, sourceScope = CareScope.VISITS_REPORTS))
             }
             visit.postVisitSummary?.takeIf { it.isNotBlank() }?.let {
-                add(ShortReportLine("Ghi nhận sau khám", it, sourceScope = CareScope.VISITS_REPORTS))
+                add(ShortReportLine(if (isEnglish) "Post-visit note" else "Ghi nhận sau khám", it, sourceScope = CareScope.VISITS_REPORTS))
             }
         }
         sections += ShortReportSection(
-            heading = "1. Thông tin lần khám & Chuẩn bị",
+            heading = if (isEnglish) "1. Visit Details & Preparation" else "1. Thông tin lần khám & Chuẩn bị",
             lines = visitLines,
             scope = CareScope.VISITS_REPORTS,
         )
@@ -367,10 +426,11 @@ internal class VisitReportAssembler @Inject constructor(
             .forEach { scopeState ->
                 val activeItems = scopeState.items.filterNot { it.excluded }
                 val heading = when (scopeState.scope) {
-                    VisitDataScope.PROFILE_CORE -> "2. Hồ sơ & Tiền sử khai báo (C01)"
-                    VisitDataScope.MEDICATION -> "3. Thuốc đang sử dụng (C04/G2)"
-                    VisitDataScope.HEALTH_TRACKING -> "4. Nhật ký chỉ số sức khỏe (C07)"
-                    VisitDataScope.CARE_TASKS_HANDOFF -> "5. Bàn giao chăm sóc (C09)"
+                    VisitDataScope.PROFILE_CORE -> if (isEnglish) "2. Profile & Declared History (C01)" else "2. Hồ sơ & Tiền sử khai báo (C01)"
+                    VisitDataScope.MEDICATION -> if (isEnglish) "3. Active Medications (C04/G2)" else "3. Thuốc đang sử dụng (C04/G2)"
+                    VisitDataScope.HEALTH_TRACKING -> if (isEnglish) "4. Health Metrics Log (C07)" else "4. Nhật ký chỉ số sức khỏe (C07)"
+                    VisitDataScope.CARE_TASKS_HANDOFF -> if (isEnglish) "5. Care Handoffs (C09)" else "5. Bàn giao chăm sóc (C09)"
+                    VisitDataScope.VACCINATION -> if (isEnglish) "6. Vaccination Log (C21)" else "6. Sổ tiêm chủng (C21)"
                 }
                 sections += ShortReportSection(
                     heading = heading,
@@ -378,18 +438,26 @@ internal class VisitReportAssembler @Inject constructor(
                         ShortReportLine(it.label, it.value, it.sourceNote, scopeState.scope.careScope)
                     },
                     scope = scopeState.scope.careScope,
-                    emptyPlaceholder = "Không có dữ liệu hoặc mục đã được người dùng bỏ chọn.",
+                    emptyPlaceholder = if (isEnglish) "No data or excluded by user." else "Không có dữ liệu hoặc mục đã được người dùng bỏ chọn.",
                 )
             }
 
         val subtitle = when {
             bundle.profileSummary != null -> {
                 val p = bundle.profileSummary
-                val birth = p.birthYear?.let { " (Năm sinh: $it)" }.orEmpty()
-                "Hồ sơ: ${p.displayName}$birth"
+                val birth = p.birthYear?.let { if (isEnglish) " (Birth year: $it)" else " (Năm sinh: $it)" }.orEmpty()
+                if (isEnglish) "Profile: ${p.displayName}$birth" else "Hồ sơ: ${p.displayName}$birth"
             }
-            bundle.profileLoadFailed -> "Hồ sơ ID: ${visit.profileId} (Cảnh báo: không tải được thông tin hồ sơ C01)"
-            else -> "Hồ sơ ID: ${visit.profileId} (Không kèm thông tin hồ sơ)"
+            bundle.profileLoadFailed -> if (isEnglish) {
+                "Profile ID: ${visit.profileId} (Warning: failed to load profile C01)"
+            } else {
+                "Hồ sơ ID: ${visit.profileId} (Cảnh báo: không tải được thông tin hồ sơ C01)"
+            }
+            else -> if (isEnglish) {
+                "Profile ID: ${visit.profileId} (Without profile details)"
+            } else {
+                "Hồ sơ ID: ${visit.profileId} (Không kèm thông tin hồ sơ)"
+            }
         }
 
         val unavailableScopes = bundle.unavailableScopes
@@ -405,17 +473,25 @@ internal class VisitReportAssembler @Inject constructor(
         return ShortReportRequest(
             profileId = visit.profileId,
             purpose = ShortReportPurpose.VISIT_SUMMARY,
-            title = "Báo cáo chuẩn bị khám · ${visit.title}",
+            title = if (isEnglish) "Visit Preparation Report · ${visit.title}" else "Báo cáo chuẩn bị khám · ${visit.title}",
             subtitle = subtitle,
             generatedAtEpochMillis = generatedAtEpochMillis,
             reviewedAtEpochMillis = visit.recordedAtEpochMillis,
             isStaleSource = unavailableScopes.isNotEmpty(),
             staleWarningText = if (unavailableScopes.isNotEmpty()) {
-                "Cảnh báo: Nguồn chưa tải được (${unavailableScopes.joinToString { it.careScope.name }}) đã bị bỏ qua theo xác nhận."
+                if (isEnglish) {
+                    "Warning: Unavailable sources (${unavailableScopes.joinToString { it.careScope.name }}) were skipped as confirmed."
+                } else {
+                    "Cảnh báo: Nguồn chưa tải được (${unavailableScopes.joinToString { it.careScope.name }}) đã bị bỏ qua theo xác nhận."
+                }
             } else {
                 null
             },
-            disclaimerText = "Chỉ chứa dữ liệu thuộc phạm vi đã chọn; Ghi chú riêng (C16) được loại trừ hoàn toàn.",
+            disclaimerText = if (isEnglish) {
+                "Contains only selected scopes; Private Notes (C16) are completely excluded."
+            } else {
+                "Chỉ chứa dữ liệu thuộc phạm vi đã chọn; Ghi chú riêng (C16) được loại trừ hoàn toàn."
+            },
             sections = sections,
             sourceRefs = sourceRefs,
         )
@@ -437,7 +513,21 @@ internal class VisitReportAssembler @Inject constructor(
 
         val safeVisit = bundle.visit.visitId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val docId = "c06-visit-$safeVisit-${generatedAtEpochMillis / 1000L}".take(100)
-        val title = "Báo cáo khám ${bundle.visit.title} (${formatUtcDate(generatedAtEpochMillis)})"
+        val cleanTitle = bundle.visit.title.trim()
+        val dateLabel = formatUtcDate(generatedAtEpochMillis)
+        val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+        val title = if (isEnglish) {
+            when {
+                cleanTitle.startsWith("Visit report", ignoreCase = true) -> "$cleanTitle ($dateLabel)"
+                else -> "Visit Report · $cleanTitle ($dateLabel)"
+            }
+        } else {
+            when {
+                cleanTitle.startsWith("Báo cáo", ignoreCase = true) -> "$cleanTitle ($dateLabel)"
+                cleanTitle.startsWith("Khám", ignoreCase = true) -> "Báo cáo $cleanTitle ($dateLabel)"
+                else -> "Báo cáo khám $cleanTitle ($dateLabel)"
+            }
+        }
 
         val savedDoc = documentRepository.addDocument(
             NewDocument(
@@ -572,6 +662,13 @@ internal class VisitReportAssembler @Inject constructor(
                 throw ContractError.Conflict(message = "Care handoff snapshot changed during export")
             }
         }
+        if (VisitDataScope.VACCINATION in bundle.includedScopes) {
+            val latestVac = vaccinationQuery.doses(profileId).getOrThrow()
+            val currentFingerprint = computeVaccinationFingerprint(latestVac)
+            if (currentFingerprint != bundle.sourceSnapshot.vaccinationFingerprint) {
+                throw ContractError.Conflict(message = "Vaccination snapshot changed during export")
+            }
+        }
 
         val currentAfterChecks = authRepository.currentSession.value
         if (!currentAfterChecks.isSignedIn || currentAfterChecks.uid != session.uid ||
@@ -616,6 +713,45 @@ internal class VisitReportAssembler @Inject constructor(
             "${item.itemId}:${item.label}:${item.value}:${item.sourceNote}"
         }
 
+    private fun computeVaccinationFingerprint(snapshot: VaccinationDoseSnapshot): String =
+        snapshot.items.joinToString("|") { dose ->
+            "${dose.doseId}:${dose.name}:${dose.status.name}:${dose.atEpochMillis}:" +
+                "${dose.duplicateReviewPending}:${dose.hasCertificate}:${dose.version}"
+        }
+
+    suspend fun savePostVisitAttachment(
+        profileId: String,
+        visitId: String,
+        title: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): Result<MedicalDocument> = g3Result {
+        val session = authRepository.currentSession.value
+        if (!session.isSignedIn || session.uid.isBlank()) throw ContractError.Unauthenticated()
+        accessChecker.checkAccess(session.uid, profileId, CareScope.VISITS_REPORTS, CareAction.WRITE).getOrThrow()
+        if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) {
+            throw ContractError.Conflict(message = "Attachment must be between 1 byte and 10 MB")
+        }
+        val docId = "vnote-${UUID.randomUUID().toString().take(12)}"
+        val defaultTitle = if (java.util.Locale.getDefault().language.equals("en", ignoreCase = true)) {
+            "Post-visit note $visitId"
+        } else {
+            "Kết quả sau khám $visitId"
+        }
+        val saved = documentRepository.addDocument(
+            NewDocument(
+                documentId = docId,
+                targetId = profileId,
+                scope = CareScope.VISITS_REPORTS,
+                type = DocumentType.VISIT_NOTE,
+                title = title.ifBlank { defaultTitle },
+                mimeType = mimeType,
+            ),
+            content = { ByteArrayInputStream(bytes) },
+        ).getOrThrow()
+        documentRepository.link(saved.documentId, SourceRef(SourceType.VISIT, visitId)).getOrThrow()
+    }
+
     suspend fun readSavedDocumentBytes(documentId: String, revision: Long?): Result<ByteArray> =
         g3Result {
             withContext(ioDispatcher) {
@@ -630,12 +766,13 @@ internal class VisitReportAssembler @Inject constructor(
     ): List<ScopedReportItem> {
         val items = mutableListOf<ScopedReportItem>()
         if (profile != null) {
+            val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
             val id = "profile:${profile.profileId}"
-            val birth = profile.birthYear?.let { " · Năm sinh $it" }.orEmpty()
+            val birth = profile.birthYear?.let { if (isEnglish) " · Birth year $it" else " · Năm sinh $it" }.orEmpty()
             items += ScopedReportItem(
                 itemId = id,
                 scope = VisitDataScope.PROFILE_CORE,
-                label = "Họ tên hồ sơ",
+                label = if (isEnglish) "Profile name" else "Họ tên hồ sơ",
                 value = "${profile.displayName}$birth",
                 sourceNote = "C01 · rev ${profile.revision}",
                 excluded = id in excludedItemIds,

@@ -134,13 +134,109 @@ internal interface G3TrackingDao {
     @Query("DELETE FROM maternal_records") suspend fun clearAllMaternalRecords()
 }
 
+@Entity(tableName = "chat_outbox", primaryKeys = ["accountId", "clientMessageId"])
+internal data class ChatOutboxRow(
+    val accountId: String,
+    val clientMessageId: String,
+    val channelId: String,
+    val type: String,
+    val text: String?,
+    val replyToMessageId: String?,
+    val localMediaPath: String?,
+    val mediaMimeType: String?,
+    val mediaSizeBytes: Long?,
+    val mediaDurationMs: Long?,
+    val mediaDocumentId: String?,
+    val sourceType: String?,
+    val sourceId: String?,
+    val sourceScope: String?,
+    val sourceProfileId: String?,
+    val locationShareId: String?,
+    val callId: String?,
+    val callStatus: String?,
+    val callEndReason: String?,
+    val callMediaType: String?,
+    val status: String,
+    val retryCount: Int,
+    val errorHint: String?,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "chat_cached_messages", primaryKeys = ["accountId", "channelId", "messageId"])
+internal data class ChatCachedMessageRow(
+    val accountId: String,
+    val channelId: String,
+    val messageId: String,
+    val clientMessageId: String,
+    val senderAccountId: String,
+    val type: String,
+    val text: String?,
+    val replyToMessageId: String?,
+    val mediaDocumentId: String?,
+    val mediaMimeType: String?,
+    val mediaSizeBytes: Long?,
+    val mediaDurationMs: Long?,
+    val sourceType: String?,
+    val sourceId: String?,
+    val sourceScope: String?,
+    val sourceProfileId: String?,
+    val locationShareId: String?,
+    val callId: String?,
+    val callStatus: String?,
+    val callEndReason: String?,
+    val callMediaType: String?,
+    val sentAtEpochMillis: Long,
+)
+
+@Dao
+internal interface G3ChatDao {
+    @Query("SELECT * FROM chat_outbox WHERE accountId = :accountId AND channelId = :channelId ORDER BY createdAt ASC")
+    suspend fun outboxForChannel(accountId: String, channelId: String): List<ChatOutboxRow>
+
+    @Query("SELECT * FROM chat_outbox WHERE accountId = :accountId AND channelId = :channelId ORDER BY createdAt ASC")
+    fun observeOutboxForChannel(accountId: String, channelId: String): kotlinx.coroutines.flow.Flow<List<ChatOutboxRow>>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertOutbox(row: ChatOutboxRow)
+
+    @Query("DELETE FROM chat_outbox WHERE accountId = :accountId AND clientMessageId = :clientMessageId")
+    suspend fun deleteOutbox(accountId: String, clientMessageId: String)
+
+    @Query("DELETE FROM chat_outbox WHERE accountId = :accountId AND channelId = :channelId")
+    suspend fun clearOutboxForChannel(accountId: String, channelId: String)
+
+    @Query("DELETE FROM chat_outbox")
+    suspend fun clearAllOutbox()
+
+    @Query("SELECT * FROM chat_cached_messages WHERE accountId = :accountId AND channelId = :channelId ORDER BY sentAtEpochMillis ASC")
+    suspend fun cachedMessages(accountId: String, channelId: String): List<ChatCachedMessageRow>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedMessages(rows: List<ChatCachedMessageRow>)
+
+    @Query("DELETE FROM chat_cached_messages WHERE accountId = :accountId AND channelId = :channelId")
+    suspend fun clearCachedChannel(accountId: String, channelId: String)
+
+    @Query("DELETE FROM chat_cached_messages")
+    suspend fun clearAllCachedMessages()
+}
+
 @Database(
-    entities = [JournalRow::class, GrowthRow::class, ThresholdRow::class, MaternalRecordRow::class, GoalVersionRow::class],
-    version = 4,
+    entities = [
+        JournalRow::class,
+        GrowthRow::class,
+        ThresholdRow::class,
+        MaternalRecordRow::class,
+        GoalVersionRow::class,
+        ChatOutboxRow::class,
+        ChatCachedMessageRow::class,
+    ],
+    version = 5,
     exportSchema = false,
 )
 internal abstract class G3TrackingDatabase : RoomDatabase() {
     abstract fun records(): G3TrackingDao
+    abstract fun chat(): G3ChatDao
 }
 
 internal val G3_TRACKING_MIGRATION_1_2 = object : Migration(1, 2) {
@@ -187,6 +283,39 @@ internal val G3_TRACKING_MIGRATION_3_4 = object : Migration(3, 4) {
                 metric TEXT NOT NULL, dailyTarget REAL NOT NULL, effectiveDay INTEGER NOT NULL,
                 createdAt INTEGER NOT NULL, status TEXT NOT NULL, phaseChange INTEGER NOT NULL,
                 PRIMARY KEY(accountId, profileId, id)
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
+internal val G3_TRACKING_MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE chat_outbox (
+                accountId TEXT NOT NULL, clientMessageId TEXT NOT NULL, channelId TEXT NOT NULL,
+                type TEXT NOT NULL, text TEXT, replyToMessageId TEXT, localMediaPath TEXT,
+                mediaMimeType TEXT, mediaSizeBytes INTEGER, mediaDurationMs INTEGER,
+                mediaDocumentId TEXT, sourceType TEXT, sourceId TEXT, sourceScope TEXT,
+                sourceProfileId TEXT, locationShareId TEXT, callId TEXT, callStatus TEXT,
+                callEndReason TEXT, callMediaType TEXT, status TEXT NOT NULL,
+                retryCount INTEGER NOT NULL, errorHint TEXT, createdAt INTEGER NOT NULL,
+                PRIMARY KEY(accountId, clientMessageId)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE chat_cached_messages (
+                accountId TEXT NOT NULL, channelId TEXT NOT NULL, messageId TEXT NOT NULL,
+                clientMessageId TEXT NOT NULL, senderAccountId TEXT NOT NULL, type TEXT NOT NULL,
+                text TEXT, replyToMessageId TEXT, mediaDocumentId TEXT, mediaMimeType TEXT,
+                mediaSizeBytes INTEGER, mediaDurationMs INTEGER, sourceType TEXT, sourceId TEXT,
+                sourceScope TEXT, sourceProfileId TEXT, locationShareId TEXT, callId TEXT,
+                callStatus TEXT, callEndReason TEXT, callMediaType TEXT,
+                sentAtEpochMillis INTEGER NOT NULL,
+                PRIMARY KEY(accountId, channelId, messageId)
             )
             """.trimIndent(),
         )

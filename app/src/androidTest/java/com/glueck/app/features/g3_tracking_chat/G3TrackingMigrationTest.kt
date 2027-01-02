@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glueck.app.features.g3_tracking_chat.data.G3TrackingDatabase
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_1_2
 import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_2_3
+import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_3_4
+import com.glueck.app.features.g3_tracking_chat.data.G3_TRACKING_MIGRATION_4_5
 import com.glueck.app.features.g3_tracking_chat.data.ThresholdRow
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -45,7 +47,12 @@ class G3TrackingMigrationTest {
         }
 
         val db = Room.databaseBuilder(context, G3TrackingDatabase::class.java, name)
-            .addMigrations(G3_TRACKING_MIGRATION_1_2, G3_TRACKING_MIGRATION_2_3)
+            .addMigrations(
+                G3_TRACKING_MIGRATION_1_2,
+                G3_TRACKING_MIGRATION_2_3,
+                G3_TRACKING_MIGRATION_3_4,
+                G3_TRACKING_MIGRATION_4_5,
+            )
             .build()
         try {
             val dao = db.records()
@@ -55,6 +62,7 @@ class G3TrackingMigrationTest {
             assertEquals("Steps", dao.thresholds("owner", "profile").single().metric)
             assertTrue(dao.thresholds("other", "profile").isEmpty())
             assertTrue(dao.maternalRecords("owner", "profile").isEmpty())
+            assertTrue(db.chat().outboxForChannel("owner", "ch-test").isEmpty())
         } finally {
             db.close()
             context.deleteDatabase(name)

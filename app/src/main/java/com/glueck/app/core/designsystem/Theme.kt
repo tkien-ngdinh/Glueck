@@ -1,5 +1,8 @@
 package com.glueck.app.core.designsystem
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -11,9 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 @Immutable
 data class GlueckExtendedColors(
@@ -301,6 +307,15 @@ fun GlueckTheme(
 
     val extendedColors = if (darkTheme) GlueckDarkExtendedColors else GlueckLightExtendedColors
     val spacing = if (easyMode) EasyGlueckSpacing else StandardGlueckSpacing
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = view.context.findActivity() ?: return@SideEffect
+            val insetsController = WindowCompat.getInsetsController(activity.window, view)
+            insetsController.isAppearanceLightStatusBars = !darkTheme
+            insetsController.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
 
     CompositionLocalProvider(
         LocalGlueckExtendedColors provides extendedColors,
@@ -327,4 +342,10 @@ internal object GlueckNavSurface {
     val lightRim = listOf(Neutral0.copy(alpha = 242f / 255f), Teal300.copy(alpha = 0.4f), Neutral0.copy(alpha = 170f / 255f))
     val lightSelection = listOf(Neutral0.copy(alpha = 242f / 255f), Cyan200.copy(alpha = 184f / 255f))
     val lightSelectionRim = listOf(Neutral0, Teal300.copy(alpha = 136f / 255f))
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

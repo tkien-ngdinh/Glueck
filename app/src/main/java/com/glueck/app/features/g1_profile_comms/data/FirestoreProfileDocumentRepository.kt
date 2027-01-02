@@ -224,10 +224,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         if (request.scope !in request.type.allowedScopes) {
             throw ContractError.Conflict(message = "${request.type} cannot be stored under ${request.scope}")
         }
-        requireAllowedMime(request.mimeType)
+        requireAllowedMime(request.mimeType, request.scope)
         require(actor, request.targetId, request.scope, CareAction.WRITE, request.engagementId)
 
-        val bytes = readBytes(content)
+        val bytes = readBytes(content, maxBytesFor(request.scope, request.mimeType))
         val checksum = sha256(bytes)
         val now = serverNow(actor)
         ensureSession(actor, generation)
@@ -278,10 +278,10 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         content: DocumentContentSource,
     ): Result<MedicalDocument> = guarded { actor, generation ->
         requireInput(mimeType)
-        requireAllowedMime(mimeType)
-        authorizedDocument(actor, documentId, CareAction.WRITE)
+        val existingDoc = authorizedDocument(actor, documentId, CareAction.WRITE)
+        requireAllowedMime(mimeType, existingDoc.first.scope)
 
-        val bytes = readBytes(content)
+        val bytes = readBytes(content, maxBytesFor(existingDoc.first.scope, mimeType))
         val checksum = sha256(bytes)
         val now = serverNow(actor)
         ensureSession(actor, generation)
@@ -631,9 +631,20 @@ class FirestoreProfileDocumentRepository @Inject constructor(
             null
         }
 
-    private fun requireAllowedMime(mimeType: String) {
-        if (!ALLOWED_MIME.matches(mimeType) || !remote.acceptsMime(mimeType)) throw ContractError.Conflict(message = "MIME type $mimeType is not accepted")
+    private fun requireAllowedMime(mimeType: String, scope: CareScope) {
+        val allowed = ALLOWED_MIME.matches(mimeType) ||
+            (scope == CareScope.CARE_CHAT && mimeType.lowercase() in CHAT_MEDIA_MIMES)
+        if (!allowed || !remote.acceptsMime(mimeType.lowercase())) {
+            throw ContractError.Conflict(message = "MIME type $mimeType is not accepted")
+        }
     }
+
+    private fun maxBytesFor(scope: CareScope, mimeType: String): Int =
+        if (scope == CareScope.CARE_CHAT && mimeType.equals("video/mp4", ignoreCase = true)) {
+            MAX_CHAT_VIDEO_BYTES
+        } else {
+            MAX_CONTENT_BYTES
+        }
 
     private fun requireInput(vararg values: String) {
         if (values.any { it.isBlank() }) throw ContractError.Conflict(message = "Blank input")
@@ -643,14 +654,14 @@ class FirestoreProfileDocumentRepository @Inject constructor(
         if (current != base) throw ContractError.Conflict(serverRevision = current)
     }
 
-    private suspend fun readBytes(content: DocumentContentSource): ByteArray {
+    private suspend fun readBytes(content: DocumentContentSource, maxBytes: Int = MAX_CONTENT_BYTES): ByteArray {
         val bytes = try {
             withContext(io) { content.open().use { it.readBytes() } }
         } catch (_: IOException) {
             throw ContractError.Retryable("Cannot read document content")
         }
         if (bytes.isEmpty()) throw ContractError.Conflict(message = "Empty content")
-        if (bytes.size > MAX_CONTENT_BYTES) throw ContractError.Conflict(message = "Content is larger than 10 MiB")
+        if (bytes.size > maxBytes) throw ContractError.Conflict(message = "Content exceeds ${maxBytes / (1024 * 1024)} MiB")
         return bytes
     }
 
@@ -664,12 +675,14 @@ class FirestoreProfileDocumentRepository @Inject constructor(
     companion object {
         const val CLEANUP_NAME = "c01-pending-writes"
         private const val MAX_CONTENT_BYTES = 10 * 1024 * 1024
+        private const val MAX_CHAT_VIDEO_BYTES = 20 * 1024 * 1024
 
         /** An upload older than this is taken as abandoned and may be marked FAILED so a new revision can follow. */
         private const val DRAIN_TIMEOUT_MS = 15_000L
         private const val STALE_UPLOAD_MS = 10 * 60 * 1000L
         private val DOCUMENT_ID = Regex("[A-Za-z0-9_-]{1,100}")
         private val ALLOWED_MIME = Regex("image/.+|application/pdf|text/plain")
+        private val CHAT_MEDIA_MIMES = setOf("video/mp4", "audio/mp4", "audio/m4a", "audio/aac")
 
         /** Every scope a [DocumentType] may use, except CARE_CHAT, which no C02 grant opens. */
         private val DOCUMENT_SCOPES =
@@ -957,7 +970,12 @@ class FirebaseProfileDocumentRemote @Inject constructor(
     }
 
     override suspend fun readContent(document: MedicalDocument): ByteArray = call {
-        blobRef(document).getBytes(MAX_CONTENT_BYTES).await()
+        val maxBytes = if (document.scope == CareScope.CARE_CHAT && document.mimeType.equals("video/mp4", ignoreCase = true)) {
+            MAX_CHAT_VIDEO_BYTES
+        } else {
+            MAX_CONTENT_BYTES
+        }
+        blobRef(document).getBytes(maxBytes).await()
     }
 
     // region Mapping
@@ -1143,6 +1161,7 @@ class FirebaseProfileDocumentRemote @Inject constructor(
         const val INDEX = "document_index"
         const val FILES = "document_files"
         const val MAX_CONTENT_BYTES = 10L * 1024 * 1024
+        const val MAX_CHAT_VIDEO_BYTES = 20L * 1024 * 1024
         const val MAX_CAUSE_DEPTH = 6
     }
 }

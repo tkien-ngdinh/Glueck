@@ -779,7 +779,10 @@ service cloud.firestore {
         && channel.get('closed', false) == false
         && member.role in ['READER', 'MEMBER', 'ADMIN']
         && member.joinedAtEpochMillis is int
-        && member.joinedAtEpochMillis > 0 && member.joinedAtEpochMillis <= request.time.toMillis()
+        // Server-written only (`members` allows write: if false). Do not compare against `request.time`,
+        // because an already-open Android gRPC WatchStream keeps a stale `request.time` from before the
+        // channel was created, locking out the creator/joiner with PERMISSION_DENIED.
+        && member.joinedAtEpochMillis > 0
         && member.get('removedAtEpochMillis', null) == null
         && (channel.type != 'CARE_ENGAGEMENT' || channelEngagementAllows(channel, action));
     }
@@ -2364,10 +2367,11 @@ service cloud.firestore {
             && (request.resource.data.status == 'ACTIVE'
                 || !('latestPoint' in request.resource.data)
                 || request.resource.data.latestPoint == null))
-          // 2) Viewer with READ registers themselves on an ACTIVE session (max 3 viewers)
+          // 2) Viewer with READ registers themselves on an unrestricted ACTIVE session (max 3 viewers)
           || ((isProfileOwner(profileId)
               || hasProfileScopeAction(profileId, 'LOCATION_SHARING', 'READ'))
             && resource.data.status == 'ACTIVE'
+            && resource.data.get('restrictViewers', false) == false
             && resource.data.expiresAt > request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerAccountIds', 'updatedAt'])
             && request.resource.data.viewerAccountIds is list
@@ -2621,6 +2625,46 @@ service cloud.firestore {
         allow get: if isSignedIn() && isActiveChannelMember(channelId)
           && (resource == null || resource.data.createdByAccountId == currentUid()
             || resource.data.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis);
+        allow list, write: if false;
+      }
+
+      // C25 (#134): published messages are server-written to guarantee atomic published_sources,
+      // idempotency, and all-member C02 checks. Members read only from joinedAtEpochMillis onward.
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isActiveChannelMember(channelId)
+          && (resource.data.senderAccountId == currentUid()
+            || resource.data.sentAtEpochMillis >= get(careChatMemberPath(channelId)).data.joinedAtEpochMillis);
+        allow write: if false;
+      }
+
+      // C25 (#134): read cursors are visible to active members; only the owner can advance monotonically.
+      match /read_cursors/{accountId} {
+        allow read: if isSignedIn() && isActiveChannelMember(channelId);
+        allow create: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.lastReadAtEpochMillis is int
+          && request.resource.data.lastReadAtEpochMillis <= request.time.toMillis();
+        allow update: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.lastReadAtEpochMillis is int
+          && request.resource.data.lastReadAtEpochMillis >= resource.data.lastReadAtEpochMillis
+          && request.resource.data.lastReadAtEpochMillis <= request.time.toMillis();
+        allow delete: if false;
+      }
+
+      match /member_prefs/{accountId} {
+        allow get: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId);
+        allow list: if false;
+        allow create, update: if isSignedIn() && currentUid() == accountId && isActiveChannelMember(channelId)
+          && request.resource.data.keys().hasOnly(['accountId', 'muted', 'serverUpdatedAt'])
+          && request.resource.data.accountId == currentUid()
+          && request.resource.data.muted is bool;
+        allow delete: if false;
+      }
+
+      match /invites/{accountId} {
+        allow get: if isSignedIn() && (currentUid() == accountId
+          || (isActiveChannelMember(channelId) && get(careChatMemberPath(channelId)).data.role == 'ADMIN'));
         allow list, write: if false;
       }
     }

@@ -86,8 +86,10 @@ internal class AndroidPdfByteEncoder @Inject constructor() : PdfByteEncoder {
             var canvas = currentPage.canvas
             var y = margin
 
+            val isEnglish = Locale.getDefault().language.equals("en", ignoreCase = true)
             fun flipPage() {
-                canvas.drawText("Glueck · Trang $pageNumber", margin, footerY, mutedPaint)
+                val pageFooter = if (isEnglish) "Glueck · Page $pageNumber" else "Glueck · Trang $pageNumber"
+                canvas.drawText(pageFooter, margin, footerY, mutedPaint)
                 document.finishPage(currentPage)
                 pageNumber += 1
                 currentPage = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
@@ -113,24 +115,35 @@ internal class AndroidPdfByteEncoder @Inject constructor() : PdfByteEncoder {
 
             drawWrapped(request.title, titlePaint, lineGap = 6f)
             request.subtitle?.takeIf { it.isNotBlank() }?.let { drawWrapped(it, bodyPaint) }
-            val generatedText = "Ngày tạo: ${formatUtcDateTime(request.generatedAtEpochMillis)}"
-            val reviewedText = request.reviewedAtEpochMillis?.let { " · Rà soát nguồn: ${formatUtcDateTime(it)}" }.orEmpty()
+            val generatedText = if (isEnglish) {
+                "Generated: ${formatUtcDateTime(request.generatedAtEpochMillis)}"
+            } else {
+                "Ngày tạo: ${formatUtcDateTime(request.generatedAtEpochMillis)}"
+            }
+            val reviewedText = request.reviewedAtEpochMillis?.let {
+                if (isEnglish) " · Source reviewed: ${formatUtcDateTime(it)}" else " · Rà soát nguồn: ${formatUtcDateTime(it)}"
+            }.orEmpty()
             drawWrapped("$generatedText$reviewedText", mutedPaint)
 
             val scopeNames = request.sections.mapNotNull { it.scope?.name }.distinct().ifEmpty {
                 listOf(request.purpose.requiredScope.name)
             }
-            drawWrapped("Phạm vi: ${scopeNames.joinToString(", ")} · Không bao gồm Ghi chú riêng (C16)", mutedPaint)
+            val scopeLine = if (isEnglish) {
+                "Scopes: ${scopeNames.joinToString(", ")} · Excludes Private Notes (C16)"
+            } else {
+                "Phạm vi: ${scopeNames.joinToString(", ")} · Không bao gồm Ghi chú riêng (C16)"
+            }
+            drawWrapped(scopeLine, mutedPaint)
 
             if (request.isStaleSource) {
                 val warning = request.staleWarningText?.takeIf { it.isNotBlank() }
-                    ?: "Cảnh báo: Nguồn dữ liệu đã cũ, cần rà soát lại trước khi áp dụng."
+                    ?: if (isEnglish) "Warning: Source data is stale; review before relying on it." else "Cảnh báo: Nguồn dữ liệu đã cũ, cần rà soát lại trước khi áp dụng."
                 y += 4f
                 drawWrapped(warning, warningPaint)
             }
 
             val disclaimer = request.disclaimerText?.takeIf { it.isNotBlank() }
-                ?: "Lưu ý: Tài liệu tổng hợp thông tin người dùng cung cấp; không chẩn đoán hay thay thế tư vấn y tế."
+                ?: if (isEnglish) "Notice: User-provided summary only; does not diagnose or replace medical advice." else "Lưu ý: Tài liệu tổng hợp thông tin người dùng cung cấp; không chẩn đoán hay thay thế tư vấn y tế."
             drawWrapped(disclaimer, mutedPaint)
 
             y += 6f
@@ -142,7 +155,8 @@ internal class AndroidPdfByteEncoder @Inject constructor() : PdfByteEncoder {
                 ensureSpace(headingPaint.textSize + 24f)
                 drawWrapped(section.heading, headingPaint, lineGap = 4f)
                 if (section.lines.isEmpty()) {
-                    val emptyText = section.emptyPlaceholder?.takeIf { it.isNotBlank() } ?: "Không có dữ liệu trong phạm vi đã chọn."
+                    val emptyText = section.emptyPlaceholder?.takeIf { it.isNotBlank() }
+                        ?: if (isEnglish) "No data in the selected scope." else "Không có dữ liệu trong phạm vi đã chọn."
                     drawWrapped("• $emptyText", mutedPaint, x = margin + 8f, width = contentWidth - 8f)
                 } else {
                     for (line in section.lines) {
@@ -157,10 +171,12 @@ internal class AndroidPdfByteEncoder @Inject constructor() : PdfByteEncoder {
                 ensureSpace(24f)
                 canvas.drawLine(margin, y, pageWidth - margin, y, rulePaint)
                 y += 10f
-                drawWrapped("Nguồn tham chiếu: ${request.sourceRefs.joinToString(" | ")}", mutedPaint)
+                val refPrefix = if (isEnglish) "References:" else "Nguồn tham chiếu:"
+                drawWrapped("$refPrefix ${request.sourceRefs.joinToString(" | ")}", mutedPaint)
             }
 
-            canvas.drawText("Glueck · Trang $pageNumber", margin, footerY, mutedPaint)
+            val finalFooter = if (isEnglish) "Glueck · Page $pageNumber" else "Glueck · Trang $pageNumber"
+            canvas.drawText(finalFooter, margin, footerY, mutedPaint)
             document.finishPage(currentPage)
 
             val out = ByteArrayOutputStream()

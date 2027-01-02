@@ -555,6 +555,36 @@ class FirestoreProfileDocumentRepositoryTest {
         assertTrue(remote.documents.isEmpty())
     }
 
+    @Test
+    fun videoAndAudioAreRejectedOutsideCareChatScope() = runTest {
+        signIn(CareRole.OWNER)
+        val disallowedMimes = listOf("video/mp4", "audio/mp4", "audio/m4a", "audio/aac")
+        disallowedMimes.forEachIndexed { idx, mime ->
+            assertFailure<ContractError.Conflict>(
+                repo.addDocument(
+                    newDocument(id = "vid-visit-$idx", scope = CareScope.VISITS_REPORTS, type = DocumentType.VISIT_NOTE, mime = mime),
+                    bytes("media"),
+                ),
+            )
+            assertFailure<ContractError.Conflict>(
+                repo.addDocument(
+                    newDocument(id = "vid-med-$idx", scope = CareScope.MEDICATION, type = DocumentType.PRESCRIPTION, mime = mime),
+                    bytes("media"),
+                ),
+            )
+        }
+        assertTrue(remote.documents.isEmpty())
+
+        // CARE_CHAT accepts chat video/audio MIME types.
+        val channel = "channel-mime-ok"
+        channels.join(channel, FakeAccessChecker.ACTOR_OWNER)
+        disallowedMimes.forEachIndexed { idx, mime ->
+            val chatDoc = newDocument(id = "chat-media-$idx", scope = CareScope.CARE_CHAT, type = DocumentType.CHAT_MEDIA, mime = mime)
+                .copy(targetId = channel)
+            assertEquals(mime, repo.addDocument(chatDoc, bytes("media")).getOrThrow().mimeType)
+        }
+    }
+
     // endregion
 
     private suspend fun signIn(role: CareRole) {

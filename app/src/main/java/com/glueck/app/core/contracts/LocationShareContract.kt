@@ -100,6 +100,8 @@ data class CreateLocationShareRequest(
     val initialPoint: LocationPoint? = null,
     val requestId: String? = null,
     val isEmergencySos: Boolean = false,
+    /** When true, only the owner and accounts listed in [viewerAccountIds] may view or register. */
+    val restrictViewers: Boolean = false,
 )
 
 data class LocationShareSession(

@@ -140,6 +140,7 @@ internal fun VisitRoute(
     val questionDraft by vm.questionDraft.collectAsStateWithLifecycle()
     val pendingAttachment by vm.pendingAttachment.collectAsStateWithLifecycle()
     val unavailableConfirmScopes by vm.unavailableConfirmScopes.collectAsStateWithLifecycle()
+    val reminderScheduled by vm.reminderScheduled.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val shareChooserTitle = stringResource(R.string.g3_visit_share_pdf)
@@ -247,8 +248,10 @@ internal fun VisitRoute(
                                 )
                                 PostVisitOutcomeCard(
                                     visit = currentBundle.visit,
+                                    reminderActive = reminderScheduled ?: false,
                                     busy = busy,
                                     onSaveOutcome = vm::savePostVisitRecord,
+                                    onAttachNote = vm::attachPostVisitNote,
                                     onOpenC17 = onOpenC17,
                                 )
                             }
@@ -327,6 +330,9 @@ internal fun VisitRoute(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(stringResource(R.string.g3_visit_help)) },
             text = { G3Note(stringResource(R.string.g3_visit_private_excluded)) },
             confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text(stringResource(R.string.action_close)) } },
@@ -341,6 +347,9 @@ internal fun VisitRoute(
         val labels = missingScopes.map { stringResource(it.labelRes) }.joinToString(", ")
         AlertDialog(
             onDismissRequest = { if (!busy) vm.dismissPartialExportPrompt() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text(stringResource(R.string.g3_visit_partial_title)) },
             text = { Text(stringResource(R.string.g3_visit_partial_body, labels)) },
             confirmButton = {
@@ -710,6 +719,9 @@ private fun VisitReportOptionsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.g3_report_options)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             visits.forEach { visit -> TextButton(onClick = { onSelectVisit(visit.visitId) }) { Text((if (visit.visitId == selectedVisitId) "✓  " else "") + visit.title) } }
@@ -924,11 +936,16 @@ private fun SavedPdfDocumentsCard(
 @Composable
 private fun PostVisitOutcomeCard(
     visit: VisitDetail,
+    reminderActive: Boolean,
     busy: Boolean,
     onSaveOutcome: (String, Boolean) -> Unit,
+    onAttachNote: (android.net.Uri) -> Unit,
     onOpenC17: () -> Unit,
 ) {
     val spacing = GlueckTheme.spacing
+    val notePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) onAttachNote(uri) }
     var outcomeText by rememberSaveable(visit.visitId, visit.postVisitSummary) {
         mutableStateOf(visit.postVisitSummary.orEmpty())
     }
@@ -939,12 +956,28 @@ private fun PostVisitOutcomeCard(
     G3Section(stringResource(R.string.g3_visit_outcome)) {
         GlueckCard {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                GlueckStatusBadge(
+                    text = stringResource(
+                        if (reminderActive) R.string.g3_visit_reminder_active else R.string.g3_visit_reminder_off,
+                    ),
+                    tone = if (reminderActive) GlueckBadgeTone.Success else GlueckBadgeTone.Info,
+                )
                 GlueckTextField(
                     value = outcomeText,
                     onValueChange = { outcomeText = it },
                     label = stringResource(R.string.g3_visit_outcome_hint),
                     singleLine = false,
                 )
+                GlueckButton(
+                    text = stringResource(R.string.g3_visit_attach_note),
+                    onClick = { notePicker.launch(arrayOf("image/*", "application/pdf")) },
+                    enabled = !busy,
+                    variant = GlueckButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (visit.linkedNoteDocIds.isNotEmpty()) {
+                    G3Note(stringResource(R.string.g3_visit_attached_count, visit.linkedNoteDocIds.size))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -990,6 +1023,9 @@ private fun CreateVisitDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.g3_visit_new)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
@@ -1022,7 +1058,7 @@ private fun CreateVisitDialog(
 }
 
 @Composable
-private fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
+internal fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
     val context = LocalContext.current
     val pages by produceState<List<Bitmap>?>(initialValue = null, pdf.documentId, pdf.revision) {
         value = withContext(Dispatchers.IO) { renderPdfPages(context, pdf.pdfBytes) }
@@ -1030,6 +1066,9 @@ private fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(pdf.title) },
         text = {
             val rendered = pages

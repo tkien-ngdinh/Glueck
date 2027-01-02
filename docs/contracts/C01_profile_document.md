@@ -199,3 +199,8 @@ timelineAdapter.publish(
 - [ ] Provider mở PR kèm unit test cho Fake
 - [ ] Reviewer `@tkien-ngdinh` duyệt (kiêm consumer G3)
 - [ ] Consumer G2, G4, G5 xác nhận chữ ký đủ dùng
+
+## 8. Cập nhật MIME & giới hạn dung lượng cho `CARE_CHAT` (`#134`)
+
+- Riêng `CareScope.CARE_CHAT`, `DocumentRepository` và `RenderSupabaseDocumentRemote` chấp nhận thêm `video/mp4` (tối đa **20 MiB**) và `audio/mp4`, `audio/m4a`, `audio/aac` (tối đa **5 MiB** trên luồng C25). Các scope khác giữ nguyên allowlist ảnh/PDF/text và giới hạn **10 MiB**.
+- Khi `storageCore.ts` tra `care_chat_channels/{channelId}/published_sources/DOCUMENT:{documentId}`, server tự chuẩn hóa bỏ tiền tố `c01.` và hậu tố `@<revision>(.r<slot>)?` từ `objectId` của `RenderSupabaseDocumentRemote`.
