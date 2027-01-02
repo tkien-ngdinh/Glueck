@@ -54,4 +54,60 @@ class ChatIssue134Test {
             TimeZone.setDefault(prevTz)
         }
     }
+
+    @Test
+    fun shouldWipeChannelOnFailure_onlyWipesOnAuthLossOrRevokedChannel() {
+        val forbidden = com.glueck.app.core.contracts.ContractError.Forbidden("denied")
+        val unauth = com.glueck.app.core.contracts.ContractError.Unauthenticated("signed out")
+        val expired = com.glueck.app.core.contracts.ContractError.Expired("expired")
+        val network = com.glueck.app.core.contracts.ContractError.Network("offline")
+        val docScope = ChatRecipientMissingScopeException("member missing scope")
+
+        // Auth loss always wipes
+        assertTrue(shouldWipeChannelOnFailure(unauth) { true })
+        assertTrue(shouldWipeChannelOnFailure(expired) { true })
+
+        // Forbidden wipes ONLY if channel READ access is revoked
+        assertTrue(shouldWipeChannelOnFailure(forbidden) { false })
+        org.junit.Assert.assertFalse(shouldWipeChannelOnFailure(forbidden) { true })
+
+        // Message-level / transient errors never wipe outbox or cache
+        org.junit.Assert.assertFalse(shouldWipeChannelOnFailure(docScope) { false })
+        org.junit.Assert.assertFalse(shouldWipeChannelOnFailure(network) { false })
+    }
+
+    @Test
+    fun buildChatLocationShareRequest_attachesInitialPointAndDeviceId() {
+        val point = com.glueck.app.core.contracts.LocationPoint(
+            latitude = 10.7769,
+            longitude = 106.7009,
+            accuracyMeters = 12f,
+            capturedAtEpochMillis = 1_800_000_000_000L,
+            sequence = 1L,
+        )
+        val req = com.glueck.app.features.g3_tracking_chat.viewmodel.buildChatLocationShareRequest(
+            actorId = "acc-1",
+            profileId = "prof-1",
+            deviceId = "android-id-xyz",
+            channelId = "ch-1",
+            viewerAccountIds = setOf("acc-2"),
+            initialPoint = point,
+            requestId = "req-1",
+        )
+        assertEquals(point, req.initialPoint)
+        assertEquals("android-id-xyz", req.deviceId)
+        assertEquals(setOf("acc-2"), req.viewerAccountIds)
+
+        val fallback = com.glueck.app.features.g3_tracking_chat.viewmodel.buildChatLocationShareRequest(
+            actorId = "acc-1",
+            profileId = "prof-1",
+            deviceId = "",
+            channelId = "ch-1",
+            viewerAccountIds = setOf("acc-2"),
+            initialPoint = point,
+            requestId = "req-2",
+        )
+        assertTrue(fallback.deviceId.isNotBlank())
+        assertNotEquals("android-live", fallback.deviceId)
+    }
 }

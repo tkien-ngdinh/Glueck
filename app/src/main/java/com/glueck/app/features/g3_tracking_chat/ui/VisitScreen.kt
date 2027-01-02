@@ -1058,7 +1058,7 @@ private fun CreateVisitDialog(
 }
 
 @Composable
-private fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
+internal fun PdfViewerDialog(pdf: OpenedPdfPreview, onClose: () -> Unit) {
     val context = LocalContext.current
     val pages by produceState<List<Bitmap>?>(initialValue = null, pdf.documentId, pdf.revision) {
         value = withContext(Dispatchers.IO) { renderPdfPages(context, pdf.pdfBytes) }

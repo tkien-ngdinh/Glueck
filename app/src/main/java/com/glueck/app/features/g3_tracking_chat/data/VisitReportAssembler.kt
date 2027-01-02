@@ -212,7 +212,8 @@ internal class VisitReportAssembler @Inject constructor(
                 medFingerprint = meds?.let(::computeMedicationFingerprint)
                 val items = meds?.items.orEmpty().map { med ->
                     val strength = med.product.strengthText?.let { " $it" }.orEmpty()
-                    val dose = med.doseText ?: "Chưa ghi hướng dẫn liều"
+                    val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+                    val dose = med.doseText ?: if (isEnglish) "Dose instructions not recorded" else "Chưa ghi hướng dẫn liều"
                     val id = "med:${med.medicationId}"
                     ScopedReportItem(
                         itemId = id,
@@ -765,12 +766,13 @@ internal class VisitReportAssembler @Inject constructor(
     ): List<ScopedReportItem> {
         val items = mutableListOf<ScopedReportItem>()
         if (profile != null) {
+            val isEnglish = java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
             val id = "profile:${profile.profileId}"
-            val birth = profile.birthYear?.let { " · Năm sinh $it" }.orEmpty()
+            val birth = profile.birthYear?.let { if (isEnglish) " · Birth year $it" else " · Năm sinh $it" }.orEmpty()
             items += ScopedReportItem(
                 itemId = id,
                 scope = VisitDataScope.PROFILE_CORE,
-                label = "Họ tên hồ sơ",
+                label = if (isEnglish) "Profile name" else "Họ tên hồ sơ",
                 value = "${profile.displayName}$birth",
                 sourceNote = "C01 · rev ${profile.revision}",
                 excluded = id in excludedItemIds,

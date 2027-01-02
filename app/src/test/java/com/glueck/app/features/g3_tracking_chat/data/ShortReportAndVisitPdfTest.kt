@@ -813,6 +813,11 @@ class ShortReportAndVisitPdfTest {
             // No leftover Vietnamese strings in report metadata/headings (profile displayName is user data)
             assertFalse(req.title.contains("Báo cáo"))
             assertFalse(req.subtitle.orEmpty().startsWith("Hồ sơ:"))
+            val allLines = req.sections.flatMap { it.lines }
+            assertTrue(allLines.any { it.label == "Profile name" })
+            assertFalse(allLines.any { it.label == "Họ tên hồ sơ" })
+            assertFalse(allLines.any { it.value.contains("Năm sinh") })
+            assertFalse(allLines.any { it.value.contains("Chưa ghi hướng dẫn liều") })
         } finally {
             java.util.Locale.setDefault(prevLocale)
         }

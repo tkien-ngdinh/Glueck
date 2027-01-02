@@ -531,15 +531,12 @@ internal class LiveChatRepository @Inject constructor(
         } catch (t: Throwable) {
             // Only wipe the channel cache & outbox on auth loss or verified channel membership revocation.
             // Message-level 403s (e.g. invalid DOCUMENT_REF/TASK_REF ID or missing source scope) must only fail that single row.
-            val isAuthLost = t is ContractError.Unauthenticated || t is ContractError.Expired
-            val isChannelRevoked = if (t is ContractError.Forbidden) {
-                runCatching { !channelAccess.canAccess(row.channelId, row.accountId, CareAction.READ, null) }
-                    .getOrDefault(false)
-            } else {
-                false
+            val wipe = shouldWipeChannelOnFailure(t) {
+                runCatching { channelAccess.canAccess(row.channelId, row.accountId, CareAction.READ, null) }
+                    .getOrDefault(true)
             }
             withContext(io) {
-                if (isAuthLost || isChannelRevoked) {
+                if (wipe) {
                     database.chat().clearCachedChannel(row.accountId, row.channelId)
                     database.chat().clearOutboxForChannel(row.accountId, row.channelId)
                     if (row.localMediaPath != null) runCatching { File(row.localMediaPath).delete() }
@@ -562,6 +559,19 @@ internal class LiveChatRepository @Inject constructor(
         val pending = outbox.filter { it.clientMessageId !in serverIds }.map { it.toModel() }
         return (remote + pending).sortedBy { it.sentAtEpochMillis }
     }
+}
+
+/**
+ * Decides whether a failed outbox send requires wiping the entire channel cache & outbox.
+ * Auth loss always wipes; `Forbidden` wipes only when the user actually lost channel READ access.
+ */
+internal inline fun shouldWipeChannelOnFailure(
+    error: Throwable,
+    hasChannelReadAccess: () -> Boolean,
+): Boolean = when (error) {
+    is ContractError.Unauthenticated, is ContractError.Expired -> true
+    is ContractError.Forbidden -> !hasChannelReadAccess()
+    else -> false
 }
 
 private fun JSONObject.toChannelSummary(): LiveChannelSummary {

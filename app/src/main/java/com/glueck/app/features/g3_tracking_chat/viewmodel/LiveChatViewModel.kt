@@ -517,6 +517,10 @@ class LiveChatViewModel @Inject internal constructor(
         if (oldPath != null) runCatching { File(oldPath).delete() }
     }
 
+    fun reportLocationUnavailable() {
+        _errorMessage.value = R.string.g3_chat_location_unavailable
+    }
+
     @SuppressLint("HardwareIds")
     private fun deviceShareId(): String =
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
@@ -543,12 +547,10 @@ class LiveChatViewModel @Inject internal constructor(
                 return@launch
             }
             locations.createSession(
-                CreateLocationShareRequest(
+                buildChatLocationShareRequest(
                     actorId = currentAccountId,
                     profileId = profileId,
                     deviceId = deviceShareId(),
-                    mode = LocationShareMode.SNAPSHOT,
-                    ttl = LocationShareTtl.MINUTES_15,
                     channelId = channel.channelId,
                     viewerAccountIds = viewers,
                     initialPoint = point,
@@ -679,3 +681,23 @@ class LiveChatViewModel @Inject internal constructor(
         else -> g3ErrorMessage(error)
     }
 }
+
+internal fun buildChatLocationShareRequest(
+    actorId: String,
+    profileId: String,
+    deviceId: String,
+    channelId: String,
+    viewerAccountIds: Set<String>,
+    initialPoint: com.glueck.app.core.contracts.LocationPoint,
+    requestId: String,
+): CreateLocationShareRequest = CreateLocationShareRequest(
+    actorId = actorId,
+    profileId = profileId,
+    deviceId = deviceId.takeIf { it.isNotBlank() } ?: "android-${actorId.take(12).ifBlank { "device" }}",
+    mode = LocationShareMode.SNAPSHOT,
+    ttl = LocationShareTtl.MINUTES_15,
+    channelId = channelId,
+    viewerAccountIds = viewerAccountIds,
+    initialPoint = initialPoint,
+    requestId = requestId,
+)

@@ -241,6 +241,7 @@ internal fun UnifiedLiveChatRoute(
             onOpenDocumentRef = vm::openDocumentRef,
             onStopAudio = vm::stopAudioPlayback,
             onShareLocation = { vm.shareLocation(activeChannel) },
+            onLocationDenied = vm::reportLocationUnavailable,
             onOpenLocation = onOpenLocationS24,
             onOpenDocRef = { showDocRefDialog = true },
             onStartCall = { callee, media -> vm.startCall(activeChannel, callee, media, onOpenCallS11) },
@@ -289,6 +290,17 @@ internal fun UnifiedLiveChatRoute(
     }
 
     mediaPreview?.let { preview ->
+        if (preview.mimeType.equals("application/pdf", ignoreCase = true) && preview.bytes.isNotEmpty()) {
+            PdfViewerDialog(
+                pdf = com.glueck.app.features.g3_tracking_chat.viewmodel.OpenedPdfPreview(
+                    title = preview.title,
+                    documentId = preview.documentId,
+                    revision = 1L,
+                    pdfBytes = preview.bytes,
+                ),
+                onClose = vm::closeMediaPreview,
+            )
+        } else {
         AlertDialog(
             onDismissRequest = vm::closeMediaPreview,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -332,6 +344,7 @@ internal fun UnifiedLiveChatRoute(
                 TextButton(onClick = vm::closeMediaPreview) { Text(stringResource(R.string.action_close)) }
             },
         )
+        }
     }
 }
 
@@ -778,6 +791,7 @@ private fun ChatRoomView(
     onOpenDocumentRef: (LiveChatMessage) -> Unit,
     onStopAudio: () -> Unit,
     onShareLocation: () -> Unit,
+    onLocationDenied: () -> Unit,
     onOpenLocation: (String) -> Unit,
     onOpenDocRef: () -> Unit,
     onStartCall: (String, CallMediaType) -> Unit,
@@ -796,6 +810,18 @@ private fun ChatRoomView(
     }
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) onStartVoice()
+    }
+    val locationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results.values.any { it }) onShareLocation() else onLocationDenied()
+    }
+    val requestShareLocation: () -> Unit = {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            onShareLocation()
+        } else {
+            locationPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
     }
 
     val listState = rememberLazyListState()
@@ -1183,7 +1209,7 @@ private fun ChatRoomView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LiveSuggestionChip(sendFileLabel, Icons.Rounded.NorthEast, onOpenDocRef)
-                LiveSuggestionChip(shareLocationLabel, Icons.Rounded.LocationOn, onShareLocation)
+                LiveSuggestionChip(shareLocationLabel, Icons.Rounded.LocationOn, requestShareLocation)
                 LiveSuggestionChip(pickMediaLabel, Icons.Rounded.Image) {
                     mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
@@ -1296,7 +1322,7 @@ private fun ChatRoomView(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.g3_share_location)) },
-                                    onClick = { showAttachMenu = false; onShareLocation() },
+                                    onClick = { showAttachMenu = false; requestShareLocation() },
                                 )
                             }
                         }
