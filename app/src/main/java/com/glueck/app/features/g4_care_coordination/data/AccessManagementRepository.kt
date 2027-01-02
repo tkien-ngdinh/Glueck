@@ -766,6 +766,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 scopes = profileScopes,
                 expiresAtEpochMillis = expiresAtMs,
                 engagementId = requestedEngagementId,
+                verifiedServerNowEpochMillis = nowEpochMillis,
             )
         }
 
@@ -989,6 +990,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         engagementId: String? = null,
         effectiveFromEpochMillis: Long? = null,
         preserveStrongerExisting: Boolean = false,
+        verifiedServerNowEpochMillis: Long? = null,
     ): String? {
         val docId = GrantTargetType.buildGrantDocId(targetType, targetId, granteeUid)
         var resolvedEngagementId: String? = engagementId?.trim()?.takeIf { it.isNotEmpty() }
@@ -1012,7 +1014,13 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 if (existing.ownerAccountId != ownerUid) {
                     throw ContractError.Forbidden("Only owner can update grant $docId")
                 }
-                val isActiveExisting = existing.status == GrantStatus.ACTIVE
+                val existingExpiresAt = existing.expiresAtEpochMillis
+                val isUnexpiredExisting = when {
+                    existingExpiresAt == null -> true
+                    verifiedServerNowEpochMillis != null -> verifiedServerNowEpochMillis < existingExpiresAt
+                    else -> false
+                }
+                val isActiveExisting = existing.status == GrantStatus.ACTIVE && isUnexpiredExisting
                 val effectiveRole = if (preserveStrongerExisting && isActiveExisting &&
                     existing.role != CareRole.EXTERNAL_HELPER && existing.role != CareRole.VIEW_ONLY
                 ) {
@@ -1037,7 +1045,12 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 } else {
                     expiresAtEpochMillis
                 }
-                val effectiveFrom = if (preserveStrongerExisting && isActiveExisting && effectiveFromEpochMillis != null) {
+                val effectiveFrom = if (
+                    preserveStrongerExisting &&
+                    isActiveExisting &&
+                    effectiveFromEpochMillis != null &&
+                    existing.effectiveFromEpochMillis > 0L
+                ) {
                     minOf(existing.effectiveFromEpochMillis, effectiveFromEpochMillis)
                 } else {
                     effectiveFromEpochMillis
@@ -1093,6 +1106,10 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         var grantSynced = false
         var newCallGranted = false
         if (newHelperUid != uid) {
+            val verifiedServerNow = serverTimeProvider.currentServerTimeMillis(uid)
+                ?: throw ContractError.Network(
+                    "Unable to verify server time before synchronizing shift replacement access",
+                )
             upsertGrantTransactionally(
                 targetType = GrantTargetType.PROFILE,
                 targetId = profileId,
@@ -1105,15 +1122,24 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 engagementId = cleanEng,
                 effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
                 preserveStrongerExisting = true,
+                verifiedServerNowEpochMillis = verifiedServerNow,
             )
             grantSynced = true
+            val existingCallPolicy = store.loadCallPoliciesByCaller(profileId, uid)[newHelperUid]
+            val mergedCallWindow = mergeShiftCallPolicyWindow(
+                existing = existingCallPolicy,
+                shiftEffectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                shiftExpiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                shiftEngagementId = cleanEng,
+                verifiedServerNowEpochMillis = verifiedServerNow,
+            )
             store.upsertCallPolicyWithEngagement(
                 profileId = profileId,
                 ownerUid = uid,
                 granteeUid = newHelperUid,
-                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
-                engagementId = cleanEng,
-                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                expiresAtEpochMillis = mergedCallWindow.expiresAtEpochMillis,
+                engagementId = mergedCallWindow.engagementId,
+                effectiveFromEpochMillis = mergedCallWindow.effectiveFromEpochMillis,
             )
             newCallGranted = true
             store.appendAccessAudit(
@@ -1127,7 +1153,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                     engagementId = cleanEng,
                     action = AccessAuditAction.GRANT_UPDATED,
                     scopes = scopes.keys.map { it.name },
-                    occurredAtEpochMillis = System.currentTimeMillis(),
+                    occurredAtEpochMillis = verifiedServerNow,
                 ),
             )
         }
@@ -1163,6 +1189,64 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
             grantSynced = grantSynced,
             newHelperCallPolicyGranted = newCallGranted,
             oldHelperCallPolicyRevoked = oldCallRevoked,
+        )
+    }
+
+    private data class MergedCallPolicyWindow(
+        val effectiveFromEpochMillis: Long,
+        val expiresAtEpochMillis: Long?,
+        val engagementId: String?,
+    )
+
+    /**
+     * Computes the effective call-policy window for a C23 shift replacement:
+     * - When [existing] is active (not revoked) and unexpired at [verifiedServerNowEpochMillis],
+     *   widens `[effectiveFrom, expiresAt]` so permanent/broader callers (e.g. family caregivers)
+     *   never lose calling before or after the shift, and never binds an unbounded policy to [shiftEngagementId].
+     * - When [existing] is absent, revoked, or already expired at [verifiedServerNowEpochMillis],
+     *   applies the exact shift-bounded window `[shiftEffectiveFromEpochMillis, shiftExpiresAtEpochMillis]`.
+     */
+    private fun mergeShiftCallPolicyWindow(
+        existing: CallPolicy?,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        shiftEngagementId: String?,
+        verifiedServerNowEpochMillis: Long,
+    ): MergedCallPolicyWindow {
+        if (existing == null || existing.isRevoked) {
+            return MergedCallPolicyWindow(
+                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = shiftEngagementId,
+            )
+        }
+        val existingExpiresAt = existing.expiresAtEpochMillis
+        if (existingExpiresAt != null && verifiedServerNowEpochMillis >= existingExpiresAt) {
+            return MergedCallPolicyWindow(
+                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = shiftEngagementId,
+            )
+        }
+        val mergedEffectiveFrom = if (existing.effectiveFromEpochMillis > 0L) {
+            minOf(existing.effectiveFromEpochMillis, shiftEffectiveFromEpochMillis)
+        } else {
+            minOf(verifiedServerNowEpochMillis, shiftEffectiveFromEpochMillis)
+        }
+        val mergedExpiresAt = when (existingExpiresAt) {
+            null -> null
+            else -> maxOf(existingExpiresAt, shiftExpiresAtEpochMillis)
+        }
+        // Keep engagementId null for non-engagement policies (e.g. family members) so closing the shift engagement
+        // never revokes their permanent calling capability.
+        val mergedEngagementId = existing.engagementId
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { shiftEngagementId ?: it }
+        return MergedCallPolicyWindow(
+            effectiveFromEpochMillis = mergedEffectiveFrom,
+            expiresAtEpochMillis = mergedExpiresAt,
+            engagementId = mergedEngagementId,
         )
     }
 
@@ -1397,6 +1481,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                     canReceive = doc.getBoolean("canReceive") ?: true,
                     effectiveFromEpochMillis = doc.readEpochMillis(FIELD_EFFECTIVE_FROM) ?: 0L,
                     expiresAtEpochMillis = doc.readEpochMillis(FIELD_EXPIRES_AT),
+                    engagementId = doc.getString("engagementId")?.takeIf { it.isNotBlank() },
                     isRevoked = doc.getBoolean(FIELD_IS_REVOKED) ?: false,
                 )
             }

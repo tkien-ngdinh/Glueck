@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -299,6 +300,288 @@ class FirestoreG4AccessManagementRepositoryTest {
      * In-memory transactional store faithfully simulating Firestore's optimistic concurrency control
      * (read snapshot -> retry on version conflict -> atomic commit).
      */
+
+    // =========================================================================
+    // C23 syncShiftReplacementAccess regression tests (PR #132 review by @TLXT)
+    // =========================================================================
+
+    @Test
+    fun `syncShiftReplacementAccess never revives expired ACTIVE grant or its old health scopes`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val newHelperUid = "uid-expired-helper"
+        val grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, newHelperUid)
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        store.putGrantSnapshot(
+            ProfileGrant(
+                grantId = grantId,
+                profileId = profileId,
+                ownerAccountId = owner.uid,
+                granteeAccountId = newHelperUid,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "Old expired grant with health history",
+                scopes = mapOf(
+                    CareScope.PROFILE_CORE to setOf(CareAction.READ),
+                    CareScope.HEALTH_TRACKING to setOf(CareAction.READ),
+                    CareScope.VISITS_REPORTS to setOf(CareAction.READ),
+                ),
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = BASE_NOW - 10 * ONE_DAY_MILLIS,
+                expiresAtEpochMillis = BASE_NOW - 60_000L,
+                revision = 3L,
+                updatedAtEpochMillis = BASE_NOW - 5 * ONE_DAY_MILLIS,
+            ),
+        )
+
+        val shiftStart = BASE_NOW + 3_600_000L
+        val shiftEnd = BASE_NOW + 4 * 3_600_000L
+        val result = repo.syncShiftReplacementAccess(
+            profileId = profileId,
+            engagementId = "eng-shift-new",
+            oldHelperUid = "uid-old-helper",
+            newHelperUid = newHelperUid,
+            shiftEffectiveFromEpochMillis = shiftStart,
+            shiftExpiresAtEpochMillis = shiftEnd,
+            includeMedicationConfirm = true,
+            revokeOldHelperCallPolicy = false,
+        )
+
+        assertTrue(result.isSuccess)
+        val updated = store.readGrantSnapshot(grantId)
+        assertNotNull(updated)
+        assertEquals(CareRole.EXTERNAL_HELPER, updated!!.role)
+        assertEquals(shiftStart, updated.effectiveFromEpochMillis)
+        assertEquals(shiftEnd, updated.expiresAtEpochMillis)
+        assertEquals("eng-shift-new", updated.engagementId)
+        assertFalse(CareScope.PROFILE_CORE in updated.scopes)
+        assertFalse(CareScope.HEALTH_TRACKING in updated.scopes)
+        assertFalse(CareScope.VISITS_REPORTS in updated.scopes)
+        assertTrue(CareScope.CARE_TASKS_HANDOFF in updated.scopes)
+        assertTrue(CareScope.SUPPORT_SHIFTS in updated.scopes)
+        assertTrue(CareScope.MEDICATION in updated.scopes)
+    }
+
+    @Test
+    fun `syncShiftReplacementAccess preserves active unexpired family grant and unbounded call policy`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val familyUid = "uid-family-member"
+        val grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, familyUid)
+        val originalStart = BASE_NOW - 7 * ONE_DAY_MILLIS
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        store.putGrantSnapshot(
+            ProfileGrant(
+                grantId = grantId,
+                profileId = profileId,
+                ownerAccountId = owner.uid,
+                granteeAccountId = familyUid,
+                role = CareRole.FAMILY_CAREGIVER,
+                purpose = "Permanent family access",
+                scopes = mapOf(
+                    CareScope.PROFILE_CORE to setOf(CareAction.READ),
+                    CareScope.HEALTH_TRACKING to setOf(CareAction.READ),
+                ),
+                status = GrantStatus.ACTIVE,
+                effectiveFromEpochMillis = originalStart,
+                expiresAtEpochMillis = null,
+                revision = 2L,
+                updatedAtEpochMillis = originalStart,
+            ),
+        )
+        store.seedCallPolicy(
+            profileId = profileId,
+            granteeUid = familyUid,
+            policy = CallPolicy(
+                policyId = "call-family-permanent",
+                allowedAudio = true,
+                allowedVideo = true,
+                canInitiate = true,
+                canReceive = true,
+                effectiveFromEpochMillis = originalStart,
+                expiresAtEpochMillis = null,
+                engagementId = null,
+                isRevoked = false,
+            ),
+        )
+
+        val futureShiftStart = BASE_NOW + 2 * 3_600_000L
+        val futureShiftEnd = BASE_NOW + 6 * 3_600_000L
+        val result = repo.syncShiftReplacementAccess(
+            profileId = profileId,
+            engagementId = "eng-shift-future",
+            oldHelperUid = "uid-old-helper",
+            newHelperUid = familyUid,
+            shiftEffectiveFromEpochMillis = futureShiftStart,
+            shiftExpiresAtEpochMillis = futureShiftEnd,
+            includeMedicationConfirm = false,
+            revokeOldHelperCallPolicy = false,
+        )
+
+        assertTrue(result.isSuccess)
+        val updatedGrant = store.readGrantSnapshot(grantId)!!
+        assertEquals(CareRole.FAMILY_CAREGIVER, updatedGrant.role)
+        assertEquals(originalStart, updatedGrant.effectiveFromEpochMillis)
+        assertNull(updatedGrant.expiresAtEpochMillis)
+        assertNull(updatedGrant.engagementId)
+        assertTrue(CareScope.PROFILE_CORE in updatedGrant.scopes)
+        assertTrue(CareScope.HEALTH_TRACKING in updatedGrant.scopes)
+        assertTrue(CareScope.CARE_TASKS_HANDOFF in updatedGrant.scopes)
+
+        val updatedCall = store.rawCallPolicy(profileId, familyUid)!!
+        assertFalse(updatedCall.isRevoked)
+        assertEquals(originalStart, updatedCall.effectiveFromEpochMillis)
+        assertNull(updatedCall.expiresAtEpochMillis)
+        assertNull(updatedCall.engagementId)
+    }
+
+    @Test
+    fun `syncShiftReplacementAccess widens existing active bounded call policy instead of shrinking it`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val helperUid = "uid-active-bounded-helper"
+        val existingStart = BASE_NOW - 3_600_000L
+        val existingEnd = BASE_NOW + 3 * ONE_DAY_MILLIS
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        store.seedCallPolicy(
+            profileId = profileId,
+            granteeUid = helperUid,
+            policy = CallPolicy(
+                policyId = "call-bounded-1",
+                allowedAudio = true,
+                allowedVideo = true,
+                canInitiate = true,
+                canReceive = true,
+                effectiveFromEpochMillis = existingStart,
+                expiresAtEpochMillis = existingEnd,
+                engagementId = "eng-existing",
+                isRevoked = false,
+            ),
+        )
+
+        val shiftStart = BASE_NOW + 2 * 3_600_000L
+        val shiftEnd = BASE_NOW + 5 * 3_600_000L
+        val result = repo.syncShiftReplacementAccess(
+            profileId = profileId,
+            engagementId = "eng-shift-inner",
+            oldHelperUid = null,
+            newHelperUid = helperUid,
+            shiftEffectiveFromEpochMillis = shiftStart,
+            shiftExpiresAtEpochMillis = shiftEnd,
+            includeMedicationConfirm = false,
+            revokeOldHelperCallPolicy = false,
+        )
+
+        assertTrue(result.isSuccess)
+        val updatedCall = store.rawCallPolicy(profileId, helperUid)!!
+        assertFalse(updatedCall.isRevoked)
+        assertEquals(existingStart, updatedCall.effectiveFromEpochMillis)
+        assertEquals(existingEnd, updatedCall.expiresAtEpochMillis)
+    }
+
+    @Test
+    fun `syncShiftReplacementAccess replaces expired or revoked call policy with exact shift window`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val helperExpired = "uid-call-expired"
+        val helperRevoked = "uid-call-revoked"
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        store.seedCallPolicy(
+            profileId = profileId,
+            granteeUid = helperExpired,
+            policy = CallPolicy(
+                policyId = "call-expired",
+                allowedAudio = true,
+                allowedVideo = true,
+                canInitiate = true,
+                canReceive = true,
+                effectiveFromEpochMillis = BASE_NOW - 2 * ONE_DAY_MILLIS,
+                expiresAtEpochMillis = BASE_NOW - 1_000L,
+                engagementId = null,
+                isRevoked = false,
+            ),
+        )
+        store.seedCallPolicy(
+            profileId = profileId,
+            granteeUid = helperRevoked,
+            policy = CallPolicy(
+                policyId = "call-revoked",
+                allowedAudio = true,
+                allowedVideo = true,
+                canInitiate = true,
+                canReceive = true,
+                effectiveFromEpochMillis = BASE_NOW - 2 * ONE_DAY_MILLIS,
+                expiresAtEpochMillis = null,
+                engagementId = null,
+                isRevoked = true,
+            ),
+        )
+
+        val shiftStart = BASE_NOW + 3_600_000L
+        val shiftEnd = BASE_NOW + 5 * 3_600_000L
+        assertTrue(
+            repo.syncShiftReplacementAccess(
+                profileId = profileId,
+                engagementId = "eng-shift-1",
+                oldHelperUid = null,
+                newHelperUid = helperExpired,
+                shiftEffectiveFromEpochMillis = shiftStart,
+                shiftExpiresAtEpochMillis = shiftEnd,
+                includeMedicationConfirm = false,
+                revokeOldHelperCallPolicy = false,
+            ).isSuccess,
+        )
+        assertTrue(
+            repo.syncShiftReplacementAccess(
+                profileId = profileId,
+                engagementId = "eng-shift-2",
+                oldHelperUid = null,
+                newHelperUid = helperRevoked,
+                shiftEffectiveFromEpochMillis = shiftStart,
+                shiftExpiresAtEpochMillis = shiftEnd,
+                includeMedicationConfirm = false,
+                revokeOldHelperCallPolicy = false,
+            ).isSuccess,
+        )
+
+        val call1 = store.rawCallPolicy(profileId, helperExpired)!!
+        assertFalse(call1.isRevoked)
+        assertEquals(shiftStart, call1.effectiveFromEpochMillis)
+        assertEquals(shiftEnd, call1.expiresAtEpochMillis)
+        assertEquals("eng-shift-1", call1.engagementId)
+
+        val call2 = store.rawCallPolicy(profileId, helperRevoked)!!
+        assertFalse(call2.isRevoked)
+        assertEquals(shiftStart, call2.effectiveFromEpochMillis)
+        assertEquals(shiftEnd, call2.expiresAtEpochMillis)
+        assertEquals("eng-shift-2", call2.engagementId)
+    }
+
+    @Test
+    fun `syncShiftReplacementAccess fails closed when server time cannot be verified`() = runTest {
+        val owner = auth.signInDemo(CareRole.OWNER).getOrThrow()
+        val profileId = "profile-self-001"
+        val helperUid = "uid-helper-no-clock"
+        val grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, helperUid)
+        store.seedTarget("profiles", profileId, linkedMapOf("ownerAccountId" to owner.uid))
+        serverNow = null
+
+        val result = repo.syncShiftReplacementAccess(
+            profileId = profileId,
+            engagementId = "eng-shift-failclosed",
+            oldHelperUid = null,
+            newHelperUid = helperUid,
+            shiftEffectiveFromEpochMillis = BASE_NOW + 3_600_000L,
+            shiftExpiresAtEpochMillis = BASE_NOW + 7_200_000L,
+            includeMedicationConfirm = false,
+            revokeOldHelperCallPolicy = false,
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is ContractError.Network)
+        assertNull(store.readGrantSnapshot(grantId))
+        assertNull(store.rawCallPolicy(profileId, helperUid))
+    }
+
     private class InMemoryTransactionalStore(
         private val nowProvider: () -> Long,
     ) : AccessManagementStore {
@@ -307,6 +590,21 @@ class FirestoreG4AccessManagementRepositoryTest {
         private val targets = linkedMapOf<String, MutableMap<String, Any?>>()
         private val targetWrites = linkedMapOf<String, Int>()
         private val grants = linkedMapOf<String, ProfileGrant>()
+        private val callPolicies = linkedMapOf<String, CallPolicy>()
+
+        fun putGrantSnapshot(grant: ProfileGrant) {
+            synchronized(lock) { grants[grant.grantId] = grant }
+        }
+
+        fun readGrantSnapshot(grantId: String): ProfileGrant? =
+            synchronized(lock) { grants[grantId] }
+
+        fun seedCallPolicy(profileId: String, granteeUid: String, policy: CallPolicy) {
+            synchronized(lock) { callPolicies["$profileId::$granteeUid"] = policy }
+        }
+
+        fun rawCallPolicy(profileId: String, granteeUid: String): CallPolicy? =
+            synchronized(lock) { callPolicies["$profileId::$granteeUid"] }
         val retryCount = AtomicInteger(0)
 
         private var barrierCount = AtomicInteger(0)
@@ -435,6 +733,61 @@ class FirestoreG4AccessManagementRepositoryTest {
                         )
                     }
 
+                    override fun createGrantWithEngagement(
+                        grantId: String,
+                        targetType: GrantTargetType,
+                        targetId: String,
+                        ownerUid: String,
+                        granteeUid: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                        engagementId: String?,
+                        effectiveFromEpochMillis: Long?,
+                    ) {
+                        createGrant(
+                            grantId = grantId,
+                            targetType = targetType,
+                            targetId = targetId,
+                            ownerUid = ownerUid,
+                            granteeUid = granteeUid,
+                            role = role,
+                            purpose = purpose,
+                            scopes = scopes,
+                            expiresAtEpochMillis = expiresAtEpochMillis,
+                        )
+                        val created = stagedGrantWrites[grantId] ?: return
+                        stagedGrantWrites[grantId] = created.copy(
+                            engagementId = engagementId?.trim()?.takeIf { it.isNotEmpty() },
+                            effectiveFromEpochMillis = effectiveFromEpochMillis ?: created.effectiveFromEpochMillis,
+                        )
+                    }
+
+                    override fun updateGrantUpsertWithEngagement(
+                        grantId: String,
+                        role: CareRole,
+                        purpose: String,
+                        scopes: Map<CareScope, Set<CareAction>>,
+                        expiresAtEpochMillis: Long?,
+                        nextRevision: Long,
+                        engagementId: String?,
+                        effectiveFromEpochMillis: Long?,
+                    ) {
+                        val existing = grantsCopy.getValue(grantId)
+                        stagedGrantWrites[grantId] = existing.copy(
+                            role = role,
+                            purpose = purpose,
+                            status = GrantStatus.ACTIVE,
+                            scopes = scopes,
+                            engagementId = engagementId?.trim()?.takeIf { it.isNotEmpty() },
+                            effectiveFromEpochMillis = effectiveFromEpochMillis ?: nowProvider(),
+                            expiresAtEpochMillis = expiresAtEpochMillis,
+                            revision = nextRevision,
+                            updatedAtEpochMillis = nowProvider(),
+                        )
+                    }
+
                     override fun updateGrantRevocation(
                         grantId: String,
                         scopes: Map<CareScope, Set<CareAction>>,
@@ -488,20 +841,64 @@ class FirestoreG4AccessManagementRepositoryTest {
         override suspend fun loadCallPoliciesByCaller(
             profileId: String,
             actorUid: String,
-        ): Map<String, CallPolicy> = emptyMap()
+        ): Map<String, CallPolicy> = synchronized(lock) {
+            val prefix = "$profileId::"
+            callPolicies.entries
+                .filter { it.key.startsWith(prefix) }
+                .associate { (k, v) -> k.removePrefix(prefix) to v }
+        }
 
         override suspend fun upsertCallPolicy(
             profileId: String,
             ownerUid: String,
             granteeUid: String,
             expiresAtEpochMillis: Long?,
-        ) = Unit
+        ) = upsertCallPolicyWithEngagement(
+            profileId = profileId,
+            ownerUid = ownerUid,
+            granteeUid = granteeUid,
+            expiresAtEpochMillis = expiresAtEpochMillis,
+            engagementId = null,
+            effectiveFromEpochMillis = null,
+        )
+
+        override suspend fun upsertCallPolicyWithEngagement(
+            profileId: String,
+            ownerUid: String,
+            granteeUid: String,
+            expiresAtEpochMillis: Long?,
+            engagementId: String?,
+            effectiveFromEpochMillis: Long?,
+        ) {
+            synchronized(lock) {
+                val key = "$profileId::$granteeUid"
+                val existing = callPolicies[key]
+                val cleanEng = engagementId?.trim()?.takeIf { it.isNotEmpty() }
+                callPolicies[key] = CallPolicy(
+                    policyId = existing?.policyId ?: "call-$profileId-$granteeUid",
+                    allowedAudio = true,
+                    allowedVideo = true,
+                    canInitiate = true,
+                    canReceive = true,
+                    effectiveFromEpochMillis = effectiveFromEpochMillis ?: nowProvider(),
+                    expiresAtEpochMillis = expiresAtEpochMillis,
+                    engagementId = cleanEng,
+                    isRevoked = false,
+                )
+            }
+        }
 
         override suspend fun revokeCallPolicyIfExists(
             profileId: String,
             ownerUid: String,
             granteeUid: String,
-        ) = Unit
+        ) {
+            synchronized(lock) {
+                val key = "$profileId::$granteeUid"
+                val existing = callPolicies[key] ?: return
+                callPolicies[key] = existing.copy(isRevoked = true)
+            }
+        }
     }
 
     companion object {

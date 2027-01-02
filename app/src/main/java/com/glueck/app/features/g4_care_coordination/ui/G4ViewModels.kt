@@ -718,6 +718,14 @@ class S09CareTasksHandoffViewModel internal constructor(
             } else {
                 session?.takeIf { it.isSignedIn }?.uid.orEmpty()
             }
+            if (session?.isSignedIn == true && session.defaultRole == CareRole.OWNER) {
+                accessRepository.ensureOwnerProfileExists(profileId)
+            }
+            val isOwner = if (authRepository == null || actorId.isBlank()) {
+                false
+            } else {
+                runCatching { repository.isProfileOwner(profileId) }.getOrDefault(false)
+            }
             val scopedEng = activeHelperEngagementId.value ?: resolveScopedEngagementId(actorId)
             if (scopedEng != null && activeHelperEngagementId.value == null) {
                 activeHelperEngagementId.value = scopedEng
@@ -727,6 +735,7 @@ class S09CareTasksHandoffViewModel internal constructor(
                 val writeDeferred = async {
                     when {
                         session?.isSignedIn == true && session.defaultRole == CareRole.VIEW_ONLY -> false
+                        authRepository != null && isOwner -> true
                         accessChecker != null -> runCatching {
                             accessChecker.checkAccess(
                                 actorId = actorId,
