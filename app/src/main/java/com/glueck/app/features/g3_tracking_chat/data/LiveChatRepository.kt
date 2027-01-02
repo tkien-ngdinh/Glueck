@@ -444,6 +444,28 @@ internal class LiveChatRepository @Inject constructor(
         documents.document(documentId).getOrThrow()
     }
 
+    /** Lists readable non-chat C01 documents for [profileId] so the picker avoids manual ID typing. */
+    suspend fun listAttachableDocuments(profileId: String): Result<List<com.glueck.app.core.contracts.MedicalDocument>> = g3Result {
+        requireAccountId()
+        documents.documents(com.glueck.app.core.contracts.DocumentQuery(targetId = profileId))
+            .getOrThrow()
+            .filter { it.scope != CareScope.CARE_CHAT }
+            .sortedByDescending { it.recordedAtEpochMillis }
+    }
+
+    /** Reads public display names from `user_directory/{uid}` (single `get` per ID per Firestore rules). */
+    suspend fun resolveDisplayNames(accountIds: Collection<String>): Map<String, String> = withContext(io) {
+        val result = mutableMapOf<String, String>()
+        for (uid in accountIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            val name = runCatching {
+                firebase.firestore.collection("user_directory").document(uid).get().await()
+                    .getString("displayName")?.trim()?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+            if (name != null) result[uid] = name
+        }
+        result
+    }
+
     suspend fun downloadMediaBytes(documentId: String): Result<ByteArray> = g3Result {
         requireAccountId()
         documents.openContent(documentId).getOrThrow().use { stream ->

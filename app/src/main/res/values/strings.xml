@@ -2294,4 +2294,9 @@ trước khi chuyển ca.</string>
     <string name="g3_call_status_ringing">Đang đổ chuông</string>
     <string name="g3_visit_note_default_title">Kết quả khám · %1$s</string>
     <string name="g3_visit_note_default_summary">Đã đính tài liệu kết quả sau khám</string>
+    <string name="g3_chat_select_viewers_title">Chọn người xem vị trí (tối đa 3)</string>
+    <string name="g3_chat_select_viewers_hint">C24 cho phép tối đa 3 thành viên xem cùng lúc.</string>
+    <string name="g3_chat_member_fallback">Thành viên · %1$s</string>
+    <string name="g3_chat_pick_doc_empty">Chưa có tài liệu hồ sơ C01 nào để chọn nhanh.</string>
+    <string name="g3_chat_pick_doc_manual">Hoặc nhập mã tài liệu thủ công</string>
 </resources>

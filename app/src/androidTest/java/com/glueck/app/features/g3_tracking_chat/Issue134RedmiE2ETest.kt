@@ -288,6 +288,35 @@ class Issue134RedmiE2ETest {
                 .put("endReason", strVal("COMPLETED"))
                 .put("mediaType", strVal("AUDIO")),
         )
+        // Seed user_directory display names so member list/pickers never fall back to raw UIDs
+        firestoreAdminPatch(
+            "user_directory/$ownerUid",
+            JSONObject()
+                .put("displayName", strVal("Kiên Minh Anh"))
+                .put("updatedAt", JSONObject().put("timestampValue", java.time.Instant.ofEpochMilli(now).toString())),
+        )
+        firestoreAdminPatch(
+            "user_directory/$peerUid",
+            JSONObject()
+                .put("displayName", strVal("Bác sĩ Lan"))
+                .put("updatedAt", JSONObject().put("timestampValue", java.time.Instant.ofEpochMilli(now).toString())),
+        )
+        // Seed a C01 document so DOCUMENT_REF card renders with clickable "Mở tài liệu" button
+        val docId = "doc-e2e-${UUID.randomUUID().toString().take(8)}"
+        firestoreAdminPatch(
+            "profiles/$profileId/documents/$docId",
+            JSONObject()
+                .put("documentId", strVal(docId))
+                .put("targetId", strVal(profileId))
+                .put("scope", strVal("VISITS_REPORTS"))
+                .put("type", strVal("VISIT_NOTE"))
+                .put("title", strVal("Phiếu xét nghiệm E2E"))
+                .put("mimeType", strVal("application/pdf"))
+                .put("status", strVal("AVAILABLE"))
+                .put("ownerAccountId", strVal(ownerUid))
+                .put("revision", intVal(1L))
+                .put("recordedAtEpochMillis", intVal(now)),
+        )
 
         // 1. FAMILY channel with peer accepted + rich messages
         val familyRes = apiPost(
@@ -410,6 +439,8 @@ class Issue134RedmiE2ETest {
                 .put("type", "TEXT")
                 .put("text", "Mình sẽ đón mẹ lúc 15:00 nhé!"),
         )
+        // Wait for backend seed call to confirm docId exists in test
+        check(docId.isNotBlank())
         return familyId
     }
 

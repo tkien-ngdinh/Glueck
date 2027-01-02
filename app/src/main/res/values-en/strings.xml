@@ -2308,4 +2308,9 @@ before shift transfer.</string>
     <string name="g3_call_status_ringing">Ringing</string>
     <string name="g3_visit_note_default_title">Visit note · %1$s</string>
     <string name="g3_visit_note_default_summary">Post-visit document attached</string>
+    <string name="g3_chat_select_viewers_title">Choose location viewers (up to 3)</string>
+    <string name="g3_chat_select_viewers_hint">C24 allows up to 3 viewers per share session.</string>
+    <string name="g3_chat_member_fallback">Member · %1$s</string>
+    <string name="g3_chat_pick_doc_empty">No C01 profile documents found to pick.</string>
+    <string name="g3_chat_pick_doc_manual">Or enter document ID manually</string>
 </resources>

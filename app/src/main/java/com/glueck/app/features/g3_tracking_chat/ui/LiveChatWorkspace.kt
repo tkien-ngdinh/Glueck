@@ -165,6 +165,8 @@ internal fun UnifiedLiveChatRoute(
     val locationStates by vm.locationStates.collectAsStateWithLifecycle()
     val stagedMedia by vm.stagedMedia.collectAsStateWithLifecycle()
     val mediaPreview by vm.mediaPreview.collectAsStateWithLifecycle()
+    val displayNames by vm.displayNames.collectAsStateWithLifecycle()
+    val attachableDocs by vm.attachableDocs.collectAsStateWithLifecycle()
     val voiceState by vm.voiceState.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val errorMsg by vm.errorMessage.collectAsStateWithLifecycle()
@@ -183,6 +185,7 @@ internal fun UnifiedLiveChatRoute(
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var showDocRefDialog by rememberSaveable { mutableStateOf(false) }
     var showMembersDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocationViewerPicker by rememberSaveable { mutableStateOf(false) }
 
     val activeChannel = (channelsState as? UiState.Success)?.data?.firstOrNull { it.channelId == activeChannelId }
     val knownPeerUids = remember(channelsState, target.accountId) {
@@ -213,6 +216,7 @@ internal fun UnifiedLiveChatRoute(
         ChatRoomView(
             channel = activeChannel,
             currentUid = target.accountId,
+            displayNames = displayNames,
             messagesState = messagesState,
             loadedLimit = loadedLimit,
             readCursors = readCursors,
@@ -240,10 +244,20 @@ internal fun UnifiedLiveChatRoute(
             onOpenMedia = vm::openMediaMessage,
             onOpenDocumentRef = vm::openDocumentRef,
             onStopAudio = vm::stopAudioPlayback,
-            onShareLocation = { vm.shareLocation(activeChannel) },
+            onShareLocation = {
+                val peers = activeChannel.memberAccountIds.filter { it != target.accountId }
+                if (peers.size > com.glueck.app.features.g3_tracking_chat.viewmodel.MAX_C24_VIEWERS) {
+                    showLocationViewerPicker = true
+                } else {
+                    vm.shareLocation(activeChannel)
+                }
+            },
             onLocationDenied = vm::reportLocationUnavailable,
             onOpenLocation = onOpenLocationS24,
-            onOpenDocRef = { showDocRefDialog = true },
+            onOpenDocRef = {
+                vm.loadAttachableDocuments(activeChannel.profileId ?: target.profileId)
+                showDocRefDialog = true
+            },
             onStartCall = { callee, media -> vm.startCall(activeChannel, callee, media, onOpenCallS11) },
             onOpenMembers = { showMembersDialog = true },
             onToggleMute = { vm.toggleMute(activeChannel.channelId, activeChannel.muted) },
@@ -253,6 +267,7 @@ internal fun UnifiedLiveChatRoute(
     if (showCreateDialog) {
         CreateChannelDialog(
             knownPeerUids = knownPeerUids,
+            displayNames = displayNames,
             busy = busy,
             onDismiss = { showCreateDialog = false },
             onCreate = { type, title, engagementId, inviteCsv ->
@@ -265,6 +280,7 @@ internal fun UnifiedLiveChatRoute(
 
     if (showDocRefDialog && activeChannel != null) {
         AttachDocRefDialog(
+            documents = attachableDocs,
             busy = busy,
             onDismiss = { showDocRefDialog = false },
             onAttach = { docId, scope, label ->
@@ -274,10 +290,24 @@ internal fun UnifiedLiveChatRoute(
         )
     }
 
+    if (showLocationViewerPicker && activeChannel != null) {
+        SelectLocationViewersDialog(
+            peerUids = activeChannel.memberAccountIds.filter { it != target.accountId },
+            displayNames = displayNames,
+            busy = busy,
+            onDismiss = { showLocationViewerPicker = false },
+            onConfirm = { chosen ->
+                showLocationViewerPicker = false
+                vm.shareLocation(activeChannel, chosen)
+            },
+        )
+    }
+
     if (showMembersDialog && activeChannel != null) {
         ChannelMembersDialog(
             channel = activeChannel,
             knownPeerUids = knownPeerUids.filter { it !in activeChannel.memberAccountIds },
+            displayNames = displayNames,
             busy = busy,
             onDismiss = { showMembersDialog = false },
             onInvite = { uid -> vm.inviteMember(activeChannel.channelId, uid) },
@@ -763,6 +793,7 @@ private fun ChannelListCard(
 private fun ChatRoomView(
     channel: LiveChannelSummary,
     currentUid: String,
+    displayNames: Map<String, String>,
     messagesState: UiState<List<LiveChatMessage>>,
     loadedLimit: Long,
     readCursors: Map<String, Long>,
@@ -990,8 +1021,9 @@ private fun ChatRoomView(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         peerUids.forEach { uid ->
+                            val fallbackLabel = stringResource(R.string.g3_chat_member_fallback, uid.take(6))
                             GlueckButton(
-                                text = uid.take(16),
+                                text = displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackLabel,
                                 onClick = {
                                     pendingCallMedia = null
                                     onStartCall(uid, media)
@@ -1740,6 +1772,7 @@ private fun channelTypeLabel(type: ChannelType): String = stringResource(
 @Composable
 private fun CreateChannelDialog(
     knownPeerUids: List<String>,
+    displayNames: Map<String, String>,
     busy: Boolean,
     onDismiss: () -> Unit,
     onCreate: (ChannelType, String, String?, String) -> Unit,
@@ -1766,11 +1799,11 @@ private fun CreateChannelDialog(
                 if (type == ChannelType.CARE_ENGAGEMENT) {
                     GlueckTextField(engagementId, { engagementId = it }, stringResource(R.string.g3_chat_engagement_id))
                 }
-                GlueckTextField(inviteCsv, { inviteCsv = it }, stringResource(R.string.g3_chat_invite_uids))
                 if (knownPeerUids.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         knownPeerUids.forEach { uid ->
                             val selected = inviteCsv.split(",", " ").map { it.trim() }.contains(uid)
+                            val fallbackLabel = stringResource(R.string.g3_chat_member_fallback, uid.take(6))
                             FilterChip(
                                 selected = selected,
                                 onClick = {
@@ -1778,11 +1811,12 @@ private fun CreateChannelDialog(
                                     if (uid in items) items.remove(uid) else items.add(uid)
                                     inviteCsv = items.joinToString(", ")
                                 },
-                                label = { Text(uid.take(12)) },
+                                label = { Text(displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackLabel) },
                             )
                         }
                     }
                 }
+                GlueckTextField(inviteCsv, { inviteCsv = it }, stringResource(R.string.g3_chat_invite_uids))
             }
         },
         confirmButton = {
@@ -1800,6 +1834,7 @@ private fun CreateChannelDialog(
 
 @Composable
 private fun AttachDocRefDialog(
+    documents: List<com.glueck.app.core.contracts.MedicalDocument>,
     busy: Boolean,
     onDismiss: () -> Unit,
     onAttach: (String, CareScope, String) -> Unit,
@@ -1816,6 +1851,41 @@ private fun AttachDocRefDialog(
         title = { Text(stringResource(R.string.g3_chat_attach_doc_ref)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (documents.isEmpty()) {
+                    G3Note(stringResource(R.string.g3_chat_pick_doc_empty))
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        documents.take(8).forEach { doc ->
+                            val selected = docId == doc.documentId
+                            Surface(
+                                onClick = {
+                                    docId = doc.documentId
+                                    label = doc.title
+                                    scope = doc.scope
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(doc.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${doc.type.name} · ${doc.scope.name}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                G3Note(stringResource(R.string.g3_chat_pick_doc_manual))
                 GlueckTextField(docId, { docId = it }, stringResource(R.string.g3_chat_doc_id))
                 GlueckTextField(label, { label = it }, stringResource(R.string.g3_chat_doc_label))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1823,6 +1893,7 @@ private fun AttachDocRefDialog(
                         CareScope.MEDICATION to R.string.g3_scope_medications,
                         CareScope.VISITS_REPORTS to R.string.g3_visit,
                         CareScope.HEALTH_TRACKING to R.string.g3_scope_health_logs,
+                        CareScope.VACCINATION to R.string.g3_scope_vaccination,
                     ).forEach { (s, labelRes) ->
                         FilterChip(selected = scope == s, onClick = { scope = s }, label = { Text(stringResource(labelRes)) })
                     }
@@ -1841,9 +1912,58 @@ private fun AttachDocRefDialog(
 }
 
 @Composable
+private fun SelectLocationViewersDialog(
+    peerUids: List<String>,
+    displayNames: Map<String, String>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+) {
+    val maxViewers = com.glueck.app.features.g3_tracking_chat.viewmodel.MAX_C24_VIEWERS
+    var selected by rememberSaveable { mutableStateOf(peerUids.take(maxViewers)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(stringResource(R.string.g3_chat_select_viewers_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                G3Note(stringResource(R.string.g3_chat_select_viewers_hint))
+                peerUids.forEach { uid ->
+                    val checked = uid in selected
+                    val fallbackLabel = stringResource(R.string.g3_chat_member_fallback, uid.take(6))
+                    FilterChip(
+                        selected = checked,
+                        onClick = {
+                            selected = when {
+                                checked -> selected - uid
+                                selected.size < maxViewers -> selected + uid
+                                else -> selected
+                            }
+                        },
+                        label = { Text(displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackLabel) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            GlueckButton(
+                stringResource(R.string.g3_share),
+                { onConfirm(selected.toSet()) },
+                enabled = selected.isNotEmpty() && selected.size <= maxViewers && !busy,
+            )
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+@Composable
 private fun ChannelMembersDialog(
     channel: LiveChannelSummary,
     knownPeerUids: List<String>,
+    displayNames: Map<String, String>,
     busy: Boolean,
     onDismiss: () -> Unit,
     onInvite: (String) -> Unit,
@@ -1859,20 +1979,24 @@ private fun ChannelMembersDialog(
         title = { Text("${channel.title} (${channel.memberAccountIds.size}/6)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                channel.memberAccountIds.forEach { uid -> Text("• $uid", style = MaterialTheme.typography.bodySmall) }
+                channel.memberAccountIds.forEach { uid ->
+                    val fallbackLabel = stringResource(R.string.g3_chat_member_fallback, uid.take(6))
+                    Text("• ${displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackLabel}", style = MaterialTheme.typography.bodySmall)
+                }
                 if (channel.type != ChannelType.DIRECT_1ON1 && channel.memberAccountIds.size < 6) {
-                    GlueckTextField(inviteUid, { inviteUid = it }, stringResource(R.string.g3_chat_invite_uids))
                     if (knownPeerUids.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             knownPeerUids.forEach { uid ->
+                                val fallbackLabel = stringResource(R.string.g3_chat_member_fallback, uid.take(6))
                                 FilterChip(
                                     selected = inviteUid == uid,
                                     onClick = { inviteUid = uid },
-                                    label = { Text(uid.take(12)) },
+                                    label = { Text(displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackLabel) },
                                 )
                             }
                         }
                     }
+                    GlueckTextField(inviteUid, { inviteUid = it }, stringResource(R.string.g3_chat_invite_uids))
                     GlueckButton(stringResource(R.string.g3_chat_invite_send), { onInvite(inviteUid); inviteUid = "" }, enabled = inviteUid.isNotBlank() && !busy)
                 }
                 GlueckButton(stringResource(if (channel.muted) R.string.g3_chat_unmute else R.string.g3_chat_mute), onToggleMute, variant = GlueckButtonVariant.Secondary)

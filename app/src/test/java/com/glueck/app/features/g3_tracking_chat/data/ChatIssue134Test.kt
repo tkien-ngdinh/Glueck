@@ -110,4 +110,39 @@ class ChatIssue134Test {
         assertTrue(fallback.deviceId.isNotBlank())
         assertNotEquals("android-live", fallback.deviceId)
     }
+
+    @Test
+    fun capLocationViewers_enforcesMaxThreeForLargeChannels() {
+        val sixMembers = listOf("me", "p1", "p2", "p3", "p4", "p5")
+        val auto = com.glueck.app.features.g3_tracking_chat.viewmodel.capLocationViewers(sixMembers, "me")
+        assertEquals(3, auto.size)
+        assertTrue("me" !in auto)
+
+        val chosen = com.glueck.app.features.g3_tracking_chat.viewmodel.capLocationViewers(
+            sixMembers,
+            "me",
+            selectedViewerIds = setOf("p2", "p4", "p5", "p1", "me"),
+        )
+        assertEquals(3, chosen.size)
+        assertTrue("me" !in chosen)
+
+        val twoPeers = listOf("me", "p1", "p2")
+        assertEquals(
+            setOf("p1", "p2"),
+            com.glueck.app.features.g3_tracking_chat.viewmodel.capLocationViewers(twoPeers, "me"),
+        )
+    }
+
+    @Test
+    fun resolveMemberLabel_prefersDirectoryDisplayName() {
+        val names = mapOf("uid-abcdef123456" to "Bác sĩ Lan")
+        assertEquals(
+            "Bác sĩ Lan",
+            com.glueck.app.features.g3_tracking_chat.viewmodel.resolveMemberLabel("uid-abcdef123456", names) { "Member · $it" },
+        )
+        assertEquals(
+            "Member · uid-99",
+            com.glueck.app.features.g3_tracking_chat.viewmodel.resolveMemberLabel("uid-999999", names) { "Member · $it" },
+        )
+    }
 }

@@ -120,6 +120,12 @@ class LiveChatViewModel @Inject internal constructor(
     private val _stagedMedia = MutableStateFlow<ChatMediaDraft?>(null)
     internal val stagedMedia: StateFlow<ChatMediaDraft?> = _stagedMedia.asStateFlow()
 
+    private val _displayNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    internal val displayNames: StateFlow<Map<String, String>> = _displayNames.asStateFlow()
+
+    private val _attachableDocs = MutableStateFlow<List<com.glueck.app.core.contracts.MedicalDocument>>(emptyList())
+    internal val attachableDocs: StateFlow<List<com.glueck.app.core.contracts.MedicalDocument>> = _attachableDocs.asStateFlow()
+
     internal val voiceState: StateFlow<VoiceRecordingState> = audio.state
 
     private var messageJob: Job? = null
@@ -140,6 +146,9 @@ class LiveChatViewModel @Inject internal constructor(
                 .onSuccess { snap ->
                     _pendingInvites.value = snap.pendingInvites
                     _channels.value = UiState.Success(snap.channels)
+                    val allUids = snap.channels.flatMap { it.memberAccountIds } +
+                        snap.pendingInvites.map { it.invitedByAccountId }
+                    refreshDisplayNames(allUids)
                     val active = _activeChannelId.value
                     if (active != null && snap.channels.none { it.channelId == active }) {
                         // Channel was revoked or closed; wipe cache and close listener immediately.
@@ -526,13 +535,34 @@ class LiveChatViewModel @Inject internal constructor(
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?.takeIf { it.isNotBlank() } ?: "android-${currentAccountId.take(12).ifBlank { "device" }}"
 
-    internal fun shareLocation(channel: LiveChannelSummary) {
+    private fun refreshDisplayNames(accountIds: Collection<String>) {
+        val missing = accountIds.filter { it.isNotBlank() && it !in _displayNames.value }.distinct()
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            val resolved = repository.resolveDisplayNames(missing)
+            if (resolved.isNotEmpty()) {
+                _displayNames.value = _displayNames.value + resolved
+            }
+        }
+    }
+
+    fun loadAttachableDocuments(profileId: String?) {
+        if (profileId.isNullOrBlank()) {
+            _attachableDocs.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            _attachableDocs.value = repository.listAttachableDocuments(profileId).getOrDefault(emptyList())
+        }
+    }
+
+    internal fun shareLocation(channel: LiveChannelSummary, selectedViewerIds: Set<String>? = null) {
         val profileId = channel.profileId
         if (profileId.isNullOrBlank()) {
             _errorMessage.value = R.string.g3_chat_no_profile_for_location
             return
         }
-        val viewers = channel.memberAccountIds.filter { it != currentAccountId }.toSet()
+        val viewers = capLocationViewers(channel.memberAccountIds, currentAccountId, selectedViewerIds)
         if (viewers.isEmpty()) {
             _errorMessage.value = R.string.g3_chat_no_recipient
             return
@@ -681,6 +711,29 @@ class LiveChatViewModel @Inject internal constructor(
         else -> g3ErrorMessage(error)
     }
 }
+
+internal const val MAX_C24_VIEWERS = 3
+
+/** Caps C24 location viewers to at most [MAX_C24_VIEWERS] active peers, excluding [currentUid]. */
+internal fun capLocationViewers(
+    memberAccountIds: List<String>,
+    currentUid: String,
+    selectedViewerIds: Set<String>? = null,
+): Set<String> {
+    val eligible = memberAccountIds.filter { it.isNotBlank() && it != currentUid }.distinct()
+    val pool = if (!selectedViewerIds.isNullOrEmpty()) {
+        eligible.filter { it in selectedViewerIds }
+    } else {
+        eligible
+    }
+    return pool.take(MAX_C24_VIEWERS).toSet()
+}
+
+internal fun resolveMemberLabel(
+    uid: String,
+    displayNames: Map<String, String>,
+    fallbackFormat: (String) -> String,
+): String = displayNames[uid]?.takeIf { it.isNotBlank() } ?: fallbackFormat(uid.take(6))
 
 internal fun buildChatLocationShareRequest(
     actorId: String,
