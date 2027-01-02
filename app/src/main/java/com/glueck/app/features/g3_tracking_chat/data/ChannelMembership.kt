@@ -19,21 +19,18 @@ internal fun channelItemAllowed(
     action: CareAction,
     item: ChannelItemRef?,
     sentAtEpochMillis: Long?,
-    nowEpochMillis: Long,
+    @Suppress("UNUSED_PARAMETER") nowEpochMillis: Long,
 ): Boolean {
-    // Note: `joinedAtEpochMillis` and `sentAtEpochMillis` are server-written timestamps. Allow a small
-    // tolerance for lagging device clocks so newly created/joined channels never falsely fail Forbidden.
-    val maxSkewMs = 60_000L
-    if (membership.joinedAtEpochMillis <= 0L ||
-        membership.joinedAtEpochMillis > nowEpochMillis + maxSkewMs ||
-        membership.removedAtEpochMillis != null
-    ) return false
+    // `joinedAtEpochMillis` and `sentAtEpochMillis` are server-written only (`allow write: if false`
+    // in Firestore rules). Do not compare them against the client's local wall clock: phones/emulators
+    // that lag behind NTP UTC (e.g. >2 min drift observed on Pixel_8 vs Render) would falsely fail
+    // Forbidden on channels they just created or joined.
+    if (membership.joinedAtEpochMillis <= 0L || membership.removedAtEpochMillis != null) return false
     return when (action) {
         CareAction.READ -> when {
             item == null -> true
             sentAtEpochMillis == null -> item.createdByAccountId == membership.accountId
-            else -> sentAtEpochMillis >= membership.joinedAtEpochMillis &&
-                sentAtEpochMillis <= nowEpochMillis + maxSkewMs
+            else -> sentAtEpochMillis >= membership.joinedAtEpochMillis
         }
         CareAction.WRITE -> membership.role != ChannelMembershipRole.READER &&
             (item == null || item.createdByAccountId == membership.accountId || membership.role == ChannelMembershipRole.ADMIN)

@@ -2249,6 +2249,7 @@ before shift transfer.</string>
     <string name="g3_chat_empty_channels">No channels yet.</string>
     <string name="g3_chat_no_messages_yet">No messages yet.</string>
     <string name="g3_chat_create_channel">Create channel / Invite member</string>
+    <string name="g3_chat_create_confirm">Create channel</string>
     <string name="g3_chat_channel_title">Channel name</string>
     <string name="g3_chat_engagement_id">Support engagement ID (C10)</string>
     <string name="g3_chat_invite_uids">Invitee account IDs (comma-separated)</string>

@@ -1353,7 +1353,7 @@ private fun ChatRoomView(
                                     onClick = { showAttachMenu = false; onOpenDocRef() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.g3_share_location)) },
+                                    text = { Text(stringResource(R.string.g3_suggestion_share_location)) },
                                     onClick = { showAttachMenu = false; requestShareLocation() },
                                 )
                             }
@@ -1821,7 +1821,7 @@ private fun CreateChannelDialog(
         },
         confirmButton = {
             GlueckButton(
-                stringResource(R.string.g3_visit_create),
+                stringResource(R.string.g3_chat_create_confirm),
                 { onCreate(type, title, engagementId.takeIf { it.isNotBlank() }, inviteCsv) },
                 enabled = title.isNotBlank() && !busy,
             )

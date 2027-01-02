@@ -2235,6 +2235,7 @@ trước khi chuyển ca.</string>
     <string name="g3_chat_empty_channels">Chưa có kênh trò chuyện nào.</string>
     <string name="g3_chat_no_messages_yet">Chưa có tin nhắn nào.</string>
     <string name="g3_chat_create_channel">Tạo kênh mới / Mời thành viên</string>
+    <string name="g3_chat_create_confirm">Tạo kênh</string>
     <string name="g3_chat_channel_title">Tên kênh</string>
     <string name="g3_chat_engagement_id">Mã đợt hỗ trợ (C10)</string>
     <string name="g3_chat_invite_uids">Mã tài khoản mời (cách bởi dấu phẩy)</string>

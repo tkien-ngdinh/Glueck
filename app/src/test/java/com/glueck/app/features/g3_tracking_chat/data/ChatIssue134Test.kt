@@ -1,6 +1,7 @@
 package com.glueck.app.features.g3_tracking_chat.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -144,5 +145,28 @@ class ChatIssue134Test {
             "Member · uid-99",
             com.glueck.app.features.g3_tracking_chat.viewmodel.resolveMemberLabel("uid-999999", names) { "Member · $it" },
         )
+    }
+
+    @Test
+    fun channelItemAllowed_allowsLaggingDeviceClockForServerTimestamps() {
+        val serverNow = 1_800_000_000_000L
+        val laggingDeviceNow = serverNow - 180_000L // 3 minutes behind NTP UTC (like Pixel_8 vs Render)
+        val member = ChannelMembership(
+            accountId = "acc-creator",
+            role = ChannelMembershipRole.ADMIN,
+            joinedAtEpochMillis = serverNow,
+            removedAtEpochMillis = null,
+        )
+        val item = com.glueck.app.core.contracts.ChannelItemRef(
+            source = com.glueck.app.core.contracts.SourceRef(
+                sourceType = com.glueck.app.core.contracts.SourceType.DOCUMENT,
+                sourceId = "doc-1",
+            ),
+            createdByAccountId = "acc-peer",
+        )
+        assertTrue(channelItemAllowed(member, com.glueck.app.core.contracts.CareAction.READ, null, null, laggingDeviceNow))
+        assertTrue(channelItemAllowed(member, com.glueck.app.core.contracts.CareAction.READ, item, serverNow + 5_000L, laggingDeviceNow))
+        assertFalse(channelItemAllowed(member, com.glueck.app.core.contracts.CareAction.READ, item, serverNow - 1L, laggingDeviceNow))
+        assertFalse(channelItemAllowed(member.copy(removedAtEpochMillis = serverNow + 1_000L), com.glueck.app.core.contracts.CareAction.READ, null, null, serverNow + 5_000L))
     }
 }
