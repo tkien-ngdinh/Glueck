@@ -249,6 +249,47 @@ interface G4CareRepository {
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
     ): Result<CareHandoffItem>
 
+    /** Sends an append-only handoff linked to structured real source IDs (C04/ContactAttempt/C07). */
+    suspend fun createAndSendHandoff(
+        profileId: String,
+        authorName: String,
+        summary: String,
+        sourceReference: String,
+        attachedSourceIds: List<String>,
+    ): Result<CareHandoffItem> = createAndSendHandoff(profileId, authorName, summary, sourceReference)
+
+    /** Observes append-only C09 contact attempts for [profileId]. */
+    fun observeContactAttempts(profileId: String): Flow<List<ContactAttemptItem>> = emptyFlow()
+
+    /** Records an append-only C09 contact attempt (distinguishing system call metadata vs user note). */
+    suspend fun recordContactAttempt(
+        profileId: String,
+        channel: ContactAttemptChannel,
+        outcome: ContactAttemptOutcome,
+        contactedName: String,
+        summary: String,
+        actorName: String,
+        isSystemMetadata: Boolean = false,
+    ): Result<ContactAttemptItem> =
+        Result.failure(ContractError.NotFound("Contact attempts not configured"))
+
+    /** Observes recorded C09-T06 overdue follow-up events for [profileId]. */
+    fun observeFollowUpEvents(profileId: String): Flow<List<FollowUpEventItem>> = emptyFlow()
+
+    /**
+     * Atomically records an idempotent C09-T06 overdue follow-up event keyed by [eventId].
+     * When [eventId] already exists, returns `newlyCreated = false` without writing a duplicate.
+     */
+    suspend fun recordTaskFollowUpEvent(
+        profileId: String,
+        taskId: String,
+        taskTitle: String,
+        assigneeName: String,
+        overdueMinutes: Long,
+        eventId: String,
+    ): Result<FollowUpRecordResult> =
+        Result.failure(ContractError.NotFound("Follow-up events not configured"))
+
     // S10 & C10 Support Engagements, Atomic Shift Lock & Community Events
     fun observeEngagements(
         profileId: String = FakeAccessChecker.DEFAULT_PROFILE_ID,
@@ -369,6 +410,16 @@ interface G4CareRepository {
         householdId: String,
     ): Result<CareAssetItem> = checkInAssetByQr(qrCode, borrowerName)
 
+    /** Checks in a shared care asset with optional condition note and C01 photo document reference. */
+    suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+        conditionNote: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
+    ): Result<CareAssetItem> = checkInAssetByQr(qrCode, borrowerName, householdId)
+
     suspend fun returnAssetByQr(
         qrCode: String,
         conditionNote: String,
@@ -376,6 +427,17 @@ interface G4CareRepository {
         outOfService: Boolean,
         householdId: String,
     ): Result<CareAssetItem> = returnAssetByQr(qrCode, conditionNote, needsCheck, outOfService)
+
+    /** Returns a shared care asset with optional condition note and C01 photo document reference. */
+    suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
+    ): Result<CareAssetItem> = returnAssetByQr(qrCode, conditionNote, needsCheck, outOfService, householdId)
 
     fun observeActivePairToken(householdId: String): Flow<DevicePairTokenItem?> = flowOf(null)
 
@@ -460,6 +522,15 @@ interface G4CareRepository {
         profileId: String,
     ): Result<ShiftReplacementItem> = confirmReplacement(requestId, candidateId, expectedRevision)
 
+    /** Confirms shift replacement and generates a C09 handoff including unfinished [pendingTaskTitles]. */
+    suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+        pendingTaskTitles: List<String>,
+    ): Result<ShiftReplacementItem> = confirmReplacement(requestId, candidateId, expectedRevision, profileId)
+
     suspend fun markReplacementUnfilled(
         requestId: String,
         profileId: String,
@@ -483,6 +554,8 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
 
     private val tasksFlow = MutableStateFlow(seedTasks())
     private val handoffsFlow = MutableStateFlow(seedHandoffs())
+    private val contactAttemptsFlow = MutableStateFlow(seedContactAttempts())
+    private val followUpEventsFlow = MutableStateFlow<List<FollowUpEventItem>>(emptyList())
     private val engagementsFlow = MutableStateFlow(seedEngagements())
     private val shiftsFlow = MutableStateFlow(seedShifts())
     private val supportEventsFlow = MutableStateFlow(seedSupportEvents())
@@ -549,6 +622,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         authorName: String,
         summary: String,
         sourceReference: String,
+    ): Result<CareHandoffItem> = createAndSendHandoff(
+        profileId = profileId,
+        authorName = authorName,
+        summary = summary,
+        sourceReference = sourceReference,
+        attachedSourceIds = emptyList(),
+    )
+
+    override suspend fun createAndSendHandoff(
+        profileId: String,
+        authorName: String,
+        summary: String,
+        sourceReference: String,
+        attachedSourceIds: List<String>,
     ): Result<CareHandoffItem> = mutex.withLock {
         val trimmedSummary = summary.trim()
         if (profileId.isBlank() || trimmedSummary.isEmpty()) {
@@ -559,11 +646,80 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             profileId = profileId,
             authorName = authorName,
             summary = trimmedSummary,
-            sourceReference = sourceReference.ifBlank { "C09-manual" },
+            sourceReference = sourceReference.ifBlank { "C09" },
             status = HandoffStatus.SENT,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            attachedSourceIds = attachedSourceIds.distinct(),
         )
         handoffsFlow.value = listOf(item) + handoffsFlow.value
         Result.success(item)
+    }
+
+    override fun observeContactAttempts(profileId: String): Flow<List<ContactAttemptItem>> =
+        contactAttemptsFlow.map { list -> list.filter { it.profileId == profileId } }
+
+    override suspend fun recordContactAttempt(
+        profileId: String,
+        channel: ContactAttemptChannel,
+        outcome: ContactAttemptOutcome,
+        contactedName: String,
+        summary: String,
+        actorName: String,
+        isSystemMetadata: Boolean,
+    ): Result<ContactAttemptItem> = mutex.withLock {
+        val trimmedSummary = summary.trim()
+        if (profileId.isBlank() || trimmedSummary.isEmpty()) {
+            return@withLock Result.failure(ContractError.Forbidden("Contact summary must not be blank"))
+        }
+        val now = System.currentTimeMillis()
+        val item = ContactAttemptItem(
+            attemptId = "contact-${idCounter.incrementAndGet()}",
+            profileId = profileId,
+            channel = channel,
+            outcome = outcome,
+            contactedName = contactedName.trim().ifBlank { "Người thân" },
+            summary = trimmedSummary.take(500),
+            actorName = actorName.trim().ifBlank { "Người chăm sóc" },
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+            isSystemMetadata = isSystemMetadata,
+        )
+        contactAttemptsFlow.value = listOf(item) + contactAttemptsFlow.value
+        Result.success(item)
+    }
+
+    override fun observeFollowUpEvents(profileId: String): Flow<List<FollowUpEventItem>> =
+        followUpEventsFlow.map { list -> list.filter { it.profileId == profileId } }
+
+    override suspend fun recordTaskFollowUpEvent(
+        profileId: String,
+        taskId: String,
+        taskTitle: String,
+        assigneeName: String,
+        overdueMinutes: Long,
+        eventId: String,
+    ): Result<FollowUpRecordResult> = mutex.withLock {
+        if (profileId.isBlank() || taskId.isBlank() || eventId.isBlank()) {
+            return@withLock Result.failure(ContractError.Forbidden("Invalid follow-up event parameters"))
+        }
+        val existing = followUpEventsFlow.value.firstOrNull {
+            it.profileId == profileId && it.eventId == eventId
+        }
+        if (existing != null) {
+            return@withLock Result.success(FollowUpRecordResult(event = existing, newlyCreated = false))
+        }
+        val created = FollowUpEventItem(
+            eventId = eventId,
+            profileId = profileId,
+            taskId = taskId,
+            taskTitle = taskTitle.trim(),
+            assigneeName = assigneeName.trim().ifBlank { "—" },
+            overdueMinutes = overdueMinutes.coerceAtLeast(0L),
+            triggeredByAccountId = FakeAccessChecker.ACTOR_OWNER,
+            createdAtEpochMillis = System.currentTimeMillis(),
+        )
+        followUpEventsFlow.value = listOf(created) + followUpEventsFlow.value
+        Result.success(FollowUpRecordResult(event = created, newlyCreated = true))
     }
 
     override suspend fun acknowledgeHandoff(
@@ -1296,6 +1452,22 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
     override suspend fun checkInAssetByQr(
         qrCode: String,
         borrowerName: String,
+    ): Result<CareAssetItem> = checkInAssetByQr(
+        qrCode = qrCode,
+        borrowerName = borrowerName,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+        conditionNote = "",
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun checkInAssetByQr(
+        qrCode: String,
+        borrowerName: String,
+        householdId: String,
+        conditionNote: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = mutex.withLock {
         val trimmed = qrCode.trim()
         val trimmedBorrower = borrowerName.trim()
@@ -1322,9 +1494,27 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             )
         }
 
+        val now = System.currentTimeMillis()
+        val custodyId = "CUST-${idCounter.incrementAndGet()}"
+        val cleanNote = conditionNote.trim().ifBlank { existing.conditionNote }
+        val report = ConditionReportItem(
+            reportId = "cr-${idCounter.incrementAndGet()}",
+            assetId = existing.assetId,
+            phase = ConditionReportPhase.CHECK_IN,
+            conditionNote = cleanNote,
+            photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+            photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+            actorName = trimmedBorrower,
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+        )
         val updated = existing.copy(
             currentHolderName = trimmedBorrower,
             status = CareAssetStatus.IN_USE,
+            conditionNote = cleanNote,
+            conditionReports = (existing.conditionReports + report).takeLast(20),
+            activeCustodyRecordId = custodyId,
         )
         assetsFlow.value = current.map { if (it.assetId == existing.assetId) updated else it }
         Result.success(updated)
@@ -1335,20 +1525,64 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         conditionNote: String,
         needsCheck: Boolean,
         outOfService: Boolean,
+    ): Result<CareAssetItem> = returnAssetByQr(
+        qrCode = qrCode,
+        conditionNote = conditionNote,
+        needsCheck = needsCheck,
+        outOfService = outOfService,
+        householdId = FakeAccessChecker.DEFAULT_HOUSEHOLD_ID,
+        photoDocumentId = null,
+        photoChecksumSha256 = null,
+    )
+
+    override suspend fun returnAssetByQr(
+        qrCode: String,
+        conditionNote: String,
+        needsCheck: Boolean,
+        outOfService: Boolean,
+        householdId: String,
+        photoDocumentId: String?,
+        photoChecksumSha256: String?,
     ): Result<CareAssetItem> = mutex.withLock {
         val trimmed = qrCode.trim()
         val current = assetsFlow.value
         val existing = current.firstOrNull { it.qrCode.equals(trimmed, ignoreCase = true) }
             ?: return@withLock Result.failure(ContractError.NotFound("Unknown QR code: $trimmed"))
+        val canReturnOrReport = if (outOfService) {
+            existing.status == CareAssetStatus.IN_USE || existing.status == CareAssetStatus.AVAILABLE
+        } else {
+            existing.status == CareAssetStatus.IN_USE
+        }
+        if (!canReturnOrReport) {
+            return@withLock Result.failure(
+                ContractError.Conflict(message = "Asset ${existing.assetId} is not IN_USE (${existing.status})"),
+            )
+        }
         val nextStatus = when {
             outOfService -> CareAssetStatus.OUT_OF_SERVICE
             needsCheck -> CareAssetStatus.NEEDS_CHECK
             else -> CareAssetStatus.AVAILABLE
         }
+        val now = System.currentTimeMillis()
+        val cleanNote = conditionNote.trim().ifBlank { existing.conditionNote }
+        val report = ConditionReportItem(
+            reportId = "cr-${idCounter.incrementAndGet()}",
+            assetId = existing.assetId,
+            phase = ConditionReportPhase.RETURN,
+            conditionNote = cleanNote,
+            photoDocumentId = photoDocumentId?.takeIf { it.isNotBlank() },
+            photoChecksumSha256 = photoChecksumSha256?.takeIf { it.isNotBlank() },
+            actorName = existing.currentHolderName ?: "Thành viên",
+            actorAccountId = FakeAccessChecker.ACTOR_OWNER,
+            recordedAtLabel = C09CareCoordinationLogic.formatHourMinute(now),
+            recordedAtEpochMillis = now,
+        )
         val updated = existing.copy(
             currentHolderName = null,
             status = nextStatus,
-            conditionNote = conditionNote.trim().ifBlank { existing.conditionNote },
+            conditionNote = cleanNote,
+            conditionReports = (existing.conditionReports + report).takeLast(20),
+            activeCustodyRecordId = null,
         )
         assetsFlow.value = current.map { if (it.assetId == existing.assetId) updated else it }
         Result.success(updated)
@@ -1394,6 +1628,20 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
         requestId: String,
         candidateId: String,
         expectedRevision: Long,
+    ): Result<ShiftReplacementItem> = confirmReplacement(
+        requestId = requestId,
+        candidateId = candidateId,
+        expectedRevision = expectedRevision,
+        profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+        pendingTaskTitles = emptyList(),
+    )
+
+    override suspend fun confirmReplacement(
+        requestId: String,
+        candidateId: String,
+        expectedRevision: Long,
+        profileId: String,
+        pendingTaskTitles: List<String>,
     ): Result<ShiftReplacementItem> = mutex.withLock {
         val current = replacementsFlow.value
         val existing = current.firstOrNull { it.requestId == requestId }
@@ -1436,6 +1684,31 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
                 shift
             }
         }
+
+        // Automatically generate an append-only C09 handoff including unfinished C09 tasks (#132)
+        val effectiveTasks = pendingTaskTitles.ifEmpty {
+            tasksFlow.value
+                .filter { it.profileId == existing.profileId && it.status != CareTaskStatus.DONE }
+                .map { it.title }
+        }
+        val handoffSummary = C23ShiftReplacementLogic.buildReplacementHandoffSummary(
+            shiftTimeLabel = updated.shiftTimeLabel,
+            originalHelperName = updated.originalHelperName,
+            replacementHelperName = candidate.displayName,
+            handoffNote = updated.handoffNote,
+            pendingTaskTitles = effectiveTasks,
+        )
+        val generatedHandoff = CareHandoffItem(
+            handoffId = "handoff-${idCounter.incrementAndGet()}",
+            profileId = existing.profileId,
+            authorName = "Chủ hồ sơ",
+            summary = handoffSummary,
+            sourceReference = "C23 · ${updated.shiftId}",
+            status = HandoffStatus.SENT,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            attachedSourceIds = listOf("c23:${updated.requestId}"),
+        )
+        handoffsFlow.value = listOf(generatedHandoff) + handoffsFlow.value
         Result.success(updated)
     }
 
@@ -1498,6 +1771,21 @@ class FakeG4CareRepository @Inject constructor() : G4CareRepository {
             scheduledTimeLabel = "20:00",
             sourceLabel = "C10 #01",
             status = CareTaskStatus.IN_PROGRESS,
+        ),
+    )
+
+    private fun seedContactAttempts(): List<ContactAttemptItem> = listOf(
+        ContactAttemptItem(
+            attemptId = "contact-01",
+            profileId = FakeAccessChecker.DEFAULT_PROFILE_ID,
+            channel = ContactAttemptChannel.C11_CALL,
+            outcome = ContactAttemptOutcome.CONNECTED,
+            contactedName = "Chị Lan",
+            summary = "Trao đổi lịch tái khám và giấy tờ mang theo",
+            actorName = "Cô Mai",
+            recordedAtLabel = "09:10",
+            recordedAtEpochMillis = System.currentTimeMillis(),
+            isSystemMetadata = false,
         ),
     )
 

@@ -53,6 +53,21 @@ export function callMatchesEngagement(
   return call.context?.profileId === profileId && call.context?.engagementId === engagementId;
 }
 
+/**
+ * Pure helper evaluating whether an unfinished call involves [targetAccountId] when
+ * scoping a single-helper C23 shift handover disconnect (never disconnects other helpers).
+ */
+export function callInvolvesAccount(
+  call: Partial<Pick<CallDoc, "callerAccountId" | "calleeAccountId" | "participants">>,
+  targetAccountId?: string | null,
+): boolean {
+  if (!targetAccountId) return true;
+  if (call.callerAccountId === targetAccountId || call.calleeAccountId === targetAccountId) {
+    return true;
+  }
+  return Array.isArray(call.participants) && call.participants.includes(targetAccountId);
+}
+
 function defaultDeps(): EngagementCallRevokeDeps {
   const db = getFirestore();
   const callDeps: CallDeps = {
@@ -173,10 +188,16 @@ export function createEngagementClosureRoutes(
         : {};
     const profileId = body.profileId;
     const engagementId = body.engagementId;
+    const rawTargetUid = body.targetAccountId;
     if (!validId(profileId) || !validId(engagementId)) {
       sendJsonError(res, 400, "INVALID_PAYLOAD", "Valid profileId and engagementId are required.");
       return;
     }
+    if (rawTargetUid !== undefined && rawTargetUid !== null && !validId(rawTargetUid)) {
+      sendJsonError(res, 400, "INVALID_PAYLOAD", "targetAccountId must be a valid identifier when provided.");
+      return;
+    }
+    const targetAccountId = typeof rawTargetUid === "string" ? rawTargetUid : null;
 
     const deps = customDeps ?? defaultDeps();
     const allowed = await deps.canCloseEngagement(req.auth.uid, profileId, engagementId);
@@ -193,6 +214,7 @@ export function createEngagementClosureRoutes(
 
     for (const call of activeCalls) {
       if (!callMatchesEngagement(call, profileId, engagementId)) continue;
+      if (!callInvolvesAccount(call, targetAccountId)) continue;
       const ended = await deps.revokeCallById(call.callId);
       if (ended && ended.status === "ENDED") {
         revokedCallIds.push(ended.callId);

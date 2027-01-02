@@ -155,7 +155,7 @@ interface AccessManagementTransaction {
         nextRevision: Long,
     )
 
-    /** Creates a grant optionally bound to a C10 [engagementId]. */
+    /** Creates a grant optionally bound to a C10 [engagementId] and custom [effectiveFromEpochMillis]. */
     fun createGrantWithEngagement(
         grantId: String,
         targetType: GrantTargetType,
@@ -167,6 +167,7 @@ interface AccessManagementTransaction {
         scopes: Map<CareScope, Set<CareAction>>,
         expiresAtEpochMillis: Long?,
         engagementId: String?,
+        effectiveFromEpochMillis: Long? = null,
     ) = createGrant(
         grantId = grantId,
         targetType = targetType,
@@ -179,7 +180,7 @@ interface AccessManagementTransaction {
         expiresAtEpochMillis = expiresAtEpochMillis,
     )
 
-    /** Updates an existing grant optionally setting or clearing [engagementId]. */
+    /** Updates an existing grant optionally setting or clearing [engagementId] and [effectiveFromEpochMillis]. */
     fun updateGrantUpsertWithEngagement(
         grantId: String,
         role: CareRole,
@@ -188,6 +189,7 @@ interface AccessManagementTransaction {
         expiresAtEpochMillis: Long?,
         nextRevision: Long,
         engagementId: String?,
+        effectiveFromEpochMillis: Long? = null,
     ) = updateGrantUpsert(
         grantId = grantId,
         role = role,
@@ -227,13 +229,14 @@ interface AccessManagementStore {
         expiresAtEpochMillis: Long?,
     )
 
-    /** Creates or re-enables a decoupled call policy optionally bound to [engagementId]. */
+    /** Creates or re-enables a decoupled call policy optionally bound to [engagementId] and [effectiveFromEpochMillis]. */
     suspend fun upsertCallPolicyWithEngagement(
         profileId: String,
         ownerUid: String,
         granteeUid: String,
         expiresAtEpochMillis: Long?,
         engagementId: String?,
+        effectiveFromEpochMillis: Long? = null,
     ) = upsertCallPolicy(profileId, ownerUid, granteeUid, expiresAtEpochMillis)
 
     /** Marks the decoupled call policy between [granteeUid] and [ownerUid] as revoked if present. */
@@ -304,7 +307,30 @@ interface G4AccessManagementRepository {
         profileId: String,
         householdId: String = "",
     ): Result<List<AccessAuditEntry>> = Result.success(emptyList())
+
+    /**
+     * Synchronizes C02 grants and decoupled C11 call policies upon C23 shift replacement (#132):
+     * - Grants shift-bounded access (excluding historical health scopes) to [newHelperUid].
+     * - Optionally revokes [oldHelperUid]'s C11 call policy when they hold no remaining shifts.
+     */
+    suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> = Result.success(C23AccessSyncSummary())
 }
+
+/** Result of synchronizing C02 grants and C11 call policies after a C23 shift handover. */
+data class C23AccessSyncSummary(
+    val grantSynced: Boolean = false,
+    val newHelperCallPolicyGranted: Boolean = false,
+    val oldHelperCallPolicyRevoked: Boolean = false,
+)
 
 /**
  * In-memory [G4AccessManagementRepository] delegating to [FakeAccessChecker] for DataSourceMode.FAKE.
@@ -561,6 +587,96 @@ class FakeG4AccessManagementRepository @Inject constructor(
         return Result.success(Unit)
     }
 
+    override suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> {
+        if (profileId.isBlank() || newHelperUid.isBlank()) {
+            return Result.success(C23AccessSyncSummary())
+        }
+        val scopes = C23ShiftReplacementLogic.buildShiftScopedGrants(includeMedicationConfirm)
+        val newCallPolicy = CallPolicy(
+            policyId = "call-c23-${UUID.randomUUID()}",
+            allowedAudio = true,
+            allowedVideo = true,
+            canInitiate = true,
+            canReceive = true,
+            effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+            expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+            engagementId = engagementId,
+            isRevoked = false,
+        )
+        val grant = ProfileGrant(
+            grantId = GrantTargetType.buildGrantDocId(GrantTargetType.PROFILE, profileId, newHelperUid),
+            profileId = profileId,
+            ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+            granteeAccountId = newHelperUid,
+            role = CareRole.EXTERNAL_HELPER,
+            purpose = "Quyền thay ca giới hạn trong khung giờ (C23)",
+            scopes = scopes,
+            callPolicy = newCallPolicy,
+            engagementId = engagementId,
+            status = GrantStatus.ACTIVE,
+            effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+            expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+            revision = 1L,
+            updatedAtEpochMillis = nextAuditTimestamp(),
+        )
+        fakeAccessChecker.upsertGrant(grant, AccessChangeReason.GRANTED)
+        auditLog.add(
+            0,
+            AccessAuditEntry(
+                auditId = "audit-fake-${UUID.randomUUID()}",
+                ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                actorId = FakeAccessChecker.ACTOR_OWNER,
+                targetType = "PROFILE",
+                targetId = profileId,
+                subjectAccountId = newHelperUid,
+                engagementId = engagementId,
+                action = AccessAuditAction.GRANT_UPDATED,
+                scopes = scopes.keys.map { it.name },
+                occurredAtEpochMillis = nextAuditTimestamp(),
+            ),
+        )
+
+        var oldRevoked = false
+        if (revokeOldHelperCallPolicy && !oldHelperUid.isNullOrBlank() && oldHelperUid != newHelperUid) {
+            fakeAccessChecker.revokeCallPolicy(
+                callerAccountId = oldHelperUid,
+                calleeAccountId = FakeAccessChecker.ACTOR_OWNER,
+                profileId = profileId,
+            )
+            oldRevoked = true
+            auditLog.add(
+                0,
+                AccessAuditEntry(
+                    auditId = "audit-fake-${UUID.randomUUID()}",
+                    ownerAccountId = FakeAccessChecker.ACTOR_OWNER,
+                    actorId = FakeAccessChecker.ACTOR_OWNER,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = oldHelperUid,
+                    engagementId = engagementId,
+                    action = AccessAuditAction.CALL_POLICY_REVOKED,
+                    occurredAtEpochMillis = nextAuditTimestamp(),
+                ),
+            )
+        }
+        return Result.success(
+            C23AccessSyncSummary(
+                grantSynced = true,
+                newHelperCallPolicyGranted = true,
+                oldHelperCallPolicyRevoked = oldRevoked,
+            ),
+        )
+    }
+
     private fun nextAuditTimestamp(candidate: Long = System.currentTimeMillis()): Long {
         val latest = auditLog.maxOfOrNull { it.occurredAtEpochMillis } ?: 0L
         return maxOf(candidate, latest + 1L)
@@ -650,6 +766,7 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                 scopes = profileScopes,
                 expiresAtEpochMillis = expiresAtMs,
                 engagementId = requestedEngagementId,
+                verifiedServerNowEpochMillis = nowEpochMillis,
             )
         }
 
@@ -871,6 +988,10 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
         scopes: Map<CareScope, Set<CareAction>>,
         expiresAtEpochMillis: Long?,
         engagementId: String? = null,
+        effectiveFromEpochMillis: Long? = null,
+        preserveStrongerExisting: Boolean = false,
+        verifiedServerNowEpochMillis: Long? = null,
+        onPreservedWithoutUpdate: (() -> Unit)? = null,
     ): String? {
         val docId = GrantTargetType.buildGrantDocId(targetType, targetId, granteeUid)
         var resolvedEngagementId: String? = engagementId?.trim()?.takeIf { it.isNotEmpty() }
@@ -888,32 +1009,258 @@ class FirestoreG4AccessManagementRepository @Inject constructor(
                     scopes = scopes,
                     expiresAtEpochMillis = expiresAtEpochMillis,
                     engagementId = resolvedEngagementId,
+                    effectiveFromEpochMillis = effectiveFromEpochMillis,
                 )
             } else {
                 if (existing.ownerAccountId != ownerUid) {
                     throw ContractError.Forbidden("Only owner can update grant $docId")
                 }
+                val existingExpiresAt = existing.expiresAtEpochMillis
+                val isUnexpiredExisting = when {
+                    existingExpiresAt == null -> true
+                    verifiedServerNowEpochMillis != null -> verifiedServerNowEpochMillis < existingExpiresAt
+                    else -> false
+                }
+                val isActiveExisting = existing.status == GrantStatus.ACTIVE && isUnexpiredExisting
+                val effectiveRole = if (preserveStrongerExisting && isActiveExisting &&
+                    existing.role != CareRole.EXTERNAL_HELPER && existing.role != CareRole.VIEW_ONLY
+                ) {
+                    existing.role
+                } else {
+                    role
+                }
+                val hasTimedHistoricalScopes = existing.expiresAtEpochMillis != null &&
+                    existing.scopes.keys.any { it in C23ShiftReplacementLogic.FORBIDDEN_HISTORICAL_SCOPES }
+                val extendsTimedGrant = existing.expiresAtEpochMillis != null &&
+                    (expiresAtEpochMillis == null || expiresAtEpochMillis > existing.expiresAtEpochMillis)
+                if (preserveStrongerExisting && isActiveExisting && hasTimedHistoricalScopes && extendsTimedGrant) {
+                    // Never strip active family permissions or extend TTL of timed historical scopes; leave untouched for S02 review.
+                    onPreservedWithoutUpdate?.invoke()
+                    resolvedEngagementId = existing.engagementId
+                    return@runTransaction
+                }
+                val effectiveScopes = if (preserveStrongerExisting && isActiveExisting) {
+                    buildMap<CareScope, Set<CareAction>> {
+                        existing.scopes.forEach { (k, v) -> put(k, v) }
+                        scopes.forEach { (k, v) -> put(k, (get(k).orEmpty() + v)) }
+                    }
+                } else {
+                    scopes
+                }
+                val effectiveExpiresAt = if (preserveStrongerExisting && isActiveExisting) {
+                    when {
+                        existing.expiresAtEpochMillis == null -> null
+                        expiresAtEpochMillis == null -> null
+                        else -> maxOf(existing.expiresAtEpochMillis, expiresAtEpochMillis)
+                    }
+                } else {
+                    expiresAtEpochMillis
+                }
+                val effectiveFrom = if (
+                    preserveStrongerExisting &&
+                    isActiveExisting &&
+                    effectiveFromEpochMillis != null &&
+                    existing.effectiveFromEpochMillis > 0L
+                ) {
+                    minOf(existing.effectiveFromEpochMillis, effectiveFromEpochMillis)
+                } else {
+                    effectiveFromEpochMillis
+                }
                 // Preserve active EXTERNAL_HELPER engagement binding when S02 re-grants mid-engagement (Item 2).
                 resolvedEngagementId = when {
-                    !engagementId.isNullOrBlank() -> engagementId.trim()
+                    !engagementId.isNullOrBlank() && effectiveRole == CareRole.EXTERNAL_HELPER -> engagementId.trim()
                     targetType == GrantTargetType.PROFILE &&
-                        role == CareRole.EXTERNAL_HELPER &&
-                        existing.status == GrantStatus.ACTIVE &&
+                        effectiveRole == CareRole.EXTERNAL_HELPER &&
+                        isActiveExisting &&
                         !existing.engagementId.isNullOrBlank() -> existing.engagementId
                     else -> null
                 }
                 tx.updateGrantUpsertWithEngagement(
                     grantId = docId,
-                    role = role,
+                    role = effectiveRole,
                     purpose = purpose,
-                    scopes = scopes,
-                    expiresAtEpochMillis = expiresAtEpochMillis,
+                    scopes = effectiveScopes,
+                    expiresAtEpochMillis = effectiveExpiresAt,
                     nextRevision = existing.revision + 1L,
                     engagementId = resolvedEngagementId,
+                    effectiveFromEpochMillis = effectiveFrom,
                 )
             }
         }
         return resolvedEngagementId
+    }
+
+    override suspend fun syncShiftReplacementAccess(
+        profileId: String,
+        engagementId: String?,
+        oldHelperUid: String?,
+        newHelperUid: String,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        includeMedicationConfirm: Boolean,
+        revokeOldHelperCallPolicy: Boolean,
+    ): Result<C23AccessSyncSummary> = runStoreOp {
+        val uid = requireSignedInUid()
+        if (profileId.isBlank() || newHelperUid.isBlank()) {
+            return@runStoreOp C23AccessSyncSummary()
+        }
+        // Only the profile owner can mutate profile_grants and call_policies under Firestore Rules.
+        val isOwner = store.runTransaction { tx ->
+            tx.getTarget("profiles", profileId)?.ownerAccountId == uid
+        }
+        if (!isOwner) {
+            return@runStoreOp C23AccessSyncSummary()
+        }
+
+        val scopes = C23ShiftReplacementLogic.buildShiftScopedGrants(includeMedicationConfirm)
+        val cleanEng = engagementId?.trim()?.takeIf { it.isNotEmpty() }
+        var grantSynced = false
+        var newCallGranted = false
+        if (newHelperUid != uid) {
+            val verifiedServerNow = serverTimeProvider.currentServerTimeMillis(uid)
+                ?: throw ContractError.Network(
+                    "Unable to verify server time before synchronizing shift replacement access",
+                )
+            var skippedDueToTimedHistorical = false
+            upsertGrantTransactionally(
+                targetType = GrantTargetType.PROFILE,
+                targetId = profileId,
+                ownerUid = uid,
+                granteeUid = newHelperUid,
+                role = CareRole.EXTERNAL_HELPER,
+                purpose = "C23 shift-bounded replacement access",
+                scopes = scopes,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = cleanEng,
+                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                preserveStrongerExisting = true,
+                verifiedServerNowEpochMillis = verifiedServerNow,
+                onPreservedWithoutUpdate = { skippedDueToTimedHistorical = true },
+            )
+            grantSynced = !skippedDueToTimedHistorical
+            val existingCallPolicy = store.loadCallPoliciesByCaller(profileId, uid)[newHelperUid]
+            val mergedCallWindow = mergeShiftCallPolicyWindow(
+                existing = existingCallPolicy,
+                shiftEffectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                shiftExpiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                shiftEngagementId = cleanEng,
+                verifiedServerNowEpochMillis = verifiedServerNow,
+            )
+            store.upsertCallPolicyWithEngagement(
+                profileId = profileId,
+                ownerUid = uid,
+                granteeUid = newHelperUid,
+                expiresAtEpochMillis = mergedCallWindow.expiresAtEpochMillis,
+                engagementId = mergedCallWindow.engagementId,
+                effectiveFromEpochMillis = mergedCallWindow.effectiveFromEpochMillis,
+            )
+            newCallGranted = true
+            if (grantSynced) store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-${UUID.randomUUID()}",
+                    ownerAccountId = uid,
+                    actorId = uid,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = newHelperUid,
+                    engagementId = cleanEng,
+                    action = AccessAuditAction.GRANT_UPDATED,
+                    scopes = scopes.keys.map { it.name },
+                    occurredAtEpochMillis = verifiedServerNow,
+                ),
+            )
+        }
+
+        var oldCallRevoked = false
+        if (revokeOldHelperCallPolicy &&
+            !oldHelperUid.isNullOrBlank() &&
+            oldHelperUid != newHelperUid &&
+            oldHelperUid != uid
+        ) {
+            store.revokeCallPolicyIfExists(
+                profileId = profileId,
+                ownerUid = uid,
+                granteeUid = oldHelperUid,
+            )
+            oldCallRevoked = true
+            store.appendAccessAudit(
+                AccessAuditEntry(
+                    auditId = "audit-${UUID.randomUUID()}",
+                    ownerAccountId = uid,
+                    actorId = uid,
+                    targetType = "PROFILE",
+                    targetId = profileId,
+                    subjectAccountId = oldHelperUid,
+                    engagementId = cleanEng,
+                    action = AccessAuditAction.CALL_POLICY_REVOKED,
+                    occurredAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+
+        C23AccessSyncSummary(
+            grantSynced = grantSynced,
+            newHelperCallPolicyGranted = newCallGranted,
+            oldHelperCallPolicyRevoked = oldCallRevoked,
+        )
+    }
+
+    private data class MergedCallPolicyWindow(
+        val effectiveFromEpochMillis: Long,
+        val expiresAtEpochMillis: Long?,
+        val engagementId: String?,
+    )
+
+    /**
+     * Computes the effective call-policy window for a C23 shift replacement:
+     * - When [existing] is active (not revoked) and unexpired at [verifiedServerNowEpochMillis],
+     *   widens `[effectiveFrom, expiresAt]` so permanent/broader callers (e.g. family caregivers)
+     *   never lose calling before or after the shift, and never binds an unbounded policy to [shiftEngagementId].
+     * - When [existing] is absent, revoked, or already expired at [verifiedServerNowEpochMillis],
+     *   applies the exact shift-bounded window `[shiftEffectiveFromEpochMillis, shiftExpiresAtEpochMillis]`.
+     */
+    private fun mergeShiftCallPolicyWindow(
+        existing: CallPolicy?,
+        shiftEffectiveFromEpochMillis: Long,
+        shiftExpiresAtEpochMillis: Long,
+        shiftEngagementId: String?,
+        verifiedServerNowEpochMillis: Long,
+    ): MergedCallPolicyWindow {
+        if (existing == null || existing.isRevoked) {
+            return MergedCallPolicyWindow(
+                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = shiftEngagementId,
+            )
+        }
+        val existingExpiresAt = existing.expiresAtEpochMillis
+        if (existingExpiresAt != null && verifiedServerNowEpochMillis >= existingExpiresAt) {
+            return MergedCallPolicyWindow(
+                effectiveFromEpochMillis = shiftEffectiveFromEpochMillis,
+                expiresAtEpochMillis = shiftExpiresAtEpochMillis,
+                engagementId = shiftEngagementId,
+            )
+        }
+        val mergedEffectiveFrom = if (existing.effectiveFromEpochMillis > 0L) {
+            minOf(existing.effectiveFromEpochMillis, shiftEffectiveFromEpochMillis)
+        } else {
+            minOf(verifiedServerNowEpochMillis, shiftEffectiveFromEpochMillis)
+        }
+        val mergedExpiresAt = when (existingExpiresAt) {
+            null -> null
+            else -> maxOf(existingExpiresAt, shiftExpiresAtEpochMillis)
+        }
+        // Keep engagementId null for non-engagement policies (e.g. family members) so closing the shift engagement
+        // never revokes their permanent calling capability.
+        val mergedEngagementId = existing.engagementId
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { shiftEngagementId ?: it }
+        return MergedCallPolicyWindow(
+            effectiveFromEpochMillis = mergedEffectiveFrom,
+            expiresAtEpochMillis = mergedExpiresAt,
+            engagementId = mergedEngagementId,
+        )
     }
 
     private fun requireSignedInUid(): String {
@@ -1014,6 +1361,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                         scopes: Map<CareScope, Set<CareAction>>,
                         expiresAtEpochMillis: Long?,
                         engagementId: String?,
+                        effectiveFromEpochMillis: Long?,
                     ) {
                         val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
                         val payload = linkedMapOf<String, Any?>(
@@ -1025,7 +1373,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                             FIELD_PURPOSE to purpose,
                             FIELD_STATUS to GrantStatus.ACTIVE.name,
                             FIELD_SCOPES to encodeScopes(scopes),
-                            FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                            FIELD_EFFECTIVE_FROM to (effectiveFromEpochMillis?.let { Timestamp(Date(it)) } ?: FieldValue.serverTimestamp()),
                             FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
                             FIELD_REVISION to 1L,
                             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
@@ -1055,6 +1403,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                         expiresAtEpochMillis: Long?,
                         nextRevision: Long,
                         engagementId: String?,
+                        effectiveFromEpochMillis: Long?,
                     ) {
                         val ref = db.collection(COLLECTION_PROFILE_GRANTS).document(grantId)
                         val payload = linkedMapOf<String, Any?>(
@@ -1065,7 +1414,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                             "pairedDeviceId" to null,
                             "pairedPreviousSharedAssetsActions" to null,
                             "engagementId" to engagementId?.trim()?.takeIf { it.isNotEmpty() },
-                            FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                            FIELD_EFFECTIVE_FROM to (effectiveFromEpochMillis?.let { Timestamp(Date(it)) } ?: FieldValue.serverTimestamp()),
                             FIELD_EXPIRES_AT to expiresAtEpochMillis?.let { Timestamp(Date(it)) },
                             FIELD_REVISION to nextRevision,
                             FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
@@ -1134,7 +1483,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                 .whereEqualTo(FIELD_CALLER_ID, actorUid),
         )
         for (query in queries) {
-            val snap = runCatching { query.get(Source.SERVER).await() }.getOrNull() ?: continue
+            val snap = query.get(Source.SERVER).await()
             for (doc in snap.documents) {
                 val caller = doc.getString(FIELD_CALLER_ID) ?: continue
                 result[caller] = CallPolicy(
@@ -1145,6 +1494,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                     canReceive = doc.getBoolean("canReceive") ?: true,
                     effectiveFromEpochMillis = doc.readEpochMillis(FIELD_EFFECTIVE_FROM) ?: 0L,
                     expiresAtEpochMillis = doc.readEpochMillis(FIELD_EXPIRES_AT),
+                    engagementId = doc.getString("engagementId")?.takeIf { it.isNotBlank() },
                     isRevoked = doc.getBoolean(FIELD_IS_REVOKED) ?: false,
                 )
             }
@@ -1165,9 +1515,11 @@ class FirebaseAccessManagementStore @Inject constructor(
         granteeUid: String,
         expiresAtEpochMillis: Long?,
         engagementId: String?,
+        effectiveFromEpochMillis: Long?,
     ) {
         val docId = buildCallPolicyDocId(profileId, granteeUid, ownerUid)
         val ref = firestore.collection(COLLECTION_CALL_POLICIES).document(docId)
+        val effectiveFromValue: Any = effectiveFromEpochMillis?.let { Timestamp(Date(it)) } ?: FieldValue.serverTimestamp()
         val expiresAt = expiresAtEpochMillis?.let { Timestamp(Date(it)) }
         val cleanEng = engagementId?.trim()?.takeIf { it.isNotEmpty() }
         val existing = runCatching { ref.get(Source.SERVER).await() }.getOrNull()
@@ -1183,7 +1535,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                 "canInitiate" to true,
                 "canReceive" to true,
                 FIELD_IS_REVOKED to false,
-                FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                FIELD_EFFECTIVE_FROM to effectiveFromValue,
                 FIELD_EXPIRES_AT to expiresAt,
                 FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
             )
@@ -1196,7 +1548,7 @@ class FirebaseAccessManagementStore @Inject constructor(
                 linkedMapOf<String, Any?>(
                     FIELD_IS_REVOKED to false,
                     "engagementId" to preservedEng,
-                    FIELD_EFFECTIVE_FROM to FieldValue.serverTimestamp(),
+                    FIELD_EFFECTIVE_FROM to effectiveFromValue,
                     FIELD_EXPIRES_AT to expiresAt,
                     FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
                 ),
