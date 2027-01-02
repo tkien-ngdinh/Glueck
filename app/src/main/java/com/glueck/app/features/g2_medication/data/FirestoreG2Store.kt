@@ -87,6 +87,27 @@ internal class FirestoreG2Store @Inject constructor(
             prescriptionCollection(profileId).typed(PRESCRIPTION).map(DocumentSnapshot::prescription)
         }
 
+    suspend fun prescription(profileId: String, id: String): SavedPrescription =
+        saved(profileId, CareScope.MEDICATION, PRESCRIPTION, id, ::prescriptionCollection).prescription()
+
+    suspend fun receipt(householdId: String, id: String): SavedReceipt =
+        saved(householdId, CareScope.HOUSEHOLD_INVENTORY, PURCHASE, id, ::inventory)
+            .let { SavedReceipt(it.id, it.product(), it.number("savedAt")) }
+
+    suspend fun appliedTransition(profileId: String, id: String): AppliedTransition =
+        saved(profileId, CareScope.MEDICATION, TRANSITION, id, ::transitionCollection).transition()
+
+    suspend fun vaccination(profileId: String, id: String): SavedVaccination =
+        saved(profileId, CareScope.VACCINATION, VACCINATION, id, ::vaccinationsFor).vaccination()
+
+    private suspend fun saved(
+        targetId: String, scope: CareScope, kind: String, id: String, collection: (String) -> CollectionReference,
+    ): DocumentSnapshot = authorized(targetId, scope, CareAction.READ) { _, _ ->
+        if (!validDocumentId(id)) throw ContractError.Conflict()
+        collection(targetId).document(id).get(Source.SERVER).await()
+            .takeIf { it.getString(G2_KIND) == kind } ?: throw ContractError.NotFound()
+    }
+
     suspend fun intakes(profileId: String): List<SavedIntake> =
         authorized(profileId, CareScope.MEDICATION, CareAction.READ) { _, _ ->
             intakeCollection(profileId).typed(INTAKE).map(DocumentSnapshot::intake)
@@ -487,7 +508,7 @@ internal class FirestoreG2Store @Inject constructor(
             val purchase = items.document(id).get(Source.SERVER).await()
             if (purchase.getString(G2_KIND) != PURCHASE) throw ContractError.NotFound()
             create(
-                items.document("lot-$id"),
+                items.document("$LOT_ID_PREFIX$id"),
                 mapOf(
                     G2_KIND to LOT, "purchaseId" to id, "product" to purchase.product().fields(),
                     "quantity" to quantity.stripTrailingZeros().toPlainString(),

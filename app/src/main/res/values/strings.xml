@@ -1113,7 +1113,8 @@
     <string name="g2_schedule_from_prescription">Lập lịch từ đơn đã lưu</string>
     <string name="g2_choose_intake_time">Chọn ngày và giờ dùng</string>
     <string name="g2_enter_dose">Hướng dẫn dùng đã xác nhận (nếu có)</string>
-    <string name="g2_stock_link_optional">Có thể liên kết một lô kho bằng mã lô, số lượng và đúng đơn vị đã nhập.</string>
+    <string name="g2_stock_link_optional">Có thể liên kết một lô kho bằng số lô hiện trong kho, số lượng và đúng đơn vị đã nhập.</string>
+    <string name="g2_stock_link_no_match">Kho không có lô nào còn hạn khớp số lô, thuốc và đơn vị này.</string>
     <string name="g2_enter_lot">Mã lô</string>
     <string name="g2_enter_stock_amount">Số lượng</string>
     <string name="g2_enter_stock_unit">Đơn vị đã đối soát</string>
@@ -1187,7 +1188,9 @@
     <string name="g2_s04_notifications">Thông báo nhắc lịch</string>
     <string name="g2_s04_reminders_ready">Nhắc lịch đã sẵn sàng.</string>
     <string name="g2_s04_upcoming_sub">%1$d lượt sắp đến</string>
-    <string name="g2_s04_count">%1$d lượt</string>
+    <plurals name="g2_s04_count">
+        <item quantity="other">%1$d lượt</item>
+    </plurals>
     <string name="g2_s04_status_overdue">Quá giờ</string>
     <string name="g2_s04_details_title">Chi tiết tiến độ</string>
     <string name="g2_s04_details_upcoming">Sắp tới</string>
@@ -1472,11 +1475,15 @@ trước khi chuyển ca.</string>
     <string name="g2_s05_action_history">Lịch sử</string>
     <string name="g2_s05_action_count">Kiểm kê</string>
     <string name="g2_s05_action_adjust">Điều chỉnh</string>
-    <string name="g2_s05_lots_count">%1$d lô</string>
+    <plurals name="g2_s05_lots_count">
+        <item quantity="other">%1$d lô</item>
+    </plurals>
     <string name="g2_s05_near_expiry">Sắp hết hạn</string>
     <string name="g2_s05_valid_badge">Còn hạn</string>
     <string name="g2_s05_lot_line">Lô %1$s · còn %2$s %3$s</string>
-    <string name="g2_s17_changes">%1$d thay đổi</string>
+    <plurals name="g2_s17_changes">
+        <item quantity="other">%1$d thay đổi</item>
+    </plurals>
     <string name="g2_s17_subtitle">So sánh đơn trước và đơn tái khám</string>
     <string name="g2_s17_previous">Đơn trước</string>
     <string name="g2_s17_latest">Đơn tái khám</string>
@@ -1493,7 +1500,9 @@ trước khi chuyển ca.</string>
     <string name="g2_s21_progress">Mũi tiêm có chứng từ</string>
     <string name="g2_s21_progress_sub">%1$d trên %2$d mũi đã ghi</string>
     <string name="g2_s21_upcoming">Mũi sắp tới</string>
-    <string name="g2_s21_count">%1$d mục</string>
+    <plurals name="g2_s21_count">
+        <item quantity="other">%1$d mục</item>
+    </plurals>
     <string name="g2_s21_waiting_date">Chờ lịch</string>
     <string name="g2_s21_done">Đã tiêm</string>
     <string name="g2_s21_with_cert_filter">Có chứng từ</string>
@@ -1549,7 +1558,9 @@ trước khi chuyển ca.</string>
     <string name="g2_s05_view_stock">Xem kho ›</string>
     <string name="g2_s05_low">Sắp hết</string>
     <string name="g2_s05_add_lot">Thêm lô thuốc</string>
-    <string name="g2_s05_of_total">trên %1$d lô</string>
+    <plurals name="g2_s05_of_total">
+        <item quantity="other">trên %1$d lô</item>
+    </plurals>
     <string name="g2_s05_attention_note">hết hạn, sắp hết hạn hoặc sắp hết</string>
     <string name="g2_s05_chart">Biểu đồ nhập và xuất kho trong 7 ngày</string>
     <string name="g2_s05_legend_in">Nhập</string>
@@ -1577,7 +1588,9 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_open_schedule">Xem lịch uống</string>
     <string name="g2_s17_needs_details">Cần xác nhận</string>
     <string name="g2_s17_not_added">Không thêm</string>
-    <string name="g2_s17_missing">Còn %1$d mục cần xác nhận</string>
+    <plurals name="g2_s17_missing">
+        <item quantity="other">Còn %1$d mục cần xác nhận</item>
+    </plurals>
     <string name="g2_s17_missing_body">Chạm vào từng mục màu đỏ để chọn cách xử lý, nhập liều và giờ uống.</string>
     <string name="g2_s17_read_only">Chỉ được xem</string>
     <string name="g2_s17_read_only_body">Bạn chưa có quyền sửa lịch thuốc của hồ sơ này.</string>
@@ -1595,9 +1608,15 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_stop_body">Các lượt uống sắp tới sẽ bị hủy cùng lời nhắc. Lượt đã ghi vẫn được giữ.</string>
     <string name="g2_s17_preview">Xem trước thay đổi</string>
     <string name="g2_s17_preview_subtitle">Kiểm tra lịch sắp tới trước khi áp dụng</string>
-    <string name="g2_s17_will_cancel">Hủy %1$d lượt</string>
-    <string name="g2_s17_will_create">Đặt %1$d lượt mới</string>
-    <string name="g2_s17_will_keep">Giữ nguyên %1$d lượt</string>
+    <plurals name="g2_s17_will_cancel">
+        <item quantity="other">Hủy %1$d lượt</item>
+    </plurals>
+    <plurals name="g2_s17_will_create">
+        <item quantity="other">Đặt %1$d lượt mới</item>
+    </plurals>
+    <plurals name="g2_s17_will_keep">
+        <item quantity="other">Giữ nguyên %1$d lượt</item>
+    </plurals>
     <string name="g2_s17_history">Lịch sử được giữ</string>
     <string name="g2_s17_history_body">Lượt đã ghi và lượt đã qua giờ không thay đổi.</string>
     <string name="g2_s17_stock_short">Không đủ thuốc trong kho</string>
@@ -1614,7 +1633,9 @@ trước khi chuyển ca.</string>
     <string name="g2_s17_reload">Tải lại lịch</string>
     <string name="g2_s17_stock_held_error">Một lượt đang chờ trả thuốc về kho nên chưa áp dụng thay đổi nào. Hãy xử lý lượt đó ở lịch uống trước.</string>
     <string name="g2_s17_dose_due_error">Một lượt uống vừa đến giờ nên chưa áp dụng thay đổi nào. Lịch đã được tải lại, hãy kiểm tra rồi áp dụng.</string>
-    <string name="g2_s21_doses">%1$d mũi</string>
+    <plurals name="g2_s21_doses">
+        <item quantity="other">%1$d mũi</item>
+    </plurals>
     <string name="g2_s21_new_evidence">có chứng từ mới</string>
     <string name="g2_s21_this_week">trong tuần này</string>
     <string name="g2_s21_confirmed_info">Mũi tiêm có thông tin xác nhận</string>
@@ -1806,7 +1827,9 @@ trước khi chuyển ca.</string>
     <string name="g2_stock_zero">0</string>
     <string name="g2_stock_all">Tất cả</string>
     <string name="g2_stock_more">+%1$d</string>
-    <string name="g2_stock_all_lots">Xem tất cả %1$d lô</string>
+    <plurals name="g2_stock_all_lots">
+        <item quantity="other">Xem tất cả %1$d lô</item>
+    </plurals>
     <string name="g2_stock_left">Còn lại</string>
     <string name="g2_stock_difference">Chênh lệch</string>
     <string name="g2_stock_issue_confirm">Xuất %1$s %2$s</string>
@@ -2176,4 +2199,18 @@ trước khi chuyển ca.</string>
     <string name="g1_s18_dial">Gọi điện thoại</string>
     <string name="g1_s18_location_denied">Chưa được cấp quyền vị trí. Yêu cầu vẫn gửi được mà không kèm vị trí.</string>
     <string name="g4_s02_audit_today">Hôm nay, %1$s</string>
+    <string name="g2_timeline_prescription">Đã lưu đơn thuốc: %1$s</string>
+    <string name="g2_timeline_receipt">Đã lưu hóa đơn: %1$s</string>
+    <string name="g2_timeline_intake">Đã ghi nhận uống: %1$s</string>
+    <string name="g2_timeline_vaccination">Đã ghi nhận mũi tiêm: %1$s</string>
+    <plurals name="g2_timeline_transition">
+        <item quantity="other">Đã áp dụng đơn mới: %1$d mục thuốc</item>
+    </plurals>
+    <string name="g2_paper_open">Xem ảnh</string>
+    <string name="g2_paper_prescription">Ảnh đơn thuốc</string>
+    <string name="g2_paper_receipt">Ảnh hóa đơn</string>
+    <string name="g2_paper_receipt_note">Lưu cùng lần mua lô này</string>
+    <string name="g2_paper_follow_up">Ảnh đơn tái khám</string>
+    <string name="g2_paper_certificate">Chứng nhận tiêm</string>
+    <string name="g2_paper_page">Trang %1$d/%2$d</string>
 </resources>

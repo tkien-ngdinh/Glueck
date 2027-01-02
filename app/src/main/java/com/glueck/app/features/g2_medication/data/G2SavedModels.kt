@@ -109,6 +109,9 @@ internal fun List<SavedIntake>.recordedBefore(today: Long): List<SavedIntake> {
 internal val List<IntakeCorrection>.heldMovementId: String?
     get() = lastOrNull()?.takeIf { it.reversal == StockReversal.PENDING }?.movementId
 
+/** The household side of a confirmed bill, before and after its lot is posted. */
+internal data class SavedReceipt(val id: String, val product: MedicationProduct, val savedAt: Long)
+
 internal data class PurchaseDraft(val id: String, val product: MedicationProduct)
 
 internal data class VaccinationDraft(

@@ -170,23 +170,36 @@ internal class FirestoreG2Repository @Inject constructor(
     private val reminders: G2SavedReminders,
     private val access: G2Access,
     private val clock: G2Clock,
+    private val timeline: G2Timeline,
+    private val receiptCopies: G2ReceiptCopies,
 ) : G2Repository {
     override val changes = store.changes.map { Unit }
-    override suspend fun saveImport(entry: MedicationImport) = store.saveImport(entry)
+    override suspend fun saveImport(entry: MedicationImport) {
+        store.saveImport(entry)
+        if (entry.kind == ImportKind.PRESCRIPTION) timeline.committed(entry.profileId, TimelineRecord.PRESCRIPTION, entry.id)
+        else entry.householdId?.let {
+            receiptCopies.committed(entry)
+            timeline.committed(it, TimelineRecord.RECEIPT, entry.id)
+        }
+    }
     override suspend fun createIntake(profileId: String, input: ScheduleInput) =
         persistIntake(profileId, input.id) { store.createIntake(profileId, input) }
 
     override suspend fun reviseIntake(profileId: String, command: G2WriteCommand.ScheduleChange) =
         persistIntake(profileId, command.occurrenceId) { store.reviseIntake(profileId, command) }
 
-    override suspend fun confirm(profileId: String, occurrenceId: String, version: Long) =
+    override suspend fun confirm(profileId: String, occurrenceId: String, version: Long) {
         persistIntake(profileId, occurrenceId) { store.confirm(profileId, occurrenceId, version) }
+        timeline.committed(profileId, TimelineRecord.INTAKE, occurrenceId)
+    }
 
     override suspend fun snooze(profileId: String, occurrenceId: String, version: Long) =
         persistIntake(profileId, occurrenceId) { store.snooze(profileId, occurrenceId, version) }
 
-    override suspend fun correct(profileId: String, command: G2WriteCommand.Correction) =
+    override suspend fun correct(profileId: String, command: G2WriteCommand.Correction) {
         persistIntake(profileId, command.occurrenceId) { store.correct(profileId, command) }
+        timeline.committed(profileId, TimelineRecord.INTAKE, command.occurrenceId)
+    }
 
     override suspend fun plannedUse(profileId: String): List<PlannedUse> {
         val today = demoDay(clock.now()).timeInMillis
@@ -253,6 +266,7 @@ internal class FirestoreG2Repository @Inject constructor(
             val applied = store.transitions(profileId).first { it.id == command.changeSetId }
             reconcile(profileId, applied.doseIds, store.intakes(profileId))
         }
+        timeline.committed(profileId, TimelineRecord.TRANSITION, command.changeSetId)
     }
 
     /** T02a follows the saved doses: canceled ones drop their alarm, new ones get theirs. False when any still waits. */
@@ -265,7 +279,12 @@ internal class FirestoreG2Repository @Inject constructor(
             dose == null || g2Result { reminders.intake(profileId, dose) }.isFailure
         } == 0
     }
-    override suspend fun purchaseDrafts(householdId: String) = store.purchaseDrafts(householdId)
+    override suspend fun purchaseDrafts(householdId: String) =
+        store.purchaseDrafts(householdId).also {
+            timeline.retry(householdId)
+            receiptCopies.retry(householdId)
+        }
+
     override suspend fun postPurchase(
         householdId: String, id: String, quantity: BigDecimal, unit: String, expiresAt: Long, batchCode: String?,
     ) = store.postPurchase(householdId, id, quantity, unit, expiresAt, batchCode)
@@ -282,6 +301,7 @@ internal class FirestoreG2Repository @Inject constructor(
         access.requireCurrentSession(session)
         access.require(profileId, CareScope.MEDICATION, CareAction.READ)
         access.requireCurrentSession(session)
+        timeline.retry(profileId)
         val today = demoDay(clock.now()).timeInMillis
         val rows = intakes.filter {
             it.occurrence.status in setOf(MedicationOccurrenceStatus.SCHEDULED, MedicationOccurrenceStatus.SNOOZED) ||
@@ -301,14 +321,18 @@ internal class FirestoreG2Repository @Inject constructor(
         access.requireCurrentSession(session)
         access.require(profileId, CareScope.VACCINATION, CareAction.READ)
         access.requireCurrentSession(session)
+        timeline.retry(profileId)
         return G2Vaccinations(records = records, reminderError = reminderError)
     }
 
-    override suspend fun saveVaccination(profileId: String, draft: VaccinationDraft, certificate: DocumentRevisionRef?) =
+    override suspend fun saveVaccination(profileId: String, draft: VaccinationDraft, certificate: DocumentRevisionRef?) {
         store.saveVaccination(profileId, draft, certificate)
+        timeline.committed(profileId, TimelineRecord.VACCINATION, draft.id)
+    }
 
     override suspend fun changeVaccination(profileId: String, command: G2WriteCommand.VaccinationChange) {
         store.changeVaccination(profileId, command)
+        timeline.committed(profileId, TimelineRecord.VACCINATION, command.planId)
         vaccinations(profileId)
     }
 
@@ -324,6 +348,7 @@ internal class FirestoreG2Repository @Inject constructor(
 
     override suspend fun reviewVaccination(profileId: String, command: G2WriteCommand.VaccinationReview) {
         store.reviewVaccination(profileId, command)
+        timeline.committed(profileId, TimelineRecord.VACCINATION, command.recordId)
         // A merged plan drops its reminder: reconcile from the saved state.
         vaccinations(profileId)
     }

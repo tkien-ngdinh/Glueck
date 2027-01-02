@@ -1114,7 +1114,8 @@
     <string name="g2_schedule_from_prescription">Schedule from a saved prescription</string>
     <string name="g2_choose_intake_time">Choose intake date and time</string>
     <string name="g2_enter_dose">Confirmed directions, if available</string>
-    <string name="g2_stock_link_optional">To link stock, enter the lot ID, quantity and its recorded unit.</string>
+    <string name="g2_stock_link_optional">To link stock, enter the batch number shown in the cabinet, the quantity and its recorded unit.</string>
+    <string name="g2_stock_link_no_match">No lot in this cabinet matches this batch number, medicine and unit, or it has expired.</string>
     <string name="g2_enter_lot">Lot ID</string>
     <string name="g2_enter_stock_amount">Quantity</string>
     <string name="g2_enter_stock_unit">Verified unit</string>
@@ -1188,7 +1189,10 @@
     <string name="g2_s04_notifications">Reminder notifications</string>
     <string name="g2_s04_reminders_ready">Reminders are ready.</string>
     <string name="g2_s04_upcoming_sub">%1$d upcoming</string>
-    <string name="g2_s04_count">%1$d doses</string>
+    <plurals name="g2_s04_count">
+        <item quantity="one">%1$d dose</item>
+        <item quantity="other">%1$d doses</item>
+    </plurals>
     <string name="g2_s04_status_overdue">Overdue</string>
     <string name="g2_s04_details_title">Progress details</string>
     <string name="g2_s04_details_upcoming">Upcoming</string>
@@ -1472,11 +1476,17 @@ before shift transfer.</string>
     <string name="g2_s05_action_history">History</string>
     <string name="g2_s05_action_count">Count</string>
     <string name="g2_s05_action_adjust">Adjust</string>
-    <string name="g2_s05_lots_count">%1$d lots</string>
+    <plurals name="g2_s05_lots_count">
+        <item quantity="one">%1$d lot</item>
+        <item quantity="other">%1$d lots</item>
+    </plurals>
     <string name="g2_s05_near_expiry">Expiring soon</string>
     <string name="g2_s05_valid_badge">In date</string>
     <string name="g2_s05_lot_line">Lot %1$s · %2$s %3$s left</string>
-    <string name="g2_s17_changes">%1$d changes</string>
+    <plurals name="g2_s17_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
     <string name="g2_s17_subtitle">Comparing the previous and follow-up prescriptions</string>
     <string name="g2_s17_previous">Previous prescription</string>
     <string name="g2_s17_latest">Follow-up prescription</string>
@@ -1493,7 +1503,10 @@ before shift transfer.</string>
     <string name="g2_s21_progress">Doses with certificate</string>
     <string name="g2_s21_progress_sub">%1$d of %2$d recorded doses</string>
     <string name="g2_s21_upcoming">Upcoming doses</string>
-    <string name="g2_s21_count">%1$d items</string>
+    <plurals name="g2_s21_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="g2_s21_waiting_date">Awaiting date</string>
     <string name="g2_s21_done">Vaccinated</string>
     <string name="g2_s21_with_cert_filter">With certificate</string>
@@ -1549,7 +1562,10 @@ before shift transfer.</string>
     <string name="g2_s05_view_stock">View all ›</string>
     <string name="g2_s05_low">Running low</string>
     <string name="g2_s05_add_lot">Add a lot</string>
-    <string name="g2_s05_of_total">of %1$d lots</string>
+    <plurals name="g2_s05_of_total">
+        <item quantity="one">of %1$d lot</item>
+        <item quantity="other">of %1$d lots</item>
+    </plurals>
     <string name="g2_s05_attention_note">expired, expiring or running low</string>
     <string name="g2_s05_chart">Stock received and issued over 7 days</string>
     <string name="g2_s05_legend_in">In</string>
@@ -1577,7 +1593,10 @@ before shift transfer.</string>
     <string name="g2_s17_open_schedule">View schedule</string>
     <string name="g2_s17_needs_details">Needs details</string>
     <string name="g2_s17_not_added">Not added</string>
-    <string name="g2_s17_missing">%1$d items need confirmation</string>
+    <plurals name="g2_s17_missing">
+        <item quantity="one">%1$d item needs confirmation</item>
+        <item quantity="other">%1$d items need confirmation</item>
+    </plurals>
     <string name="g2_s17_missing_body">Tap each red item to choose what to do and enter its dose and time.</string>
     <string name="g2_s17_read_only">View only</string>
     <string name="g2_s17_read_only_body">You cannot change the medication schedule of this profile.</string>
@@ -1595,9 +1614,18 @@ before shift transfer.</string>
     <string name="g2_s17_stop_body">Upcoming doses and their reminders are canceled. Recorded doses stay.</string>
     <string name="g2_s17_preview">Preview changes</string>
     <string name="g2_s17_preview_subtitle">Check the upcoming schedule before applying</string>
-    <string name="g2_s17_will_cancel">%1$d doses to cancel</string>
-    <string name="g2_s17_will_create">%1$d new doses</string>
-    <string name="g2_s17_will_keep">%1$d doses unchanged</string>
+    <plurals name="g2_s17_will_cancel">
+        <item quantity="one">%1$d dose to cancel</item>
+        <item quantity="other">%1$d doses to cancel</item>
+    </plurals>
+    <plurals name="g2_s17_will_create">
+        <item quantity="one">%1$d new dose</item>
+        <item quantity="other">%1$d new doses</item>
+    </plurals>
+    <plurals name="g2_s17_will_keep">
+        <item quantity="one">%1$d dose unchanged</item>
+        <item quantity="other">%1$d doses unchanged</item>
+    </plurals>
     <string name="g2_s17_history">History is kept</string>
     <string name="g2_s17_history_body">Recorded and past doses do not change.</string>
     <string name="g2_s17_stock_short">Not enough in stock</string>
@@ -1614,7 +1642,10 @@ before shift transfer.</string>
     <string name="g2_s17_reload">Reload schedule</string>
     <string name="g2_s17_stock_held_error">A dose is waiting for its stock to be returned, so nothing was applied. Settle that dose in the schedule first.</string>
     <string name="g2_s17_dose_due_error">A dose just came due, so nothing was applied. The schedule was reloaded. Check it, then apply.</string>
-    <string name="g2_s21_doses">%1$d doses</string>
+    <plurals name="g2_s21_doses">
+        <item quantity="one">%1$d dose</item>
+        <item quantity="other">%1$d doses</item>
+    </plurals>
     <string name="g2_s21_new_evidence">with new documents</string>
     <string name="g2_s21_this_week">this week</string>
     <string name="g2_s21_confirmed_info">Doses with confirmed details</string>
@@ -1806,7 +1837,10 @@ before shift transfer.</string>
     <string name="g2_stock_zero">0</string>
     <string name="g2_stock_all">All</string>
     <string name="g2_stock_more">+%1$d</string>
-    <string name="g2_stock_all_lots">View all %1$d lots</string>
+    <plurals name="g2_stock_all_lots">
+        <item quantity="one">View %1$d lot</item>
+        <item quantity="other">View all %1$d lots</item>
+    </plurals>
     <string name="g2_stock_left">Left</string>
     <string name="g2_stock_difference">Difference</string>
     <string name="g2_stock_issue_confirm">Issue %1$s %2$s</string>
@@ -1863,7 +1897,7 @@ before shift transfer.</string>
     </plurals>
     <string name="g2_stock_move_reason">Reason: %1$s</string>
     <string name="g2_stock_move_places">%1$s → %2$s</string>
-    <string name="g2_stock_alerts">%1$d lots expire within %2$d days · %3$d lots under minimum stock</string>
+    <string name="g2_stock_alerts">Lots expiring within %2$d days: %1$d · under minimum stock: %3$d</string>
     <string name="g2_vax_review_title">Possible duplicate dose</string>
     <string name="g2_vax_review_body">There are two %1$s entries on %2$s. Merge the second into the kept one, or confirm they are separate doses.</string>
     <string name="g2_vax_review_lot">Lot %1$s · %2$s</string>
@@ -2178,4 +2212,19 @@ before shift transfer.</string>
     <string name="g1_s18_dial">Make a phone call</string>
     <string name="g1_s18_location_denied">Location permission was not granted. You can still send without it.</string>
     <string name="g4_s02_audit_today">Today, %1$s</string>
+    <string name="g2_timeline_prescription">Prescription saved: %1$s</string>
+    <string name="g2_timeline_receipt">Receipt saved: %1$s</string>
+    <string name="g2_timeline_intake">Recorded as taken: %1$s</string>
+    <string name="g2_timeline_vaccination">Vaccination recorded: %1$s</string>
+    <plurals name="g2_timeline_transition">
+        <item quantity="one">New prescription applied: %1$d medicine</item>
+        <item quantity="other">New prescription applied: %1$d medicines</item>
+    </plurals>
+    <string name="g2_paper_open">View photo</string>
+    <string name="g2_paper_prescription">Prescription photo</string>
+    <string name="g2_paper_receipt">Receipt photo</string>
+    <string name="g2_paper_receipt_note">Saved with the purchase of this lot</string>
+    <string name="g2_paper_follow_up">Follow-up prescription photos</string>
+    <string name="g2_paper_certificate">Vaccination certificate</string>
+    <string name="g2_paper_page">Page %1$d/%2$d</string>
 </resources>
